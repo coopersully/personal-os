@@ -1,8 +1,8 @@
 import {
   latestRitualResponses,
   type RitualOccurrence,
-  ritualAnswerIsValid,
   ritualPhase,
+  ritualStepAnswered,
   type WeatherSnapshot,
 } from "@personal-os/domain";
 import { forwardRef, useId } from "react";
@@ -27,10 +27,7 @@ export function ritualClock(instant: number | string, timeZone: string) {
 export function ritualStepProgress(occurrence: RitualOccurrence) {
   const answers = latestRitualResponses(occurrence);
   const steps = occurrence.definition.steps;
-  const done = steps.filter((step) => {
-    const answer = answers[step.id];
-    return answer?.submitted && ritualAnswerIsValid(step, answer.value);
-  }).length;
+  const done = steps.filter((step) => ritualStepAnswered(step, answers[step.id])).length;
   return { done, total: steps.length };
 }
 

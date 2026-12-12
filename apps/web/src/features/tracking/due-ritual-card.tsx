@@ -239,6 +239,9 @@ export function DueRitualCard({
             response.mutateAsync({ id: occurrence.id, stepId, input, user: userId })
           }
           act={(input) => action.mutateAsync({ id: occurrence.id, input, user: userId })}
+          loadSource={(reads) =>
+            reads === "finance" ? api.getFinanceGlance() : api.getTodayGlance()
+          }
         />
       ) : (
         <Card size="sm">

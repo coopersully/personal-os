@@ -55,6 +55,7 @@ export * from "./pinterest.js";
 export * from "./reflection.js";
 export * from "./reminder.js";
 export * from "./ritual.js";
+export * from "./ritual-sources.js";
 export * from "./sharing.js";
 export * from "./specialist-request.js";
 export * from "./task.js";

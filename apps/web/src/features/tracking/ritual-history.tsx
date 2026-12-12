@@ -3,8 +3,9 @@ import {
   localDateAt,
   localDateToIso,
   type RitualOccurrence,
-  ritualAnswerIsValid,
   ritualPhase,
+  ritualStepAnswered,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -69,10 +70,8 @@ function ritualLabel(o: RitualOccurrence) {
 }
 function progress(o: RitualOccurrence) {
   const answers = latestRitualResponses(o);
-  const done = (step: RitualOccurrence["definition"]["steps"][number]) => {
-    const answer = answers[step.id];
-    return Boolean(answer?.submitted && ritualAnswerIsValid(step, answer.value));
-  };
+  const done = (step: RitualOccurrence["definition"]["steps"][number]) =>
+    ritualStepAnswered(step, answers[step.id]);
   const required = o.definition.steps.filter((step) => !step.optional);
   const optional = o.definition.steps.filter((step) => step.optional);
   return {
@@ -589,7 +588,7 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
         <h3 className="font-semibold">Answers</h3>
         {o.definition.steps.map((step, index) => {
           const answer = answers[step.id];
-          const valid = answer?.submitted && ritualAnswerIsValid(step, answer.value);
+          const valid = ritualStepAnswered(step, answer);
           const followUp =
             !valid && o.optionalFollowUp?.stepIds.includes(step.id) ? o.optionalFollowUp : null;
           return (
@@ -611,9 +610,11 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
                       : "whitespace-pre-wrap break-words text-muted-foreground"
                   }
                 >
-                  {answer
-                    ? `${typeof answer.value === "boolean" ? (answer.value ? "Done" : "Not done") : answer.value || "No answer"}${answer.submitted ? "" : " (draft)"}`
-                    : "Not done"}
+                  {ritualStepType(step) === "show"
+                    ? "Shown"
+                    : answer
+                      ? `${typeof answer.value === "boolean" ? (answer.value ? "Done" : "Not done") : answer.value || "No answer"}${answer.submitted ? "" : " (draft)"}`
+                      : "Not done"}
                 </p>
                 {followUp ? (
                   <p className="text-xs text-muted-foreground">

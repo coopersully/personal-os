@@ -5,6 +5,21 @@ import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from ".
 const key = z.string().min(1).max(100);
 const instant = isoDateTimeSchema;
 const wallTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+/**
+ * Ask is a question you answer. Show is a live, read-only view of one source. Decide is a short
+ * stack of yes/no decisions from one source, done when you tap Done. A missing type is Ask.
+ */
+export const ritualStepTypes = ["ask", "show", "decide"] as const;
+export type RitualStepType = (typeof ritualStepTypes)[number];
+/** The sources each step type can read, as the owning workspaces publish them. */
+export const ritualStepSources = {
+  show: ["today.glance", "finances.left_to_spend"],
+  decide: ["today.needs_you", "finances.open_questions"],
+} as const;
+export type RitualStepSource =
+  | (typeof ritualStepSources.show)[number]
+  | (typeof ritualStepSources.decide)[number];
+const ritualStepSourceSchema = z.enum([...ritualStepSources.show, ...ritualStepSources.decide]);
 export const ritualStepSchema = z
   .object({
     id: key.refine(
@@ -22,13 +37,25 @@ export const ritualStepSchema = z
       .refine((days) => new Set(days).size === days.length, "Choose distinct days.")
       .optional(),
     options: z.array(z.string().trim().min(1).max(240)).min(2).max(12).optional(),
+    type: z.enum(ritualStepTypes).optional(),
+    source: ritualStepSourceSchema.optional(),
   })
   .refine(
     (step) =>
       step.kind !== "multiple_choice" ||
       (step.options !== undefined && new Set(step.options).size === step.options.length),
     "Multiple choice needs 2–12 distinct options",
-  );
+  )
+  .refine((step) => {
+    const type = step.type ?? "ask";
+    if (type === "ask") return step.source === undefined;
+    // Show and Decide steps are stored as checkboxes so every client can hold their state.
+    return (
+      step.kind === "checkbox" &&
+      step.source !== undefined &&
+      (ritualStepSources[type] as readonly string[]).includes(step.source)
+    );
+  }, "Show and Decide steps need one of their own sources; Ask steps have none");
 export type RitualStep = z.infer<typeof ritualStepSchema>;
 /** Today or one workspace owns a ritual: its card shows there and its agent pre-fills it. */
 export const ritualOwners = ["today", "tasks", "calendar", "finances", "mail"] as const;
@@ -358,22 +385,28 @@ export function ritualAnswerIsValid(step: RitualStep, value: string | boolean): 
   if (step.kind === "multiple_choice") return step.options?.includes(value) ?? false;
   return true;
 }
+export function ritualStepType(step: Pick<RitualStep, "type">): RitualStepType {
+  return step.type ?? "ask";
+}
+/** A Show step is always answered; Ask and Decide steps need a submitted, valid answer. */
+export function ritualStepAnswered(
+  step: RitualStep,
+  response: Pick<RitualResponse, "submitted" | "value"> | undefined,
+): boolean {
+  if (ritualStepType(step) === "show") return true;
+  return response?.submitted === true && ritualAnswerIsValid(step, response.value);
+}
 export function ritualIsAnswered(occurrence: RitualOccurrence): boolean {
   const values = latestRitualResponses(occurrence);
-  return occurrence.definition.steps.every((step) => {
-    if (step.optional) return true;
-    const response = values[step.id];
-    return response?.submitted && ritualAnswerIsValid(step, response.value);
-  });
+  return occurrence.definition.steps.every(
+    (step) => step.optional || ritualStepAnswered(step, values[step.id]),
+  );
 }
 
 /** Every step, optional ones included, has a submitted answer: the ritual finishes by itself. */
 export function ritualIsFullyAnswered(occurrence: RitualOccurrence): boolean {
   const values = latestRitualResponses(occurrence);
-  return occurrence.definition.steps.every((step) => {
-    const response = values[step.id];
-    return response?.submitted === true && ritualAnswerIsValid(step, response.value);
-  });
+  return occurrence.definition.steps.every((step) => ritualStepAnswered(step, values[step.id]));
 }
 
 /** Resolve the checklist once, at its scheduled local date, for immutable daily history. */
@@ -390,10 +423,9 @@ export function ritualDefinitionForDate(
 
 export function unfinishedOptionalRitualSteps(occurrence: RitualOccurrence): RitualStep[] {
   const answers = latestRitualResponses(occurrence);
-  return occurrence.definition.steps.filter((step) => {
-    const answer = answers[step.id];
-    return step.optional && !(answer?.submitted && ritualAnswerIsValid(step, answer.value));
-  });
+  return occurrence.definition.steps.filter(
+    (step) => step.optional && !ritualStepAnswered(step, answers[step.id]),
+  );
 }
 
 export function defaultRitualReminderTime(

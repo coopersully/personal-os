@@ -11,6 +11,7 @@ import {
   ritualPhase,
   ritualShouldPresent,
   ritualSkipUndoMs,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -32,6 +33,7 @@ import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
 import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
+import { RitualSourceStepRow } from "./ritual-source-step";
 
 const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
 type Snapshot = { state: RitualState; receivedAt: number };
@@ -272,14 +274,24 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         <View style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader title={name} onClose={() => setOpen(false)} />
           <View style={{ padding: spacing.lg, gap: spacing.sm }}>
-            {steps.map((step) => (
-              <RitualStepRow
-                key={step.id}
-                step={step}
-                value={answers[step.id]?.value}
-                save={(value) => answer(step, value)}
-              />
-            ))}
+            {steps.map((step) =>
+              step.source && ritualStepType(step) !== "ask" ? (
+                <RitualSourceStepRow
+                  key={step.id}
+                  step={{ ...step, source: step.source }}
+                  done={answers[step.id]?.value === true}
+                  onDone={() => answer(step, true)}
+                  onOpen={() => setOpen(false)}
+                />
+              ) : (
+                <RitualStepRow
+                  key={step.id}
+                  step={step}
+                  value={answers[step.id]?.value}
+                  save={(value) => answer(step, value)}
+                />
+              ),
+            )}
             {steps.some((step) => step.optional) && (
               <CardButton
                 label="Done"

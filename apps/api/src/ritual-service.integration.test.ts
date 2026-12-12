@@ -373,6 +373,49 @@ describe.sequential("ritual account lifecycle", () => {
       ),
     ).rejects.toThrow(/changed/);
   });
+  it("takes no answer for a Show step and finishes once the Decide step is done", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        {
+          id: "glance",
+          label: "Today at a glance",
+          kind: "checkbox" as const,
+          type: "show" as const,
+          source: "today.glance" as const,
+        },
+        {
+          id: "needs",
+          label: "What needs you",
+          kind: "checkbox" as const,
+          type: "decide" as const,
+          source: "today.needs_you" as const,
+        },
+      ],
+    });
+    const current = (await service.current(context())).current!;
+    await expect(
+      service.saveResponse(
+        current.id,
+        "glance",
+        { ...mutation(current.revision), value: true, submitted: true },
+        context(),
+      ),
+    ).rejects.toThrow(/Show step takes no answer/);
+    const done = await service.saveResponse(
+      current.id,
+      "needs",
+      { ...mutation(current.revision), value: true, submitted: true },
+      context(),
+    );
+    expect(done.current?.status).toBe("completed");
+  });
   it("rejects incompatible settings and invalid responses without changing the snapshot", async () => {
     await clear();
     clock = new Date("2026-10-07T12:00:00Z");

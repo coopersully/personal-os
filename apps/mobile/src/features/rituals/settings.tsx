@@ -4,7 +4,11 @@ import {
   type RitualDefinitionInput,
   type RitualOccurrence,
   type RitualStep,
+  type RitualStepSource,
   ritualDefinitionInputSchema,
+  ritualSourceLabels,
+  ritualStepSources,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -400,19 +404,59 @@ function RitualEditor({
             />
             <EnumChoice
               disabled={pending}
-              label="Step type"
-              value={step.kind}
-              options={["checkbox", "short_text", "time", "date", "number", "multiple_choice"].map(
-                (value) => ({
+              label={`Step ${index + 1} is`}
+              value={ritualStepType(step)}
+              options={[
+                { label: "Ask", value: "ask" },
+                { label: "Show", value: "show" },
+                { label: "Decide", value: "decide" },
+              ]}
+              onChange={(value) =>
+                stepChange(
+                  index,
+                  value === "ask"
+                    ? { type: undefined, source: undefined }
+                    : {
+                        type: value as "show" | "decide",
+                        source: ritualStepSources[value as "show" | "decide"][0],
+                        kind: "checkbox",
+                        options: undefined,
+                      },
+                )
+              }
+            />
+            {ritualStepType(step) !== "ask" ? (
+              <EnumChoice
+                disabled={pending}
+                label={ritualStepType(step) === "show" ? "Shows" : "Decides on"}
+                value={step.source ?? ""}
+                options={ritualStepSources[ritualStepType(step) as "show" | "decide"].map(
+                  (source) => ({ label: ritualSourceLabels[source], value: source }),
+                )}
+                onChange={(value) => stepChange(index, { source: value as RitualStepSource })}
+              />
+            ) : (
+              <EnumChoice
+                disabled={pending}
+                label="Step type"
+                value={step.kind}
+                options={[
+                  "checkbox",
+                  "short_text",
+                  "time",
+                  "date",
+                  "number",
+                  "multiple_choice",
+                ].map((value) => ({
                   label: value
                     .split("_")
                     .map((word) => word[0]?.toUpperCase() + word.slice(1))
                     .join(" "),
                   value,
-                }),
-              )}
-              onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
-            />
+                }))}
+                onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
+              />
+            )}
             <ToggleRow
               label={`Step ${index + 1} optional`}
               value={step.optional ?? false}

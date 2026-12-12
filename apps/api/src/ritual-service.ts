@@ -31,6 +31,7 @@ import {
   ritualIsFullyAnswered,
   ritualMaximumEnabled,
   ritualSkipUndoMs,
+  ritualStepType,
   ritualStreakCount,
   unfinishedOptionalRitualSteps,
   upcomingRitualWindows,
@@ -606,6 +607,8 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         fresh(occurrence, input.expectedRevision);
         const step = occurrence.definition.steps.find((s) => s.id === stepId);
         if (!step) throw new AppError("invalid_request", "This step is not part of the ritual.");
+        if (ritualStepType(step) === "show")
+          throw new AppError("invalid_request", "A Show step takes no answer.");
         if (
           step.kind === "checkbox"
             ? typeof input.value !== "boolean"

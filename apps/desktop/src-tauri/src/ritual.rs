@@ -1838,6 +1838,10 @@ mod optional_step_tests {
 }
 
 fn step_answered(current: &Value, step: &Value) -> bool {
+    // A Show step is a read-only view: always answered (mirrors `ritualStepAnswered`).
+    if step["type"] == "show" {
+        return true;
+    }
     let answer = current["responses"]
         .as_array()
         .and_then(|r| r.iter().rev().find(|r| r["stepId"] == step["id"]));
@@ -1874,6 +1878,16 @@ fn step_answered(current: &Value, step: &Value) -> bool {
 #[cfg(test)]
 mod settle_tests {
     use super::*;
+    #[test]
+    fn show_steps_are_answered_and_decide_steps_need_done() {
+        let show = json!({"id":"s","kind":"checkbox","type":"show","source":"today.glance"});
+        let decide = json!({"id":"d","kind":"checkbox","type":"decide","source":"today.needs_you"});
+        let empty = json!({"responses": []});
+        assert!(step_answered(&empty, &show));
+        assert!(!step_answered(&empty, &decide));
+        let done = json!({"responses": [{"stepId":"d","submitted":true,"value":true}]});
+        assert!(step_answered(&done, &decide));
+    }
     #[test]
     fn queued_completions_and_skips_mark_the_occurrence_queued() {
         for (kind, status) in [("complete", "completed"), ("skip", "skipped")] {

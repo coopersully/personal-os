@@ -1,0 +1,263 @@
+import XCTest
+
+@testable import PersonalOsNative
+
+final class TodayChecklistRequestTests: XCTestCase {
+  private let now = parseDate("2026-09-08T15:00:00Z")!
+  private let stamp = "2026-09-08T15:00:00Z"
+  private var owner: String? = "A"
+  private var cache: TodayChecklistCache!
+  private let credentials = MailWidgetCredentials(origin: "https://example.invalid", token: "test")
+  private var requests: [URLRequest] = []
+  private var loader: TodayChecklistLoader!
+
+  override func setUpWithError() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    cache = TodayChecklistCache(container: directory)
+    loader = TodayChecklistLoader(
+      identity: { [unowned self] in owner },
+      access: { [unowned self] captured in
+        XCTAssertEqual(captured, owner)
+        return .signedIn(credentials)
+      }, cache: cache,
+      send: { [unowned self] request, _ in
+        requests.append(request)
+        return response(request, 200)
+      })
+  }
+
+  override func tearDownWithError() throws {
+    try FileManager.default.removeItem(at: cache.container)
+  }
+
+  private func response(
+    _ request: URLRequest, _ code: Int,
+    _ body: String = #"{"items":[],"total":0,"nextCursor":null}"#
+  ) -> (Data, HTTPURLResponse) {
+    (
+      Data(body.utf8),
+      HTTPURLResponse(
+        url: request.url!, statusCode: code,
+        httpVersion: nil, headerFields: nil)!
+    )
+  }
+
+  private func seed(_ identity: String = "A") throws -> TodayChecklistSnapshot {
+    let snapshot = TodayChecklistSnapshot(
+      version: 1, generatedAt: stamp,
+      items: [
+        .init(id: "task", kind: .task, title: "private", dueAt: stamp, revision: 3),
+        .init(id: "reminder", kind: .reminder, title: "private", dueAt: stamp, updatedAt: stamp),
+      ])
+    try cache.write(snapshot, identity: identity)
+    return snapshot
+  }
+
+  private func expect(
+    _ failure: TodayChecklistLoader.Failure,
+    _ operation: () async throws -> Void
+  ) async {
+    do {
+      try await operation()
+      XCTFail("Unexpected success")
+    } catch {
+      XCTAssertEqual(error as? TodayChecklistLoader.Failure, failure)
+    }
+  }
+
+  func testSwitchDuringTimeoutOrSuccessDoesNotPublishPreviousAccount() async throws {
+    for timeout in [true, false] {
+      owner = "A"
+      _ = try seed()
+      loader.send = { [unowned self] request, _ in
+        owner = "B"
+        if timeout { throw URLError(.timedOut) }
+        return response(request, 200)
+      }
+      await expect(.signedOut) { _ = try await self.loader.load(now: self.now) }
+      XCTAssertNil(cache.read(identity: "B"))
+    }
+  }
+
+  func testSwitchDuringAccessRejectsLockedAndSignedInResults() async throws {
+    _ = try seed()
+    for locked in [true, false] {
+      owner = "A"
+      loader.access = { [unowned self] captured in
+        XCTAssertEqual(captured, "A")
+        owner = "B"
+        return locked ? .locked : .signedIn(credentials)
+      }
+      await expect(.signedOut) { _ = try await self.loader.load(now: self.now) }
+    }
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  func testLockAndTimeoutExposeOnlyCountAndSignOutClearsCache() async throws {
+    _ = try seed()
+    loader.send = { _, _ in throw URLError(.timedOut) }
+    guard case .count(2) = try await loader.load(now: now) else { return XCTFail() }
+    loader.access = { _ in .locked }
+    guard case .count(2) = try await loader.load(now: now) else { return XCTFail() }
+    owner = nil
+    await expect(.signedOut) { _ = try await self.loader.load() }
+    XCTAssertNil(cache.read(identity: "A"))
+    owner = "A"
+    await expect(.locked) { _ = try await self.loader.load() }
+  }
+
+  func testUnauthorizedReadAndCompletionInvalidateCache() async throws {
+    loader.send = { [unowned self] request, _ in response(request, 401) }
+    _ = try seed()
+    await expect(.signedOut) { _ = try await self.loader.load() }
+    XCTAssertNil(cache.read(identity: "A"))
+    let snapshot = try seed()
+    await expect(.signedOut) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertNil(cache.read(identity: "A"))
+  }
+
+  func testLateRefusalCannotClearNextAccount() async throws {
+    _ = try seed()
+    loader.send = { [unowned self] request, _ in
+      owner = "B"
+      _ = try seed("B")
+      return response(request, 401)
+    }
+    await expect(.signedOut) { _ = try await self.loader.load() }
+    XCTAssertNotNil(cache.read(identity: "B"))
+  }
+
+  func testButtonFromPreviousAccountOrReplacedSnapshotNeverSends() async throws {
+    let old = try seed()
+    for current in ["B", "A"] {
+      owner = current
+      _ = try seed(current)
+      await expect(.stale) {
+        try await self.loader.complete(id: "task", kind: .task, generation: old.generation)
+      }
+    }
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  func testCompletionGuardsBothRevisionsAndRejectsReplay() async throws {
+    let snapshot = try seed()
+    try await loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    await expect(.stale) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    try await loader.complete(id: "reminder", kind: .reminder, generation: snapshot.generation)
+    XCTAssertEqual(
+      requests.map { $0.url?.path }, ["/v1/tasks/task/complete", "/v1/reminders/reminder/complete"])
+    XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST"])
+    let bodies = try requests.map {
+      try JSONSerialization.jsonObject(with: $0.httpBody!) as! NSDictionary
+    }
+    XCTAssertEqual(bodies[0], ["expectedRevision": 3])
+    XCTAssertEqual(bodies[1], ["completed": true, "expectedUpdatedAt": stamp])
+    XCTAssertEqual(cache.read(identity: "A")?.items, [])
+  }
+
+  func testConflictDoesNotRemoveItemAndSwitchCannotPatchNextAccount() async throws {
+    let snapshot = try seed()
+    loader.send = { [unowned self] request, _ in response(request, 409) }
+    await expect(.unavailable) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertEqual(cache.read(identity: "A"), snapshot)
+    loader.send = { [unowned self] request, _ in
+      owner = "B"
+      _ = try seed("B")
+      return response(request, 200)
+    }
+    await expect(.signedOut) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertEqual(cache.read(identity: "B")?.items.count, 2)
+  }
+
+  func testPersonalWorkspacePagesIncludeAssignedAndReservedWork() async throws {
+    loader.send = { [unowned self] request, _ in
+      XCTAssertEqual(request.url?.path, "/v1/task-workspace")
+      let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+      XCTAssertTrue(query.contains(URLQueryItem(name: "view", value: "all")))
+      XCTAssertTrue(query.contains(URLQueryItem(name: "status", value: "open")))
+      if query.contains(where: { $0.name == "scheduledAfter" }) {
+        return response(
+          request, 200,
+          #"{"items":[{"kind":"task","record":{"id":"r","title":"reserved","scheduledAt":"2026-09-08T11:00:00Z","revision":1}}],"total":1}"#
+        )
+      }
+      if query.contains(URLQueryItem(name: "cursor", value: "next")) {
+        return response(
+          request, 200,
+          #"{"items":[{"kind":"reminder","record":{"id":"b","title":"earlier","dueAt":"2026-09-07T09:00:00Z","updatedAt":"2026-09-07T09:00:00Z"}}],"total":2}"#
+        )
+      }
+      return response(
+        request, 200,
+        #"{"items":[{"kind":"task","record":{"id":"a","title":"assigned","dueAt":"2026-09-08T14:00:00Z","revision":3}}],"total":2,"nextCursor":"next"}"#
+      )
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    guard case .ready(let snapshot, true) = try await loader.load(now: now, calendar: calendar)
+    else { return XCTFail() }
+    XCTAssertEqual(
+      snapshot.rows(now: now, calendar: calendar).map(\.id), ["task:r", "task:a", "reminder:b"])
+    XCTAssertEqual(cache.read(identity: "A"), snapshot)
+  }
+
+  func testPageSixAndMissingRowsCannotClaimClear() async throws {
+    loader.send = { [unowned self] request, _ in
+      requests.append(request)
+      return response(request, 200, #"{"items":[],"total":501,"nextCursor":"more"}"#)
+    }
+    await expect(.incomplete) { _ = try await self.loader.load() }
+    XCTAssertEqual(requests.count, 5)
+    loader.send = { [unowned self] request, _ in response(request, 200, #"{"items":[],"total":1}"#)
+    }
+    await expect(.incomplete) { _ = try await self.loader.load() }
+    XCTAssertNil(cache.read(identity: "A"))
+  }
+
+  func testMalformedDeadlineCannotSilentlyDropWork() async throws {
+    loader.send = { [unowned self] request, _ in
+      response(
+        request, 200,
+        #"{"items":[{"kind":"task","record":{"id":"a","title":"assigned","dueAt":"bad","revision":3}}],"total":1}"#
+      )
+    }
+    await expect(.incomplete) { _ = try await self.loader.load() }
+    XCTAssertNil(cache.read(identity: "A"))
+  }
+
+  func testLockDuringRefreshNeverDeliversTitles() async throws {
+    var reads = 0
+    loader.access = { [unowned self] _ in
+      reads += 1
+      return reads == 1 ? .signedIn(credentials) : .locked
+    }
+    guard case .count(0) = try await loader.load() else { return XCTFail() }
+  }
+
+  func testUnchangedRefreshKeepsBothSizesInteractive() async throws {
+    guard case .ready(let first, true) = try await loader.load(now: now),
+      case .ready(let second, true) = try await loader.load(now: now)
+    else { return XCTFail() }
+    XCTAssertEqual(first.generation, second.generation)
+  }
+
+  func testMidnightUsesLocalDayLength() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "America/New_York")!
+    for raw in ["2026-03-08T23:45:00-04:00", "2026-11-01T23:45:00-05:00"] {
+      let date = parseDate(raw)!
+      XCTAssertEqual(
+        TodayChecklistSnapshot.nextMidnight(after: date, calendar: calendar)?.timeIntervalSince(
+          date), 900)
+    }
+  }
+}

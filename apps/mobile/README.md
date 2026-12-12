@@ -64,7 +64,8 @@ the Apple developer portal and archive again.
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
 Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
 Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
-the Mac widget's copy, so both platforms decode the glance the same way.
+the Mac widget's copy, so both platforms decode the glance the same way. `TodayChecklist.swift`
+and `TodayChecklistRequest.swift` link to the Mac package for model and session regression tests.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
 may each use at most their two phrases; the app may register at most 10.
@@ -72,6 +73,21 @@ may each use at most their two phrases; the app may register at most 10.
 file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
 Calendar settings is a device-only App Group value, written in
 `src/features/widgets/calendar-widget-settings.ios.tsx`.
+
+The small and medium Tasks checklist uses the signed-in session’s canonical API origin and
+`GET /v1/task-workspace` with both read scopes. The open personal view covers assigned work,
+including earlier deadlines and reservations, through three days ahead in device time. Each of
+two sequential queries stops after five pages of 100 and rejects responses over 2 MiB. They
+share a 20-second budget with a 15-second request timeout. A remaining cursor or inconsistent
+total makes the list unavailable. The extension refuses redirects and does not retry writes.
+
+A locked or offline refresh can show a saved count. The App Group stores up to 512 KiB per
+snapshot, tied to the session marker. Without a saved snapshot the widget cannot check off work.
+A tap must match the snapshot and session before sending the task revision or reminder update
+time to the existing completion route. A successful server write commits the change. A timeout
+can leave the outcome uncertain, so open the app to confirm or reopen from History. Session
+refusal clears the matching cache. WidgetKit controls refresh timing, normally requested after
+30 minutes and at local midnight when it falls inside the timeline.
 
 A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
 3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module

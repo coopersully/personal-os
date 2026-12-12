@@ -11,6 +11,8 @@ module.exports = (config) => {
   const mail = { color: "#d4005a", darkColor: "#ff84b5" };
   // The Calendar workspace color from @personal-os/design-tokens (workspaceCalendar).
   const calendar = { color: "#005be6", darkColor: "#78aaff" };
+  // The Tasks workspace color (workspaceTasks), for the today checklist.
+  const tasks = { color: "#7928ff", darkColor: "#b69aff" };
   return {
     type: "widget",
     name: "NohmiWidgets",
@@ -18,7 +20,7 @@ module.exports = (config) => {
     bundleIdentifier: ".widgets",
     deploymentTarget: "17.0",
     frameworks: ["SwiftUI", "WidgetKit", "AppIntents", "ActivityKit"],
-    colors: { $accent: mail, MailAccent: mail, CalendarAccent: calendar },
+    colors: { $accent: mail, MailAccent: mail, CalendarAccent: calendar, TasksAccent: tasks },
     entitlements: {
       "com.apple.security.application-groups": [`group.${app}`],
       "keychain-access-groups": [`$(AppIdentifierPrefix)${app}`],

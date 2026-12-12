@@ -259,6 +259,17 @@ describe.sequential("friends and shared Projects", () => {
     expect(samWorkspace.items.map((item) => item.record.title)).toEqual(["Book the movers"]);
     const averyWorkspace = await listWorkspace("avery", { view: "all" });
     expect(averyWorkspace.items.map((item) => item.record.title)).not.toContain("Book the movers");
+    // The iPhone checklist reads the personal workspace across a multi-day window.
+    for (const window of [
+      { dueBefore: "2026-12-14T05:00:00Z" },
+      { kind: "task", scheduledAfter: instant.toISOString(), scheduledBefore: dueToday },
+    ]) {
+      const query = { view: "all", status: "open", ...window };
+      const incoming = await listWorkspace("sam", query);
+      const outgoing = await listWorkspace("avery", query);
+      expect(incoming.items.map((item) => item.record.id)).toContain(movers.id);
+      expect(outgoing.items.map((item) => item.record.id)).not.toContain(movers.id);
+    }
     const averyProject = await listWorkspace("avery", { projectId });
     expect(averyProject.items.map((item) => item.record.title)).toContain("Book the movers");
     expect((await sharing.getSharedProject(projectId, ids.sam)).assignedToMeCount).toBe(1);

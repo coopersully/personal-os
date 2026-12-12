@@ -234,6 +234,21 @@ describe.sequential("Finances glance", () => {
       amountCents: -50_000,
       remainingBills: [{ date: due, amountCents: 300_000 }],
     });
+    // A pending source can point past payday while its current schedule still carries
+    // an open earlier obligation. Use the occurrence, not that later cursor.
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "needs_review", nextExpectedDate: "2027-01-06" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(budgets.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "unconfirmed_schedule",
+    });
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+      billReviewRequired: true,
+      amountCents: -50_000,
+      billsBeforePaydayCount: 1,
+    });
     await db
       .update(financeRecurringObligations)
       .set({ status: "cancelled" })
@@ -762,8 +777,157 @@ describe.sequential("Finances glance", () => {
     expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
   });
 
-  it("uses the reviewed stream over a conflicting saved date and leaves out bills under review", async () => {
+  async function finishSetup(userId: string) {
+    await database.db.insert(financeOnboardingStates).values({
+      userId,
+      revision: 1,
+      completedAt: firstRead,
+      automationChoice: "later",
+      displayPreferencesReviewed: true,
+      updatedAt: firstRead,
+    });
+  }
+
+  it("withholds a confident verdict for unreviewed rent until the owner resolves it", async () => {
+    const { person, account, rentBill } = await ready(165_000);
+    const db = database.db;
+    await db
+      .update(financeAccounts)
+      .set({ balance: 842_500 })
+      .where(eq(financeAccounts.id, account.id));
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "needs_review", source: "inferred" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    const finance = createFinanceService({ db, now });
+    const setup = createFinanceSetupDraftService({ db, now });
+    await expect(finance.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      lowestProjectedBalance: null,
+      unavailableReason: "unconfirmed_schedule",
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "cant_tell",
+      leftToSpend: null,
+      reasonCode: "unconfirmed_schedule",
+    });
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+      state: "estimate",
+      amountCents: 677_500,
+      billsBeforePaydayCount: 1,
+      billReviewRequired: true,
+    });
+    await db
+      .update(financeRecurringObligations)
+      .set({ nextExpectedDate: "2026-12-12" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(finance.getForecast(person.id)).resolves.toMatchObject({ safeToSpend: 8425 });
+    await db
+      .update(financeRecurringObligations)
+      .set({ nextExpectedDate: "2026-12-11" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(finance.getForecast(person.id)).resolves.toMatchObject({ safeToSpend: null });
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "active" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(finance.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: 6775,
+      upcomingObligations: 1650,
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "okay",
+      leftToSpend: { amountCents: 677_500 },
+    });
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).not.toHaveProperty(
+      "billReviewRequired",
+    );
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "cancelled" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(finance.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: 8425,
+      upcomingObligations: 0,
+    });
+  });
+
+  it("uses the lowest balance before a later selected payday and reserves same-day bills first", async () => {
+    const { person, account, rentBill } = await ready(130_000);
+    const db = database.db;
+    await db
+      .update(financeAccounts)
+      .set({ balance: 100_000 })
+      .where(eq(financeAccounts.id, account.id));
+    const [later] = await db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, person.id));
+    const [earlier] = await db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: person.id,
+        accountId: account.id,
+        payer: "Other employer",
+        displayName: "Other employer",
+        cadence: "biweekly",
+        expectedAmount: 200_000,
+        amountTolerance: 0,
+        nextExpectedDate: "2026-12-08",
+        confidence: 10000,
+        source: "user",
+        status: "active",
+        setupPayReviewedAt: firstRead,
+      })
+      .returning();
+    await approvedBudget(person.id, { Dining: 400_000 });
+    await db
+      .update(financeBudgetVersions)
+      .set({
+        resources: [
+          { key: "First pay", kind: "income", sourceId: required(earlier).id, amount: 2000 },
+          {
+            key: "Selected pay",
+            kind: "income",
+            sourceId: required(later).id,
+            amount: 2000,
+            payday: true,
+          },
+        ],
+      })
+      .where(eq(financeBudgetVersions.userId, person.id));
+    const finance = createFinanceService({ db, now });
+    const setup = createFinanceSetupDraftService({ db, now });
+    for (const [date, low] of [
+      ["2026-12-09", 100_000],
+      ["2026-12-08", -30_000],
+      ["2026-12-11", 100_000],
+    ] as const) {
+      await db
+        .update(financeRecurringObligations)
+        .set({ nextExpectedDate: date })
+        .where(eq(financeRecurringObligations.id, rentBill.id));
+      await expect(finance.getForecast(person.id)).resolves.toMatchObject({
+        untilDate: "2026-12-11",
+        lowestProjectedBalance: low / 100,
+        safeToSpend: Math.max(0, low / 100),
+        upcomingObligations: 1300,
+        upcomingIncome: 4000,
+      });
+      await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+        state: low < 0 ? "heads_up" : "okay",
+        leftToSpend: { amountCents: low, untilDate: "2026-12-11" },
+      });
+      expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+        amountCents: low,
+        billsBeforePaydayCents: 130_000,
+      });
+    }
+  });
+
+  it("uses the reviewed stream over a conflicting saved date and leaves out bills under review after setup", async () => {
     const { person, account } = await ready();
+    await finishSetup(person.id);
     // The saved date is earlier than this bill, but the confirmed payday is later.
     await bill(person.id, account.id, "Car insurance", 50_000, "2026-12-10");
     const unsure = await bill(person.id, account.id, "Maybe a gym", 99_000, "2026-12-08");

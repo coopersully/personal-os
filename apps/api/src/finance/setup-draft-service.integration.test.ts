@@ -381,9 +381,10 @@ describe.sequential("Finance setup draft", () => {
     if (!original) throw new Error("Missing previous payroll");
     const cashflow = createFinanceService({ db, now: () => now });
     if (kind === "split_deposit") {
-      // The vault receives a second leg, but only checking is spendable.
+      // Pay review alone has not acknowledged the inferred rent due before payday.
       await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
-        upcomingIncome: 2000,
+        upcomingIncome: null,
+        unavailableReason: "unconfirmed_schedule",
       });
       const resources = required(setupBudgetResources(draft) ?? undefined);
       expect(resources.filter((row) => row.payday).map((row) => row.sourceId)).toEqual([
@@ -414,6 +415,22 @@ describe.sequential("Finance setup draft", () => {
     const refreshed = await f.service.getFinanceSetupDraft(f.owner.id);
     expect(refreshed.verdict).toEqual(draft.verdict);
     expect(refreshed.plan.incomeMonthlyCents).toEqual(draft.plan.incomeMonthlyCents);
+    if (kind === "split_deposit") {
+      await f.service.confirmFinanceSetupDraft(
+        {
+          idempotencyKey: crypto.randomUUID(),
+          reviewRevision: required(refreshed.reviewRevision),
+          pay: [],
+          bills: refreshed.bills.map(({ id, revision }) => ({ id, revision, keep: true })),
+        },
+        f.context,
+      );
+      // The vault receives a second leg, but only checking is spendable.
+      await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
+        upcomingIncome: 2000,
+        upcomingObligations: 1200,
+      });
+    }
   });
 
   it("retires every split component and recomputes later job identity after unlinking a processor", async () => {

@@ -4,6 +4,7 @@ import {
   financeBalanceInclusions,
   financeCashBalanceBases,
   financeIncomeStreams,
+  financeOnboardingStates,
   financeProviderItems,
   financeRecurringObligations,
   financeRecurringScheduleVersions,
@@ -186,10 +187,25 @@ export async function readPaydayBasis(db: Database, tx: Reader, userId: string, 
   return qualifyPayday(db, tx, userId, at, today, facts, false);
 }
 
+/** Pay can be confirmed before the first bill review. Once setup is complete, only active
+ * bills affect the verdict and a new suggestion cannot take a working estimate away. */
+async function pendingSetupBills(tx: Reader, userId: string, facts: Facts) {
+  const candidates = facts.obligations.filter(
+    (row) => row.status === "needs_review" && row.kind !== "savings",
+  );
+  if (!candidates.length) return [];
+  const [onboarding] = await tx
+    .select({ completedAt: financeOnboardingStates.completedAt })
+    .from(financeOnboardingStates)
+    .where(eq(financeOnboardingStates.userId, userId))
+    .limit(1);
+  return onboarding?.completedAt ? [] : candidates;
+}
+
 async function billReadStarts(
   tx: Reader,
   userId: string,
-  bills: FinanceLeftToSpend["bills"],
+  bills: Pick<FinanceLeftToSpend["bills"][number], "id" | "nextDate">[],
   today: string,
 ) {
   const starts = new Map<string, string>();
@@ -289,7 +305,11 @@ export async function qualifyPayday(
   // A confirmed bill only advances after settlement. Walk back to its
   // outstanding due date without pulling other bills or old paychecks back
   // into this forecast. Fail closed if the full range cannot be inspected.
-  const starts = await billReadStarts(tx, userId, left.bills, today);
+  const candidates = await pendingSetupBills(tx, userId, facts);
+  const readBills = preview
+    ? left.bills
+    : [...left.bills, ...candidates.map((row) => ({ id: row.id, nextDate: row.nextExpectedDate }))];
+  const starts = await billReadStarts(tx, userId, readBills, today);
   if (!starts) return unavailable("unconfirmed_schedule");
   const from = [today, ...starts.values()].sort()[0] as string;
   if (Date.parse(horizon) - Date.parse(from) > 365 * 86400000)
@@ -305,6 +325,19 @@ export async function qualifyPayday(
     schedule.unavailableSources.map((row) => [`${row.source.kind}:${row.source.id}`, row.reason]),
   );
   const current = schedule.occurrences.filter((row) => row.inCurrentSchedule);
+  const billReviewRequired = candidates.some((bill) => {
+    if (versionGaps.has(`obligation:${bill.id}`))
+      return bill.nextExpectedDate !== null && bill.nextExpectedDate <= horizon;
+    const start = starts.get(bill.id) ?? today;
+    return current.some(
+      (event) =>
+        event.source.kind === "obligation" &&
+        event.source.id === bill.id &&
+        event.localDate >= start &&
+        event.remainingExpectedCents !== 0,
+    );
+  });
+  if (!preview && billReviewRequired) return unavailable("unconfirmed_schedule");
   const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
   const income: { date: string; amount: number; kind: "income" }[] = [];
   const matched = new Set<string>();
@@ -542,7 +575,10 @@ export async function qualifyPayday(
   const verdict: FinanceSetupVerdict = {
     ...left.verdict,
     untilDate: horizon,
-    amountCents: cash - pendingCents - forecast.upcomingObligations,
+    // A selected payday can be later than another deposit. The forecast reserves every
+    // same-day debit first and never lets a future deposit raise today's spending limit.
+    amountCents: forecast.lowestBalance,
+    ...(billReviewRequired ? { billReviewRequired: true } : {}),
     billsBeforePaydayCents: forecast.upcomingObligations,
     billsBeforePaydayCount: billEvents.length,
     spendingAccounts: spending,

@@ -356,6 +356,13 @@ Rules:
   through payday is not negative, left to spend equals Safe to spend and the glance is okay; below
   zero it is the shortfall and a heads up. No payday, no spending account, a missing balance or
   mixed currencies are can't tell.
+- During setup, if an unreviewed bill or subscription is due by payday, Glance and Forecast
+  withhold the amount. Today omits the money line. The setup draft can preview the bill once
+  and offers **Review bills** after pay confirmation. Confirming or dismissing it releases the
+  hold. After setup, only active bills affect the verdict.
+- If the budget chooses a later payday, include earlier confirmed deposits to spending accounts
+  on their expected dates. Reserve payments before deposits on the same date. The lowest
+  balance from today through the selected payday sets the amount available or the shortfall.
 - A planning account whose bank connection failed in a way only reconnecting repairs
   (`syncRecovery = "reconnect"`) makes the glance can't tell ("Chase needs you to sign in again")
   with no amount. An account's own `needs_reauth` status is not enough, because a Plaid link that

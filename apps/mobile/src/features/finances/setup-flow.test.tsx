@@ -4024,3 +4024,72 @@ it("requires a replacement deposit date when both jobs continue after a payroll 
     { id: id(89), revision: 1, keep: true, nextDate: "2026-12-11" },
   ]);
 });
+
+it.each([
+  true,
+  false,
+])("offers bill review after direct pay confirmation without silently accepting bills (review %s)", async (review) => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], reviewed: false }],
+  });
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
+    draft: { ...draft, verdict: { ...draft.verdict, billReviewRequired: true } },
+    profileVersion: 1,
+  });
+  const { client } = mount(<FinanceSetupFlow payOnly />);
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  await screen.findByText("Your pay");
+  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  press("Confirm selected pay");
+  await screen.findByText("Review bills");
+  expect(h.back).not.toHaveBeenCalled();
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["today", h.owner, "glance"] });
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills).toEqual([]);
+  expect(screen.getByText(/Review the bills due by payday/)).toBeTruthy();
+  if (review) {
+    press("Review bills");
+    await screen.findByText("Rent");
+    press("All correct");
+  } else press("Review later");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(review ? 2 : 1);
+  if (review)
+    expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
+      pay: [],
+      bills: draft.bills.map((row) => ({ id: row.id, revision: row.revision, keep: true })),
+    });
+});
+
+it("explains a later selected payday using the lowest balance when earlier income covers a bill", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: { ...draft.verdict, spendingAccounts: [], amountCents: 250_000 },
+  });
+  mount();
+  await screen.findByText(/lowest projected balance through payday/);
+  expect(screen.queryByText(/less payments through payday/)).toBeNull();
+});
+
+it("keeps the reviewed shortfall visible when setup finishes", async () => {
+  const short = {
+    ...draft,
+    verdict: { ...draft.verdict, amountCents: -30_000, billsBeforePaydayCents: 280_000 },
+  };
+  h.api.getFinanceBudget.mockResolvedValue(result({ id: id(7), status: "active" }));
+  h.api.getFinanceSetupDraft.mockResolvedValue(short);
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: short, profileVersion: 1 });
+  mount();
+  const headline = (await screen.findByText(/\$300.00 short by/)).textContent;
+  confirmDraftBills();
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("You already have a budget.");
+  press("Continue");
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  press("Got it");
+  await reviewAndSave();
+  await screen.findByText("Finances is set up");
+  expect(screen.getByText(headline ?? "")).toBeTruthy();
+  expect(screen.queryByText(/About \$0.00 left/)).toBeNull();
+});

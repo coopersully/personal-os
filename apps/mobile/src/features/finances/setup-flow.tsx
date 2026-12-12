@@ -50,7 +50,7 @@ import {
   finishSetupBudgetIntent,
   readSetupBudgetIntent,
 } from "./setup-budget-intent";
-import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
+import { FinanceSetupFinished, type FinishedSummary, setupVerdictLine } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
 import {
@@ -445,6 +445,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         setBillLimit(50);
       }
       client.setQueryData(draftKey, result.draft);
+      void client.invalidateQueries({ queryKey: ["today", owner, "glance"] });
       void client.invalidateQueries({
         queryKey: ["finances", owner],
         predicate: ({ queryKey }) => queryKey[2] !== "setup-draft",
@@ -682,6 +683,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       </Page>
     );
 
+  function afterPay(reviewed: FinanceSetupDraft) {
+    if (payOnly && !(reviewed.verdict.state === "estimate" && reviewed.verdict.billReviewRequired))
+      leave();
+    else setStep("draft");
+  }
+
   if (active === "pay")
     return (
       <SetupPayReview
@@ -713,14 +720,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             !payReview.manual &&
             !Object.keys(pay).length
           ) {
-            if (payOnly) leave();
-            else go(1);
+            afterPay(draft);
           } else
             void run(async () => {
-              if (await confirm(draft, payReview)) {
-                if (payOnly) leave();
-                else setStep("draft");
-              }
+              const reviewed = await confirm(draft, payReview);
+              if (reviewed) afterPay(reviewed);
             });
         }}
         renderPay={(row, required) => (
@@ -781,6 +785,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         next={() => {
           setEditing(draft);
           if (draft.bills.length > billLimit) setBillLimit((n) => n + 50);
+          else if (payOnly)
+            void run(async () => {
+              if (await confirm(draft)) leave();
+            });
           else forward();
         }}
         nextLabel={
@@ -1385,6 +1393,18 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const steady = draft.pay.filter((row) => row.steady);
   const assumptions = verdict.state === "estimate" ? verdict.assumptions : [];
   const counted = assumptions.filter((row) => row.assumption === "counted_as_spending");
+  function explanation() {
+    if (verdict.state === "unknown") return reasons[verdict.reason];
+    if (verdict.billReviewRequired)
+      return "Review the bills due by payday before relying on this estimate.";
+    const afterPayments =
+      verdict.balanceCents - (verdict.pendingCents ?? 0) - verdict.billsBeforePaydayCents;
+    if (verdict.spendingAccounts && verdict.amountCents !== afterPayments)
+      return "This uses your lowest projected balance through payday. Bills come out before deposits on the same day.";
+    return verdict.amountCents < 0
+      ? `Payments through payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
+      : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less payments through payday.`;
+  }
   const found = [
     verdict.state === "estimate"
       ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} through payday, ${money(verdict.billsBeforePaydayCents, currency)}`
@@ -1414,19 +1434,9 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           accessibilityRole="header"
           style={{ color: t.ink, fontSize: 30, fontWeight: "700", letterSpacing: -0.6 }}
         >
-          {verdict.state === "estimate"
-            ? verdict.amountCents < 0
-              ? `${money(-verdict.amountCents, currency)} short by ${formatLocalDate(verdict.untilDate)}`
-              : `About ${money(verdict.amountCents, currency)} left until ${formatLocalDate(verdict.untilDate)}`
-            : "Can’t tell yet"}
+          {setupVerdictLine(draft) ?? "Can’t tell yet"}
         </Text>
-        <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>
-          {verdict.state === "estimate"
-            ? verdict.amountCents < 0
-              ? `Payments through payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
-              : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less payments through payday.`
-            : reasons[verdict.reason]}
-        </Text>
+        <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>{explanation()}</Text>
       </View>
       <View style={{ gap: spacing.sm }}>
         <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>What nohmi found</Text>

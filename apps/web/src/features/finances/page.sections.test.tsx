@@ -2834,3 +2834,62 @@ it.each([
     (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
   ).not.toBeNull();
 });
+
+it.each([
+  "2026-09-02",
+  "2026-08-31",
+])("can retry the last attempted date after reopening on %s without changing the operation", async (day) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [{ id: "cash", provider: "manual", name: "Cash" }],
+  });
+  api.createFinanceTransaction
+    .mockRejectedValueOnce(new Error("Lost original response"))
+    .mockRejectedValueOnce(new Error("Lost retry response"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
+  async function openTransaction(amount: string) {
+    const view = renderPage("/finances/transactions#finance-add-transaction");
+    const form = within(await screen.findByRole("dialog", { name: "Add a transaction" }));
+    fireEvent.change(form.getByLabelText("Account"), { target: { value: "cash" } });
+    fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Cafe" } });
+    fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: amount } });
+    fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+    return { view, form };
+  }
+  const { view, form } = await openTransaction("7.50");
+  await screen.findByText(/Couldn’t confirm whether we could create this transaction/);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  fireEvent.change(form.getByLabelText("Amount"), { target: { value: "8.75" } });
+  fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+  fireEvent.change(await form.findByLabelText("Transaction date"), {
+    target: { value: "2026-09-01" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Retry with changes" }));
+  await waitFor(() => expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(form.getByRole("button", { name: "Retry with changes" })).toBeEnabled(),
+  );
+  view.unmount();
+  clock.mockReturnValue(Date.parse(`${day}T16:00:00Z`));
+  const { form: reopened } = await openTransaction("8.75");
+  const date = await reopened.findByLabelText("Transaction date");
+  expect(within(date).getByRole("option", { name: "Last attempt · 2026-09-01" })).toHaveValue(
+    "2026-09-01",
+  );
+  if (day === "2026-09-02")
+    expect(within(date).getByRole("option", { name: "Today · 2026-09-02" })).toBeInTheDocument();
+  else expect(within(date).queryByRole("option", { name: /Today/ })).toBeNull();
+  expect(within(date).getByRole("option", { name: "Original · 2026-08-31" })).toBeInTheDocument();
+  fireEvent.change(date, { target: { value: "2026-09-01" } });
+  fireEvent.click(reopened.getByRole("button", { name: "Retry with changes" }));
+  expect(
+    (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  const [first, retry, restored] = api.createFinanceTransaction.mock.calls.map(
+    ([request]) => request,
+  );
+  expect(retry).toEqual({ ...first, amount: 8.75, date: "2026-09-01" });
+  expect(restored).toEqual(retry);
+});

@@ -70,6 +70,7 @@ describe("Shared workspace channel", () => {
       f.db.transaction((tx) =>
         workspaceChat(tx, f.owner.id, "finances").post({
           ...post,
+          idempotencyKey: "invalid-budget",
           recordRefs: [{ kind: "budget_plan", id: accountId }],
         }),
       ),
@@ -87,6 +88,15 @@ describe("Shared workspace channel", () => {
         recordRefs: post.recordRefs,
       }),
     ]);
+    await f.db.delete(financeTransactions).where(eq(financeTransactions.id, transactionId));
+    expect(
+      await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "finances").post(post)),
+    ).toEqual(retry);
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "finances").post({ ...post, idempotencyKey: "missing" }),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
     // Another workspace's channel stays separate.
     const mail = await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "mail").history());
     expect(mail.messages).toEqual([]);

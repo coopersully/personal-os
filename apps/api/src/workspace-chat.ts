@@ -188,6 +188,26 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
     /** The agent posts on its own, such as a run summary or a card. A retry is stored once. */
     async post(input: WorkspaceChatAgentPost) {
       const post = workspaceChatAgentPostSchema.parse(input);
+      // A retry of an accepted post survives deletion of a linked record. A concurrent
+      // insert may still win after this read, so check the same payload on conflict.
+      const replay = async () => {
+        const [saved] = await tx
+          .select()
+          .from(messages)
+          .where(
+            and(
+              channel,
+              eq(messages.authorKind, "agent"),
+              eq(messages.idempotencyKey, post.idempotencyKey),
+            ),
+          );
+        if (!saved) return;
+        if (saved.body !== post.text || !isDeepStrictEqual(saved.recordRefs, post.recordRefs))
+          throw new AppError("conflict", "This post key already has a different message.");
+        return { id: saved.id, created: false };
+      };
+      const existing = await replay();
+      if (existing) return existing;
       if (post.recordRefs.length) {
         if (workspace !== "finances")
           throw new AppError("invalid_request", "This channel does not support record links.");
@@ -206,23 +226,9 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
         .onConflictDoNothing()
         .returning({ id: messages.id });
       if (inserted[0]) return { id: inserted[0].id, created: true };
-      const [saved] = await tx
-        .select()
-        .from(messages)
-        .where(
-          and(
-            channel,
-            eq(messages.authorKind, "agent"),
-            eq(messages.idempotencyKey, post.idempotencyKey),
-          ),
-        );
-      if (
-        !saved ||
-        saved.body !== post.text ||
-        !isDeepStrictEqual(saved.recordRefs, post.recordRefs)
-      )
-        throw new AppError("conflict", "This post key already has a different message.");
-      return { id: saved.id, created: false };
+      const winner = await replay();
+      if (!winner) throw new AppError("conflict", "The post could not be recorded.");
+      return winner;
     },
   };
 }

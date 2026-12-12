@@ -309,8 +309,12 @@ Direct URLs, reloads, and links from compatibility pages can enter the shared ro
   (`dev-proxy.cjs`). Native platforms resolve the web host to an empty module, so the DOM UI
   never enters the iOS bundle.
 - `apps/mobile/scripts/sync-web-public.mjs` refreshes generated assets in `apps/mobile/public/`.
-  Only the Expo `index.html` is preserved. Put shared assets in `apps/web/public/`. Each sync
-  removes obsolete output and copies current assets and the Geist and Baskervville fonts.
+  Put shared assets in `apps/web/public/`. Sync keeps the Expo `index.html` and records the
+  hashes of matching assets and installed fonts in the ignored `apps/mobile/.expo/web-public.json`.
+  It removes retired files only when they still match the previous record. Unrelated files,
+  edited copies and unknown leftovers from before tracking survive. A conflicting local file
+  stops sync. Review that file and move any local work outside the public directory before
+  retrying. Files kept in the public directory may be served or included in an export.
 
 Environment mapping: `import.meta.env.DEV`/`PROD`/`MODE` follow `NODE_ENV`; `VITE_<KEY>` becomes
 `EXPO_PUBLIC_<KEY>` (for example `EXPO_PUBLIC_API_BASE_URL`). An unmapped key fails the build.

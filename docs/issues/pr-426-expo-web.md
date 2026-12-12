@@ -7,9 +7,18 @@
 - [x] Reproduce a deleted asset surviving a second sync.
 - [x] Remove stale generated files and directories while preserving the Expo document. Exercise rename, exclusions, failures and repeated sync.
 - [x] Verify the script, build inputs and host checks. Review the staged diff and document limits.
-- [x] Prepare the existing draft for refinement. Use the Markdown task link in the Work map.
+- [x] Refine the existing draft with the Markdown task link in the Work map.
+- [x] Check the [manifest used by Expo](../../apps/web/pwa-manifest.json) against [the export script](../../apps/mobile/scripts/export-app.mjs). It lists four icons. It cannot establish which other public files belong to sync.
+- [x] Replace blanket cleanup with recorded paths and SHA-256 hashes. Preserve unrelated files, edited copies and the Expo document. Cover case-only renames and redirected folders.
 
-## Verification
+## Focused cleanup verification
+
+- `node --test --test-name-pattern='resync keeps' apps/mobile/web-host/web-host.test.mjs` reproduced loss of an unrelated `notes.txt` at `b2f17123`. A case-only rename also lost its output on a case-insensitive filesystem during refinement.
+- `node --test --test-concurrency=1 apps/mobile/web-host/web-host.test.mjs` passed 14 tests, none skipped. The four manifest icons matched their source bytes. Local files survived at the root, in a retired folder and in a font folder. Tests also cover edits, missing history and symlinks.
+- An isolated fixture copied all 57 paths from `git ls-files apps/web/public/` and called `syncPublicAssets` twice. All 57 files and the Expo index matched their source bytes on both passes. A local file survived. No build or export ran in this pass.
+- Repeated the focused Biome and TypeScript commands below successfully.
+
+## Earlier draft verification
 
 - `node --test --test-name-pattern=resync apps/mobile/web-host/web-host.test.mjs` failed on the previous copy loop with both the old file and directory present. It passed after cleanup.
 - `node --test --test-concurrency=1 apps/mobile/web-host/*.test.mjs` passed 25 tests, zero skipped, including missing input and redirected output.
@@ -19,7 +28,7 @@
 
 ## Remaining acceptance
 
-- [ ] Resolve the metadata blocker before merge. `bash .codex/scripts/check-pr-body.sh` with the proposed body in `PR_BODY` exited 1 because it requires a Linear task. This assignment explicitly uses Markdown instead. No gate changes.
+- [ ] Recheck the metadata gate after [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575). `bash .codex/scripts/check-pr-body.sh` with the proposed body in `PR_BODY` exited 1 because it requires a Linear task. This assignment explicitly uses Markdown instead. No gate changes.
 - [ ] Review [draft checks](https://github.com/coopersully/personal-os/pull/426/checks) and obtain full frozen-candidate verification before merge. Full lint, platform builds, signed-in browser navigation, native bundle inspection and `pnpm verify` remain unverified here.
 
-Only `apps/mobile/public/index.html` is authored in the destination. All other output there is generated. Sync runs before Metro or export. A copy failure stops the command and can leave partial output until the next successful run. Production cutover and route migration remain outside this change.
+The ignored `.expo/web-public.json` records matching source files, including identical pre-existing copies. Without a previous record, stale files remain. A conflicting local edit stops sync before overwrite. Preserved files under `public/` can enter the served site. Keep private material outside that directory. Production cutover and route migration remain outside this change.

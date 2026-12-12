@@ -1,9 +1,22 @@
 // Focused tests for the Expo web host's build tooling: `node --test apps/mobile/web-host/`.
 import assert from "node:assert/strict";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { syncPublicAssets, webPublicEntries } from "../scripts/sync-web-public.mjs";
 import { rewriteGeistFontUrls } from "./font-urls.mjs";
 
 const require = createRequire(import.meta.url);
@@ -224,23 +237,16 @@ test("the dev proxy reports an unreachable API", async () => {
   }
 });
 
-test("the public sync copies UI assets and skips web-only build output", async () => {
-  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { webPublicEntries } = await import("../scripts/sync-web-public.mjs");
+test("the public sync copies UI assets and skips web-only build output", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "web-public-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   for (const file of ["icon.svg", "sw.js", "workbox-1234.js", "favicon-32.png"])
     await writeFile(join(directory, file), "");
   for (const folder of ["brand", "about", "privacy"]) await mkdir(join(directory, folder));
   assert.deepEqual(await webPublicEntries(directory), ["brand", "favicon-32.png", "icon.svg"]);
 });
 
-test("resync removes obsolete output and preserves the Expo document", async (t) => {
-  const { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } = await import(
-    "node:fs/promises"
-  );
-  const { tmpdir } = await import("node:os");
-  const { syncPublicAssets } = await import("../scripts/sync-web-public.mjs");
+async function assetFixture(t) {
   const root = await mkdtemp(join(tmpdir(), "expo-assets-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const mobile = join(root, "mobile");
@@ -249,6 +255,11 @@ test("resync removes obsolete output and preserves the Expo document", async (t)
   await mkdir(source, { recursive: true });
   await mkdir(destination, { recursive: true });
   await writeFile(join(destination, "index.html"), "Expo");
+  return { root, mobile, source, destination };
+}
+
+test("resync removes obsolete output and preserves the Expo document", async (t) => {
+  const { root, mobile, source, destination } = await assetFixture(t);
   await writeFile(join(source, "old.svg"), "icon");
   await mkdir(join(source, "obsolete"));
   await writeFile(join(source, "obsolete", "page.html"), "old");
@@ -260,8 +271,12 @@ test("resync removes obsolete output and preserves the Expo document", async (t)
   await writeFile(join(source, "index.html"), "Web");
   await writeFile(join(source, "sw.js"), "excluded");
   await syncPublicAssets(mobile);
-  assert.deepEqual((await readdir(destination)).sort(), ["index.html", "new.svg"]);
+  assert.deepEqual((await readdir(destination)).sort(), ["fonts", "index.html", "new.svg"]);
   assert.equal(await readFile(join(destination, "index.html"), "utf8"), "Expo");
+
+  await rename(join(source, "new.svg"), join(source, "New.svg"));
+  await syncPublicAssets(mobile);
+  assert.ok((await readdir(destination)).includes("New.svg"));
 
   const redirected = join(root, "redirected");
   await mkdir(redirected);
@@ -269,5 +284,66 @@ test("resync removes obsolete output and preserves the Expo document", async (t)
   await assert.rejects(syncPublicAssets(redirected), /Expected an Expo public directory/);
   await rename(source, join(root, "missing"));
   await assert.rejects(syncPublicAssets(mobile), { code: "ENOENT" });
-  assert.equal(await readFile(join(destination, "new.svg"), "utf8"), "icon");
+  assert.equal(await readFile(join(destination, "New.svg"), "utf8"), "icon");
+});
+
+test("resync keeps manifest icons and unrelated files, including inside retired asset folders", async (t) => {
+  const { mobile, source, destination } = await assetFixture(t);
+  await mkdir(join(source, "brand"));
+  await writeFile(join(destination, "notes.txt"), "mine");
+  const { icons } = JSON.parse(await readFile(web("pwa-manifest.json"), "utf8"));
+  for (const { src } of icons) await copyFile(web(join("public", src)), join(source, src));
+  await writeFile(join(source, "brand/retired.svg"), "old");
+  await writeFile(join(source, "edited.txt"), "original");
+  await syncPublicAssets(mobile);
+  assert.equal(await readFile(join(destination, "notes.txt"), "utf8"), "mine");
+  await writeFile(join(destination, "fonts/geist/local.woff2"), "local font");
+  await writeFile(join(destination, "brand/local.svg"), "local");
+  await writeFile(join(destination, "edited.txt"), "edited");
+  await rm(join(source, "brand"), { recursive: true });
+  await rm(join(source, "edited.txt"));
+  await syncPublicAssets(mobile);
+  for (const { src } of icons) {
+    assert.deepEqual(
+      await readFile(join(destination, src)),
+      await readFile(web(join("public", src))),
+    );
+  }
+  await assert.rejects(readFile(join(destination, "brand/retired.svg")), { code: "ENOENT" });
+  assert.equal(await readFile(join(destination, "fonts/geist/local.woff2"), "utf8"), "local font");
+  assert.equal(await readFile(join(destination, "brand/local.svg"), "utf8"), "local");
+  assert.equal(await readFile(join(destination, "edited.txt"), "utf8"), "edited");
+});
+
+test("resync updates its own files and stops before overwriting a local edit", async (t) => {
+  const { mobile, source, destination } = await assetFixture(t);
+  const input = join(source, "app.svg");
+  const output = join(destination, "app.svg");
+  await writeFile(input, "original");
+  await syncPublicAssets(mobile);
+  await writeFile(input, "new");
+  await syncPublicAssets(mobile);
+  assert.equal(await readFile(output, "utf8"), "new");
+  await writeFile(output, "mine");
+  await assert.rejects(syncPublicAssets(mobile), /Local asset conflicts with app.svg/);
+  assert.equal(await readFile(output, "utf8"), "mine");
+});
+
+test("resync never follows a replaced folder or infers ownership after cache loss", async (t) => {
+  const { root, mobile, source, destination } = await assetFixture(t);
+  await mkdir(join(source, "brand"));
+  await writeFile(join(source, "brand/item.svg"), "brand");
+  await writeFile(join(source, "old.svg"), "old");
+  await syncPublicAssets(mobile);
+  const moved = join(root, "personal");
+  await rename(join(destination, "brand"), moved);
+  await symlink(moved, join(destination, "brand"), "junction");
+  await assert.rejects(syncPublicAssets(mobile), /Expected an asset directory/);
+  await rm(join(source, "brand"), { recursive: true });
+  await syncPublicAssets(mobile);
+  assert.equal(await readFile(join(moved, "item.svg"), "utf8"), "brand");
+  await rm(join(mobile, ".expo/web-public.json"));
+  await rm(join(source, "old.svg"));
+  await syncPublicAssets(mobile);
+  assert.equal(await readFile(join(destination, "old.svg"), "utf8"), "old");
 });

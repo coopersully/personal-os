@@ -4,6 +4,7 @@
 
 - [x] Preserve author, record links, queue and history contracts. Reject changed payloads on retry.
 - [x] Enforce user, workspace and delivery boundaries and test unauthorized access, concurrent retries and mixed claims.
+- [x] Exercise delivery recovery, replay and history pagination across owner and workspace boundaries.
 - [ ] Run the fresh PostgreSQL 17 installation and populated upgrade including the old-writer rejection.
 - [ ] Complete the project type checks and focused integration suites after shared verification admission.
 - [x] Rechecked the parent and published the isolated draft update. Verified all 14 paths and the Markdown Work map on GitHub.
@@ -18,6 +19,13 @@ AC-01/02, CS-01/03/04. The existing host authenticates its bound schedule. The i
 - An isolated PostgreSQL 16.15 channel table accepted the SQL on empty and populated fixtures. All 1,000 people and 1,000 replies had the expected author and defaults. A real service probe on that minimal schema passed concurrent same-key writes, conflicting links, foreign ownership, mixed claims, host isolation, successful reply and replay after deletion.
 - Changed TypeScript Biome check passed with one existing Mail test warning. Import boundaries and Git whitespace checks passed.
 - TypeScript compiler API syntactic and semantic diagnostics passed for all ten changed files. API build (`GOMAXPROCS=1 tsup` in the API package) passed. Shared verification returned 75 (busy). Run `tsc --noEmit` for domain, database, API and integration. Run Vitest with `--maxWorkers=1` for workspace chat, Mail, native push, Finance conversation persistence and the fresh and Mail upgrade cases in the baseline migration suite.
+
+### December 12 resume checks
+
+- Integrated the documentation-only host update at `b5f3b46b`. No host or channel service change was needed.
+- All five tests in `integration/workspace-agent/workspace-chat.integration.test.ts` passed with one Vitest worker on an isolated PostgreSQL 16.15 database. A local fixture applied the full repository migrations and seeded two users directly in place of the standard PostgreSQL 17.5 MCP fixture. The changed test file passed Biome and targeted TypeScript compiler diagnostics.
+- Reusing one message ID across owners and workspaces left each neighbor independently claimable. The lease stayed exclusive until expiry, a fresh claim invalidated the old delivery, and only an identical committed reply replayed successfully. A cursor split 62 equal-time messages into 60 and 2 without duplication despite a new arrival. Foreign cursors were rejected.
+- Shared runner admission returned 75. The standard PostgreSQL 17.5 run and authenticated Mail host check remain outstanding on this head.
 
 ## Integration and release gates
 

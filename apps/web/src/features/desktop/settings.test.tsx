@@ -308,6 +308,9 @@ describe("desktop preferences", () => {
     const finance = document.getElementById("widget-finances");
     const tasks = document.getElementById("widget-tasks");
     expect(finance).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "Finances" })).toHaveAccessibleDescription(
+      "Also shows money in the menu bar.",
+    );
     expect(tasks).not.toBeNull();
     await userEvent.click(finance as HTMLElement);
     await userEvent.click(tasks as HTMLElement);

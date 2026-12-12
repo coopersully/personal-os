@@ -242,10 +242,13 @@ final class NativeTests: XCTestCase {
       ##"{"serverUrl":"https://api.example.com","launchAtLogin":false,"petEnabled":false,"petColor":"#00aabb","petWorkspaces":["finances"],"notifications":{"enabled":false,"tasks":true,"reminders":true,"calendar":true,"mail":false,"advanceMinutes":10,"sound":true,"preview":false,"mailAccountIds":[],"calendarIds":[]}}"##
     let settings = try JSONDecoder().decode(NativeSettings.self, from: Data(json.utf8))
     XCTAssertNil(settings.widgetWorkspaces)
-    XCTAssertNil(
-      snapshot().filtered(
-        workspaces: settings.widgetWorkspaces ?? ["tasks", "reminders", "calendar"]
-      ).financeSummary)
+    XCTAssertEqual(settings.ambientWorkspaces, ["tasks", "reminders", "calendar"])
+    let filtered = snapshot().filtered(workspaces: settings.ambientWorkspaces)
+    XCTAssertNil(filtered.financeSummary)
+    // Finances in the pet alone does not open the ambient gate the widgets and menu bar share.
+    XCTAssertEqual(filtered.financesVisible, false)
+    XCTAssertFalse(NativeSnapshot.financesVisible(in: settings.ambientWorkspaces))
+    XCTAssertTrue(NativeSnapshot.financesVisible(in: ["tasks", "finances"]))
   }
 }
 

@@ -124,7 +124,7 @@ enum SharedSnapshotStore {
     guard let fileStore else {
       throw NativeError.message("Widgets require a signed App Group entitlement")
     }
-    try fileStore.write(snapshot.filtered(workspaces: workspaces))
+    try fileStore.write(snapshot.widgetSnapshot(workspaces: workspaces))
     WidgetCenter.shared.reloadAllTimelines()
   }
   static func read() -> NativeSnapshot? { fileStore?.read() }

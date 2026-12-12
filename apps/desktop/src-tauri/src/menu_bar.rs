@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri::Manager;
 
-pub const TRAY_ID: &str = "nohmi";
 /// Today's remaining events listed after the next one.
 const LATER_LIMIT: usize = 4;
 /// Characters of an event title shown beside the icon.
@@ -276,7 +275,7 @@ pub fn save(server_url: &str, account_id: &str, calendar_today: Option<&Value>, 
 }
 
 pub fn menu_id_is_calendar(id: &str) -> bool {
-    id.starts_with("calendar-")
+    id.starts_with(crate::today_menu::CALENDAR_ID_PREFIX)
 }
 
 /// Rebuilds the title and menu when what they show has changed.
@@ -306,6 +305,7 @@ pub async fn refresh(app: &tauri::AppHandle) {
         Row::Join(e) => e.join_url.clone(),
         _ => None,
     });
+    let signed_out = owner.is_none();
     let target = owner
         .zip(join)
         .map(|((server, account), url)| (url, server, account));
@@ -317,21 +317,11 @@ pub async fn refresh(app: &tauri::AppHandle) {
         }
         *shown = Some(shown_now);
     }
-    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+    if crate::lifecycle::update_calendar_menu(app, model, signed_out) {
+        *lock(&JOIN_TARGET) = target;
+    } else {
+        *lock(&JOIN_TARGET) = None;
         *lock(&SHOWN) = None;
-        return;
-    };
-    let _ = tray.set_title(model.title.as_deref());
-    match crate::lifecycle::tray_menu(app, &model.rows) {
-        Ok(menu) => {
-            *lock(&JOIN_TARGET) = target;
-            let _ = tray.set_menu(Some(menu));
-        }
-        Err(_) => {
-            // The old menu stays up; drop its join link and try again next minute.
-            *lock(&JOIN_TARGET) = None;
-            *lock(&SHOWN) = None;
-        }
     }
 }
 
@@ -376,6 +366,27 @@ mod tests {
                      occurrence("a","20:00","20:15"),occurrence("b","20:30","20:45"),
                      occurrence("c","21:00","21:15"),occurrence("d","21:30","21:45")],
         })
+    }
+
+    #[test]
+    fn one_tray_preserves_the_ritual_join_and_today_fallback() {
+        use crate::today_menu::{compose_tray, entry_id, entry_text};
+        let briefing = json!({"title":"2","top":[{"kind":"text","text":"Verdict"}],
+            "nextEvent":{"kind":"link","text":"Fallback","path":"/calendar"}});
+        let calendar = model(&today(), at("15:00"), false);
+        let (title, entries) = compose_tray(&briefing, &with_ritual(calendar, Some("Morning")));
+        assert_eq!(title, "• 2 · standup · 30m");
+        assert_eq!(entry_id(0, &entries[0]).as_deref(), Some("ritual-due"));
+        assert_eq!(entry_text(&entries[1]), "Verdict");
+        assert!(entries
+            .iter()
+            .enumerate()
+            .any(|(i, e)| entry_id(i, e).as_deref() == Some("calendar:join")));
+        assert!(!entries.iter().any(|e| entry_text(e) == "Fallback"));
+        let ritual = with_ritual(Model::default(), Some("Morning"));
+        let (title, entries) = compose_tray(&briefing, &ritual);
+        assert_eq!(title, "• 2");
+        assert!(entries.iter().any(|e| entry_text(e) == "Fallback"));
     }
 
     #[test]
@@ -544,7 +555,7 @@ mod tests {
         );
         save("https://api.test", "user", None, false);
         assert!(lock(&SAVED).is_none());
-        assert!(menu_id_is_calendar("calendar-join"));
+        assert!(menu_id_is_calendar("calendar:join"));
         assert!(!menu_id_is_calendar("open"));
         assert_eq!(
             join_action(

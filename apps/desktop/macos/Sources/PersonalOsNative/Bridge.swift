@@ -43,6 +43,9 @@ final class NativeCompanion {
     NSAppleEventManager.shared().currentAppleEvent?
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
+  private var lastFocusRefresh = Date.distantPast
+  private var menuDeadline: Timer?
+  private var todayMenuSequence: UInt64 = 0
   init() {
     NativePreference.migrate(in: .standard)
     notifications = NotificationController()
@@ -51,10 +54,44 @@ final class NativeCompanion {
     for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
       wakeObservers.append(
         NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main)
-        { _ in
+        { [weak self] _ in
+          self?.publishTodayMenu()
           Self.emit(["action": "refresh"])
         })
     }
+    // Bringing nohmi forward refreshes the briefing, at most every 30 seconds.
+    wakeObservers.append(
+      NotificationCenter.default.addObserver(
+        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self, Date().timeIntervalSince(self.lastFocusRefresh) > 30 else { return }
+        self.lastFocusRefresh = Date()
+        Self.emit(["action": "refresh"])
+      })
+  }
+  /// The host renders this into the menu bar item: count, briefing rows and coverage.
+  private func publishTodayMenu() {
+    // The same gate as the widget snapshot's `financesVisible`, so the two never disagree.
+    let financesVisible =
+      settings.map { NativeSnapshot.financesVisible(in: $0.ambientWorkspaces) } ?? false
+    menuDeadline?.invalidate()
+    menuDeadline = nil
+    let now = Date()
+    var glance = snapshot?.briefing(at: now)
+    if !financesVisible { glance = glance?.hidingFinances() }
+    if settings?.ambientWorkspaces.contains("calendar") != true { glance?.nextEvent = nil }
+    if let deadline = glance?.nextUpdate(after: now) {
+      let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+        self?.publishTodayMenu()
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      menuDeadline = timer
+    }
+    let model = TodayMenuModel.make(
+      glance: glance, hostStale: snapshot?.glanceStale ?? true, now: now)
+    // Updates reach the host as separate tasks; the sequence lets it drop one that lands late.
+    todayMenuSequence += 1
+    Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": model.json])
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),
@@ -103,6 +140,7 @@ final class NativeCompanion {
     SharedSnapshotStore.clear()
     UserDefaults.standard.removeObject(forKey: NativePreference.identityFingerprint.key)
     if let settings { pet.configure(settings) }
+    publishTodayMenu()
   }
   func dispatch(_ object: [String: Any]) throws -> [String: Any] {
     guard let op = object["op"] as? String else {
@@ -339,10 +377,13 @@ final class NativeCompanion {
   }
   private func publish(_ s: NativeSnapshot) {
     guard let settings else { return }
+    // The menu bar is not a lock-screen surface: it shows titles from every workspace except
+    // Finances, which follows financesVisible.
+    publishTodayMenu()
     notifications.reconcile(s, preferences: settings.notifications)
     do {
       try SharedSnapshotStore.write(
-        s, workspaces: settings.widgetWorkspaces ?? ["tasks", "reminders", "calendar"])
+        s, workspaces: settings.ambientWorkspaces)
       widgetError = nil
     } catch { widgetError = error.localizedDescription }
   }

@@ -89,3 +89,19 @@ test("reject missing metadata and symlinks without reading their targets", (t) =
   symlinkSync("missing", path.join(dir, "catchup/link"));
   assert.throws(() => validateSkills(root), /Unsupported skill entry/);
 });
+
+test("unstaged deletions skip optional files but still report both required files", (t) => {
+  const { dir, root, write, commit } = fixture(t);
+  const reference = "catchup/references/guide.md";
+  write(reference, "Optional guide");
+  commit();
+  rmSync(path.join(dir, reference));
+  assert.deepEqual(validateSkills(root), []);
+
+  rmSync(path.join(dir, "catchup/SKILL.md"));
+  rmSync(path.join(dir, "review-pr/agents/openai.yaml"));
+  assert.deepEqual(validateSkills(root), [
+    "catchup: expected SKILL.md and agents/openai.yaml",
+    "review-pr: expected SKILL.md and agents/openai.yaml",
+  ]);
+});

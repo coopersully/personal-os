@@ -44,3 +44,9 @@ The [guardrail design](../implementation/specs/2026-08-13-public-repository-guar
 - [x] The original template conflicted at the follow-up prompt. The revised template merges cleanly. The proposed validator accepted the published description and all six Work map tests passed on the combined template.
 - [x] Both scanner modes passed on the combined skill files, then rejected both synthetic home paths. Local scanner tests passed 4/4 and YAML validation passed all 32 skills. No scanner exception was needed.
 - [ ] The [metadata failure](https://github.com/coopersully/personal-os/actions/runs/48999643682/job/150713035983) reproduces with the current validator. Once the tracking change lands, reconcile main and verify the actual combined candidate and its checks. The isolated tests do not establish merge readiness.
+
+## Review follow-up, December 12
+
+- [x] Reproduced the unstaged deletion of a tracked guide in an isolated Git fixture. Before the fix the scanner threw `ENOENT`. It now skips the missing entry and still reports both a deleted skill definition and deleted agent metadata. The symlink rejection test also passed.
+- [x] `node --test --test-concurrency=1 scripts/check-public-agent-skills.test.mjs scripts/check-skill-yaml.test.mjs` passed 5/5. Both scanner modes passed on 32 skills. Biome passed for both edited scripts.
+- [x] Verified the [pinned Scorecard retry path](https://github.com/ossf/scorecard-action/blob/2d1146689b8cda280b9bc96326124645441f03bc/signing/signing.go#L145-L161) returns success after warning on exhausted POST retries. Updated recovery guidance to check the published commit and SARIF separately. Live publication remains unverified.

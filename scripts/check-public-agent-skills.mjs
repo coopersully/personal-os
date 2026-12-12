@@ -76,7 +76,7 @@ export function validateSkills(root, parseYaml) {
     .split("\0")
     .filter(Boolean);
   const texts = new Map();
-  for (const file of files) {
+  scan: for (const file of files) {
     const [skill] = file.split("/");
     if (!SKILLS.includes(skill)) {
       errors.push(`Unapproved skill entry: ${file}`);
@@ -85,7 +85,9 @@ export function validateSkills(root, parseYaml) {
     let target = skills;
     for (const part of file.split("/")) {
       target = path.join(target, part);
-      const stat = lstatSync(target);
+      // Git still lists unstaged deletions. Required files are checked below.
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      if (!stat) continue scan;
       if (stat.isSymbolicLink() || !(stat.isDirectory() || stat.isFile())) {
         throw new Error(`Unsupported skill entry: ${file}`);
       }

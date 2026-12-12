@@ -35,8 +35,8 @@ rates. The provider controls how long it waits for GitHub checks. Inspect the fi
 - Dependency Review runs on pull requests with read-only contents access and fails when a change
   introduces a high- or critical-severity runtime dependency vulnerability. It reports OpenSSF
   dependency scores but does not create repetitive PR comments.
-- OpenSSF Scorecard runs on `main` and weekly. It publishes authenticated results and uploads SARIF
-  to GitHub code scanning with the upstream-recommended minimal permissions.
+- OpenSSF Scorecard runs on `main` and weekly. It requests authenticated publication and separately
+  uploads SARIF to GitHub code scanning.
 - zizmor scans GitHub Actions on pushes to `main`, pull requests, and weekly. It uploads SARIF to
   code scanning so existing workflow findings can be triaged incrementally. It does not become a
   blocking check until the existing workflow backlog is resolved and merge protection is
@@ -105,9 +105,13 @@ external boundary and its remaining failure modes auditable.
   OpenSSF or GitHub availability can delay publication.
 - **Commit point and delivery semantics:** An authenticated published result and accepted SARIF upload
   are the durable commits. Repeated scheduled runs replace or supplement results for later commits.
-- **Degraded behavior, recovery, and observation:** Publication or upload failure fails the workflow
-  but does not affect application deployment. Maintainers inspect the workflow and Security tab,
-  correct permissions or wait for recovery, and rerun.
+- **Degraded behavior, recovery, and observation:** The [pinned action](https://github.com/ossf/scorecard-action/blob/2d1146689b8cda280b9bc96326124645441f03bc/signing/signing.go#L145-L161)
+  logs a warning and returns success if all publication POST attempts fail. Even when the workflow
+  succeeds, inspect the Scorecard step for `Unable to POST scorecard results` and confirm the
+  published OpenSSF result matches the repository and analyzed commit. Verify SARIF separately
+  in GitHub’s Security tab. If the result is missing or stale, record publication as unconfirmed,
+  check the warning and provider availability, correct any access issue or wait for recovery,
+  then rerun the workflow and verify both destinations again.
 - **Evidence and production-disconfirming case:** The pinned workflow and PR static checks prove
   configuration only. Default-branch publication can still fail after merge because PR events do
   not exercise the same OIDC, branch, or publication path.

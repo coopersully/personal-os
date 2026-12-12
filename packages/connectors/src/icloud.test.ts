@@ -944,11 +944,18 @@ describe("iCloud connector", () => {
     ]);
   });
 
-  it("bounds iCloud RFC822 retrieval before MIME parsing", async () => {
+  it.each([
+    [new Date(1000), new Date(2000), new Date(1000)],
+    ["2026-07-15T13:00:00.000Z", undefined, new Date("2026-07-15T13:00:00.000Z")],
+    ["bad-date", "2026-07-16T12:00:00Z", new Date("2026-07-16T12:00:00Z")],
+    [new Date(Number.NaN), "bad-date", new Date(0)],
+    [undefined, undefined, new Date(0)],
+  ])("bounds iCloud RFC822 retrieval and resolves envelope %s with internal date %s", async (date, internalDate, expected) => {
     const fetch = vi.fn(async function* () {
       yield {
+        internalDate,
         envelope: {
-          date: new Date("2026-07-15T13:00:00.000Z"),
+          date,
           from: [{ address: "organizer@example.com", name: "Organizer" }],
           subject: "Oversized source",
           to: [{ address: "user@example.com", name: "User" }],
@@ -984,6 +991,8 @@ describe("iCloud connector", () => {
       }),
     );
     expect(mail.threads[0]).toMatchObject({
+      receivedAt: expected,
+      messages: [expect.objectContaining({ receivedAt: expected })],
       bodyText: "",
       from: { address: "organizer@example.com", name: "Organizer" },
       subject: "Oversized source",
@@ -1705,7 +1714,11 @@ describe("iCloud look through Mail", () => {
         for (const uid of range.split(",").map(Number))
           yield uid === 4
             ? { uid }
-            : { uid, envelope: { from: [{ address: "alerts@chase.com" }] } };
+            : {
+                uid,
+                internalDate: uid === 1 ? "bad-date" : undefined,
+                envelope: { from: [{ address: "alerts@chase.com" }] },
+              };
       }),
       get mailbox() {
         return selected ? { path: selected, uidValidity: validity } : undefined;

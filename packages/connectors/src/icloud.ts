@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CreateEventInput, MailAddress, UpdateEventInput } from "@personal-os/domain";
 import ICAL from "ical.js";
-import { ImapFlow, type SearchObject } from "imapflow";
+import { type FetchMessageObject, ImapFlow, type SearchObject } from "imapflow";
 import { type AddressObject, simpleParser } from "mailparser";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 import { createDAVClient, type DAVCalendar, type DAVCalendarObject, type DAVResponse } from "tsdav";
@@ -299,7 +299,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       try {
         if (!client.mailbox || String(client.mailbox.uidValidity) !== match[2])
           throw attachmentError("The mailbox changed. Sync Mail and try again.");
-        let message: { source?: Buffer; size?: number } | undefined;
+        let message: FetchMessageObject | undefined;
         await read(
           (async () => {
             for await (const fetched of client.fetch(
@@ -700,10 +700,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 // The envelope's own address only: a display name can carry a look-alike address.
                 from: sender?.address ?? "",
                 subject: message.envelope?.subject ?? "",
-                receivedAt: (message.internalDate
-                  ? new Date(message.internalDate)
-                  : new Date(0)
-                ).toISOString(),
+                receivedAt: mailDate(message.internalDate).toISOString(),
               });
             }
             const wanted = headers
@@ -842,8 +839,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               const overflowPartId = redactedProjectionOverflowPartId(
                 `${mailbox.path}:${mailboxRevision}:${String(message.uid)}`,
               );
-              const receivedAt =
-                parsed?.date ?? message.envelope?.date ?? new Date(message.internalDate ?? 0);
+              const receivedAt = mailDate(
+                parsed?.date,
+                message.envelope?.date,
+                message.internalDate,
+              );
               threads.push({
                 bodyText,
                 from: parsed
@@ -1130,6 +1130,16 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       );
     },
   };
+}
+
+// IMAP can return an unparseable date as its original string.
+function mailDate(...candidates: (Date | string | undefined)[]): Date {
+  for (const candidate of candidates) {
+    if (candidate === undefined) continue;
+    const date = typeof candidate === "string" ? new Date(candidate) : candidate;
+    if (Number.isFinite(date.getTime())) return date;
+  }
+  return new Date(0);
 }
 
 function remoteCalendar(calendar: DAVCalendar): RemoteCalendar {

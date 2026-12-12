@@ -1,16 +1,20 @@
-import { expect, type Page, test } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
+
+const test = base.extend<{ railEnabled: boolean }>({
+  railEnabled: [false, { option: true }],
+});
 
 for (const width of [390, 1100, 1440]) {
   test.describe(`desktop preferences at ${width}px`, () => {
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(async ({ page, railEnabled }) => {
       await page.setViewportSize({ width, height: 844 });
       // Keep the real application/API flow; stub only the native process boundary.
-      await page.addInitScript(() => {
+      await page.addInitScript((enabled: boolean) => {
         let accountId: string | null = null;
         const settings = {
           serverUrl: "https://nohmi-api.coopersully.me",
           launchAtLogin: false,
-          petEnabled: localStorage.getItem("desktop-test-rail") === "enabled",
+          petEnabled: enabled,
           petColor: "#c7d23c",
           petWorkspaces: ["tasks"],
           widgetWorkspaces: ["tasks"],
@@ -55,10 +59,7 @@ for (const width of [390, 1100, 1440]) {
               }
               if (command === "desktop_update_restart")
                 sessionStorage.setItem("unexpected-restart", "yes");
-              if (
-                command === "desktop_update_status" &&
-                localStorage.getItem("desktop-test-rail") === "enabled"
-              )
+              if (command === "desktop_update_status" && enabled)
                 return {
                   phase: "ready",
                   startupBlocking: false,
@@ -94,7 +95,7 @@ for (const width of [390, 1100, 1440]) {
             },
           },
         });
-      });
+      }, railEnabled);
     });
     test("server connection is discoverable and contained", async ({ page }) => {
       await page.goto("/");
@@ -112,21 +113,27 @@ for (const width of [390, 1100, 1440]) {
       await page.screenshot({ path: `/tmp/nohmi-login-${width}.png` });
     });
     if (width >= 1100) {
-      test("the desktop rail opens pet settings and asks before restarting", async ({ page }) => {
-        await page.addInitScript(() => localStorage.setItem("desktop-test-rail", "enabled"));
-        await logIn(page);
-        const rail = page.getByRole("navigation", { name: "Workspace navigation" });
-        const update = rail.getByRole("button", { name: "Install nohmi 0.2.0" });
-        await update.focus();
-        await page.keyboard.press("Enter");
-        await expect(page.getByRole("dialog", { name: "Restart to update?" })).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(update).toBeFocused();
-        expect(await page.evaluate(() => sessionStorage.getItem("unexpected-restart"))).toBeNull();
-        await rail.getByRole("link", { name: "Pet settings" }).click();
-        await expect(page).toHaveURL(/settings\?page=pet/);
-        await expect(page.getByRole("heading", { name: "Desktop Pet", level: 1 })).toBeVisible();
-        await expectContained(page);
+      test.describe("enabled pet and ready update", () => {
+        test.use({ railEnabled: true });
+        test("the desktop rail opens pet settings and asks before restarting", async ({ page }) => {
+          await logIn(page);
+          const rail = page.getByRole("navigation", { name: "Workspace navigation" });
+          const update = rail.getByRole("button", { name: "Install nohmi 0.2.0" });
+          const pet = rail.getByRole("link", { name: "Pet settings" });
+          await expect(pet).toBeVisible();
+          await update.focus();
+          await page.keyboard.press("Enter");
+          await expect(page.getByRole("dialog", { name: "Restart to update?" })).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(update).toBeFocused();
+          expect(
+            await page.evaluate(() => sessionStorage.getItem("unexpected-restart")),
+          ).toBeNull();
+          await pet.click();
+          await expect(page).toHaveURL(/settings\?page=pet/);
+          await expect(page.getByRole("heading", { name: "Desktop Pet", level: 1 })).toBeVisible();
+          await expectContained(page);
+        });
       });
     }
     test("desktop, pet, and ritual sections are discoverable and contained", async ({ page }) => {

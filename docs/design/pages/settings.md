@@ -966,4 +966,5 @@ read cannot override a newer settings save.
 
 While an update downloads or installs, show its disabled control above the pet. A ready
 update opens the same restart confirmation as Desktop App settings. Canceling or pressing
-Escape before confirmation leaves work open.
+Escape before confirmation leaves work open. Both entry points dismiss the confirmation
+if the version changes or the app can no longer verify update status.

@@ -152,7 +152,7 @@ export function DesktopUpdates() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {status.data && status.data.phase !== "error" ? (
+        {!status.isError && status.data && status.data.phase !== "error" ? (
           <UpdateProgress status={status.data} />
         ) : null}
         {status.data?.checkedAt ? (
@@ -162,8 +162,8 @@ export function DesktopUpdates() {
         ) : null}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        {status.data?.phase === "ready" ? (
-          <RestartUpdateDialog>
+        {!status.isError && status.data?.phase === "ready" ? (
+          <RestartUpdateDialog key={status.data.availableVersion}>
             <Button>Restart to update</Button>
           </RestartUpdateDialog>
         ) : (

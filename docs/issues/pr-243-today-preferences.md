@@ -18,3 +18,11 @@ Cooper requested Markdown tracking for the December 12 reconciliation.
 - [x] TypeScript diagnostics for all five changed TS/TSX files passed with the test setup loaded. Biome passed with 23 existing warnings and two informational findings. Import, icon, frontend theme and token checks passed.
 - [ ] Run the full renderer and E2E type checks, web build and Playwright rail journeys when the shared runner admits the candidate. Earlier admission attempts exited 75. Verify narrow layouts and packaged macOS and Windows separately.
 - [ ] The repository body validator rejects Markdown task links. Resolve metadata acceptance before merge without weakening the gate.
+
+### December 12 browser and restart follow-up
+
+- [x] Reproduce the hosted pet-link timeout at 1100 and 1440 pixels. Two init scripts snapshotted a disabled pet while returning a ready update. Pass one Playwright fixture option into the native stub and check visibility before opening confirmation.
+- [x] In isolated desktop and mobile Chromium with the real rail and bridge, simulated IPC and a fixture account, both widths passed keyboard confirmation, Escape without restart, focus return and pet routing. Playwright discovered all four full-app cases.
+- [x] Reproduce two stale confirmations in Desktop App settings. A version change now requires fresh confirmation and a failed status read withdraws the install action. One-worker Vitest passed all 16 updater and 12 rail tests. Biome passed with 22 existing warnings in the E2E spec. Import boundaries and TypeScript diagnostics for all six changed TS/TSX files passed.
+- [ ] Recheck hosted browser results. The separate Tasks navigation test timed out twice at 1100 pixels, once reading the API. The spec matches main and the new rail utilities mount only under Tauri. Cause remains unconfirmed. Keep the existing timeout.
+- [ ] Metadata acceptance depends on [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).

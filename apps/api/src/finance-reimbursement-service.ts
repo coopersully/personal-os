@@ -5,7 +5,6 @@ import {
   financeReimbursementMatches,
   financeReimbursements,
   financeTransactionAllocations,
-  financeTransactionRelationships,
   financeTransactions,
 } from "@personal-os/database";
 import {
@@ -21,6 +20,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import { executeFinanceIdempotently, loadFinanceAuthorization } from "./finance/context.js";
+import { activeLinks } from "./finance/ledger-relationships.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { qualifyReimbursementPersonalCost } from "./finance-reimbursement-cost.js";
 import {
@@ -283,23 +283,11 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                   ),
                 )
             : [];
-          const qualificationRelationships = qualificationTransactionIds.length
-            ? await snapshot
-                .select({
-                  userId: financeTransactionRelationships.userId,
-                  transactionIds: financeTransactionRelationships.transactionIds,
-                })
-                .from(financeTransactionRelationships)
-                .where(
-                  and(
-                    eq(financeTransactionRelationships.userId, userId),
-                    sql`${financeTransactionRelationships.transactionIds} ?| ARRAY[${sql.join(
-                      qualificationTransactionIds.map((id) => sql`${id}`),
-                      sql`, `,
-                    )}]::text[]`,
-                  ),
-                )
-            : [];
+          const qualificationRelationships = await activeLinks(
+            snapshot,
+            userId,
+            qualificationTransactionIds,
+          );
           const personalCostByExpense = new Map(
             expenseTransactionIds.map((expenseTransactionId) => [
               expenseTransactionId,

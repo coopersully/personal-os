@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  auditEvents,
   createDatabaseClient,
   financeAccounts,
   financeCategories,
@@ -15,8 +16,11 @@ import {
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { provenance } from "./ledger-relationships.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import { repairFinanceLedger } from "./ledger-repair.js";
+import { retireBankTransactions } from "./provider-removal.js";
+import { readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 
 it("previews owner-scoped repairs, archives duplicate split value and recovers only verified decisions", async () => {
   const pg = await new PostgreSqlContainer("postgres:17.5-alpine").start();
@@ -182,6 +186,100 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
       converted: 0,
       reviews: 0,
       recovered: 0,
+    });
+  } finally {
+    await client.close();
+    await pg.stop();
+  }
+}, 60000);
+
+it("retires every version once and releases the survivor for relinking after bank reappearance", async () => {
+  const pg = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+  const client = createDatabaseClient(pg.getConnectionUri());
+  const db = client.db;
+  try {
+    await migrateDatabase(db, resolve(process.cwd(), "packages/database/migrations"));
+    const userId = crypto.randomUUID(),
+      accountId = crypto.randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      displayName: "Correction",
+      email: "correction@ledger.example",
+      passwordHash: "unused",
+    });
+    await db.insert(financeAccounts).values({
+      userId,
+      id: accountId,
+      provider: "plaid",
+      institution: "Fixture",
+      name: "Cash",
+      currencyCode: "USD",
+    });
+    const shared = {
+      userId,
+      accountId,
+      transactionDate: "2026-11-01",
+      merchant: "Local fixture",
+      amount: 1000,
+      currencyCode: "USD",
+    };
+    const debit = crypto.randomUUID(),
+      credit = crypto.randomUUID(),
+      replacement = crypto.randomUUID();
+    const received = { ...shared, direction: "income" as const, providerTransactionId: "returned" };
+    await db.insert(financeTransactions).values([
+      { ...shared, id: debit, providerTransactionId: "purchase", direction: "expense" },
+      { ...received, id: credit },
+    ]);
+    const link = (id: string) =>
+      db.transaction((tx) =>
+        linkLedgerTransactions(
+          tx,
+          {
+            userId,
+            actorId: userId,
+            actorType: "user",
+            requestId: id,
+            canMutate: true,
+            canSelfApprove: false,
+            bypassEnabled: false,
+          },
+          { relationship: "refund", transactionIds: [debit, id], rationale: "Returned" },
+          new Date(),
+        ),
+      );
+    const prior = await link(credit);
+    await db
+      .insert(financeTransactionRelationships)
+      .values({ ...prior, id: crypto.randomUUID(), createdAt: new Date(0) });
+    const retire = () =>
+      db.transaction(async (tx) => {
+        await lockReimbursementTopology(tx, userId);
+        return retireBankTransactions(tx, userId, [credit], new Date());
+      });
+    expect(await retire()).toBe(1);
+    expect(await activeLinks(db, userId, [debit])).toEqual([]);
+    const scope = { from: "2026-11-01", through: "2026-11-01", accountIds: [accountId] };
+    await expect(readScopedFinanceLedger(db, userId, scope)).resolves.toMatchObject({
+      state: "complete",
+      ledger: { relationships: [], transactions: [{ id: debit }] },
+    });
+    expect(
+      (
+        await db
+          .select()
+          .from(auditEvents)
+          .where(eq(auditEvents.action, "finance.relationship_retired"))
+      )[0]?.before?.relationships,
+    ).toHaveLength(2);
+    await db.insert(financeTransactions).values({ ...received, id: replacement });
+    const newLink = await link(replacement);
+    expect(await retire()).toBe(0);
+    expect(await activeLinks(db, userId, [debit])).toEqual([newLink]);
+    expect((await link(replacement)).id).toBe(newLink.id);
+    await expect(readScopedFinanceLedger(db, userId, scope)).resolves.toMatchObject({
+      state: "complete",
+      ledger: { relationships: [{ id: newLink.id }] },
     });
   } finally {
     await client.close();

@@ -1242,6 +1242,8 @@ describe.sequential("Finance status service", () => {
     const unprioritized = await service().getFinanceStatus(userId, { type: "all_outstanding" });
     expect(unprioritized.details.prioritizedGoals).toEqual([]);
     expect(unprioritized.details.missingFacts).toContain("goal_priority");
+    expect(unprioritized.details.questions).toHaveLength(3);
+    expect(unprioritized.details.missingFacts).toContain("household_size");
     expect(unprioritized.details.questions).toContainEqual(
       expect.objectContaining({ prompt: expect.stringContaining("goal") }),
     );

@@ -812,6 +812,16 @@ export function createFinanceStatusService({ db, now }: Options) {
               ...(!hasStatedGoalPriority ? ["goal_priority"] : []),
             ]
           : [];
+        const goalQuestions =
+          needsFirstBudgetFacts && !hasStatedGoalPriority
+            ? [
+                planningQuestion(
+                  "goal_priority",
+                  "Which financial goal should this budget prioritize first?",
+                  "A first budget needs one goal priority to guide tradeoffs.",
+                ),
+              ]
+            : [];
         const planningQuestions = [
           ...(needsFirstBudgetFacts && monthlyIncome === null
             ? [
@@ -831,6 +841,8 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
+          // Ask about existing goals before general setup can fill the interview.
+          ...(goals.length > 0 ? goalQuestions : []),
           ...(needsFirstBudgetFacts && householdSize == null
             ? [
                 planningQuestion(
@@ -849,15 +861,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
-          ...(needsFirstBudgetFacts && !hasStatedGoalPriority
-            ? [
-                planningQuestion(
-                  "goal_priority",
-                  "Which financial goal should this budget prioritize first?",
-                  "A first budget needs one goal priority to guide tradeoffs.",
-                ),
-              ]
-            : []),
+          ...(goals.length === 0 ? goalQuestions : []),
         ];
         const questions = [
           ...(

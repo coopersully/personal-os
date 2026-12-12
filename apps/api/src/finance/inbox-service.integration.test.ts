@@ -118,6 +118,39 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       .set({ status: "applied" })
       .where(eq(financeAgentActionReviews.id, question.id));
     expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+
+    const [top] = (await service.getFinanceInbox(userId)).data;
+    if (!top) throw Error("Missing top merchant");
+    const authorize = (ownerId: string) =>
+      loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: "agent",
+          actorType: "agent",
+          scopes: new Set(["finances:write"]),
+          userId: ownerId,
+        },
+        requestId: randomUUID(),
+      });
+    const [other] = await database.db
+      .insert(users)
+      .values({ displayName: "Other", email: "other-limit@example.com", passwordHash: "unused" })
+      .returning();
+    if (!other) throw Error("Missing second owner");
+    const answer = {
+      answer: "I recognize this charge.",
+      idempotencyKey: randomUUID(),
+      resolution: { rationale: "Confirmed purchase.", type: "dismiss" as const },
+    };
+    await expect(
+      service.answerFinanceReview(top.id, answer, await authorize(other.id)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+    const result = await service.answerFinanceReview(top.id, answer, await authorize(userId));
+    // The remaining cafe charge no longer outranks Rail on its own.
+    expect(result.data.map((row) => row.context?.merchant)).toEqual(["Bakery", "Books", "Rail"]);
+    expect(result.remainingWork.count).toBe(4);
+    expect(await read()).toEqual(["Bakery", "Books", "Rail"]);
   });
 
   it("deduplicates repeated findings and returns one next question after an answer", async () => {

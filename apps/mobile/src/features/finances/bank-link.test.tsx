@@ -708,3 +708,129 @@ it("does not describe a concurrent exchange as a refused connection", async () =
   expect(h.api.exchangePlaidToken).toHaveBeenCalledOnce();
   expectNoInlineResult();
 });
+
+const receipt = { id: "attempt-12345678", createdAt: "2026-12-11T10:00:00Z", busy: false };
+it("retries reading bank recovery receipts and never submits a busy receipt", async () => {
+  h.api.listRecoverableFinanceConnections
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([{ ...receipt, id: "attempt-87654321", busy: true }, receipt]);
+  h.api.completeFinanceAccountConnection.mockResolvedValue({ data: { status: "needs_reauth" } });
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Check saved bank connections" }));
+  const pending = await screen.findByRole("button", { name: /Saving bank accounts.*87654321/ });
+  expect(pending).toBeDisabled();
+  fireEvent.click(pending);
+  expect(h.api.completeFinanceAccountConnection).not.toHaveBeenCalled();
+  press(/Finish connecting bank.*12345678/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Check this connection before trying again.", {
+      id: "feedback",
+    }),
+  );
+  expect(h.api.completeFinanceAccountConnection).toHaveBeenCalledExactlyOnceWith(receipt.id);
+  expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it.each([
+  [rejection(409, "Connection changed."), "Couldn’t save this bank. Connection changed."],
+  [rejection(422, " "), "Couldn’t save this bank."],
+  [new Error("offline"), "Check Accounts before trying again."],
+] as const)("keeps a recovery receipt available on %s without exchanging the token again", async (error, copy) => {
+  h.api.listRecoverableFinanceConnections.mockResolvedValue([receipt]);
+  h.api.completeFinanceAccountConnection.mockRejectedValue(error);
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Finish connecting bank/ }));
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
+  expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
+  expect(h.link.open).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: /Finish connecting bank/ })).toBeEnabled();
+  expectNoInlineResult();
+});
+
+it("refuses an exchange without a retained consent intent", async () => {
+  h.api.getPlaidLinkToken.mockResolvedValue({ linkToken: "missing-intent", intentId: null });
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Connect a bank/ }));
+  await finishLink("success");
+  expect(h.error).toHaveBeenCalledWith("Start bank sign-in again to connect this account.", {
+    id: "feedback",
+  });
+  expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("reports exactly one connected account and never the number of selected bank rows", async () => {
+  h.api.exchangePlaidToken.mockResolvedValue([linked]);
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Connect a bank/ }));
+  await finishLink("success");
+  expect(h.success).toHaveBeenCalledWith("Connected 1 account.", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("shows the reason for a rejected Link request without starting bank sign-in", async () => {
+  h.api.getPlaidLinkToken.mockRejectedValue(rejection(422, "Check the connection first."));
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Connect a bank/ }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t start bank sign-in. Check the connection first.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.link.open).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it.each([
+  ["getPlaidStatus", false],
+  ["getPlaidLinkToken", false],
+  ["getPlaidLinkToken", true],
+  ["exchangePlaidToken", false],
+  ["exchangePlaidToken", true],
+  ["completePlaidReconnect", false],
+  ["completePlaidReconnect", true],
+  ["completeFinanceAccountConnection", false],
+  ["completeFinanceAccountConnection", true],
+] as const)("drops a late %s result on sign-out (rejected %s)", async (method, failed) => {
+  const reconnect = method === "completePlaidReconnect",
+    recovery = method === "completeFinanceAccountConnection";
+  if (reconnect) {
+    h.params = { id: linked.id };
+    h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  }
+  if (recovery) h.api.listRecoverableFinanceConnections.mockResolvedValue([receipt]);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  h.api[method].mockImplementationOnce(async () => {
+    await pending;
+    if (failed) throw new Error("old session");
+    return { available: true, linkToken: "old", data: { status: "connected" } };
+  });
+  mount(reconnect ? <FinanceAccountScreen /> : <FinanceAccountsScreen />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: reconnect
+        ? /Reconnect account/
+        : recovery
+          ? /Finish connecting bank/
+          : /Connect a bank/,
+    }),
+  );
+  if (reconnect || method === "exchangePlaidToken") await finishLink("success");
+  await waitFor(() => expect(h.api[method]).toHaveBeenCalledOnce());
+  h.owner = "owner-b";
+  await act(async () => {
+    release();
+  });
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+  if (method === "getPlaidStatus" || method === "getPlaidLinkToken")
+    expect(h.link.open).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});

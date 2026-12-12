@@ -638,7 +638,7 @@ Use the current question revision from list_finance_questions as expectedQuestio
 
 ## answer_finance_review
 
-Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.
+Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. For a link, include expectedEdits for both IDs, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt for each transactionId. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -654,6 +654,43 @@ Record the user's answer against its exact case. Copy revision and context.revis
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
+    },
+    "expectedEdits": {
+      "minItems": 2,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            ]
+          }
+        },
+        "required": [
+          "transactionId",
+          "expectedEditRevision",
+          "expectedTransactionUpdatedAt"
+        ]
+      }
     },
     "expectedTransactionRevision": {
       "type": "string",
@@ -9070,7 +9107,7 @@ Keep a conversation the plain rules filed in the sorted inbox (kept: true), or l
 
 ## link_finance_transactions
 
-Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted.
+Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted. Include expectedEdits for every transactionId, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt. If any leg changes, review it again.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -9081,6 +9118,43 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
 {
   "type": "object",
   "properties": {
+    "expectedEdits": {
+      "minItems": 2,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            ]
+          }
+        },
+        "required": [
+          "transactionId",
+          "expectedEditRevision",
+          "expectedTransactionUpdatedAt"
+        ]
+      }
+    },
     "idempotencyKey": {
       "type": "string",
       "minLength": 1,
@@ -9115,6 +9189,7 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
     }
   },
   "required": [
+    "expectedEdits",
     "idempotencyKey",
     "rationale",
     "relationship",
@@ -15761,7 +15836,7 @@ Register the calling Mail connection's actual external automation ID and existin
 
 ## remove_finance_transaction
 
-Remove an erroneous manual ledger transaction with an audit record. Provider evidence should normally be linked as a duplicate or reversal instead of removed.
+Remove an erroneous manual ledger transaction with an audit record. Copy editRevision and updatedAt from the transaction the user reviewed into expectedEditRevision and expectedTransactionUpdatedAt. If it changed, get fresh confirmation before removing it. Provider evidence must be preserved.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -15778,6 +15853,23 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
       "maxLength": 200,
       "description": "Reuse only to retry the exact same mutation."
     },
+    "expectedEditRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "expectedTransactionUpdatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
     "transactionId": {
       "type": "string",
       "format": "uuid",
@@ -15787,6 +15879,8 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
   },
   "required": [
     "idempotencyKey",
+    "expectedEditRevision",
+    "expectedTransactionUpdatedAt",
     "transactionId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"

@@ -66,7 +66,8 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       })),
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      ((userId, workspace) => listPendingScheduleProposals(db, userId, workspace)),
+      ((userId, workspace) =>
+        listPendingScheduleProposals(db, userId, workspace, dependencies.now())),
     listTasks: async (userId) =>
       (
         await collectPages((cursor) =>

@@ -5,15 +5,32 @@ import {
   calendars,
   type Database,
   workspaceScheduleProposals as proposals,
+  reminders,
   users,
 } from "@personal-os/database";
 import { addLocalDays, localDateAt, localDateTimeToUtc } from "@personal-os/domain";
 import { and, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
+import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Database | Tx;
+
+/** All admission, confirmation and reopening paths serialize on the same owner. */
+export async function lockPlan(tx: Tx, owner: string) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`tasks-plan:${owner}`}, 0))`,
+  );
+}
+
+/** Use the same eligibility for the visible queue and its capacity. */
+export function currentTaskProposal(at: Date) {
+  return sql<boolean>`(${proposals.proposal}->>'scheduledAt')::timestamptz > ${at.toISOString()}::timestamptz
+ AND EXISTS (SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
+ AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
+ AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`;
+}
 
 /** A Task with no estimate is offered a half-hour slot. */
 export const DEFAULT_TASK_SLOT_MINUTES = 30;
@@ -136,6 +153,7 @@ export async function planningRoom(db: Reader, userId: string, at: Date) {
         eq(proposals.userId, userId),
         eq(proposals.workspace, "tasks"),
         eq(proposals.status, "pending"),
+        currentTaskProposal(at),
       ),
     );
   const week = await planningWeek(db, userId, at);
@@ -224,10 +242,13 @@ export async function placeTaskHold(
     startsAt: string;
     endsAt: string;
     timezone: string;
+    at: Date;
   },
 ) {
   const calendarId = await tasksCalendar(tx, principal, requestId, hold.timezone);
-  if (!calendarId) return null;
+  if (!calendarId)
+    throw new AppError("conflict", "Set up a local calendar before scheduling a task.");
+  const previous = await retireTaskHolds(tx, principal.userId, hold.taskId, hold.at);
   const [event] = await tx
     .insert(calendarEvents)
     .values({
@@ -240,22 +261,69 @@ export async function placeTaskHold(
       timezone: hold.timezone,
       transparency: "busy",
       visibility: "private",
-      raw: { nohmiTaskHold: { taskId: hold.taskId, proposalId: hold.proposalId } },
+      raw: {
+        nohmiTaskHold: {
+          taskId: hold.taskId,
+          proposalId: hold.proposalId,
+          previousEventId: previous[0]?.id,
+        },
+      },
     })
     .returning({ id: calendarEvents.id });
-  return event?.id ?? null;
+  if (!event) throw new AppError("conflict", "Could not reserve this time.");
+  return event.id;
 }
 
-/** Removes a hold placed by an accepted proposal, as part of undoing it. */
-export async function removeTaskHold(tx: Tx, userId: string, eventId: string, at: Date) {
-  await tx
+/** A manual time change supersedes the old managed hold as well. */
+export async function retireTaskHolds(tx: Tx, userId: string, taskId: string, at: Date) {
+  return tx
+    .update(calendarEvents)
+    .set({ deletedAt: at, updatedAt: at })
+    .where(
+      and(
+        eq(calendarEvents.userId, userId),
+        eq(calendarEvents.provider, "local"),
+        holdOf(taskId),
+        isNull(calendarEvents.deletedAt),
+      ),
+    )
+    .returning({ id: calendarEvents.id });
+}
+
+/** Restore only the hold replaced by this decision, never an unrelated deleted event. */
+export async function removeTaskHold(
+  tx: Tx,
+  userId: string,
+  taskId: string,
+  eventId: string,
+  at: Date,
+) {
+  const [removed] = await tx
     .update(calendarEvents)
     .set({ deletedAt: at, updatedAt: at })
     .where(
       and(
         eq(calendarEvents.id, eventId),
         eq(calendarEvents.userId, userId),
+        eq(calendarEvents.provider, "local"),
+        holdOf(taskId),
         isNull(calendarEvents.deletedAt),
       ),
-    );
+    )
+    .returning({
+      previous: sql<string | null>`${calendarEvents.raw}->'nohmiTaskHold'->>'previousEventId'`,
+    });
+  if (!removed) throw new AppError("conflict", "The reservation changed.");
+  if (removed.previous)
+    await tx
+      .update(calendarEvents)
+      .set({ deletedAt: null, updatedAt: at })
+      .where(
+        and(
+          eq(calendarEvents.id, removed.previous),
+          eq(calendarEvents.userId, userId),
+          eq(calendarEvents.provider, "local"),
+          holdOf(taskId),
+        ),
+      );
 }

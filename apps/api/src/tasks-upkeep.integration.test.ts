@@ -180,7 +180,8 @@ describe.sequential("Tasks upkeep", () => {
       now: () => new Date(),
       movePreviewSecret: "x",
     });
-    registerScheduleProposals(app, { db: database.db, tasks, calendar, now: () => at });
+    let clock = at;
+    registerScheduleProposals(app, { db: database.db, tasks, calendar, now: () => clock });
     const request = (path: string, body?: unknown) =>
       app.request(`/v1/decisions/schedule/${path}`, {
         method: body === undefined ? "GET" : "POST",
@@ -240,6 +241,7 @@ describe.sequential("Tasks upkeep", () => {
     expect((await request(`tasks/${seeded.id}/undo`, {})).status).toBe(409);
     expect((await tasks.get(seeded.sourceId, owner)).scheduledAt).toBe("2026-12-24T15:00:00.000Z");
 
+    expect((await holds()).every(({ event }) => event.deletedAt !== null)).toBe(true);
     // A Tasks proposal is a task and a free slot on the person's calendars, checked when it is
     // proposed and again when it is accepted. All-day, free and cancelled events do not block.
     const [own] = await database.db
@@ -350,6 +352,24 @@ describe.sequential("Tasks upkeep", () => {
     expect(await refused?.text()).toContain("7 cards");
     expect(((await (await request("tasks")).json()) as ScheduleProposal[]).length).toBe(7);
 
+    const [first] = (await (await request("tasks")).json()) as ScheduleProposal[];
+    if (!first) throw Error("Missing proposal");
+    expect((await request(`tasks/${first.id}/answer`, { choice: "decline" })).status).toBe(200);
+    const contenders = await Promise.all([
+      proposeNow("2027-01-21T15:00:00Z"),
+      proposeNow("2027-01-22T15:00:00Z"),
+    ]);
+    expect(contenders.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await request(`tasks/${first.id}/undo`, {})).status).toBe(409);
+    clock = new Date("2027-02-01T15:00:00Z");
+    expect(await (await request("tasks")).json()).toEqual([]);
+    expect((await proposeNow("2027-02-03T15:00:00Z")).status).toBe(200);
+    await tasks.update(
+      current.id,
+      { title: "New generation", expectedRevision: latest.revision },
+      { principal, requestId: "changed" },
+    );
+    expect(await (await request("tasks")).json()).toEqual([]);
     // Only Tasks decisions offer Undo, and only to a person with Tasks write access.
     expect((await request(`calendar/${seeded.id}/undo`, {})).status).toBe(400);
     principal.scopes.delete("tasks:write");

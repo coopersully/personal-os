@@ -2,9 +2,9 @@ import { ConnectedAccount } from "@/components/connected-account";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
-import { ActiveCardsSettings } from "./features/active-cards/settings.js";
 import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
+import { ActiveCardsSettings } from "./features/active-cards/settings.js";
 import {
   DayTimeline,
   formatTimelineClock,

@@ -68,7 +68,7 @@ integration. No parallel writable work is proposed. Keep existing domain mutatio
 | Feed/preferences API | `apps/api/src/app.ts`, API-client feature registry | `apps/api/src/active-reminder-service.ts`, `routes/active-reminders.ts`, `packages/api-client/src/features/active-reminders.ts` |
 | Item and default controls | `apps/web/src/app.tsx`, `features/tasks/task-dialog.tsx`, `features/desktop/{settings,bridge}.tsx/ts` | `features/reminders/reminder-dialog.tsx`, `features/notifications/active-reminder-settings.tsx` |
 | Native feed/session/actions | `apps/desktop/src-tauri/src/{coordinator,desktop,lib,native,lifecycle,preferences}.rs` | `apps/desktop/src-tauri/src/active_reminders.rs` |
-| Activity, routing, storage, cards | `apps/desktop/macos/Sources/IloNative/{Bridge,Models,Notifications}.swift` | `MacActivity.swift`, `ActiveReminderModels.swift`, `ActiveReminderRouting.swift`, `ActiveReminderStore.swift`, `ActiveReminderPanel.swift` |
+| Activity, routing, storage, cards | `apps/desktop/macos/Sources/PersonalOsNative/{Bridge,Models,Notifications}.swift` | `MacActivity.swift`, `ActiveReminderModels.swift`, `ActiveReminderRouting.swift`, `ActiveReminderStore.swift`, `ActiveReminderPanel.swift` |
 
 Read the applicable repo-local architecture/database/frontend/MCP/testing skills before modifying
 their surfaces. Read design foundations/system, database-migrations, and external-boundary reliability
@@ -183,7 +183,7 @@ These operations must return explicit unavailable errors on other platforms.
 ### Task 5: Implement activity-aware delivery and persistent card placement
 
 **Files:** Create Swift `MacActivity.swift`, `ActiveReminderRouting.swift`, `ActiveReminderStore.swift`,
-`ActiveReminderPanel.swift` and tests under `apps/desktop/macos/Tests/IloNativeTests/`.
+`ActiveReminderPanel.swift` and tests under `apps/desktop/macos/Tests/PersonalOsNativeTests/`.
 Modify `Bridge.swift`, `Models.swift` and `Notifications.swift` at their existing notification seams.
 
 **Interfaces:** `MacActivityState` contains `isActive` and availability; the monitor exposes

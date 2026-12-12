@@ -7092,6 +7092,30 @@ describe.sequential("finance service", () => {
       source: "inferred",
       cadence: "monthly",
     });
+
+    // The refresh sees the last committed, inferred version until the human
+    // confirmation commits. Its queued withdrawal must lose that race.
+    const [candidate] = await database.db
+      .insert(financeRecurringObligations)
+      .values({ ...obligation("hudson table", "inferred", "needs_review"), expectedAmount: 6900 })
+      .returning();
+    if (!candidate) throw new Error("Missing concurrent bill fixture.");
+    const { refresh, confirmed } = await database.db.transaction(async (tx) => {
+      const confirmed = await service.updateRecurringObligation(
+        candidate.id,
+        { status: "active", expectedRevision: candidate.revision },
+        context,
+        tx,
+      );
+      const refresh = service.refreshCashflowInsights(userId);
+      void refresh.catch(() => undefined);
+      await waitForLockWaiters(database.pool, 1);
+      return { refresh, confirmed };
+    });
+    await refresh;
+    expect(
+      (await service.listRecurringObligations(userId)).find((row) => row.id === candidate.id),
+    ).toEqual(confirmed);
   });
 
   it("keeps the same inferred bill open on every refresh when a withdrawn twin exists", async () => {

@@ -18,9 +18,9 @@ import {
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
+import { transactionWithRetry } from "../transaction-retry.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
-import { retrySerializationFailure } from "./retry-serialization.js";
 
 type BudgetStatusReader = Pick<
   ReturnType<typeof createFinanceService>,
@@ -48,7 +48,7 @@ export function createFinanceGlanceService({
       const at = now();
       // Today and widgets can notice a new verdict at the same time. If another
       // read records it first, retry the whole snapshot with that change visible.
-      const read = await retrySerializationFailure(
+      const read = await transactionWithRetry(
         db,
         async (tx) => {
           const basis = await budgets.getSafeToSpendBasis(userId, tx, at);
@@ -167,7 +167,7 @@ export function createFinanceGlanceService({
               : null,
           };
         },
-        3,
+        "repeatable read",
       );
 
       // Spent this month counts pending charges and subtracts refunds; no approved budget, no lines.

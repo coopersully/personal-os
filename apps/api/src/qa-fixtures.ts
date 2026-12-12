@@ -94,6 +94,7 @@ import {
 import { addFinanceSetupFixture } from "./qa-finance-setup.js";
 import { demoPlanningStory } from "./qa-planning-story.js";
 import { hashPassword } from "./security.js";
+import { transactionWithRetry } from "./transaction-retry.js";
 
 export const QA_PASSWORD = ["Testing", "12345", "!"].join("");
 export const DEMO_QA_PASSWORD = String.fromCodePoint(
@@ -2482,7 +2483,7 @@ export async function loadQaFixtures(
   }
   const emails = accounts.map((account) => account.email);
   const ids = accounts.map((account) => account.id);
-  await db.transaction(async (transaction) => {
+  await transactionWithRetry(db, async (transaction) => {
     const fixtureScope = or(inArray(users.email, emails), inArray(users.id, ids));
     if (fixtureScope) await transaction.delete(users).where(fixtureScope);
     await transaction.insert(users).values(data.users);
@@ -2493,12 +2494,14 @@ export async function loadQaFixtures(
       .from(taskLists)
       .where(and(inArray(taskLists.userId, ids), eq(taskLists.kind, "inbox")));
     const generatedInboxByUser = new Map(generatedInboxes.map((inbox) => [inbox.userId, inbox.id]));
+    // A retry generates new inbox IDs. Never carry IDs from the rolled-back attempt.
+    const taskReminders = data.reminders.map((row) => ({ ...row }));
     for (const account of accounts) {
       const generatedInboxId = generatedInboxByUser.get(account.id);
       if (!generatedInboxId)
         throw new Error(`The database did not create an Inbox for ${account.key}.`);
       const inboxPlaceholder = taskInboxPlaceholderId(account);
-      for (const reminder of data.reminders) {
+      for (const reminder of taskReminders) {
         if (reminder.userId === account.id && reminder.taskListId === inboxPlaceholder) {
           reminder.taskListId = generatedInboxId;
         }
@@ -2510,7 +2513,7 @@ export async function loadQaFixtures(
     await transaction.insert(calendars).values(data.calendars);
     if (data.calendarEvents.length)
       await transaction.insert(calendarEvents).values(data.calendarEvents);
-    if (data.reminders.length) await transaction.insert(reminders).values(data.reminders);
+    if (taskReminders.length) await transaction.insert(reminders).values(taskReminders);
     if (data.goals.length) await transaction.insert(goals).values(data.goals);
     if (data.motives.length) await transaction.insert(motives).values(data.motives);
     if (data.mailboxes.length) await transaction.insert(mailboxes).values(data.mailboxes);

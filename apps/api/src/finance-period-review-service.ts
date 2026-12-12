@@ -36,8 +36,8 @@ import {
   netPostedSpendCents,
   type RecognitionInput,
 } from "./finance/recognition.js";
-import { retrySerializationFailure } from "./finance/retry-serialization.js";
 import type { createFinanceService } from "./finance-service.js";
+import { transactionWithRetry } from "./transaction-retry.js";
 
 type StatusReader = {
   getFinanceStatus: (
@@ -100,7 +100,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
       completionClaim?: FinanceDerivedCompletionClaim,
     ): Promise<FinancePeriodReview> {
       const canonicalPosition = financePositionEvidenceCheckpointSchema.parse(positionEvidence);
-      return retrySerializationFailure(
+      return transactionWithRetry(
         db,
         async (tx) => {
           if (completionClaim) {
@@ -467,7 +467,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
           if (!replayed) throw new Error("The Finance period review could not be published.");
           return serialize(replayed);
         },
-        3,
+        "repeatable read",
       );
     },
 

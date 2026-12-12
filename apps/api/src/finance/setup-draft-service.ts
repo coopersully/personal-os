@@ -31,6 +31,7 @@ import {
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import {
   isCreditCardPaymentMovement,
   observesCardPurchases,
@@ -81,10 +82,7 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     .select()
     .from(financeRecurringObligations)
     .where(eq(financeRecurringObligations.userId, userId));
-  const accounts = await tx
-    .select()
-    .from(financeAccounts)
-    .where(eq(financeAccounts.userId, userId));
+  const accounts = await tx.select().from(financeAccounts).where(currentFinanceAccounts(userId));
   const synced = accounts.filter((account) => account.provider !== "manual");
   const setupAccounts = synced.map((account) => ({
     id: account.id,

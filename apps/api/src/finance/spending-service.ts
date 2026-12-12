@@ -30,6 +30,7 @@ import {
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import type { FinanceTransaction } from "./context.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
@@ -291,7 +292,7 @@ export function createFinanceSpendingService(input: {
           const accounts = await tx
             .select()
             .from(financeAccounts)
-            .where(eq(financeAccounts.userId, userId));
+            .where(currentFinanceAccounts(userId));
           const items = await tx
             .select()
             .from(financeProviderItems)

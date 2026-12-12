@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — Account duplicates (draft)
+
+[Account duplicates](../issues/pr-464-account-duplicates.md) narrows automatic consolidation
+to provider-identified copies with compatible ownership, structure and disjoint posted history.
+The resolver checks the entire group before moving any history. Unsafe groups remain available
+for attended review. Each successful transfer, retirement and audit write shares one transaction.
+The scheduled worker rotates through owners after sync and retries from stored account state.
+This candidate changes no provider consent or external billing.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

@@ -14,6 +14,7 @@ import {
   projectAttention,
   workPreview,
 } from "../review-projections/helpers.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import { readFinanceContextualWork } from "./contextual-question-projection.js";
 import { readFinanceEffectWork } from "./review-effect-projection.js";
 import { readProjectionRows } from "./search-projection-bounds.js";
@@ -34,7 +35,7 @@ export function createFinanceWorkReaders(
           .from(financeAccounts)
           .where(
             and(
-              eq(financeAccounts.userId, userId),
+              currentFinanceAccounts(userId),
               or(
                 eq(financeAccounts.syncRecovery, "reconnect"),
                 and(

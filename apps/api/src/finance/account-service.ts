@@ -28,6 +28,7 @@ import {
   financeProviderDuplicateGroups,
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
@@ -271,7 +272,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           parentAccountId: financeAccounts.parentAccountId,
         })
         .from(financeAccounts)
-        .where(eq(financeAccounts.userId, userId));
+        .where(currentFinanceAccounts(userId));
       if (!owned.some((account) => account.id === parentAccountId))
         throw new AppError("not_found", "That account was not found.");
       const structure = suggestFinanceAccountStructure(
@@ -327,7 +328,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
     const [row] = await executor
       .select()
       .from(financeAccounts)
-      .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)))
+      .where(and(eq(financeAccounts.id, id), currentFinanceAccounts(userId)))
       .for("update")
       .limit(1);
     if (!row) throw new AppError("not_found", "The financial account was not found.");
@@ -517,7 +518,8 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           financeProviderItems,
           eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
         )
-        .where(eq(financeAccounts.userId, userId));
+        // A merged copy's history lives on its live account; the retained row is not listed.
+        .where(currentFinanceAccounts(userId));
       const matching = serializeAccountPairs(pairs, includeArtwork).filter((item) =>
         accountMatchesQuery(item, query),
       );

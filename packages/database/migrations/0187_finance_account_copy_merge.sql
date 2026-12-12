@@ -1,0 +1,4 @@
+ALTER TABLE "finance_accounts" ADD COLUMN "merged_into_account_id" uuid;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_merged_into_account_id_finance_accounts_id_fk" FOREIGN KEY ("merged_into_account_id") REFERENCES "public"."finance_accounts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "finance_accounts_merged_into_idx" ON "finance_accounts" USING btree ("merged_into_account_id") WHERE "finance_accounts"."merged_into_account_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_merged_into_check" CHECK ("finance_accounts"."merged_into_account_id" IS NULL OR "finance_accounts"."merged_into_account_id" <> "finance_accounts"."id");

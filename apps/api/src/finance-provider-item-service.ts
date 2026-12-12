@@ -14,6 +14,10 @@ import type { FinanceAccount } from "@personal-os/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import {
+  type FinanceAccountCopyResolution,
+  mergeFinanceAccountCopies,
+} from "./finance/account-copy-resolver.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
 import { serializeFinanceAccountRows } from "./finance/account-service.js";
 import type { FinanceTransaction } from "./finance/context.js";
@@ -43,6 +47,19 @@ export function plaidAccountsHaveSameIdentity(
       left.mask.trim() === right.mask?.trim() &&
       normalizeName(left.name) &&
       normalizeName(left.name) === normalizeName(right.name),
+  );
+}
+
+/**
+ * Only a healthy live connection blocks a new link. Legacy, disconnected and reconnect-pending
+ * rows may be linked again. Consolidation has a separate, stricter evidence check.
+ */
+function blocksNewLink(account: typeof financeAccounts.$inferSelect): boolean {
+  return (
+    account.mergedIntoAccountId === null &&
+    account.status === "connected" &&
+    account.providerItemRecordId !== null &&
+    account.syncErrorCode !== "finance_account_disconnected"
   );
 }
 
@@ -129,6 +146,9 @@ function validatedAccessToken(value: unknown): string | null {
 }
 
 export function createFinanceProviderItemService({ db, encryptionKey, now, plaid }: Options) {
+  // Scheduling hint only. Restarts safely rescan earlier owners.
+  let afterOwner: string | undefined;
+
   function getEncryptionKey(): string {
     if (!encryptionKey) {
       throw new AppError("service_unavailable", "Finance credential encryption is not configured.");
@@ -200,11 +220,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
         .from(financeAccounts)
         .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.provider, "plaid")));
       return accounts
-        .filter(
-          (account) =>
-            account.providerItemRecordId !== null &&
-            account.syncErrorCode !== "finance_account_disconnected",
-        )
+        .filter(blocksNewLink)
         .filter((account) =>
           metadata.some((identity) =>
             plaidAccountsHaveSameIdentity(identity, {
@@ -245,11 +261,24 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
               eq(financeAccounts.provider, "plaid"),
             ),
           );
-        const knownAccountIds = new Set(ownedAccounts.map((account) => account.providerAccountId));
+        if (
+          ownedAccounts.some(
+            (account) =>
+              account.mergedIntoAccountId &&
+              input.accounts.some((remote) => remote.accountId === account.providerAccountId),
+          )
+        ) {
+          throw new AppError(
+            "conflict",
+            "This link refers to a retired account. Review the current connection.",
+          );
+        }
+        const knownAccountIds = new Set(
+          ownedAccounts.filter(blocksNewLink).map((account) => account.providerAccountId),
+        );
         const duplicates = ownedAccounts.filter(
           (account) =>
-            account.providerItemRecordId !== null &&
-            account.syncErrorCode !== "finance_account_disconnected" &&
+            blocksNewLink(account) &&
             input.accounts.some(
               (remote) =>
                 !knownAccountIds.has(remote.accountId) &&
@@ -605,6 +634,71 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
         rows,
         input.context.principal.actorType === "user",
       );
+    },
+
+    /**
+     * Check one rotating batch at startup and after scheduled sync. Busy owners remain
+     * eligible for a later pass. Failures are reported after other owners get a turn.
+     */
+    async resolveStaleAccountCopies(
+      input: { limit?: number; userId?: string } = {},
+    ): Promise<{ merged: number; owners: number; skipped: number }> {
+      const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? 50)), 200);
+      const candidates = await db.execute<{ user_id: string }>(sql`
+        SELECT copy.user_id
+        FROM finance_accounts copy
+        WHERE copy.provider = 'plaid'
+          AND copy.merged_into_account_id IS NULL
+          AND (copy.status <> 'connected' OR copy.provider_item_record_id IS NULL)
+          ${input.userId ? sql`AND copy.user_id = ${input.userId}` : sql``}
+          AND EXISTS (
+            SELECT 1 FROM finance_accounts live
+            WHERE live.user_id = copy.user_id
+              AND live.provider = 'plaid'
+              AND live.merged_into_account_id IS NULL
+              AND live.status = 'connected'
+              AND live.provider_item_record_id IS NOT NULL
+              AND live.sync_state = 'current'
+              AND live.last_synced_at IS NOT NULL
+          )
+        GROUP BY copy.user_id
+        ORDER BY ${!input.userId && afterOwner ? sql`copy.user_id <= ${afterOwner},` : sql``} copy.user_id
+        LIMIT ${limit}
+      `);
+      if (!input.userId) afterOwner = candidates.rows.at(-1)?.user_id;
+      const failures: unknown[] = [];
+      const totals = { merged: 0, owners: 0, skipped: 0 };
+      for (const { user_id: userId } of candidates.rows) {
+        try {
+          const resolution = await db.transaction(
+            async (tx): Promise<FinanceAccountCopyResolution | null> => {
+              const lock = await tx.execute<{ acquired: boolean }>(
+                sql`select pg_try_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${userId}`}, 0)) AS acquired`,
+              );
+              if (!lock.rows[0]?.acquired) return null;
+              return mergeFinanceAccountCopies(tx, userId, {
+                now: now(),
+                requestId: "finance-account-copy-resolver",
+              });
+            },
+          );
+          if (!resolution) {
+            totals.skipped += 1;
+            continue;
+          }
+          totals.owners += 1;
+          totals.merged += resolution.merged.length;
+          totals.skipped += resolution.skipped;
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length)
+        throw new AggregateError(
+          failures,
+          "Account copy resolution failed for one or more owners.",
+        );
+      return totals;
     },
 
     async backfillLegacyItems(limit = 100): Promise<FinanceProviderItemBackfillResult> {

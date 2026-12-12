@@ -133,6 +133,7 @@ import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
+import { currentFinanceAccounts } from "./finance/account-scope.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import {
   createFinanceAccountService,
@@ -2535,7 +2536,7 @@ export function createFinanceService({
     const [row] = await executor
       .select()
       .from(financeAccounts)
-      .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)))
+      .where(and(eq(financeAccounts.id, id), currentFinanceAccounts(userId)))
       .limit(1);
     if (!row) throw new AppError("not_found", "The financial account was not found.");
     return row;
@@ -5045,7 +5046,7 @@ export function createFinanceService({
         db
           .select()
           .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
+          .where(currentFinanceAccounts(userId))
           .orderBy(financeAccounts.institution, financeAccounts.name),
         this.getProfile(userId),
         this.listIncomeStreams(userId),
@@ -5552,7 +5553,7 @@ export function createFinanceService({
       const asOf = now();
       const [profile, accounts, streams, obligations] = await Promise.all([
         this.getProfile(userId, asOf.toISOString().slice(0, 10)),
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+        db.select().from(financeAccounts).where(currentFinanceAccounts(userId)),
         db
           .select()
           .from(financeIncomeStreams)
@@ -8129,7 +8130,7 @@ export function createFinanceService({
         obligations,
         trailingHistory,
       ] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+        db.select().from(financeAccounts).where(currentFinanceAccounts(userId)),
         db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
         db
           .select()
@@ -9734,7 +9735,7 @@ export function createFinanceService({
         db
           .select()
           .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
+          .where(currentFinanceAccounts(userId))
           .orderBy(desc(financeAccounts.createdAt)),
         db
           .select()
@@ -9839,7 +9840,7 @@ export function createFinanceService({
       const trailingStart = new Date(nowDate);
       trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
       const [accounts, budgets, income, matches, profile] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+        db.select().from(financeAccounts).where(currentFinanceAccounts(userId)),
         db
           .select()
           .from(financeBudgets)
@@ -9900,7 +9901,7 @@ export function createFinanceService({
     },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       const [accounts, transactions, reviews] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+        db.select().from(financeAccounts).where(currentFinanceAccounts(userId)),
         db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId)),
         db
           .select()

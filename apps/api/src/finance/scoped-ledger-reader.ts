@@ -12,6 +12,7 @@ import {
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import type { FinanceTransaction } from "./context.js";
 
 /** Same per-source ceiling as cashflow; reaching it never certifies completeness. */
@@ -359,7 +360,7 @@ export async function readScopedFinanceLedger(
       ledger.accounts = await tx
         .select()
         .from(financeAccounts)
-        .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, accountIds)))
+        .where(and(currentFinanceAccounts(userId), inArray(financeAccounts.id, accountIds)))
         .limit(limit + 1);
       if (ledger.accounts.length > limit) return unavailable("ledger_bound_exceeded");
       if (accountIds.some((id) => !ledger.accounts.some((row) => row.id === id)))

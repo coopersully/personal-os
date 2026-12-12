@@ -140,6 +140,17 @@ async function dispatchFinanceSync(): Promise<void> {
     );
   }
   await app.syncDueFinances();
+  let copies: Awaited<ReturnType<PersonalOsApp["resolveFinanceAccountCopies"]>>;
+  try {
+    copies = await app.resolveFinanceAccountCopies();
+  } catch {
+    process.stderr.write("[personal-os] Finance account copy resolution failed\n");
+    throw new Error("Finance account copy resolution failed.");
+  }
+  if (copies.merged)
+    process.stdout.write(
+      `[personal-os] Finance account copies: ${copies.merged} merged into live accounts for ${copies.owners} owners, ${copies.skipped} skipped.\n`,
+    );
 }
 
 async function dispatchFinanceMaintenance(): Promise<void> {

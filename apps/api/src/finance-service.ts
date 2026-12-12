@@ -6914,6 +6914,8 @@ export function createFinanceService({
             : undefined;
           return {
             createdAt: review.createdAt.toISOString(),
+            revision: review.contextualRevision.toString(),
+            transactionRevision: current.contextualRevision.toString(),
             id: review.id,
             rationale: review.rationale,
             reason: review.reason,

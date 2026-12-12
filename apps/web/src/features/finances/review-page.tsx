@@ -499,6 +499,12 @@ export function ReviewQuestion({
   headline: string;
   onResponse: (result: FinanceToolResult<FinanceInboxCase[]>) => void;
 }) {
+  // Capture the evidence displayed when the draft opened. Background refreshes
+  // must not silently rebase an answer onto a changed decision.
+  const [opened] = useState(() => ({
+    expectedRevision: review.revision,
+    expectedTransactionRevision: review.context?.revision,
+  }));
   const parsedProposal = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const proposal = parsedProposal.success ? parsedProposal.data : null;
   const [resolutionType, setResolutionType] = useState<ResolutionType>(initialResolution);
@@ -578,7 +584,12 @@ export function ReviewQuestion({
     const signature = JSON.stringify({ answer: value, resolution });
     if (signature !== requestKey.current.signature)
       requestKey.current = { signature, key: crypto.randomUUID() };
-    mutation.mutate({ answer: value, resolution, idempotencyKey: requestKey.current.key });
+    mutation.mutate({
+      ...opened,
+      answer: value,
+      resolution,
+      idempotencyKey: requestKey.current.key,
+    });
   }
   return (
     <Card>

@@ -1121,6 +1121,8 @@ export const mergeFinanceMerchantsInputSchema = z
 export type MergeFinanceMerchantsInput = z.infer<typeof mergeFinanceMerchantsInputSchema>;
 
 export const financeReviewCaseSchema = z.object({
+  revision: z.string().optional(),
+  transactionRevision: z.string().optional(),
   createdAt: isoDateTimeSchema,
   id: idSchema,
   rationale: z.string().nullable(),

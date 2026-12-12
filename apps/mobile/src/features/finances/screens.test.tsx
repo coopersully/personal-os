@@ -411,7 +411,7 @@ beforeEach(() => {
     { id: "category", name: "Groceries" },
     { id: "travel", name: "Travel" },
   ]);
-  h.api.updateFinanceTransaction.mockResolvedValue(transaction);
+  h.api.updateFinanceTransaction.mockReset().mockResolvedValue(transaction);
   h.api.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
 });
 afterEach(cleanup);
@@ -2628,7 +2628,8 @@ it.each([
   false,
 ])("checks session after navigating away from a saved note (same session %s)", async (same) => {
   const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
-  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved).mockResolvedValueOnce(transaction);
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved);
+  // The default mock already returns the original transaction if Undo runs.
   const view = mount(<FinanceTransactionScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
@@ -2662,7 +2663,14 @@ it("retains the inline note on a failed save", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Keep this" } });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save note", {
+      id: "save",
+      description: "Your note is still here. Check the transaction before retrying.",
+    }),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Couldn’t save note|Your note is still here/)).toBeNull();
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Keep this");
 });
 it("updates planning directly with an idempotent account mutation", async () => {

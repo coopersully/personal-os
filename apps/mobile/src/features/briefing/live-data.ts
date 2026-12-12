@@ -126,23 +126,37 @@ export function useTodayData() {
     }, [owner]),
   );
 
-  // Pull to refresh: the native spinner shows progress; a failure throws so the page's refresh
-  // control raises its one Sonner error. No loading or success toast.
-  const pullFailure = useRef(0);
-  const pull = async () => {
+  // Match the exact failed read already reported by an action. A separate background
+  // failure can share its timestamp or Error instance, even while a source is syncing.
+  const actionFailure = useRef<{ owner: typeof owner; count: number } | null>(null);
+  const refetchForAction = async () => {
     const result = await latest.current.refetch();
-    if (result.isError) {
-      pullFailure.current = result.errorUpdatedAt;
-      throw result.error;
+    if (result.isError && scope.current === owner) {
+      actionFailure.current = { owner, count: result.errorUpdateCount };
     }
+    return result;
+  };
+
+  // The native spinner shows progress and the refresh control raises its one Sonner error.
+  const pull = async () => {
+    const result = await refetchForAction();
+    if (result.isError) throw result.error;
   };
 
   // A background reread that fails while cached data is on screen keeps that data and raises one
   // deduplicated, retryable Sonner error; recovery dismisses it silently.
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
-  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
+  const failed = glance.isError && !!glance.data;
   useEffect(() => {
+    const reported = actionFailure.current;
+    if (
+      failed &&
+      reported &&
+      reported.owner === owner &&
+      reported.count === glance.errorUpdateCount
+    )
+      return;
     if (failed && !shown.current) {
       shown.current = true;
       actionToast("Today couldn’t refresh.").error({
@@ -154,7 +168,7 @@ export function useTodayData() {
       shown.current = false;
       dismissToast(feedbackId);
     }
-  }, [failed, feedbackId]);
+  }, [failed, feedbackId, owner, glance.errorUpdateCount]);
   useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
 
   /**
@@ -209,7 +223,8 @@ export function useTodayData() {
     const name = workspaceName[workspace];
     const id = actionToast(`Checking ${name}…`).loading();
     const { reconnect } = await syncWorkspace(workspace);
-    const result = await latest.current.refetch();
+    if (scope.current !== started) return void dismissToast(id);
+    const result = await refetchForAction();
     if (scope.current !== started) return void dismissToast(id);
     const source = result.data?.sources.find((entry) => entry.workspace === workspace);
     if (result.isError)
@@ -238,7 +253,7 @@ export function useTodayData() {
   const retryLoad = async () => {
     const started = owner;
     const id = actionToast("Checking your day…").loading();
-    const result = await latest.current.refetch();
+    const result = await refetchForAction();
     if (scope.current !== started) return void dismissToast(id);
     if (result.isError)
       actionToast("Today still couldn’t load").error({

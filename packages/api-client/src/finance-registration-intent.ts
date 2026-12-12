@@ -1,4 +1,7 @@
-import type { AutomationHostScheduleCreateInput } from "@personal-os/domain";
+import {
+  type AutomationHostScheduleCreateInput,
+  automationHostScheduleCreateInputSchema,
+} from "@personal-os/domain";
 
 // Each mounted session retains undecided registrations across failed replies and
 // navigation. Two successful, intentionally identical registrations get different IDs.
@@ -11,11 +14,14 @@ export function financeRegistrationIntent(
 ) {
   const attempts = registrationAttempts.get(client) ?? new Map<string, string>();
   registrationAttempts.set(client, attempts);
-  const key = JSON.stringify([session, input]);
+  // Two screens assemble the same intent in different property orders.
+  // Serialize the server's parsed shape, including the normalized label.
+  const normalized = automationHostScheduleCreateInputSchema.parse(input);
+  const key = JSON.stringify([session, normalized]);
   const registrationId = attempts.get(key) ?? uuid();
   attempts.set(key, registrationId);
   return {
-    input: { ...input, registrationId },
+    input: { ...normalized, registrationId },
     settle() {
       if (attempts.get(key) === registrationId) attempts.delete(key);
     },

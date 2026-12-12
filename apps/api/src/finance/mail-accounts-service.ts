@@ -586,7 +586,12 @@ export function createFinanceMailAccountsService({
    * stamp (when it comes with the header) authenticates it, and at most
    * `bodiesPerInstitution` per bank so the body budget reaches every sender.
    */
-  function opener(mailbox: Mailbox, own: Parameters<typeof financeMailSenderInstitution>[1]) {
+  function opener(
+    mailbox: Mailbox,
+    own: Parameters<typeof financeMailSenderInstitution>[1],
+    onLimit: () => void,
+  ) {
+    let remaining = financeMailScanLimits.bodiesPerMailbox - mailbox.opened;
     const counts = { ...mailbox.openedByInstitution };
     return (header: MailSearchHeader) => {
       const institution = financeMailSenderInstitution(header.from, own);
@@ -600,7 +605,13 @@ export function createFinanceMailAccountsService({
       )
         return false;
       const count = counts[institution.key] ?? 0;
-      if (count >= financeMailScanLimits.bodiesPerInstitution) return false;
+      // Providers can exhaust a body's budget on the very last search page.
+      // An empty continuation does not establish that every eligible body was read.
+      if (count >= financeMailScanLimits.bodiesPerInstitution || remaining <= 0) {
+        onLimit();
+        return false;
+      }
+      remaining--;
       counts[institution.key] = count + 1;
       return true;
     };
@@ -669,6 +680,7 @@ export function createFinanceMailAccountsService({
       if (finished(mailbox)) continue;
       if (mailbox.notBefore && new Date(mailbox.notBefore).getTime() > now().getTime()) continue;
       for (let page = 0; page < financeMailScanTiming.pagesPerPass && continuing(); page += 1) {
+        let skippedEligible = false;
         const outcome = await scan(run.userId, mailbox.mailAccountId, {
           since,
           gmailQuery,
@@ -680,7 +692,9 @@ export function createFinanceMailAccountsService({
             limits.messagesPerMailbox - mailbox.examined,
           ),
           maxBodies: limits.bodiesPerMailbox - mailbox.opened,
-          open: opener(mailbox, context.own),
+          open: opener(mailbox, context.own, () => {
+            skippedEligible = true;
+          }),
         });
         let found: Found[] = [];
         if (!outcome.ok) mailbox = afterFailure(mailbox, outcome);
@@ -700,6 +714,8 @@ export function createFinanceMailAccountsService({
           found = readFinds(mailbox, outcome.page.opened, context);
           // Stopped at a limit with mail left: the provider's estimate stays as the total.
           const capped =
+            !!mailbox.capped ||
+            skippedEligible ||
             stalled ||
             (outcome.page.cursor !== null &&
               (examined >= limits.messagesPerMailbox || opened >= limits.bodiesPerMailbox));

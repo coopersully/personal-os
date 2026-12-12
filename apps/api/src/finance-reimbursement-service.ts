@@ -65,6 +65,31 @@ export function deriveReimbursementStatus({
 type Context = { principal: Principal; requestId: string };
 type ReimbursementWriter = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+// The caller holds the owner topology lock, shared by provider changes,
+// settlement links and claim writers. A whole-row link commits the expense
+// even if its original reimbursable allocation still exists.
+async function requireUnlinkedExpense(tx: ReimbursementWriter, userId: string, id: string) {
+  const [expense] = await tx
+    .select({
+      direction: financeTransactions.direction,
+      pending: financeTransactions.pending,
+      transferGroupId: financeTransactions.transferGroupId,
+    })
+    .from(financeTransactions)
+    .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.id, id)));
+  if (
+    !expense ||
+    expense.pending ||
+    expense.direction !== "expense" ||
+    expense.transferGroupId ||
+    (await activeLinks(tx, userId, [id])).length
+  )
+    throw new AppError(
+      "conflict",
+      "Choose a posted expense without an existing transaction link before reserving a reimbursement.",
+    );
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
@@ -512,6 +537,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
               .where(eq(financeReimbursementMatches.reimbursementId, replay.id));
             return serialize(replay, replayMatches);
           }
+          await requireUnlinkedExpense(tx, userId, allocation.transactionId);
           if (
             expectedAmount +
               existing.reduce(
@@ -680,6 +706,10 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                 "Review the source expense allocation before correcting this expectation.",
               );
             expectedAmount = toCents(input.expectedAmount);
+            // A decrease can repair records from before the two writers
+            // shared this guard. Cancelling or releasing a receipt stays possible.
+            if (expectedAmount > row.expectedAmount)
+              await requireUnlinkedExpense(tx, userId, lockedAllocation.transactionId);
             const siblings = await tx
               .select()
               .from(financeReimbursements)

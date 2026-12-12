@@ -162,16 +162,18 @@ async function safeGroup(tx: FinanceTransaction, keeper: AccountRow, copies: Acc
 
   // Lock before measuring. Account locks prevent new FK references while we decide.
   // Compute ranges once, before any copy can change the keeper's first posted date.
+  // Match the attended review bound. The extra row forces deferral, never partial transfer.
   const unsafe = await tx.execute(sql`
     WITH ledger AS MATERIALIZED (
       SELECT user_id, account_id, transaction_date, pending, provider_transaction_id
       FROM finance_transactions WHERE account_id IN (${ids}, ${keeper.id}::uuid)
-      ORDER BY id FOR UPDATE
+      ORDER BY id LIMIT 50001 FOR UPDATE
     ), spans AS (
       SELECT account_id, min(transaction_date) AS first_day, max(transaction_date) AS last_day
       FROM ledger WHERE account_id <> ${keeper.id} GROUP BY account_id
     )
-    SELECT 1 FROM ledger WHERE user_id <> ${keeper.userId} OR (pending AND account_id <> ${keeper.id})
+    SELECT 1 FROM ledger HAVING count(*) > 50000
+    UNION ALL SELECT 1 FROM ledger WHERE user_id <> ${keeper.userId} OR (pending AND account_id <> ${keeper.id})
     UNION ALL SELECT 1 FROM spans WHERE last_day >=
       coalesce((SELECT min(transaction_date) FROM ledger WHERE account_id = ${keeper.id} AND NOT pending),'')
     UNION ALL SELECT 1 FROM spans a JOIN spans b ON a.account_id < b.account_id

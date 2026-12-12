@@ -52,8 +52,7 @@ export function plaidAccountsHaveSameIdentity(
 
 /**
  * Only a healthy live connection blocks a new link. Legacy, disconnected and reconnect-pending
- * rows never block: the new connection replaces them and, after its first sync, the copy
- * resolver folds their history into it.
+ * rows may be linked again. Consolidation has a separate, stricter evidence check.
  */
 function blocksNewLink(account: typeof financeAccounts.$inferSelect): boolean {
   return (
@@ -638,9 +637,8 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
     },
 
     /**
-     * Folds stale copies of an account into its live connection. Runs after scheduled sync and
-     * at startup, so existing duplicates resolve on deploy and new ones within a sync tick.
-     * Owners whose topology is busy are skipped and retried on the next pass.
+     * Check one rotating batch at startup and after scheduled sync. Busy owners remain
+     * eligible for a later pass. Failures are reported after other owners get a turn.
      */
     async resolveStaleAccountCopies(
       input: { limit?: number; userId?: string } = {},

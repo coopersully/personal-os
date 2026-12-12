@@ -478,6 +478,7 @@ without merchant, amount, title, or summary content. Categorization proposals ca
 derived transaction source reference from a consistent snapshot. Provider-backed CSV accounts
 retain PayPal, Venmo, or Zelle attribution rather than being mislabeled as local.
 Generic attention cannot claim Finance transaction provenance.
+
 Mixed purchases use `set_finance_transaction_breakdown`; allocations must equal
 the transaction's exact cents and explicitly distinguish personal and
 reimbursable treatment. Reimbursement tools track expected money and posted

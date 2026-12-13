@@ -4,7 +4,7 @@ Implemented under `apps/desktop/macos` for macOS 14 or newer. The static Swift P
 
 ## Implemented behavior
 
-- C ABI JSON dispatch and callback exports, with owned `strdup` responses and main-thread dispatch enforcement.
+- C ABI JSON dispatch and callback exports, with owned `strdup` responses and main-thread UI dispatch and serialized private storage.
 - Canonical HTTPS-origin Keychain storage, loopback-only HTTP development exception, optional provisioned shared Keychain group, and no credential persistence in snapshots/logs.
 - `SMAppService.mainApp` login registration with accurate enabled/approval/not-found status and no repeated registration while approval is pending. Configuration never requests notification authorization.
 - Native UserNotifications authorization, system-settings navigation, test delivery, task/reminder/calendar/mail categories, completion/open/join actions and native ten-minute snooze. Delivery ledger contains hashed request identities and timestamps, survives process restart, and bounds retained entries.
@@ -24,7 +24,7 @@ The contract remains `docs/implementation/plans/2026-09-08-macos-native-bridge.m
 - `mail.userId` is required and must equal the current snapshot's logged-in `accountId`. `mail.accountId` is the selected connector/mail account ID. Both server and user identity are checked before arrival delivery.
 - `status` additionally returns `notificationAlertsAvailable` and `notificationSoundsAvailable`. `request_notification_permission` returns `requestPending: true`; authorization is asynchronous, so subsequent `status` calls report the OS result. A `status.error` describes login/notification/widget service limitations without making up availability.
 - Widget routes: `nohmi://open?path=/today` (and other app-relative workspace paths), and `nohmi://join?url=<encoded URL>&serverUrl=<origin>&accountId=<user ID>`. Rust validates these routes and current identity.
-- `personal_os_native_set_callback` accepts a non-null C callback. Copy callback JSON during the call. Free every non-null `personal_os_native_dispatch` return using `libc::free`. Dispatch is main-thread-only; permission/scheduling completion occurs asynchronously.
+- `personal_os_native_set_callback` accepts a non-null C callback. Copy callback JSON during the call. Free every non-null `personal_os_native_dispatch` return using `libc::free`. UI dispatch stays on the main thread. Session and encrypted ritual storage run on one serialized blocking worker so Keychain prompts leave the window responsive. Permission and scheduling completion occurs asynchronously.
 
 The native library does not introduce new callback action kinds. Server-owned recurrence occurrences are represented by distinct material/occurrence times; no local recurrence expansion changes server data. All-day calendar notification delivery stays off; the current settings contract has no all-day alert-time field. Animation respects the OS Reduce Motion preference; the current settings contract has no separate animation toggle.
 

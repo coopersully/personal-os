@@ -16,14 +16,14 @@ import {
   CommentIcon,
   DockChatIcon,
   FloatChatIcon,
-  MinimizeChatIcon,
+  MinusIcon,
   PanelLeftIcon,
   SparklesIcon,
 } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { hasGlass } from "@/features/desktop/glass";
+import { hasGlass, onWindowCommand } from "@/features/desktop/glass";
 import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -77,14 +77,21 @@ export function AgentChatPane({
   );
   const floating = glass && !compact && detached;
   const [infoSlot, setInfoSlot] = useState<HTMLDivElement | null>(null);
-  const compactButton = glass && !compact && collapsed;
   const focusToggle = useRef<boolean | null>(null);
   const priorPosition = useRef<DOMRect | undefined>(undefined);
   const pane = useRef<HTMLElement>(null);
   const pip = useFloatingChat(pane);
   const opener = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (focusToggle.current === collapsed) opener.current?.focus({ preventScroll: true });
+    if (focusToggle.current === collapsed) {
+      const native = document.documentElement.classList.contains("mac-titlebar");
+      const target = native
+        ? collapsed
+          ? document.getElementById("main-content")
+          : pane.current?.querySelector<HTMLElement>(".agent-chat-toolbar button")
+        : opener.current;
+      target?.focus({ preventScroll: true });
+    }
     focusToggle.current = null;
   }, [collapsed]);
   useLayoutEffect(() => {
@@ -150,6 +157,12 @@ export function AgentChatPane({
     savePanePreference(preferenceKey, String(!collapsed));
     setChoices((current) => ({ ...current, [scope]: !collapsed }));
   };
+  useEffect(() => {
+    if (glass && !compact)
+      return onWindowCommand((command) => {
+        if (command === "chat") toggle();
+      });
+  });
   const conversation = (
     <div className="chat-pane-content relative isolate flex min-h-0 flex-1 flex-col px-3">
       {content ??
@@ -164,8 +177,7 @@ export function AgentChatPane({
   const trigger = (
     <Button
       ref={opener}
-      className={compactButton ? "floating-actions__button" : "chat-panel-toggle"}
-      data-mac-action={compactButton ? label : undefined}
+      className="chat-panel-toggle"
       variant="ghost"
       size="icon"
       aria-label={label}
@@ -176,7 +188,7 @@ export function AgentChatPane({
         onClick: toggle,
       })}
     >
-      {compactButton || compact ? (
+      {collapsed || compact ? (
         <CommentIcon aria-hidden />
       ) : (
         <PanelLeftIcon aria-hidden="true" className="rotate-180" />
@@ -196,14 +208,7 @@ export function AgentChatPane({
     );
   return (
     <>
-      {triggerTarget &&
-        (!floating || compactButton) &&
-        (compactButton
-          ? createPortal(
-              <div className="floating-actions chat-launcher">{trigger}</div>,
-              triggerTarget.closest(".workspace") ?? triggerTarget,
-            )
-          : createPortal(trigger, triggerTarget))}
+      {triggerTarget && (!floating || collapsed) && createPortal(trigger, triggerTarget)}
       {/* Mac routes can collapse the same conversation when changing workspace.
           Suspend its effects and preserve the draft until the pane is reopened. */}
       {(!collapsed || glass) && (
@@ -289,7 +294,7 @@ export function AgentChatPane({
                       title="Minimize agent chat"
                       onClick={toggle}
                     >
-                      <MinimizeChatIcon aria-hidden />
+                      <MinusIcon aria-hidden />
                     </Button>
                   </>
                 )}

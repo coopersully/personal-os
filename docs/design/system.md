@@ -314,10 +314,11 @@ colors, raw color utilities, or a second spacing scale.
 | Motion | Motion confirms a spatial change and stays brief. It never conveys the only signal of urgency, completion, or error. Respect reduced motion. |
 
 The main Mac window has a narrow exception to the effects and primary color rules.
-When AppKit supplies Liquid Glass, use the system material for the workspace rail,
-grouped toolbar controls, search, segmented navigation, the agent composer and
-primary creation or editor controls. System buttons may use the Mac accent and
-system type. Keep the page heading on the canvas. Avoid nesting glass and retain
+Use Liquid Glass for the collapsed workspace switcher, floating chat,
+search, segmented navigation, the docked composer and primary creation
+or editor controls. System buttons may use the Mac accent and
+system type. Keep the expanded rail, profile and sidebar toggles plain. Keep the page
+heading on the canvas and place search and actions alongside it when they fit. Avoid nesting glass and retain
 opaque cards, messages, dialogs, grids and lists. Keep the web action as the
 single focus and accessibility target. Other hosts keep the shared treatments.
 
@@ -689,13 +690,17 @@ the workspace, clear of the agent pane. Use the mobile artwork in a circular
 Keep the accessible action name and tooltip, and retain
 the web glyph when keyboard focus, accessibility or an unavailable native
 renderer requires it. Keep the Calendar date control beside creation.
-Group neighboring creation, date and minimized chat controls in one AppKit
-glass container. Keep the profile at the foot of the rail or in the header
+Group neighboring creation and date controls in one AppKit glass container.
+Restore minimized chat from the trailing window title bar button. The leading
+group, beside the traffic lights, toggles the rail and any contextual sidebar.
+Mirror these commands in View. When native controls are unavailable, keep
+the corresponding in-app buttons accessible. Keep the profile at the foot of the rail or in the header
 when the rail is hidden.
 
 On Mac, the same conversation can be docked, floating over the workspace or
 minimized. Share the mode, dock width, floating size and corner across
-workspaces. Start at the bottom right above the action group. Drag the title
+workspaces. Start at the bottom right with the same inset on both edges. Reserve
+additional space only when floating controls share that corner. Drag the title
 to snap to a corner and resize from the opposite corner. Both handles support
 arrow keys. Keep the draft through mode changes. Keep the conversation and
 send destination scoped to their workspace. Use the same input, send button,
@@ -1331,8 +1336,10 @@ creation retains the bottom-right floating anchor described above.
 
 The lower navigation here means the lower header row, not the viewport-bottom
 section tabs. Shared header slots separate workspace controls from page controls;
-keep the page title start-aligned and its controls end-aligned. Desktop titles occupy
-the upper row, with search and page controls in the lower row; mobile preserves the reverse order.
+keep the page title start-aligned and its controls end-aligned. In the Mac app, align title, search, page actions and utilities in one
+64-point header when space permits. Use a shorter calendar date range
+before moving controls to another row. On the web, desktop titles occupy
+the upper row with search and page controls below. Mobile reverses that order.
 Compact linked ancestor breadcrumbs sit above the page title within the existing
 44px title row. Show workspace and applicable section/parent destinations;
 the title identifies the current page without repeating it in the breadcrumb. Settings
@@ -1340,8 +1347,9 @@ uses the same responsive title/search arrangement. Breadcrumbs use the tertiary 
 tone and normal weight so they remain subordinate to the title. Links retain hover
 feedback and use a foreground/secondary-surface cue for visible keyboard focus.
 Breadcrumbs never increase bar height.
-When the rail is hidden without a sidebar, reserve the floating workspace icon in
-the search row only; keep the title row equally inset.
+When the rail is hidden without a sidebar, leave the leading edge clear for
+the floating workspace icon. On Mac use the same switcher geometry on Today,
+Calendar and pages with contextual sidebars.
 Spatial calendar axes and mail message actions retain their domain context below
 the shared header. Today may retain its compact single-row orientation.
 
@@ -1448,7 +1456,7 @@ cue. No per-frame JavaScript, route layout animation, or persistent will-change 
 
 Mobile secondary title rows use a fixed 44px track, whether composed from plain text or
 selectors. The two-row header totals 104px; Today retains its single-row header. Long title
-sentences scroll within their row instead of increasing its height. Desktop uses the same
+sentences scroll within their row instead of increasing its height. Desktop browsers use the same
 104px workspace/search and page-title rows. Floating controls inherit their owning workspace accent for glyphs and selected,
 open, pressed, hover and focus surfaces; ordinary page controls retain their existing semantics.
 

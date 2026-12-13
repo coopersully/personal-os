@@ -1,0 +1,139 @@
+import AppKit
+import WebKit
+
+#if compiler(>=6.2)
+  // The web view owns the route and pane preferences. Only availability and
+  // presentation flags cross into AppKit, never the selected record or draft.
+  @available(macOS 26, *)
+  @MainActor final class WindowCommands: NSObject, NSMenuItemValidation {
+    private weak var web: WKWebView?
+    private let leading = NSTitlebarAccessoryViewController()
+    private let trailing = NSTitlebarAccessoryViewController()
+    private var buttons: [String: NSButton] = [:]
+    private var items: [String: NSMenuItem] = [:]
+    private var state: [String: Bool] = [:]
+
+    init?(web: WKWebView) {
+      guard let window = web.window, let menu = NSApp.mainMenu,
+        let grid = glassIcon("Grid", directory: "actions", size: 17),
+        let panel = glassIcon("PanelLeft", directory: "actions", size: 17),
+        let chat = glassIcon("ChatRound", directory: "actions", size: 17)
+      else { return nil }
+      self.web = web
+      super.init()
+      for (accessory, edge) in [
+        (leading, NSLayoutConstraint.Attribute.leading), (trailing, .trailing),
+      ] {
+        accessory.layoutAttribute = edge
+        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
+        window.addTitlebarAccessoryViewController(accessory)
+      }
+      addButton("rail", image: grid, to: leading, x: 0)
+      addButton("sidebar", image: panel, to: leading, x: 32)
+      addButton("chat", image: chat, to: trailing, x: 0)
+      installMenuItems(menu)
+    }
+
+    private func addButton(
+      _ command: String, image: NSImage, to accessory: NSTitlebarAccessoryViewController, x: CGFloat
+    ) {
+      let button = NSButton(image: image, target: self, action: #selector(performCommand))
+      button.identifier = NSUserInterfaceItemIdentifier(command)
+      button.isBordered = false
+      button.bezelStyle = .accessoryBarAction
+      button.frame = NSRect(x: x, y: (accessory.view.bounds.height - 28) / 2, width: 32, height: 28)
+      button.autoresizingMask = [.minYMargin, .maxYMargin]
+      accessory.view.addSubview(button)
+      buttons[command] = button
+    }
+
+    private func installMenuItems(_ main: NSMenu) {
+      func menu(_ name: String, after previous: String) -> NSMenu {
+        if let existing = main.item(withTitle: name)?.submenu { return existing }
+        let index = max(1, main.indexOfItem(withTitle: previous) + 1)
+        let parent = main.insertItem(
+          withTitle: name, action: nil, keyEquivalent: "", at: min(index, main.numberOfItems))
+        let submenu = NSMenu(title: name)
+        parent.submenu = submenu
+        return submenu
+      }
+      func add(
+        _ command: String, _ title: String, to menu: NSMenu, key: String,
+        modifiers: NSEvent.ModifierFlags = .command, at index: Int? = nil
+      ) {
+        let item = menu.insertItem(
+          withTitle: title, action: #selector(performCommand), keyEquivalent: key,
+          at: index ?? menu.numberOfItems)
+        item.identifier = NSUserInterfaceItemIdentifier(command)
+        item.target = self
+        item.keyEquivalentModifierMask = modifiers
+        items[command] = item
+      }
+      let file = menu("File", after: "")
+      if !file.items.isEmpty { file.insertItem(.separator(), at: 0) }
+      add("task", "New Task…", to: file, key: "n", at: 0)
+      add("event", "New Event…", to: file, key: "n", modifiers: [.command, .option], at: 1)
+      add("reminder", "New Reminder…", to: file, key: "k", at: 2)
+      add("compose", "New Mail Message…", to: file, key: "n", modifiers: [.command, .shift], at: 3)
+      let edit = menu("Edit", after: "File")
+      if !edit.items.isEmpty { edit.addItem(.separator()) }
+      add("find", "Find in Workspace…", to: edit, key: "f")
+      let view = menu("View", after: "Edit")
+      if !view.items.isEmpty { view.insertItem(.separator(), at: 0) }
+      add("rail", "Workspace Rail", to: view, key: "s", modifiers: [.command, .option], at: 0)
+      add("sidebar", "Sidebar", to: view, key: "s", modifiers: [.command, .control], at: 1)
+      add("chat", "Agent Chat", to: view, key: "a", modifiers: [.command, .option], at: 2)
+      let go = menu("Go", after: "View")
+      for (index, destination) in ["Today", "Calendar", "Tasks", "Mail", "Finances", "Messages"]
+        .enumerated()
+      {
+        add(destination.lowercased(), destination, to: go, key: String(index + 1))
+      }
+    }
+
+    func update(_ flags: [String: Bool]) {
+      state = flags
+      let sidebar = flags["sidebar"] == true
+      leading.view.setFrameSize(NSSize(width: sidebar ? 68 : 36, height: leading.view.frame.height))
+      leading.isHidden = flags["rail"] != true
+      trailing.isHidden = flags["chat"] != true
+      buttons["sidebar"]?.isHidden = !sidebar
+      for (command, noun) in [
+        ("rail", "Workspace Rail"), ("sidebar", "Sidebar"), ("chat", "Agent Chat"),
+      ] {
+        let title = (flags[command + "Open"] == true ? "Hide " : "Show ") + noun
+        buttons[command]?.toolTip = title
+        buttons[command]?.setAccessibilityLabel(title)
+        items[command]?.title = title
+      }
+      for (command, item) in items {
+        item.isEnabled = enabled(command)
+        buttons[command]?.isEnabled = item.isEnabled
+      }
+    }
+
+    private func enabled(_ command: String) -> Bool {
+      guard state["ready"] == true else { return false }
+      switch command {
+      case "rail", "sidebar", "chat", "find", "compose": return state[command] == true
+      default: return items[command] != nil
+      }
+    }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+      web?.window?.isKeyWindow == true && enabled(item.identifier?.rawValue ?? "")
+    }
+
+    @objc private func performCommand(_ sender: AnyObject) {
+      guard
+        let command = (sender as? NSMenuItem)?.identifier?.rawValue
+          ?? (sender as? NSButton)?.identifier?.rawValue,
+        enabled(command), let web, web.window?.isKeyWindow == true, let url = web.url,
+        GlassOrigin.allows(url)
+      else { return }
+      web.callAsyncJavaScript(
+        "window.dispatchEvent(new CustomEvent('nohmi-command', {detail: command}))",
+        arguments: ["command": command], in: nil, in: .page, completionHandler: nil)
+    }
+  }
+#endif

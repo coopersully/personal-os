@@ -66,7 +66,7 @@ export function useFloatingChat(pane: RefObject<HTMLElement | null>) {
     return {
       ...layout,
       width: clamp(rect.width + (right ? -x : x), 288, Math.min(640, innerWidth - 32)),
-      height: clamp(rect.height + (bottom ? -y : y), 280, Math.min(840, innerHeight - 88)),
+      height: clamp(rect.height + (bottom ? -y : y), 280, Math.min(840, innerHeight - 32)),
     };
   }
   function release() {
@@ -158,7 +158,7 @@ export function useFloatingChat(pane: RefObject<HTMLElement | null>) {
       left: right ? "auto" : "calc(var(--workspace-rail-width, 0px) + 16px)",
       right: right ? 16 : "auto",
       top: bottom ? "auto" : 16,
-      bottom: bottom ? 72 : "auto",
+      bottom: bottom ? "var(--pip-inset, 16px)" : "auto",
       transformOrigin: `${right ? "right" : "left"} ${bottom ? "bottom" : "top"}`,
     },
     move: handle("move"),

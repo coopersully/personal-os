@@ -337,7 +337,7 @@ function FinderInput({
     <ComboboxInput
       ref={registerInput}
       aria-label={label}
-      placeholder={hasGlass() ? label : ""}
+      placeholder={hasGlass() ? "Search" : ""}
       showTrigger={false}
       className="workspace-finder-input w-full rounded-full"
       onClick={() => setOpen(true)}

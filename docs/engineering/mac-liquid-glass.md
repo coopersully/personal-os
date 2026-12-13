@@ -12,20 +12,29 @@ account menu in the walkthrough below. The current
 [workspace switching contract](../design/pages/workspace-switching.md)
 covers both rail states.
 
-- Drag across the workspace icons. One AppKit glass highlight follows the
-  destination. Release to switch. With Reduce Motion the highlight snaps.
-  On macOS 27 the highlight also enables interactive glass feedback.
+- Use the window title bar to hide or show the workspace rail, the current
+  sidebar when present and agent chat. These commands also appear in View.
+  Drag across plain rail icons and release to switch. Check native pointer
+  feedback, keyboard focus and the selected workspace highlight.
+- In Go, use Command-1 through Command-6 for Today, Calendar, Tasks, Mail,
+  Finances and Messages. In Edit, Find in Workspace focuses the current
+  search. File offers task, event and reminder editors and a message draft
+  where Mail exposes Compose. Opening an editor never submits anything.
+  The [Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars)
+  informs the leading and trailing groups and their menu equivalents.
 - Open the avatar at the bottom. Check Profile, Messages, Agent chat, Settings,
   contextual workspace settings, Agent settings and Log out. Dismiss the menu.
   Minimize the rail and check the avatar in the trailing toolbar. The compact
   picker at the leading edge uses a native pop-up and the mobile icon set.
-- Drag chat fully right and press Return on the focused opener to restore it.
+- Drag chat fully right and use the trailing window button to restore it.
+  Check that picture-in-picture clears visible bottom controls and returns
+  to its normal inset where none share the corner.
   Check draft preservation with local fixtures. Creation in Calendar, Tasks and Mail
   floats at the lower right of the workspace as the chat edge moves.
 - The profile and shared web menus use translucent WebKit surfaces, with
   opaque alternatives for contrast and reduced transparency. The workspace
-  menu, rail and creation controls use AppKit. Only workspace
-  identifiers, public control labels, geometry and appearance are needed for
+  menu, compact picker and creation controls use AppKit. Only workspace
+  identifiers, public control labels, availability flags, geometry and appearance are needed for
   native drawing. Account names and email addresses stay in WebKit.
 
 ## Original audit priorities
@@ -142,9 +151,10 @@ additional cases worth exercising in the packaged window.
 - **Mail.** With chat open, press Return on a conversation. The first draft
   dropped focus to the document. Check that Back receives focus and returns
   to that row. With both panes visible, opening the row keeps focus there.
-- **Sidebar.** Minimize the rail, then collapse the sidebar from its header.
-  The button disappears. Focus must move to the persistent separator so
-  ArrowRight can restore the sidebar.
+- **Sidebar.** Hide the rail and use the second title bar button to
+  collapse and restore the sidebar. Try Control-Command-S and View as well.
+  Without native controls, collapse it from the header. Focus must move
+  to the persistent separator so ArrowRight can restore the sidebar.
 
 During rapid resizing the same geometry can recur before a reply arrives.
 Compare native acknowledgements by request identity. Only a matching success

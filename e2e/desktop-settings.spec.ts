@@ -84,11 +84,114 @@ for (const width of [390, 1100, 1440]) {
           // Decline native drawing so Chromium exercises the Mac layout with web controls.
           await page.addInitScript(() => {
             Object.assign(window, {
-              webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => false } } },
+              webkit: {
+                messageHandlers: {
+                  nohmiGlass: {
+                    postMessage: async (payload: { controls?: unknown }) =>
+                      !!payload.controls && sessionStorage.getItem("use-titlebar") === "yes",
+                  },
+                },
+              },
             });
           });
           await page.emulateMedia({ reducedMotion: "reduce", contrast: "more" });
           await logIn(page);
+        });
+
+        test("Mac title bar commands replace duplicate controls and preserve the conversation", async ({
+          page,
+        }) => {
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          await page.goto("/tasks");
+          const command = async (detail: string) =>
+            page.evaluate(
+              (detail) => window.dispatchEvent(new CustomEvent("nohmi-command", { detail })),
+              detail,
+            );
+          const shell = page.locator(".app-shell");
+          await expect(page.locator("html")).toHaveClass(/mac-titlebar/);
+          await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Hide agent chat" })).toHaveCount(0);
+          await command("rail");
+          await expect(page.getByRole("button", { name: "Switch workspace" })).toBeVisible();
+          await command("sidebar");
+          await expect(shell).toHaveAttribute("data-sidebar-state", "collapsed");
+          await command("sidebar");
+          await expect(shell).toHaveAttribute("data-sidebar-state", "expanded");
+          await command("find");
+          await expect(page.getByRole("combobox", { name: "Search Tasks" })).toBeFocused();
+          await page.keyboard.press("Escape");
+          const field = page.locator("#agent-chat-pane .chat-composer textarea");
+          await field.fill("Local unsent draft");
+          await page.getByRole("button", { name: "Minimize agent chat" }).click();
+          await expect(page.locator("#agent-chat-pane")).toHaveAttribute("inert", "");
+          await expect(page.getByRole("button", { name: "Open agent chat" })).toHaveCount(0);
+          await command("chat");
+          await expect(field).toHaveValue("Local unsent draft");
+          await command("event");
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await command("mail");
+          await expect(page).toHaveURL(/\/tasks/);
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await command("calendar");
+          await expect(page).toHaveURL(/\/calendar/);
+          await expect(shell).not.toHaveAttribute("data-sidebar-state");
+        });
+
+        test("Mac headers share a collapsed switcher and keep search in the title row", async ({
+          page,
+        }) => {
+          await page.goto("/tasks");
+          await page.getByRole("separator", { name: "Minimize workspace rail" }).press("Home");
+          const picker = page.getByRole("button", { name: "Switch workspace" });
+          await expect(picker).toBeFocused();
+          for (const route of ["tasks", "mail", "finances", "calendar", "today"]) {
+            if (route !== "tasks") {
+              await page.evaluate((destination) => {
+                Object.assign(window, {
+                  webkit: {
+                    messageHandlers: {
+                      nohmiGlass: {
+                        postMessage: async ({ workspaces }: { workspaces?: string[] }) =>
+                          workspaces?.indexOf(destination) ?? false,
+                      },
+                    },
+                  },
+                });
+              }, route);
+              await picker.click();
+              await expect(page).toHaveURL(new RegExp(`/${route}`));
+            }
+            const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
+            await expect(bar).toBeVisible();
+            const finder = bar.locator(".workspace-finder-input");
+            if (route !== "today") await expect(finder).toBeVisible();
+            for (const size of [1100, 1440, 950]) {
+              await page.setViewportSize({ width: size, height: 820 });
+              await expect(picker).toHaveCount(1);
+              await expect
+                .poll(() => picker.boundingBox())
+                .toEqual({ x: 8, y: 15, width: 34, height: 34 });
+              await expect(bar).toHaveCSS("height", "64px");
+              await expect
+                .poll(() =>
+                  bar.evaluate((el) => {
+                    const box = el.getBoundingClientRect();
+                    const regions = [...el.children]
+                      .map((child) => child.getBoundingClientRect())
+                      .filter((r) => r.width && r.height);
+                    return regions.every(
+                      (r, i) =>
+                        r.left >= (regions[i - 1]?.right ?? box.left) - 1 &&
+                        r.right <= box.right + 1 &&
+                        Math.abs(r.top + r.height / 2 - box.top - box.height / 2) <= 1,
+                    );
+                  }),
+                )
+                .toBe(true);
+            }
+          }
         });
 
         test("Today fits a long next event and places weather before commitments", async ({
@@ -599,12 +702,11 @@ for (const width of [390, 1100, 1440]) {
           const chat = page.getByRole("button", { name: "Open agent chat" });
           await expect(chat).toBeFocused();
           await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
-          const bounds = await chat.boundingBox();
-          const create = await page.locator('[data-mac-action="Create"]').boundingBox();
-          expect(bounds?.width).toEqual(44);
-          expect(bounds?.width).toEqual(create?.width);
-          expect(bounds?.y).toEqual(create?.y);
-          expect((create?.x ?? 0) + (create?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
+          await expect(page.locator(".workspace-app-bar .chat-panel-toggle")).toBeVisible();
+          await expect(
+            page.locator('.floating-actions [aria-label="Open agent chat"]'),
+          ).toHaveCount(0);
+          await expect(page.locator('[data-mac-action="Create"]')).toBeInViewport();
           await chat.press("Enter");
           await page.getByRole("button", { name: "Dock agent chat" }).click();
           await expect(field).toHaveValue("Local unsent draft");
@@ -653,7 +755,9 @@ for (const width of [390, 1100, 1440]) {
             await expect(pane).toHaveAttribute("data-corner", corner);
             const box = await pane.boundingBox();
             expect(box?.x).toEqual(corner.endsWith("left") ? 80 : 700);
-            expect(box?.y).toEqual(corner.startsWith("top") ? 16 : 302);
+            expect(box?.y).toEqual(
+              corner.startsWith("top") ? 16 : corner === "bottom-left" ? 358 : 302,
+            );
           }
           for (const name of ["Mail", "Finances", "Calendar", "Tasks"]) {
             await rail.getByRole("link", { name, exact: true }).click();
@@ -668,6 +772,12 @@ for (const width of [390, 1100, 1440]) {
             expect(send?.x).toBeGreaterThan(1010);
             expect(send?.y).toBeGreaterThan(715);
           }
+          await rail.getByRole("link", { name: /Today/ }).click();
+          await expect(pane).toHaveCSS("bottom", "16px");
+          await page.setViewportSize({ width: 950, height: 456 });
+          await expect(pane).toHaveCSS("height", "424px");
+          await rail.getByRole("link", { name: "Tasks", exact: true }).click();
+          await expect(pane).toHaveCSS("bottom", "72px");
           await page.reload();
           await expect(pane).toHaveCSS("width", "384px");
           await expect(pane).toHaveCSS("bottom", "72px");

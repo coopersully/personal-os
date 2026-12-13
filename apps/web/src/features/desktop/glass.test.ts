@@ -321,33 +321,36 @@ it("keeps a rejected native menu on the same page and reports a single Sonner er
   }
 });
 
-it("tracks one native rail lens without redrawing on every pixel of pointer movement", async () => {
+it("uses glass for the switcher and floating pane without coating the rail, toolbar or nested editor", async () => {
   const postMessage = vi.fn().mockResolvedValue(true);
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
   const frame = vi.fn().mockReturnValue(1);
   vi.stubGlobal("requestAnimationFrame", frame);
-  document.body.innerHTML =
-    '<div class="workspace-rail-container"><div class="workspace-rail__destinations"><a class="workspace-rail__link" aria-current="page">Tasks</a><a class="workspace-rail__link">Calendar</a></div></div>';
-  const links = document.querySelectorAll("a");
-  links.forEach((link, index) => {
-    link.checkVisibility = () => true;
-    link.getBoundingClientRect = () => new DOMRect(8, 12 + index * 48, 48, 48);
-  });
+  document.body.innerHTML = `
+    <div class="workspace-rail-container"><nav class="workspace-rail">
+      <div class="workspace-rail__destinations"><a class="workspace-rail__link" aria-current="page">Tasks</a></div>
+    </nav></div>
+    <div class="workspace-app-bar__actions"><button>Account</button></div>
+    <div class="workspace-switcher-floating"><button class="sidebar__workspace-trigger"></button></div>
+    <aside id="agent-chat-pane" data-floating><div class="chat-composer">Private draft</div></aside>`;
+  for (const element of document.body.querySelectorAll("*")) {
+    element.checkVisibility = () => true;
+    element.getBoundingClientRect = () =>
+      element.id === "agent-chat-pane"
+        ? new DOMRect(600, 200, 320, 420)
+        : new DOMRect(element.matches(".sidebar__workspace-trigger") ? 8 : 80, 15, 34, 34);
+  }
   const dispose = installGlass();
   try {
     await frame.mock.lastCall?.[0]();
-    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([{ lens: true, y: 12 }]);
-    const destination = links.item(1);
-    for (let pixel = 0; pixel < 100; pixel++)
-      destination.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: pixel }));
+    expect(postMessage.mock.lastCall?.[0].frames).toEqual([
+      { x: 8, y: 15, width: 34, height: 34, radius: 17 },
+      { x: 600, y: 200, width: 320, height: 420, radius: 24 },
+    ]);
+    document
+      .querySelector(".workspace-rail__link")
+      ?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     expect(frame).toHaveBeenCalledOnce();
-    destination.tabIndex = 0;
-    destination.focus();
-    destination.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    expect(frame).toHaveBeenCalledTimes(2);
-    await frame.mock.lastCall?.[0]();
-    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([{ lens: true, y: 60 }]);
-    expect(links.item(0).getAttribute("aria-current")).toBe("page");
   } finally {
     dispose?.();
   }

@@ -23,8 +23,9 @@ as the other workspaces. Settings is a separate neutral link pinned
 to the bottom and stays selected throughout account utilities. Route ownership
 controls selection, so Reminders continues to highlight Tasks.
 
-On Macs with Liquid Glass, one glass highlight follows hover, drag and
-keyboard focus. Switch on release over a destination. Keep the current route
+On Mac the expanded rail, profile and sidebar buttons use plain surfaces.
+Keep hover, drag and keyboard focus visible. Use the same circular glass
+switcher and leading inset on every workspace when the rail is collapsed. Switch on release over a destination. Keep the current route
 on hover alone. The avatar sits at the bottom of the rail and moves to the
 trailing app bar when the rail is hidden. It replaces the window pin.
 The account menu shows identity, Messages, Agent chat, Settings, applicable
@@ -33,7 +34,10 @@ inside the web view. Use an AppKit pop-up for the compact switcher with the
 mobile workspace icons, manifest order, current checkmark and Show workspace
 rail. The profile menu owns Messages and Settings in both rail states.
 Dismissing either menu leaves the route alone. Reserve room for the compact
-switcher beside the title.
+switcher beside the title. On Mac the window title bar owns the leading
+rail and sidebar toggles and the trailing chat toggle. Omit the contextual
+toggle without a sidebar. Preserve drag handles and keyboard equivalents.
+Use the native View menu for pane commands and Go for workspace navigation.
 
 The Mac agent pane follows the sidebar motion and reduced-motion preference.
 Dragging past half the minimum open width or pressing Home collapses it.

@@ -23,7 +23,7 @@ import {
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
 import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
-import { hasGlass, showGlassMenu } from "./features/desktop/glass.js";
+import { hasGlass, onWindowCommand, showGlassMenu } from "./features/desktop/glass.js";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { ChatReviews } from "./features/reviews/chat-reviews";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
@@ -1476,6 +1476,27 @@ function AuthenticatedApp({ user }: { user: User }) {
     if (persist) persistSidebarWidth(normalized);
   };
 
+  const toggleSidebar = () =>
+    updateSidebarWidth(
+      sidebarState === "expanded" ? collapsedSidebarWidth : defaultSidebarWidth,
+      true,
+    );
+
+  useEffect(() => {
+    if (!hasGlass()) return;
+    return onWindowCommand((command) => {
+      if (command === "rail" && !isMobileWorkspaceDock) updateRailCollapsed(!railCollapsed);
+      else if (command === "sidebar") toggleSidebar();
+      else if (command === "task" || command === "reminder" || command === "event")
+        desktopCapture(command);
+      else if (command === "messages") navigate("/messages");
+      else {
+        const destination = workspaceShortcuts.find((item) => item.id === command);
+        if (destination) navigate(destination.path);
+      }
+    });
+  });
+
   return (
     <ShadcnSidebarProvider
       className="contents"
@@ -1525,7 +1546,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             />
           </div>
         ) : null}
-        {!isMobileWorkspaceDock && shellPathname !== "/today" ? (
+        {!isMobileWorkspaceDock && (hasGlass() || shellPathname !== "/today") ? (
           <div
             ref={compactSwitcher}
             className="workspace-switcher-floating"
@@ -1569,12 +1590,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                   aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
                   aria-controls="app-sidebar"
                   aria-expanded={sidebarState === "expanded"}
-                  onClick={() =>
-                    updateSidebarWidth(
-                      sidebarState === "expanded" ? collapsedSidebarWidth : defaultSidebarWidth,
-                      true,
-                    )
-                  }
+                  onClick={toggleSidebar}
                 >
                   <PanelLeftIcon aria-hidden="true" />
                 </ActionButton>
@@ -1728,7 +1744,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                         user={user}
                         weather={weather.data}
                       />
-                    ) : shellPathname === "/today" && railCollapsed ? (
+                    ) : !hasGlass() && shellPathname === "/today" && railCollapsed ? (
                       <div ref={compactSwitcher}>
                         <WorkspaceSwitcher
                           compact
@@ -2492,7 +2508,7 @@ function WorkspaceRail({
         pressed.current = null;
       }}
     >
-      {!glass && <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />}
+      <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
       <div className="workspace-rail__destinations">
         {workspaceDefinitions.map((workspace) => {
           const active = owner.kind === "workspace" && owner.workspace === workspace.id;

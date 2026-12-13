@@ -22,7 +22,6 @@ import RhythmCalendarSource from "reicon-react/icons/CalendarDays";
 import TransportSource from "reicon-react/icons/Car";
 import GroceryCartSource from "reicon-react/icons/CartShopping";
 import TrendChartSource from "reicon-react/icons/ChartLine";
-import MinimizeChatSource from "reicon-react/icons/ChatMinus";
 import CommentSource from "reicon-react/icons/ChatRound";
 import CheckSource from "reicon-react/icons/Check";
 import CircleCheckSource from "reicon-react/icons/CheckCircle";
@@ -281,5 +280,3 @@ export const EntertainmentIcon: Icon = EntertainmentSource;
 export const FloatChatIcon: Icon = FloatChatSource;
 
 export const DockChatIcon: Icon = DockChatSource;
-
-export const MinimizeChatIcon: Icon = MinimizeChatSource;

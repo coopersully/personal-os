@@ -486,3 +486,71 @@ propagation and live changes remain unverified.
   missing currency warning, then resolved currency and direction. Left
   the sidebar attached. No live review, message or payment was submitted.
   The draft still needs full verification and independent review.
+
+### Desktop header and material follow-up
+
+Source is the desktop walkthrough and subsequent direction on the rail,
+profile, chat and native pointer. See [workspace switching](../design/pages/workspace-switching.md)
+and the [design system](../design/system.md).
+
+- [x] Use one compact glass switcher for all Mac workspaces. Keep the
+  expanded rail, profile and sidebar buttons plain.
+- [x] Bring search and actions beside page titles in Tasks, Mail, Finances
+  and Calendar when the pane fits. Preserve narrow layout and keyboard access.
+- [x] Float chat on glass with a plain minus control and reserve bottom
+  space only for actions that share its corner.
+- [x] Retire the app cursor on every platform. Preserve native affordances.
+- [x] Check header geometry, action clearance, focus, materials and packaging.
+- [x] Put the rail toggle and contextual sidebar toggle at the leading
+  end of the actual window title bar and chat at the trailing end.
+  Remove the floating launcher and avoid duplicate sidebar controls.
+- [x] Mirror title bar commands in native menus, add workspace navigation,
+  search and editor commands, and check shortcuts and disabled states.
+- [x] Keep AppKit responsive during private storage reads. A startup
+  sample caught the previous build waiting for Keychain during ritual
+  restore on the UI thread. A serialized blocking worker now owns session
+  and encrypted ritual operations. It preserves their order through
+  cancellation. Keychain access and identity checks are unchanged.
+- [x] Reproduce the [mobile Today check failure](https://github.com/coopersully/personal-os/actions/runs/49176529367/job/151280307757).
+  Rerendering after a failed source retry delivered two Sonner errors.
+  Track the explicit read by account and query error count. The regression
+  checks one error and a separate later background failure.
+
+#### Verification
+
+- Ten desktop Chromium cases passed with one worker. At 950, 1100 and
+  1440 px the same 34 px picker sat at (8, 15) inside a 64 px header on
+  Today, Tasks, Calendar, Mail and Finances. The old two-row layout used
+  110 px. Checks include title bar commands, an unsent draft through
+  minimization, inline transfers, queue pagination, corner snapping and
+  the gap above visible actions. Chat uses a 16 px inset in an empty corner.
+- Passed 76 tests across eight focused Vitest suites and three additional
+  keyboard cases. Web, mobile and E2E type checks and repository lint
+  passed. Lint reported 498 warnings and 125 informational findings.
+  Strict Swift formatting passed for the glass and window controls.
+- An isolated AppKit window used the packaged icons and actual WebKit
+  bridge. The leading rail and sidebar and trailing chat buttons dispatched
+  commands and changed accessibility labels. Command-1 removed the sidebar
+  on Today and Command-3 restored it in Tasks. New Mail Message was disabled
+  in Tasks and enabled in Mail. The browser fixture verified dialog blocking.
+- All 51 selected Swift tests passed. A linked Rust test exercised all eight
+  storage operations with missing arguments and rejected UI and unknown
+  commands off the main thread, without contacting Keychain.
+- Checked the packaged UI signed in. In Tasks, Command-F opened search,
+  Escape returned focus to Search Tasks and Tab focused Filters. The
+  contextual title bar button and Control-Command-S restored and collapsed
+  the sidebar. The View menu matched the visible panes after activation.
+  A background window showed stale controls and paused row animations
+  until brought forward. Recheck occluded windows during release testing.
+- Floated chat from Tasks to Today. The glass panel sat 16 points from
+  the bottom with no action underneath. Minimize and the trailing button
+  restored the same mode. Checked the schedule, weather and divided tasks
+  visually. No live messages, decisions or payments were submitted.
+- The final 68.99 MiB debug package with the storage change reopened on
+  signed-in Today with schedule, weather, native Go menu, rail and chat
+  controls. The main thread was processing events in the follow-up sample.
+  This run did not repeat a prolonged Keychain prompt. Build warnings
+  from Vite and the updater remain.
+- [ ] Repeat prolonged Keychain interaction and background-to-foreground
+  rendering on the signed release candidate. Check VoiceOver and the older
+  macOS fallback. Full candidate checks and independent review remain open.

@@ -52,15 +52,14 @@ export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null
 // A title sits directly on the canvas. Each group has its own material so
 // the search field and segments never sit on top of another glass view.
 const surfaces = [
-  ".workspace-rail-container:not([inert]) .workspace-rail",
-  ".workspace-app-bar__actions:has(button)",
+  "#agent-chat-pane[data-floating]:not([inert])",
+  ".chat-composer:not([data-floating] .chat-composer)",
+  "#finance-conversation-draft:not([data-floating] *)",
   ".workspace-finder-trigger",
   ".workspace-app-bar .workspace-finder-input",
   ".workspace-chrome .segmented-control",
   ".workspace-switcher-floating:not([inert]) .sidebar__workspace-trigger",
   ".workspace-app-bar__identity .sidebar__workspace-trigger",
-  ".chat-composer",
-  "#finance-conversation-draft",
 ].join(",");
 
 const actions = [
@@ -72,7 +71,6 @@ const actions = [
 const actionLabels = new Set([
   "Add",
   "Choose date",
-  "Open agent chat",
   "Compose",
   "Create",
   "New event",
@@ -119,7 +117,7 @@ function actionFor(element: Element, rect: DOMRect) {
     ...(floating ? { floating: true } : {}),
     ...(/^#[0-9a-f]{6}$/i.test(accent) ? { tint: Number.parseInt(accent.slice(1), 16) } : {}),
     primary:
-      (Boolean(label) && title !== "Choose date" && title !== "Open agent chat") ||
+      (Boolean(label) && title !== "Choose date") ||
       (element.getAttribute("data-variant") === "default" && title !== "Cancel"),
     pressed: element.matches(":active"),
   };
@@ -137,16 +135,32 @@ function focusSearch(event: KeyboardEvent) {
     document.querySelector('[role="dialog"], [role="alertdialog"]')
   )
     return;
+  if (findInWorkspace()) event.preventDefault();
+}
+
+function findInWorkspace() {
   const finder = document.querySelector<HTMLElement>(".workspace-app-bar .workspace-finder");
   // The compact combobox keeps a hidden form input beside its visible trigger.
   const target = finder?.querySelector<HTMLInputElement | HTMLButtonElement>(
     ".workspace-finder-trigger, input:not([type=hidden], [aria-hidden=true])",
   );
   if (!target?.getClientRects().length || target.closest(unavailable)) return;
-  event.preventDefault();
   target.focus();
   target.click();
   if (target instanceof HTMLInputElement) target.select();
+  return true;
+}
+
+const modal = '[role="dialog"], [role="alertdialog"]';
+const compose = 'button[data-mac-action="Compose"]:enabled';
+
+export function onWindowCommand(run: (command: string) => void) {
+  const receive = (event: Event) => {
+    if (!hasGlass() || document.querySelector(modal) || !(event instanceof CustomEvent)) return;
+    if (typeof event.detail === "string") run(event.detail);
+  };
+  window.addEventListener("nohmi-command", receive);
+  return () => window.removeEventListener("nohmi-command", receive);
 }
 
 // React owns keyboard focus, accessibility and all actions. AppKit decorates
@@ -164,6 +178,38 @@ export function installGlass() {
   const schedule = () => {
     if (!pending) pending = requestAnimationFrame(sync);
   };
+  // Tell AppKit only which actions exist. Never send the document, title or selection.
+  let lastFlags = "";
+  const syncCommands = (shell: HTMLElement | null) => {
+    if (!shell && !lastFlags) return;
+    const pane = shell?.querySelector("#agent-chat-pane");
+    const controls = {
+      ready: !!shell && !document.querySelector(modal),
+      rail: !!shell?.querySelector(".workspace-rail-container"),
+      railOpen: shell?.dataset.railCollapsed !== "true",
+      sidebar: !!shell?.dataset.sidebarState,
+      sidebarOpen: shell?.dataset.sidebarState === "expanded",
+      chat: !!pane,
+      chatOpen: !!pane && !pane.hasAttribute("inert"),
+      find: !!shell?.querySelector(".workspace-app-bar .workspace-finder"),
+      compose: !!shell?.querySelector(compose),
+    };
+    const key = JSON.stringify(controls);
+    if (lastFlags === key) return;
+    lastFlags = key;
+    void native
+      .postMessage({ controls })
+      .then((accepted) => {
+        if (key === lastFlags) root.classList.toggle("mac-titlebar", accepted === true);
+      })
+      .catch(() => {
+        if (key === lastFlags) root.classList.remove("mac-titlebar");
+      });
+  };
+  const releaseCommands = onWindowCommand((command) => {
+    if (command === "find") findInWorkspace();
+    if (command === "compose") document.querySelector<HTMLButtonElement>(compose)?.click();
+  });
   const sizes = new ResizeObserver(schedule);
   const observed = new Set<Element>();
   let workspace: Element | null = null;
@@ -187,6 +233,7 @@ export function installGlass() {
     if (!window.innerWidth || !window.innerHeight) return;
     // A fixed action can move without changing its size while chat is dragged.
     // Observe its containing block, so native drawing follows each layout frame.
+    syncCommands(document.querySelector(".app-shell[data-workspace]"));
     const container = document.querySelector(".app-shell > .workspace");
     if (container !== workspace) {
       if (workspace) sizes.unobserve(workspace);
@@ -194,19 +241,34 @@ export function installGlass() {
       workspace = container;
     }
     const targets = new Set(document.querySelectorAll(`${surfaces},${actions}`));
-    const rail = document.querySelector(
-      ".workspace-rail-container:not([inert]) .workspace-rail__destinations",
-    );
-    const selection =
-      rail?.querySelector(".workspace-rail__link:hover") ??
-      rail?.querySelector(".workspace-rail__link:focus-visible") ??
-      rail?.querySelector(".workspace-rail__link[aria-current=page]");
-    if (selection) targets.add(selection);
     for (const element of observed) {
       if (!targets.has(element)) {
         sizes.unobserve(element);
         observed.delete(element);
       }
+    }
+    const floatingChat = document.querySelector<HTMLElement>(
+      "#agent-chat-pane[data-floating]:not([inert])",
+    );
+    if (floatingChat && !floatingChat.hasAttribute("data-dragging")) {
+      // Reserve space only for visible actions in this pane's horizontal lane.
+      // Hit testing would miss a button that the pane currently covers.
+      const chat = floatingChat.getBoundingClientRect();
+      const overlaps = [...targets].some((element) => {
+        if (!element.matches(".floating-actions__button") || element.closest("[inert], [hidden]"))
+          return false;
+        const rect = element.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.bottom > innerHeight - 72 &&
+          rect.top < innerHeight &&
+          rect.right > chat.left &&
+          rect.left < chat.right &&
+          element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+        );
+      });
+      floatingChat.toggleAttribute("data-action-clearance", overlaps);
     }
     const frames = [];
     const buttons = new Set<Element>();
@@ -229,7 +291,6 @@ export function installGlass() {
       const button = element.matches(actions);
       const action = button ? actionFor(element, rect) : undefined;
       if (!action && button) continue;
-      const lens = element.classList.contains("workspace-rail__link");
       if (action) buttons.add(element);
       frames.push({
         x,
@@ -237,7 +298,6 @@ export function installGlass() {
         width,
         height,
         radius: Math.min(width / 2, height / 2, 24),
-        ...(lens ? { lens: true } : {}),
         ...action,
       });
     }
@@ -262,14 +322,6 @@ export function installGlass() {
     if (request.accepted) cover(request.buttons);
     else current = undefined;
   }
-  // Only entering or leaving a destination changes the lens. Never measure
-  // every surface on pointermove, even during a long drag.
-  const trackRail = (event: PointerEvent) => {
-    if (event.target instanceof Element && event.target.closest(".workspace-rail__link"))
-      schedule();
-  };
-  window.addEventListener("pointerover", trackRail, true);
-  window.addEventListener("pointerout", trackRail, true);
   const mutations = new MutationObserver(schedule);
   mutations.observe(root, {
     subtree: true,
@@ -291,6 +343,10 @@ export function installGlass() {
       "data-state",
       "data-mac-action",
       "data-floating",
+      "data-sidebar-state",
+      "data-rail-collapsed",
+      "data-corner",
+      "data-dragging",
     ],
   });
   const events = [
@@ -309,14 +365,14 @@ export function installGlass() {
   schedule();
   return () => {
     cancelAnimationFrame(pending);
-    window.removeEventListener("pointerover", trackRail, true);
-    window.removeEventListener("pointerout", trackRail, true);
     mutations.disconnect();
     sizes.disconnect();
     for (const event of events) window.removeEventListener(event, schedule, true);
     window.removeEventListener("keydown", focusSearch);
     current = undefined;
-    root.classList.remove("mac-glass");
+    lastFlags = "";
+    releaseCommands();
+    root.classList.remove("mac-glass", "mac-titlebar");
     cover(new Set());
   };
 }

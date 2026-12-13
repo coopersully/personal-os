@@ -57,7 +57,7 @@ struct GlassSurface: Decodable {
   let x, y, width, height, radius: CGFloat
   let title: String?
   let primary, pressed: Bool?
-  var floating, lens: Bool?
+  var floating: Bool?
   var tint: UInt32?
 
   var actionColor: NSColor {
@@ -78,7 +78,7 @@ struct GlassSurface: Decodable {
 
 #if compiler(>=6.2)
   @available(macOS 26, *)
-  @MainActor private func glassIcon(_ name: String, directory: String, size: CGFloat) -> NSImage? {
+  @MainActor func glassIcon(_ name: String, directory: String, size: CGFloat) -> NSImage? {
     guard
       let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: directory),
       let image = NSImage(contentsOf: url)
@@ -119,7 +119,6 @@ struct GlassSurface: Decodable {
   @available(macOS 26, *)
   private final class FloatingGlass: NSGlassEffectView {
     private static let calendar = glassIcon("Calendar", directory: "actions", size: 20)
-    private static let chat = glassIcon("ChatRound", directory: "actions", size: 20)
     private static let plus = glassIcon("Plus", directory: "actions", size: 20)
     private let glyph = NSImageView()
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -128,7 +127,6 @@ struct GlassSurface: Decodable {
     static func icon(_ title: String?) -> NSImage? {
       switch title {
       case "Choose date": return calendar
-      case "Open agent chat": return chat
       default: return plus
       }
     }
@@ -161,11 +159,10 @@ struct GlassSurface: Decodable {
   @available(macOS 26, *)
   @MainActor private final class GlassBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let backdrop: NSView
+    private var commands: WindowCommands?
     private let actionGroup = ActionGroup()
     private let actionContent = NSView()
     private var views: [NSView] = []
-    private let lens = NSGlassEffectView()
-    private var lastLens: CGRect?
     private static let workspaceIcons = ["today", "tasks", "calendar", "mail", "finances"]
       .reduce(into: [String: NSImage]()) { icons, id in
         let file = id == "today" ? "index" : id
@@ -186,6 +183,11 @@ struct GlassSurface: Decodable {
         let url = message.frameInfo.request.url, GlassOrigin.allows(url)
       else { return replyHandler(nil, "Unknown source") }
       let body = message.body as? [String: Any] ?? [:]
+      if let flags = body["controls"] as? [String: Bool] {
+        if commands == nil && flags["ready"] == true { commands = WindowCommands(web: web) }
+        commands?.update(flags)
+        return replyHandler(commands != nil, nil)
+      }
       guard let width = body["width"] as? CGFloat, let height = body["height"] as? CGFloat,
         let viewport = GlassViewport(width: width, height: height, bounds: web.bounds)
       else {
@@ -243,8 +245,6 @@ struct GlassSurface: Decodable {
     }
 
     private func clear() {
-      lens.removeFromSuperview()
-      lastLens = nil
       for view in views { view.removeFromSuperview() }
       views.removeAll()
       actionGroup.removeFromSuperview()
@@ -253,9 +253,6 @@ struct GlassSurface: Decodable {
     private func display(
       _ surfaces: [GlassSurface], in viewport: GlassViewport, web: WKWebView, parent: NSView
     ) {
-      // Keep the rail lens separate so crossing a gap never rebuilds the other views.
-      let selection = surfaces.first { $0.lens == true }
-      let surfaces = surfaces.filter { $0.lens != true }
       let groupRect = surfaces.filter { $0.floating == true }.reduce(CGRect.null) {
         $0.union(viewport.rect($1.frame))
       }
@@ -313,30 +310,6 @@ struct GlassSurface: Decodable {
           glass.cornerRadius = surface.radius * viewport.scale
         }
       }
-      guard let selection else {
-        lens.removeFromSuperview()
-        lastLens = nil
-        return
-      }
-      let target = viewport.rect(selection.frame)
-      guard target != lastLens else { return }
-      if lens.superview == nil {
-        backdrop.addSubview(lens)
-        lens.tintColor = .labelColor.withAlphaComponent(0.12)
-        // The macOS 26 SDK does not yet declare this macOS 27 property.
-        if #available(macOS 27, *) { lens.setValue(true, forKey: "effectIsInteractive") }
-      }
-      lens.cornerRadius = min(target.width, target.height) / 2
-      if lastLens == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        lens.frame = target
-      } else {
-        NSAnimationContext.runAnimationGroup { context in
-          context.duration = 0.14
-          context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-          lens.animator().frame = target
-        }
-      }
-      lastLens = target
     }
   }
 #endif

@@ -7,7 +7,6 @@ html.mac-glass:has(.app-shell),
     #root,
     [data-slot="sidebar-wrapper"],
     .app-shell,
-    .workspace-rail,
     .workspace-app-bar,
     .workspace-finder-trigger,
     .workspace-app-bar .workspace-finder-input,
@@ -21,14 +20,9 @@ html.mac-glass:has(.app-shell),
   background: transparent;
 }
 
-/* Keep the 64-point rail and 48-point hit areas. The selection moves inside
-   the floating material with the same curvature as its ends. */
+/* The rail is part of the canvas. Only the collapsed switcher floats. */
 html.mac-glass .workspace-rail-container > .workspace-rail {
-  width: calc(4rem - 10px);
-  margin: 8px 5px;
-  height: calc(100% - 16px);
-  padding: 3px;
-  border-radius: 24px;
+  background: var(--workspace-rail-background);
   scrollbar-width: none;
 }
 .mac-glass .workspace-rail__settings {
@@ -47,12 +41,19 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   color: var(--foreground);
   background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
+.mac-glass .app-shell .agent-chat-toolbar {
+  padding-inline: 0.875rem 0.5rem;
+  height: 3.5rem;
+}
 @media (min-width: 901px) {
   html.mac-glass .app-shell {
     --workspace-inline-padding: 1.125rem;
   }
   .mac-glass .app-shell[data-sidebar-state="expanded"]:not([data-workspace="settings"]) {
     --sidebar-expanded-width: clamp(13rem, 19vw, 16rem);
+  }
+  .mac-glass .app-shell[data-rail-collapsed="true"] > .sidebar {
+    background: transparent;
   }
   .mac-glass .sidebar .workspace-sidebar__header {
     flex-direction: row;
@@ -75,42 +76,89 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     padding-inline: var(--workspace-inline-padding);
     padding-block: 0.625rem;
   }
-  /* Desktop puts the title above search. Reserve the compact switcher in
-     that first row when the workspace has no sidebar of its own. */
-  .mac-glass .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
-    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
-    > .workspace-app-bar__context {
-    margin-inline-start: 0;
+  .mac-glass .workspace-switcher-floating {
+    height: 4rem;
+  }
+  .mac-glass .workspace-switcher-floating .sidebar__workspace-trigger[data-compact="true"] {
+    flex-basis: 2.125rem;
+    width: 2.125rem;
+    height: 2.125rem;
+    min-height: 2.125rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .mac-glass .workspace-switcher-floating .sidebar__workspace-trigger svg {
+    width: 1.125rem;
+    height: 1.125rem;
   }
   .mac-glass
     .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
-    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
-    > .workspace-app-bar__page-title {
-    margin-inline-start: calc(3.25rem - var(--workspace-inline-padding));
+    .workspace-app-bar[data-header-layout] {
+    padding-inline-start: 3.25rem;
   }
-  .mac-glass .workspace-switcher-floating {
-    height: 4rem;
+  .mac-glass .workspace-chrome {
+    container: mac-header / inline-size;
   }
   .mac-glass .workspace-app-bar[data-header-layout="sentence"] {
     --header-control-size: 2.125rem;
   }
-  .mac-glass .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]),
   .mac-glass
-    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]):has(
-      > .workspace-app-bar__identity:empty
-    ) {
-    grid-template-rows: 2.75rem 2.375rem;
-    row-gap: 0.5rem;
-    height: 6.875rem;
-    min-height: 6.875rem;
-  }
-  .mac-glass .workspace-app-bar[data-workspace="today"][data-header-layout="sentence"],
-  .mac-glass .workspace-app-bar[data-header-layout="compact"] {
+    .workspace-chrome
+    .workspace-app-bar[data-header-layout]:has(> .workspace-app-bar__identity:empty) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     height: 4rem;
     min-height: 4rem;
   }
-  .mac-glass .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__actions {
-    grid-area: actions;
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-title {
+    flex: 0 1 auto;
+    max-width: 42%;
+    padding-inline-end: 2px;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__context {
+    flex: 1 1 6rem;
+  }
+  .mac-glass
+    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
+    > .workspace-app-bar__context {
+    margin-inline-start: 0;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-actions {
+    flex: 0 1 auto;
+  }
+  .mac-glass
+    .workspace-app-bar__page-actions:not(:has(.workspace-header-controls-slot:not(:empty))) {
+    display: none;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__actions {
+    margin-inline-start: auto;
+    flex: none;
+  }
+  @container mac-header (width < 48rem) {
+    .mac-glass [data-slot="workspace-title-sentence"] .calendar-app-bar__title-full {
+      display: none;
+    }
+    .mac-glass [data-slot="workspace-title-sentence"] .calendar-app-bar__title-compact {
+      display: inline;
+    }
+  }
+  @container mac-header (width < 26rem) {
+    .mac-glass
+      .workspace-chrome
+      .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]):has(
+        > .workspace-app-bar__identity:empty
+      ) {
+      display: grid;
+      grid-template-areas: "title title actions" "context page-actions page-actions";
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-rows: 2.75rem 2.375rem;
+      height: 6.875rem;
+    }
+    .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-title {
+      max-width: 100%;
+    }
   }
   .mac-glass .workspace-app-bar .workspace-page-breadcrumbs [data-slot="breadcrumb-list"] {
     font-size: 0.75rem;
@@ -120,20 +168,20 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   .mac-glass .workspace-page-breadcrumbs [data-slot="breadcrumb-link"]::first-letter {
     text-transform: uppercase;
   }
-  .mac-glass .workspace-app-bar .workspace-app-bar__actions:has(button) {
-    padding: 3px;
-    border-radius: 999px;
-    justify-self: end;
-  }
   .mac-glass .workspace-app-bar .workspace-app-bar__actions [data-size^="icon"] {
     border-radius: 50%;
-  }
-  .mac-glass .workspace-app-bar__actions button[aria-expanded="true"] {
-    background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
   }
   .mac-glass .workspace-app-bar .workspace-finder-input {
     height: 2.25rem;
     padding-inline: 0.25rem;
+  }
+  .mac-glass .workspace-app-bar .workspace-finder {
+    container: mac-search / inline-size;
+  }
+  @container mac-search (width < 7.25rem) {
+    .mac-glass .workspace-app-bar .workspace-finder-input input:placeholder-shown::placeholder {
+      opacity: 0;
+    }
   }
   .mac-glass .workspace-finder-input input::placeholder {
     color: var(--muted-foreground);
@@ -146,7 +194,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   .mac-glass .settings-page {
     padding-block-start: 1rem;
   }
-  .mac-glass .app-shell .agent-chat-toolbar {
+  .mac-glass .app-shell #agent-chat-pane:not([data-floating]) .agent-chat-toolbar {
     height: 4rem;
     font-size: 1rem;
   }
@@ -317,8 +365,8 @@ html.mac-glass
   margin-top: auto;
   padding-bottom: 4px;
 }
-.mac-glass .workspace-rail .workspace-rail__link:is(:hover, [aria-current="page"]) {
-  background: transparent;
+.mac-glass .workspace-rail .workspace-rail__link:hover {
+  background: var(--control-hover-background);
 }
 .mac-glass .workspace-rail__destinations {
   gap: 0;
@@ -441,31 +489,29 @@ html.mac-glass
   height: 2.125rem;
   padding: 0;
 }
-.mac-glass .chat-launcher {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 17;
+/* Keep the accessible web controls until the window acknowledges its title bar. */
+.mac-titlebar .app-shell .workspace-sidebar__header > button[aria-controls="app-sidebar"],
+.mac-titlebar .app-shell:has(> #agent-chat-pane) .workspace-app-bar__actions .chat-panel-toggle {
+  display: none;
+}
+.mac-titlebar
+  .workspace-app-bar__actions:has(> .mac-profile-slot[inert]):not(
+    :has(> button:not(.chat-panel-toggle))
+  ) {
+  display: none;
 }
 .mac-glass .floating-actions:has([data-mac-action]) {
   padding: 0;
 }
-.mac-glass
-  .floating-actions
-  .floating-actions__button:is(
-    [data-mac-action="Choose date"],
-    [data-mac-action="Open agent chat"]
-  ) {
+.mac-glass .floating-actions .floating-actions__button[data-mac-action="Choose date"] {
   background: color-mix(in srgb, var(--background) 68%, transparent);
   color: var(--foreground);
   box-shadow:
     inset 0 0 0 1px var(--border),
     0 3px 10px #0001;
 }
-.mac-glass
-  .workspace:has(> .chat-launcher)
-  .floating-action-region[data-align="end"]:has(.floating-actions) {
-  right: 4.25rem;
+.mac-glass #agent-chat-pane[data-floating][data-action-clearance] {
+  --pip-inset: 72px;
 }
 .mac-glass #agent-chat-pane[data-floating] {
   position: fixed;
@@ -473,13 +519,32 @@ html.mac-glass
   z-index: 48;
   margin: 0;
   max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 88px);
+  max-height: calc(100dvh - 16px - var(--pip-inset, 16px));
   border: 1px solid var(--border);
   border-radius: 1.5rem;
   box-shadow:
     0 12px 52px #0002,
     0 2px 8px #0001;
   background: var(--background);
+}
+/* WebKit owns the page under the floating pane. Blur that content as well
+   as exposing the AppKit material where the canvas is transparent. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .mac-glass #agent-chat-pane[data-floating] {
+    background: color-mix(in srgb, var(--background) 68%, transparent);
+    -webkit-backdrop-filter: blur(28px) saturate(155%);
+    backdrop-filter: blur(28px) saturate(155%);
+    box-shadow:
+      inset 0 1px 0 #fff4,
+      0 12px 48px #0002;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mac-glass #agent-chat-pane[data-floating] {
+    background: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .mac-glass #agent-chat-pane[data-floating][inert] {
   pointer-events: none;
@@ -488,10 +553,6 @@ html.mac-glass
 }
 .mac-glass .agent-chat-toolbar [data-slot="button"] {
   border-radius: 50%;
-}
-.mac-glass .app-shell .agent-chat-toolbar {
-  padding-inline: 0.875rem 0.5rem;
-  height: 3.5rem;
 }
 .mac-glass .chat-dock [data-slot="card"] {
   --card-spacing: 0.75rem;
@@ -504,14 +565,6 @@ html.mac-glass
     transition:
       transform 0.24s var(--motion-ease-spatial),
       opacity 0.2s;
-  }
-  .mac-glass .chat-launcher {
-    animation: chat-launch 0.18s var(--motion-ease-spatial);
-  }
-}
-@keyframes chat-launch {
-  from {
-    opacity: 0;
   }
 }
 @media (forced-colors: none) and (prefers-contrast: no-preference) {

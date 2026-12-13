@@ -91,6 +91,127 @@ for (const width of [390, 1100, 1440]) {
           await logIn(page);
         });
 
+        test("Today fits a long next event and places weather before commitments", async ({
+          page,
+        }) => {
+          await page.route("**/v1/me", async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.user.email = "test@example.invalid";
+            await route.fulfill({ response, json: data });
+          });
+          const title = "Walk through the next release with the whole design and engineering team";
+          await page.route("**/v1/daily-brief", async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            const now = Date.parse(data.brief.generatedAt);
+            const next = {
+              ...data.brief.allDay[0],
+              blocks: [],
+              attendees: [],
+              id: "preview",
+              calendarId: "local",
+              title,
+              allDay: false,
+              provider: "local",
+              startsAt: new Date(now + 60000).toISOString(),
+              endsAt: new Date(now + 1200000).toISOString(),
+            };
+            await route.fulfill({
+              response,
+              json: {
+                brief: {
+                  ...data.brief,
+                  now: [],
+                  laterToday: [],
+                  next,
+                  tasks: data.brief.tasks.map((task: object) => ({ ...task, scheduledAt: null })),
+                },
+              },
+            });
+          });
+          await page.goto("/today");
+          const preview = page.getByRole("button", { name: new RegExp(title) });
+          await expect(preview).toBeVisible();
+          const weather = page.getByRole("region", { name: "Weather" });
+          await expect(weather).toBeVisible();
+          await expect(
+            page.locator(".today-queue .today-weather ~ .today-commitments"),
+          ).toHaveCount(1);
+          for (const size of [1100, 1440]) {
+            await page.setViewportSize({ width: size, height: 844 });
+            expect(
+              await preview.evaluate(
+                (el) =>
+                  el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+              ),
+            ).toBe(true);
+          }
+          await page.getByRole("button", { name: "Expand schedule" }).click();
+          await expect(page.locator(".today-calendar-grid")).toBeVisible();
+          await page.getByRole("button", { name: "Collapse schedule" }).click();
+          await expect(preview).toBeVisible();
+        });
+
+        test("chat floats and docks without losing a draft or covering the create action", async ({
+          page,
+        }) => {
+          await page.route("**/v1/manager/conversation?*", (route) =>
+            route.fulfill({
+              json: {
+                ready: true,
+                local: true,
+                thinking: true,
+                queued: 0,
+                before: null,
+                messages: [
+                  "Which event is coming up?",
+                  "The workshop is next.",
+                  "When?",
+                  "At noon.",
+                  "Can I see the rest of my schedule?",
+                  "Yes, open Calendar to see your full week.",
+                ].map((text, index) => ({
+                  text,
+                  id: String(index),
+                  direction: index % 2 ? "outbound" : "inbound",
+                  senderKind: index % 2 ? "agent" : "human",
+                  occurredAt: new Date(2026, 11, 12, 10, index).toISOString(),
+                  status: "delivered",
+                  workspaces: [],
+                  replyToMessageIds: index === 3 ? ["2"] : index === 5 ? ["0"] : [],
+                })),
+              },
+            }),
+          );
+          await page.goto("/tasks");
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+          const field = page.getByRole("textbox", { name: "Reply to your agent" });
+          await field.fill("Local unsent draft");
+          await page.getByRole("button", { name: "Float agent chat" }).click();
+          const floating = page.locator(".agent-chat-preview[data-floating]");
+          await expect(floating).toBeVisible();
+          await expect(floating).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          await expect(
+            floating.getByRole("link", { name: "Reply to previous message" }),
+          ).toBeVisible();
+          await expect(floating.locator(".chat-reply span")).toHaveText(
+            "Which event is coming up?",
+          );
+          await page.getByRole("button", { name: "Minimize agent chat" }).click();
+          const chat = page.getByRole("button", { name: "Open agent chat" });
+          await expect(chat).toBeFocused();
+          await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
+          const bounds = await chat.boundingBox();
+          const create = await page.locator('[data-mac-action="Create"]').boundingBox();
+          expect(bounds?.width).toEqual(create?.width);
+          expect(bounds?.y).toEqual(create?.y);
+          expect((create?.x ?? 0) + (create?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
+          await chat.press("Enter");
+          await page.getByRole("button", { name: "Dock agent chat" }).click();
+          await expect(field).toHaveValue("Local unsent draft");
+        });
+
         test("the profile follows the rail and keeps account routes reachable", async ({
           page,
         }) => {

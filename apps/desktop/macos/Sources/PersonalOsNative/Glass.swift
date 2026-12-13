@@ -96,6 +96,8 @@ struct GlassSurface: Decodable {
     override var acceptsFirstResponder: Bool { false }
     override func isAccessibilityHidden() -> Bool { true }
 
+    private static let calendar = glassIcon("Calendar", directory: "actions", size: 23)
+    private static let chat = glassIcon("ChatRound", directory: "actions", size: 23)
     private static let plus = glassIcon("Plus", directory: "actions", size: 23)
     private var lastSurface: GlassSurface?
 
@@ -110,7 +112,12 @@ struct GlassSurface: Decodable {
       lastSurface = surface
       bezelStyle = .glass
       controlSize = bounds.height >= 36 ? .large : .regular
-      image = surface.floating == true ? Self.plus : nil
+      switch (surface.floating, surface.title) {
+      case (true, "Choose date"): image = Self.calendar
+      case (true, "Open agent chat"): image = Self.chat
+      case (true, _): image = Self.plus
+      default: image = nil
+      }
       imagePosition = image == nil ? .noImage : .imageOnly
       title = surface.floating == true ? (image == nil ? "+" : "") : (surface.title ?? "")
       tintProminence = surface.primary == true ? .primary : .none
@@ -120,8 +127,16 @@ struct GlassSurface: Decodable {
   }
 
   @available(macOS 26, *)
+  private final class ActionGroup: NSGlassEffectContainerView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityHidden() -> Bool { true }
+  }
+
+  @available(macOS 26, *)
   @MainActor private final class GlassBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let backdrop: NSView
+    private let actionGroup = ActionGroup()
+    private let actionContent = NSView()
     private var views: [NSView] = []
     private let lens = NSGlassEffectView()
     private var lastLens: CGRect?
@@ -205,6 +220,7 @@ struct GlassSurface: Decodable {
       lastLens = nil
       for view in views { view.removeFromSuperview() }
       views.removeAll()
+      actionGroup.removeFromSuperview()
     }
 
     private func display(
@@ -213,6 +229,20 @@ struct GlassSurface: Decodable {
       // Keep the rail lens separate so crossing a gap never rebuilds the other views.
       let selection = surfaces.first { $0.lens == true }
       let surfaces = surfaces.filter { $0.lens != true }
+      let groupRect = surfaces.filter { $0.floating == true }.reduce(CGRect.null) {
+        $0.union(viewport.rect($1.frame))
+      }
+      if groupRect.isNull {
+        actionGroup.removeFromSuperview()
+      } else {
+        if actionGroup.superview == nil {
+          actionGroup.contentView = actionContent
+          actionGroup.spacing = 12
+          parent.addSubview(actionGroup, positioned: .above, relativeTo: web)
+        }
+        actionGroup.frame = backdrop.convert(groupRect, to: parent)
+        actionContent.frame = actionGroup.bounds
+      }
       while views.count > surfaces.count { views.removeLast().removeFromSuperview() }
       for (index, surface) in surfaces.enumerated() {
         let action = surface.title != nil
@@ -223,7 +253,6 @@ struct GlassSurface: Decodable {
             button.setAccessibilityElement(false)
             button.setAccessibilityHidden(true)
             button.setAccessibilityChildren([])
-            parent.addSubview(button, positioned: .above, relativeTo: web)
             views.insert(button, at: index)
           } else {
             let glass = NSGlassEffectView()
@@ -234,7 +263,15 @@ struct GlassSurface: Decodable {
         let rect = viewport.rect(surface.frame)
         if let button = views[index] as? ActionGlass {
           button.appearance = backdrop.appearance
-          button.frame = backdrop.convert(rect, to: parent)
+          if surface.floating == true {
+            if button.superview !== actionContent { actionContent.addSubview(button) }
+            button.frame = backdrop.convert(rect, to: actionContent)
+          } else {
+            if button.superview !== parent {
+              parent.addSubview(button, positioned: .above, relativeTo: web)
+            }
+            button.frame = backdrop.convert(rect, to: parent)
+          }
           button.update(surface)
         } else if let glass = views[index] as? NSGlassEffectView {
           if glass.frame != rect { glass.frame = rect }

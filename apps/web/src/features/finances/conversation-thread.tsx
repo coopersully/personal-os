@@ -1,6 +1,7 @@
 import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import { MessageBubble } from "@/features/texting/message-bubble";
 
 const referenceRoutes = {
   transaction: ["View transaction", "/finances/transactions?transactionId="],
@@ -83,9 +84,9 @@ export function FinanceConversationThread({
                 {new Date(message.createdAt).toLocaleString()}
               </time>
             </header>
-            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-              {message.text}
-            </p>
+            <div className="flex min-w-0 flex-col">
+              <MessageBubble human={message.authorKind === "user"}>{message.text}</MessageBubble>
+            </div>
             {message.recordRefs.map((ref) => {
               // Reference kinds this client cannot open yet are omitted, never linked nowhere.
               if (!(ref.kind in referenceRoutes)) return null;

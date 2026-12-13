@@ -17,7 +17,6 @@ import {
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ItemGroup } from "@/components/ui/item";
 import { WorkspaceSkeleton } from "@/components/workspace-skeleton";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
@@ -31,6 +30,7 @@ import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } f
 import { useTaskPresentationParams } from "./presentation-preferences";
 import { useTaskCompletion } from "./task-completion";
 import { useTaskQueryScope } from "./task-query";
+import { TaskStack, TaskStackItem } from "./task-stack";
 import {
   availableActions,
   itemKey,
@@ -176,11 +176,14 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
           ? { view: "list", listId: query.listId }
           : { view: "tasks" },
   });
+  const [completing, setCompleting] = useState<string>();
   const act = (selected: TaskWorkspaceItem[], action: WorkspaceAction) => {
     const [single] = selected;
     if (action === "complete" && selected.length === 1 && single?.kind === "task") {
       setResult(null);
+      setCompleting(itemKey(single));
       void completion.complete(single.record).then((outcome) => {
+        setCompleting(undefined);
         if (outcome?.kind === "completed")
           setSelection((old) => ({
             ...old,
@@ -487,48 +490,62 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                 ) : null}
               </fieldset>
             ) : null}
-            <ItemGroup className="gap-1">
-              {items.map((item, index) => (
-                <div key={itemKey(item)}>
-                  {params.get("group") &&
-                  params.get("group") !== "none" &&
-                  (index === 0 || items[index - 1]?.groupKey !== item.groupKey) ? (
-                    <h2 className="px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground">
-                      {groupLabel(item)}
-                    </h2>
-                  ) : null}
-                  <WorkspaceRow
-                    item={item}
-                    {...(item.kind === "task" &&
-                    global &&
-                    lists.data?.items.find((entry) => entry.id === item.record.listId)
-                      ? {
-                          list: lists.data.items.find(
-                            (entry) => item.kind === "task" && entry.id === item.record.listId,
-                          ) as NonNullable<typeof list>,
-                        }
-                      : {})}
-                    {...(item.kind === "task" &&
-                    item.record.projectId &&
-                    projects.data?.items.find((entry) => entry.id === item.record.projectId)
-                      ? {
-                          project: projects.data.items.find(
-                            (entry) => item.kind === "task" && entry.id === item.record.projectId,
-                          ) as NonNullable<typeof project>,
-                        }
-                      : {})}
-                    timeZone={timeZone}
-                    details={details}
-                    selectionMode={selecting}
-                    selected={selectedKeys.includes(itemKey(item))}
-                    disabled={batch.isPending || completion.pending}
-                    onOpen={() => open(item)}
-                    onSelect={() => select(item)}
-                    onAction={(action) => act([item], action)}
-                  />
-                </div>
-              ))}
-            </ItemGroup>
+          </>
+        ) : null}
+        <TaskStack>
+          {items.map((item, index) => (
+            <TaskStackItem
+              key={itemKey(item)}
+              action={
+                completing === itemKey(item)
+                  ? "complete"
+                  : batch.isPending &&
+                      batch.variables?.items.some((row) => itemKey(row) === itemKey(item))
+                    ? batch.variables.action
+                    : undefined
+              }
+            >
+              {params.get("group") &&
+              params.get("group") !== "none" &&
+              (index === 0 || items[index - 1]?.groupKey !== item.groupKey) ? (
+                <h2 className="px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground">
+                  {groupLabel(item)}
+                </h2>
+              ) : null}
+              <WorkspaceRow
+                item={item}
+                {...(item.kind === "task" &&
+                global &&
+                lists.data?.items.find((entry) => entry.id === item.record.listId)
+                  ? {
+                      list: lists.data.items.find(
+                        (entry) => item.kind === "task" && entry.id === item.record.listId,
+                      ) as NonNullable<typeof list>,
+                    }
+                  : {})}
+                {...(item.kind === "task" &&
+                item.record.projectId &&
+                projects.data?.items.find((entry) => entry.id === item.record.projectId)
+                  ? {
+                      project: projects.data.items.find(
+                        (entry) => item.kind === "task" && entry.id === item.record.projectId,
+                      ) as NonNullable<typeof project>,
+                    }
+                  : {})}
+                timeZone={timeZone}
+                details={details}
+                selectionMode={selecting}
+                selected={selectedKeys.includes(itemKey(item))}
+                disabled={batch.isPending || completion.pending}
+                onOpen={() => open(item)}
+                onSelect={() => select(item)}
+                onAction={(action) => act([item], action)}
+              />
+            </TaskStackItem>
+          ))}
+        </TaskStack>
+        {items.length ? (
+          <>
             {itemsQuery.isFetchNextPageError ? <InlineError error={itemsQuery.error} /> : null}
             {itemsQuery.hasNextPage || itemsQuery.isFetchNextPageError ? (
               <Button

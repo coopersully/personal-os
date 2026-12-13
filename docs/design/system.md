@@ -688,6 +688,24 @@ the workspace, clear of the agent pane. Use the mobile artwork in a circular
 52 px glass control. Keep the accessible action name and tooltip, and retain
 the web glyph when keyboard focus, accessibility or an unavailable native
 renderer requires it. Keep the Calendar date control beside creation.
+Group neighboring creation, date and minimized chat controls in one AppKit
+glass container. Keep the profile at the foot of the rail or in the header
+when the rail is hidden.
+
+On Mac, the same conversation can be docked, floating over the workspace or
+minimized. Keep the draft through each change. Follow incoming messages while
+the person is at the bottom. Preserve reading position for earlier history
+and deep links. Keep texting numbers and setup links behind the information
+button. Show workspace decisions in chat once. Link nearby replies with an
+elbow and give distant replies a short, outlined excerpt. Only confirmed
+activity gets a typing animation.
+
+Today puts weather above commitments. The collapsed schedule shows a
+natural-height next item, with expansion at the trailing edge of the card
+header. Stack vertical task rows on one surface with inset dividers. Wipe
+removed rows after the list changes and collapse the gap. Honor reduced
+motion for chat, schedule changes and row exits.
+
 Use translucent, rounded menus for web-owned dropdowns with an opaque
 fallback for reduced transparency and increased contrast.
 

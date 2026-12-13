@@ -7226,7 +7226,9 @@ describe("Personal OS web app", () => {
     ).toBeVisible();
     expect(todayTimeline).toHaveStyle({ height: "96px" });
     await browser.click(screen.getByRole("button", { name: "Collapse schedule" }));
-    expect(todaySchedule.querySelectorAll(".calendar-timeline-event")).toHaveLength(1);
+    expect(todaySchedule.querySelector(".today-calendar-grid")).not.toBeInTheDocument();
+    expect(todaySchedule.querySelector(".today-schedule-preview time")).toBeVisible();
+    expect(todaySchedule.querySelector(".today-schedule-preview strong")).toBeVisible();
     expect(within(todaySchedule).getByRole("button", { name: /All day Quiet day/ })).toBeVisible();
     await browser.click(screen.getByRole("button", { name: "Expand schedule" }));
     await browser.click(screen.getByRole("button", { name: /All day Quiet day/ }));

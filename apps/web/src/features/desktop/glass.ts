@@ -71,6 +71,8 @@ const actions = [
 
 const actionLabels = new Set([
   "Add",
+  "Choose date",
+  "Open agent chat",
   "Compose",
   "Create",
   "New event",
@@ -117,7 +119,8 @@ function actionFor(element: Element, rect: DOMRect) {
     ...(floating ? { floating: true } : {}),
     ...(/^#[0-9a-f]{6}$/i.test(accent) ? { tint: Number.parseInt(accent.slice(1), 16) } : {}),
     primary:
-      Boolean(label) || (element.getAttribute("data-variant") === "default" && title !== "Cancel"),
+      (Boolean(label) && title !== "Choose date" && title !== "Open agent chat") ||
+      (element.getAttribute("data-variant") === "default" && title !== "Cancel"),
     pressed: element.matches(":active"),
   };
 }
@@ -287,6 +290,7 @@ export function installGlass() {
       "data-variant",
       "data-state",
       "data-mac-action",
+      "data-floating",
     ],
   });
   const events = [

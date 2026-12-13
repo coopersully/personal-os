@@ -182,6 +182,60 @@ also passed on GitHub.
   passed. `pnpm lint:imports` passed three tests and the import scan.
   `pnpm test:desktop-release` passed 27 tests.
 
+## Conversation, Today and task refinements
+
+The [Mac design rules](../design/system.md) and
+[mobile conversation](../../apps/mobile/src/features/manager/conversation.tsx)
+guide this pass. The two reply references distinguish adjacent and older
+parents. Preserve the existing connection, identity, permissions and mutation
+contracts.
+
+- [x] Share bubble layout with mobile and the desktop conversations.
+  Keep nearby replies linked and show an excerpt for older parents. Follow
+  new messages until the reader scrolls away. Animate active work separately
+  from queued requests. Keep verified phone details inside Chat information.
+- [x] Move desktop workspace reviews into chat. Reuse the review session and
+  its mutation guards. Keep explicit review deep links and avoid a duplicate
+  Today decision stack. The active session remains separate from message sending.
+- [x] Preserve a draft through dock, float, minimize and reopen. Floating
+  chat stays inside the main window. Give the minimized action, date picker
+  and creation controls 52 px targets and one native glass container.
+  Match the profile glyph and account destinations to mobile. Fade content
+  scrollbars on idle and keep the contrast fallback.
+- [x] Move weather above commitments. Replace the collapsed timeline with a
+  wrapping time and title. Group task rows and animate actual removals,
+  with different treatments for trash and restore. Respect reduced motion.
+- [x] Inspect isolated screenshots at 1,100 and 1,440 px. The long title
+  wrapped at the narrower width. The first floating view showed task text
+  through the panel. The corrected panel has an opaque backing. Retested
+  both reply styles, the expanded timeline and the aligned minimized actions.
+  The first expanded fixture omitted calendar blocks. A complete fixture
+  passed both new Playwright scenarios in 32.9 s.
+- [x] Fix the duplicate React key on adjacent Today demo cards. Recheck
+  focus against the current launcher after Home replaces the toolbar button.
+  The initial focused run passed 180 of 181 tests. All 69 cases in the
+  follow-up group passed, including scrolling, disclosure, inline review,
+  task animation, mobile chat and keyboard focus.
+
+- [x] Run the final focused checks with one worker. Vitest passed 210 tests
+  across 16 suites in 40.37 s and eight app cases in 12.43 s. Playwright
+  passed 14 Mac layout and keyboard cases in 2.0 minutes across the two
+  Chromium projects. The duplicate key warning did not recur. The chat
+  transition case used motion. The other cases requested reduced motion.
+- [x] Pass the web, mobile, client-features and E2E no-emit TypeScript
+  checks, import boundaries, 27 desktop release tests, four Swift glass
+  tests and strict Swift formatting. Biome reported 25 warnings and eight
+  suggestions on the changed TypeScript and glass stylesheet. React test
+  warnings about updates outside `act` remain.
+- [x] Package the 68.79 MiB Mac debug build and inspect the signed-in
+  Today window. Float chat, minimize it, restore it with Return and dock it.
+  Open Chat information, check the setup and documentation links, then
+  dismiss with Escape. Focus returned to the button and the phone details
+  disappeared. Expand and collapse the schedule. Leave Today open.
+  The walkthrough did not send a message or change a production record.
+  Vite and updater warnings remain. Browser fixtures check fallback layout,
+  not glass compositing or sustained frame rate.
+
 ## Remaining evidence
 
 - [ ] Repeat narrow Command-F, Escape and native menu dismissal with the

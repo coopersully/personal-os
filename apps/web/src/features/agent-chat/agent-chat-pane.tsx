@@ -12,7 +12,13 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
+import {
+  CommentIcon,
+  MinusIcon,
+  PanelLeftIcon,
+  ResizeIcon,
+  SparklesIcon,
+} from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -20,6 +26,7 @@ import { hasGlass } from "@/features/desktop/glass";
 import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { ChatInfo, ChatInfoSlot } from "./chat-info";
 
 function readPanePreference(key: string) {
   try {
@@ -53,6 +60,7 @@ function chatPaneScope(workspace?: string) {
 export function AgentChatPane({
   workspace,
   content,
+  reviews,
   triggerTarget,
   userId,
   timeZone,
@@ -60,6 +68,7 @@ export function AgentChatPane({
 }: {
   workspace?: string;
   content?: ReactNode;
+  reviews?: ReactNode;
   triggerTarget: HTMLElement | null;
   userId: string;
   timeZone: string;
@@ -73,8 +82,39 @@ export function AgentChatPane({
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const collapsed = choices[scope] ?? (saved === null ? scope !== "agent" : saved === "true");
   const glass = hasGlass();
+  const [floatScope, setFloatScope] = useState<string>();
+  const floating = glass && !compact && floatScope === scope;
+  const [infoSlot, setInfoSlot] = useState<HTMLDivElement | null>(null);
+  const compactButton = glass && !compact && collapsed;
+  const focusToggle = useRef<boolean | null>(null);
+  const priorPosition = useRef<DOMRect | undefined>(undefined);
   const pane = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (focusToggle.current === collapsed) opener.current?.focus({ preventScroll: true });
+    focusToggle.current = null;
+  }, [collapsed]);
+  useLayoutEffect(() => {
+    const start = priorPosition.current;
+    priorPosition.current = undefined;
+    const view = pane.current;
+    if (!start || !view?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+      return;
+    const end = view.getBoundingClientRect();
+    if (!end.height || !end.width) return;
+    const animation = view.animate(
+      [
+        {
+          transformOrigin: "top left",
+          transform: `translate(${start.x - end.x}px,${start.y - end.y}px) scale(${start.width / end.width},${start.height / end.height})`,
+          borderRadius: floating ? "0" : "24px",
+        },
+        { transformOrigin: "top left", transform: "none", borderRadius: floating ? "24px" : "0" },
+      ],
+      { duration: 250, easing: "cubic-bezier(.2,0,0,1)" },
+    );
+    return () => animation.cancel();
+  }, [floating]);
   const [suspended, setSuspended] = useState(collapsed);
   const [preview, setPreview] = useState<number | null>(null);
   // Let the closing animation finish before Activity hides the draft and
@@ -113,6 +153,7 @@ export function AgentChatPane({
     };
   }, [scope]);
   const toggle = () => {
+    focusToggle.current = glass ? !collapsed : null;
     savePanePreference(preferenceKey, String(!collapsed));
     setChoices((current) => ({ ...current, [scope]: !collapsed }));
   };
@@ -130,6 +171,8 @@ export function AgentChatPane({
   const trigger = (
     <Button
       ref={opener}
+      className={compactButton ? "floating-actions__button" : "chat-panel-toggle"}
+      data-mac-action={compactButton ? label : undefined}
       variant="ghost"
       size="icon"
       aria-label={label}
@@ -140,7 +183,11 @@ export function AgentChatPane({
         onClick: toggle,
       })}
     >
-      <PanelLeftIcon aria-hidden="true" className="rotate-180" />
+      {compactButton ? (
+        <CommentIcon aria-hidden />
+      ) : (
+        <PanelLeftIcon aria-hidden="true" className="rotate-180" />
+      )}
     </Button>
   );
   if (compact)
@@ -156,7 +203,13 @@ export function AgentChatPane({
     );
   return (
     <>
-      {triggerTarget && createPortal(trigger, triggerTarget)}
+      {triggerTarget &&
+        (compactButton
+          ? createPortal(
+              <div className="floating-actions chat-launcher">{trigger}</div>,
+              triggerTarget.closest(".workspace") ?? triggerTarget,
+            )
+          : createPortal(trigger, triggerTarget))}
       {/* Mac routes can collapse the same conversation when changing workspace.
           Suspend its effects and preserve the draft until the pane is reopened. */}
       {(!collapsed || glass) && (
@@ -165,43 +218,78 @@ export function AgentChatPane({
           ref={pane}
           inert={collapsed}
           aria-hidden={collapsed}
+          data-floating={floating || undefined}
           data-resizing={preview !== null || undefined}
-          style={{ width: collapsed ? 0 : `min(${preview ?? width}px, 38vw)` }}
+          style={{ width: floating ? 368 : collapsed ? 0 : `min(${preview ?? width}px, 38vw)` }}
           aria-label="Agent chat"
           className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
         >
-          <SidebarCollapseHandle
-            className="agent-chat-resize"
-            reversed
-            controls="agent-chat-pane"
-            label="Resize agent chat"
-            collapsedWidth={glass ? 0 : 240}
-            minimumOpenWidth={240}
-            expandedWidth={560}
-            width={preview ?? width}
-            onResize={(next, persist) => {
-              if (!persist) {
-                setPreview(next);
-                return;
-              }
-              setPreview(null);
-              if (glass && next < 120) {
-                opener.current?.focus({ preventScroll: true });
-                toggle();
-                return;
-              }
-              const restored = Math.max(240, next);
-              setWidth(restored);
-              savePanePreference("agent-chat-width", String(restored));
-            }}
-          />
+          {!floating && (
+            <SidebarCollapseHandle
+              className="agent-chat-resize"
+              reversed
+              controls="agent-chat-pane"
+              label="Resize agent chat"
+              collapsedWidth={glass ? 0 : 240}
+              minimumOpenWidth={240}
+              expandedWidth={560}
+              width={preview ?? width}
+              onResize={(next, persist) => {
+                if (!persist) {
+                  setPreview(next);
+                  return;
+                }
+                setPreview(null);
+                if (glass && next < 120) {
+                  toggle();
+                  return;
+                }
+                const restored = Math.max(240, next);
+                setWidth(restored);
+                savePanePreference("agent-chat-width", String(restored));
+              }}
+            />
+          )}
           <Activity mode={collapsed && suspended ? "hidden" : "visible"}>
             <div className="agent-chat-body flex min-h-0 flex-1 flex-col">
-              <h2 className="agent-chat-toolbar gap-2 text-sm font-semibold">
-                <SparklesIcon className="size-4" />
-                {workspace === "mail" && hasGlass() ? "Mail chat" : "Agent chat"}
-              </h2>
-              {conversation}
+              <div className="agent-chat-toolbar gap-1">
+                <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
+                  <SparklesIcon aria-hidden className="size-4" />
+                  {workspace === "mail" && glass ? "Mail chat" : "Agent chat"}
+                </h2>
+                <div ref={setInfoSlot}>{(demo || content) && <ChatInfo />}</div>
+                {glass && (
+                  <>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={floating ? "Dock agent chat" : "Float agent chat"}
+                      title={floating ? "Dock agent chat" : "Float agent chat"}
+                      onClick={() => {
+                        priorPosition.current = pane.current?.getBoundingClientRect();
+                        setFloatScope(floating ? undefined : scope);
+                      }}
+                    >
+                      {floating ? (
+                        <PanelLeftIcon className="rotate-180" aria-hidden />
+                      ) : (
+                        <ResizeIcon aria-hidden />
+                      )}
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Minimize agent chat"
+                      title="Minimize agent chat"
+                      onClick={toggle}
+                    >
+                      <MinusIcon aria-hidden />
+                    </Button>
+                  </>
+                )}
+              </div>
+              <ChatInfoSlot.Provider value={infoSlot}>{conversation}</ChatInfoSlot.Provider>
+              {reviews}
             </div>
           </Activity>
         </aside>

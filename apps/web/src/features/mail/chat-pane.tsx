@@ -5,7 +5,9 @@ import { api } from "@/api";
 import { ArrowUpIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
 import { hasGlass } from "@/features/desktop/glass";
+import { MessageBubble } from "@/features/texting/message-bubble";
 import { decisionTagPrefix, useMailDecisionTag } from "./decision-chat";
 
 export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone: string }) {
@@ -44,10 +46,15 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
     }
   }
   const pages = history.data?.pages ?? [];
+  const messages = pages
+    .slice()
+    .reverse()
+    .flatMap((page) => page.messages);
+  const scroll = useChatScroll<HTMLDivElement>(messages[0]?.id, messages.at(-1)?.id, sending);
   return (
     <section aria-label="Mail chat" className="flex h-full min-h-0 flex-col gap-3 p-4">
       <h2 className="mail-chat-heading font-semibold">Mail chat</h2>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto" role="log">
+      <div ref={scroll} className="chat-scroll flex min-h-0 flex-1 flex-col gap-3" role="log">
         {history.hasNextPage && (
           <Button
             variant="ghost"
@@ -63,17 +70,12 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
             Retry conversation
           </Button>
         )}
-        {pages
-          .slice()
-          .reverse()
-          .flatMap((p) => p.messages)
-          .map((m) => (
-            <p key={m.id} className="whitespace-pre-wrap break-words">
-              <strong>{m.direction === "inbound" ? "You" : "Mail"}</strong>
-              <br />
-              {m.text}
-            </p>
-          ))}
+        {messages.map((message) => (
+          <MessageBubble key={message.id} human={message.direction === "inbound"}>
+            <span className="sr-only">{message.direction === "inbound" ? "You" : "Mail"}</span>
+            {message.text}
+          </MessageBubble>
+        ))}
         {!!pages[0]?.queued && (
           <p role="status" className="text-sm text-muted-foreground">
             {pages[0].upkeepConnected
@@ -83,6 +85,7 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
         )}
       </div>
       <form
+        data-sending={sending || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           void send();

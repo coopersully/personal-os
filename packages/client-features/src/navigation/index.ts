@@ -9,6 +9,7 @@ export {
   calendarViews,
   parseCalendarDestination,
 } from "./calendar.js";
+export { ChatBubble } from "./chat.js";
 export {
   type Destination,
   type DestinationParseResult,

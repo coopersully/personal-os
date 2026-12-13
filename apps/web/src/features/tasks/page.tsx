@@ -55,7 +55,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { ItemGroup } from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -82,6 +81,7 @@ import {
   taskViewFromParams,
   taskViews,
 } from "./task-navigation";
+import { TaskStack, TaskStackItem } from "./task-stack";
 
 const taskEmptyCopy: Record<TaskSystemView | "list", string> = {
   cancelled: "Cancelled tasks will collect here.",
@@ -404,28 +404,30 @@ export function TasksPage({
             </MaterialEmpty>
           )
         ) : (
-          <ItemGroup>
-            {taskItems.map((task) => {
-              const list = listById.get(task.listId);
-              const project = task.projectId ? projectById.get(task.projectId) : undefined;
-              return (
-                <TaskRow
-                  dense
-                  key={task.id}
-                  {...(selectedView !== null && list ? { list } : {})}
-                  onEdit={() => {
-                    const params = new URLSearchParams(searchParams);
-                    params.set("task", task.id);
-                    openedTaskId.current = task.id;
-                    onEdit(task);
-                    navigate(`/tasks?${params.toString()}`);
-                  }}
-                  {...(!selectedProjectId && project ? { project } : {})}
-                  task={task}
-                  timeZone={timeZone}
-                />
-              );
-            })}
+          <>
+            <TaskStack>
+              {taskItems.map((task) => {
+                const list = listById.get(task.listId);
+                const project = task.projectId ? projectById.get(task.projectId) : undefined;
+                return (
+                  <TaskRow
+                    dense
+                    key={task.id}
+                    {...(selectedView !== null && list ? { list } : {})}
+                    onEdit={() => {
+                      const params = new URLSearchParams(searchParams);
+                      params.set("task", task.id);
+                      openedTaskId.current = task.id;
+                      onEdit(task);
+                      navigate(`/tasks?${params.toString()}`);
+                    }}
+                    {...(!selectedProjectId && project ? { project } : {})}
+                    task={task}
+                    timeZone={timeZone}
+                  />
+                );
+              })}
+            </TaskStack>
             {tasks.hasNextPage ? (
               <Button
                 disabled={tasks.isFetchingNextPage}
@@ -443,7 +445,7 @@ export function TasksPage({
                 </Button>
               </div>
             ) : null}
-          </ItemGroup>
+          </>
         )}
       </div>
     );
@@ -649,129 +651,143 @@ export function TaskRow({
   const timing = taskTiming(task, timeZone);
   const description = taskDescription(task, list, project, !dense);
   return (
-    <TaskItem
-      className={cn(className, dense && "task-workspace-row min-h-0 items-start")}
-      data-completed={isCompleted}
-      data-status={recommendation?.urgency === "next" ? "next" : undefined}
-      data-priority={task.priority}
-      size={dense ? "xs" : "default"}
+    <TaskStackItem
+      action={
+        remove.isPending
+          ? "trash"
+          : transition.isPending
+            ? isCompleted
+              ? "reopen"
+              : "complete"
+            : undefined
+      }
     >
-      <TaskItemCompletion>
-        {task.lifecycle === "cancelled" || isTrashed ? null : (
-          <Checkbox
-            aria-label={`${isCompleted ? "Reopen" : "Complete"} ${task.title}`}
-            checked={isCompleted}
-            disabled={transition.isPending}
-            onCheckedChange={() => transition.mutate()}
-          />
-        )}
-      </TaskItemCompletion>
-      <TaskItemPrimaryAction aria-label={`Open ${task.title}`} onClick={onEdit}>
-        <TaskItemContent>
-          <TaskItemTitle className={dense && !timing && !description ? "pr-6" : undefined}>
-            {task.title}
-          </TaskItemTitle>
-          {dense ? (
-            <>
-              {task.priority !== "medium" ? (
-                <span className="sr-only">
-                  {task.priority === "high" ? "High priority" : "Low priority"}
-                </span>
-              ) : null}
-              {timing || description ? (
-                <TaskItemDescription
-                  className="line-clamp-1 pr-7"
-                  title={[timing, description].filter(Boolean).join(" · ")}
-                >
-                  {timing ? (
-                    <span className={overdue ? "text-destructive" : undefined}>{timing}</span>
-                  ) : null}
-                  {description && timing ? " · " : ""}
-                  {description ? <span>{description}</span> : null}
-                </TaskItemDescription>
-              ) : null}
-            </>
-          ) : null}
-          {!dense && timing ? (
-            <TaskItemDue className={overdue ? "text-destructive" : undefined}>{timing}</TaskItemDue>
-          ) : null}
-          {!dense && !compact && description ? (
-            <TaskItemDescription>{description}</TaskItemDescription>
-          ) : null}
-          {!dense && !compact && recommendation ? (
-            <TaskItemDescription>{recommendationCopy(recommendation)}</TaskItemDescription>
-          ) : null}
-          {!dense && !compact && (task.tags.length > 0 || task.priority !== "medium") ? (
-            <TaskItemTags aria-label="Task tags" className="mt-1 pl-0">
-              {task.priority !== "medium" ? (
-                <Badge asChild variant="outline">
-                  <li>{task.priority === "high" ? "High priority" : "Low priority"}</li>
-                </Badge>
-              ) : null}
-              {task.tags.map((tag) => (
-                <Badge asChild key={tag} variant="outline">
-                  <li>{tag}</li>
-                </Badge>
-              ))}
-            </TaskItemTags>
-          ) : null}
-        </TaskItemContent>
-      </TaskItemPrimaryAction>
-      {!isTrashed ? (
-        <TaskItemActions>
-          {dense ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  aria-label={`${task.title} options`}
-                  title="Task options"
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <MoreHorizontalIcon aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={onEdit}>
-                    <EyeIcon />
-                    Open task
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={remove.isPending}
-                    onSelect={() => remove.mutate()}
-                    variant="destructive"
-                  >
-                    <TrashIcon aria-hidden="true" />
-                    Move to Trash
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <Button
-              aria-label={`Remove ${task.title}`}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate()}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <TrashIcon />
-            </Button>
+      <TaskItem
+        className={cn(className, dense && "task-workspace-row min-h-0 items-start")}
+        data-completed={isCompleted}
+        data-status={recommendation?.urgency === "next" ? "next" : undefined}
+        data-priority={task.priority}
+        size={dense ? "xs" : "default"}
+      >
+        <TaskItemCompletion>
+          {task.lifecycle === "cancelled" || isTrashed ? null : (
+            <Checkbox
+              aria-label={`${isCompleted ? "Reopen" : "Complete"} ${task.title}`}
+              checked={isCompleted}
+              disabled={transition.isPending}
+              onCheckedChange={() => transition.mutate()}
+            />
           )}
-        </TaskItemActions>
-      ) : null}
-      {task.lifecycle !== "open" || isTrashed ? (
-        <TaskItemMetadata>
-          <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground">
-            {taskLifecycleLabel(task)}
-          </span>
-        </TaskItemMetadata>
-      ) : null}
-      <MutationFeedback feedback={transition.feedback} />
-      <MutationFeedback feedback={remove.feedback} />
-    </TaskItem>
+        </TaskItemCompletion>
+        <TaskItemPrimaryAction aria-label={`Open ${task.title}`} onClick={onEdit}>
+          <TaskItemContent>
+            <TaskItemTitle className={dense && !timing && !description ? "pr-6" : undefined}>
+              {task.title}
+            </TaskItemTitle>
+            {dense ? (
+              <>
+                {task.priority !== "medium" ? (
+                  <span className="sr-only">
+                    {task.priority === "high" ? "High priority" : "Low priority"}
+                  </span>
+                ) : null}
+                {timing || description ? (
+                  <TaskItemDescription
+                    className="line-clamp-1 pr-7"
+                    title={[timing, description].filter(Boolean).join(" · ")}
+                  >
+                    {timing ? (
+                      <span className={overdue ? "text-destructive" : undefined}>{timing}</span>
+                    ) : null}
+                    {description && timing ? " · " : ""}
+                    {description ? <span>{description}</span> : null}
+                  </TaskItemDescription>
+                ) : null}
+              </>
+            ) : null}
+            {!dense && timing ? (
+              <TaskItemDue className={overdue ? "text-destructive" : undefined}>
+                {timing}
+              </TaskItemDue>
+            ) : null}
+            {!dense && !compact && description ? (
+              <TaskItemDescription>{description}</TaskItemDescription>
+            ) : null}
+            {!dense && !compact && recommendation ? (
+              <TaskItemDescription>{recommendationCopy(recommendation)}</TaskItemDescription>
+            ) : null}
+            {!dense && !compact && (task.tags.length > 0 || task.priority !== "medium") ? (
+              <TaskItemTags aria-label="Task tags" className="mt-1 pl-0">
+                {task.priority !== "medium" ? (
+                  <Badge asChild variant="outline">
+                    <li>{task.priority === "high" ? "High priority" : "Low priority"}</li>
+                  </Badge>
+                ) : null}
+                {task.tags.map((tag) => (
+                  <Badge asChild key={tag} variant="outline">
+                    <li>{tag}</li>
+                  </Badge>
+                ))}
+              </TaskItemTags>
+            ) : null}
+          </TaskItemContent>
+        </TaskItemPrimaryAction>
+        {!isTrashed ? (
+          <TaskItemActions>
+            {dense ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    aria-label={`${task.title} options`}
+                    title="Task options"
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <MoreHorizontalIcon aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onSelect={onEdit}>
+                      <EyeIcon />
+                      Open task
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={remove.isPending}
+                      onSelect={() => remove.mutate()}
+                      variant="destructive"
+                    >
+                      <TrashIcon aria-hidden="true" />
+                      Move to Trash
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Button
+                aria-label={`Remove ${task.title}`}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate()}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <TrashIcon />
+              </Button>
+            )}
+          </TaskItemActions>
+        ) : null}
+        {task.lifecycle !== "open" || isTrashed ? (
+          <TaskItemMetadata>
+            <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground">
+              {taskLifecycleLabel(task)}
+            </span>
+          </TaskItemMetadata>
+        ) : null}
+        <MutationFeedback feedback={transition.feedback} />
+        <MutationFeedback feedback={remove.feedback} />
+      </TaskItem>
+    </TaskStackItem>
   );
 }
 

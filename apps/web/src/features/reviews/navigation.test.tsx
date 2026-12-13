@@ -6,7 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ReviewNavigation } from "./navigation.js";
+import { ChatReviews } from "./chat-reviews";
+import { ReviewNavigation, ReviewsInChat } from "./navigation.js";
 
 const mocks = vi.hoisted(() => ({ listAgentAccessWorkItems: vi.fn() }));
 vi.mock("../../api.js", () => ({ api: mocks }));
@@ -102,4 +103,29 @@ it("marks an unavailable domain honestly even when a stale count remains", async
   expect(button).toHaveAttribute("data-attention", "true");
   expect(button.querySelector(".review-navigation__count")).toHaveTextContent("!");
   expect(screen.queryByRole("button", { name: "3 items need review" })).not.toBeInTheDocument();
+});
+
+it("moves workspace decisions into chat without duplicating the header or opening a dialog", async () => {
+  mocks.listAgentAccessWorkItems.mockResolvedValue({
+    summary: { byDomain: { calendar: 1 } },
+    unavailableDomains: [],
+    items: [],
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ReviewsInChat.Provider value>
+          <ReviewNavigation workspace="calendar" />
+        </ReviewsInChat.Provider>
+        <ChatReviews userId="owner" workspace="calendar" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: /Calendar.*1 decision/ }));
+  expect(screen.queryByRole("button", { name: "1 item needs review" })).toBeNull();
+  expect(await screen.findByText("You’re caught up")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Hide decisions" }));
+  expect(screen.getByRole("button", { name: /Calendar.*1 decision/ })).toBeVisible();
 });

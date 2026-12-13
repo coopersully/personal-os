@@ -129,7 +129,12 @@ export function CalendarFloatingNav({
 
   const controls = (
     <FloatingActions aria-label="Calendar actions" className="calendar-floating-nav__pill">
-      <FloatingActionButton label="Choose date" onClick={() => open("date")} ref={dateTrigger}>
+      <FloatingActionButton
+        label="Choose date"
+        macLabel="Choose date"
+        onClick={() => open("date")}
+        ref={dateTrigger}
+      >
         <CalendarIcon aria-hidden="true" />
       </FloatingActionButton>
       <FloatingActionButton

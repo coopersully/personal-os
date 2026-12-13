@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import { Button } from "@/components/ui/button";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
 import { api } from "../../api.js";
 import {
   type PreferenceSession,
@@ -27,7 +28,13 @@ import { useFinanceConversationReadiness } from "./use-finance-conversation-read
 const draftCleanupClients = new WeakSet<QueryClient>();
 
 /** The shell must key this page by authenticated owner so local drafts never cross sessions. */
-export function FinanceConversationPage({ ownerId }: { ownerId: string }) {
+export function FinanceConversationPage({
+  ownerId,
+  embedded = false,
+}: {
+  ownerId: string;
+  embedded?: boolean;
+}) {
   const client = useQueryClient();
   const session = usePreferenceSession(client);
   if (!draftCleanupClients.has(client)) {
@@ -38,10 +45,23 @@ export function FinanceConversationPage({ ownerId }: { ownerId: string }) {
   }
   if (session.owner !== ownerId) return <p>Sign in again to open your Finance conversation.</p>;
   return (
-    <OwnerConversation key={`${ownerId}:${session.epoch}`} ownerId={ownerId} session={session} />
+    <OwnerConversation
+      embedded={embedded}
+      key={`${ownerId}:${session.epoch}`}
+      ownerId={ownerId}
+      session={session}
+    />
   );
 }
-function OwnerConversation({ ownerId, session }: { ownerId: string; session: PreferenceSession }) {
+function OwnerConversation({
+  ownerId,
+  session,
+  embedded,
+}: {
+  ownerId: string;
+  session: PreferenceSession;
+  embedded: boolean;
+}) {
   const client = useQueryClient();
   const capturedSession = useRef({ ...session }).current;
   const currentSession = () =>
@@ -369,11 +389,23 @@ function OwnerConversation({ ownerId, session }: { ownerId: string; session: Pre
   };
   const available = question.data?.state === "available" ? question.data.question : null;
   const recovery = readiness.data ? financeConversationRecovery[readiness.data.reason] : null;
+  const scroll = useChatScroll<HTMLElement>(
+    visible[0]?.id,
+    visible.at(-1)?.id,
+    pending,
+    targetMessageId ?? questionId ?? batchId ?? undefined,
+  );
   const returnTo = `/finances/chat${params.size ? `?${params.toString()}` : ""}`;
   return (
     <section
+      ref={embedded ? scroll : undefined}
+      data-sending={pending || undefined}
       aria-label="Finance chat"
-      className="mx-auto grid w-full min-w-0 max-w-3xl gap-4 p-4 sm:gap-6"
+      className={
+        embedded
+          ? "chat-scroll flex min-h-0 flex-1 flex-col gap-3 p-4"
+          : "mx-auto grid w-full min-w-0 max-w-3xl gap-4 p-4 sm:gap-6"
+      }
     >
       {accessDenied || !readiness.data?.canSend || readiness.isError ? (
         <div className="grid gap-2">

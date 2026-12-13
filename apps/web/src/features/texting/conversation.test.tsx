@@ -547,3 +547,28 @@ it("sends a Mail revision request with the exact tagged thread and revision in t
     }),
   );
 });
+
+it("only discloses active texting details when the reader opens chat information", async () => {
+  mocks.getTextConversation.mockResolvedValue({
+    connection: {
+      state: "active",
+      senderPhoneNumber: "+18885550100",
+      maskedPhoneNumber: "•••0123",
+    },
+    messages: [message("active", "inbound", "Hello")],
+    hasEarlierMessages: false,
+  });
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  await screen.findByText("Hello");
+  expect(screen.queryByText(/Text \+1888/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+  expect(await screen.findByText("Text +18885550100 from •••0123.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Agent settings" })).toHaveAttribute(
+    "href",
+    "/settings?page=security&subpage=workspace-access",
+  );
+  expect(screen.getByRole("link", { name: "Texting documentation" })).toHaveAttribute(
+    "rel",
+    "noreferrer",
+  );
+});

@@ -143,6 +143,24 @@ it("collapses Mac chat by dragging or pressing Home and restores the draft and w
   expect(screen.getByRole("textbox")).toHaveValue("Unsent");
   chatWidth().focus();
   await user.keyboard("{Home}");
-  expect(opener).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Open agent chat" })).toHaveFocus();
   expect(localStorage.getItem("agent-chat-hidden")).toBe("true");
+});
+
+it("keeps a draft while floating, minimizing and docking the Mac conversation", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const browser = userEvent.setup();
+  render(pane);
+  await browser.type(screen.getByRole("textbox"), "Unsent");
+  await browser.click(screen.getByRole("button", { name: "Float agent chat" }));
+  expect(screen.getByRole("complementary")).toHaveAttribute("data-floating");
+  expect(screen.queryByRole("separator")).toBeNull();
+  await browser.click(screen.getByRole("button", { name: "Minimize agent chat" }));
+  const open = screen.getByRole("button", { name: "Open agent chat" });
+  expect(open).toHaveFocus();
+  expect(open).toHaveAttribute("data-mac-action", "Open agent chat");
+  await browser.click(open);
+  await browser.click(screen.getByRole("button", { name: "Dock agent chat" }));
+  expect(chatWidth()).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("Unsent");
 });

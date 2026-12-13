@@ -168,17 +168,13 @@ export function ConversationView({
               )}
             >
               {!system && (
-                <div
-                  className={
-                    parent
-                      ? "flex max-w-[92%] items-center gap-2 px-1 text-xs text-muted-foreground"
-                      : "sr-only"
-                  }
-                >
+                <>
                   <span className="sr-only">{human ? "You" : "Your agent"}</span>
                   {parent && (
                     <a
-                      className="flex min-w-0 items-center gap-1 hover:text-foreground"
+                      className="chat-reply"
+                      data-near={parent.id === previous?.id && !firstOfDay}
+                      data-mine={human}
                       href={`#message-${parent.id}`}
                       aria-label={
                         parent.id === previous?.id
@@ -186,11 +182,10 @@ export function ConversationView({
                           : `Reply to: ${parent.text}`
                       }
                     >
-                      <ReplyIcon className="size-3 shrink-0" aria-hidden="true" />
-                      {parent.id !== previous?.id && <span className="min-w-0">{parent.text}</span>}
+                      {(parent.id !== previous?.id || firstOfDay) && <span>{parent.text}</span>}
                     </a>
                   )}
-                </div>
+                </>
               )}
               {reference && (
                 <div className="flex max-w-[92%] items-center gap-1 px-1 text-xs text-muted-foreground">
@@ -251,7 +246,9 @@ export function ConversationView({
 export function AgentWaitStatus({
   label,
   nextCheck,
+  active = false,
 }: {
+  active?: boolean;
   label: string;
   nextCheck?: string | null;
 }) {
@@ -261,7 +258,13 @@ export function AgentWaitStatus({
       className="flex w-full flex-col items-center gap-1 py-2 text-center text-xs text-muted-foreground"
     >
       <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true" data-agent-pulse="" className="size-1.5 rounded-full bg-current" />
+        {active && (
+          <span aria-hidden="true" className="agent-typing">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
         {label}
       </span>
       {nextCheck && <span>{nextCheck}</span>}

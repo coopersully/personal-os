@@ -5,6 +5,7 @@ import { api } from "@/api";
 import { ArrowUpIcon, ChevronDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
 import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { type ChatDecision, decisionReply } from "@/features/reviews/decision-reply";
@@ -71,11 +72,7 @@ export function DemoConversation({
       window.clearTimeout(timer);
     };
   }, [timeZone]);
-  const history = useRef<HTMLDivElement>(null);
-  const tail = rows.at(-1)?.id;
-  useEffect(() => {
-    if (tail && history.current) history.current.scrollTop = history.current.scrollHeight;
-  }, [tail]);
+  const history = useChatScroll<HTMLDivElement>(rows[0]?.id, rows.at(-1)?.id, thinking || sending);
   async function submit() {
     if (!online || sending || !draft.trim()) return;
     const message = draft.trim();
@@ -134,6 +131,7 @@ export function DemoConversation({
         <ConversationView messages={rows} timeZone={timeZone} workspace={undefined} />
         {(queued || thinking) && (
           <AgentWaitStatus
+            active={thinking}
             label={thinking ? "Agent is thinking…" : "Waiting for your agent…"}
             nextCheck={thinking ? null : nextAgentCheckLabel(nextCheckAt, timeZone)}
           />
@@ -179,6 +177,7 @@ export function DemoConversation({
           />
         </div>
         <form
+          data-sending={sending || undefined}
           onSubmit={(e) => {
             e.preventDefault();
             submit();

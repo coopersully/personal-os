@@ -104,7 +104,8 @@ export function ReviewFlowHost({
   );
 }
 
-function ReviewFlow({
+export function ReviewFlow({
+  inline = false,
   userId,
   workspace,
   initialId,
@@ -113,6 +114,7 @@ function ReviewFlow({
   workspace: AgentAccessDomain;
   initialId: string;
   userId: string;
+  inline?: boolean;
   onClose: () => void;
 }) {
   const [displayedId, setDisplayedId] = useState(initialId);
@@ -125,6 +127,60 @@ function ReviewFlow({
     gcTime: 0,
     staleTime: 0,
   });
+  const content = (
+    <>
+      {" "}
+      {query.isPending ? <ContentSkeleton label="Loading your decisions…" rows={3} /> : null}
+      <QueryFeedback query={query} title="Couldn’t load your review session." />
+      {workspace === "finances" && query.isError && !query.data ? (
+        <ResponsiveDialogBody className="flex-1">
+          <FinanceHistoryDisclosure />
+        </ResponsiveDialogBody>
+      ) : null}
+      {query.data &&
+      initialId !== "open" &&
+      !query.data.items.some((item) => item.id === initialId) ? (
+        <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
+          {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
+            <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+              {(pending) => (
+                <fieldset disabled={pending}>
+                  <FinanceContextualQuestionPage
+                    id={initialId.slice("finance-contextual:".length)}
+                  />
+                </fieldset>
+              )}
+            </DecisionMutationScope>
+          ) : (
+            <p role="status">This review is no longer available. It may already be resolved.</p>
+          )}
+          {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
+        </ResponsiveDialogBody>
+      ) : query.data ? (
+        <ReviewSession
+          userId={userId}
+          onDisplay={setDisplayedId}
+          mutating={busy}
+          initialItems={query.data.items}
+          initialId={initialId}
+          unavailable={query.data.unavailable}
+          workspace={workspace}
+        />
+      ) : null}
+    </>
+  );
+  if (inline)
+    return (
+      <section
+        aria-label={`${workspaceIdentities[workspace].label} decisions`}
+        className="chat-reviews"
+      >
+        <Button variant="ghost" className="w-full" disabled={busy} onClick={onClose}>
+          Hide decisions
+        </Button>
+        <ResponsiveDialog>{content}</ResponsiveDialog>
+      </section>
+    );
   return (
     <ResponsiveDialog
       open
@@ -145,43 +201,7 @@ function ReviewFlow({
             One decision at a time. Leave anything you’re unsure about for later.
           </ResponsiveDialogDescription>
         </ResponsiveDialogHeader>
-        {query.isPending ? <ContentSkeleton label="Loading your decisions…" rows={3} /> : null}
-        <QueryFeedback query={query} title="Couldn’t load your review session." />
-        {workspace === "finances" && query.isError && !query.data ? (
-          <ResponsiveDialogBody className="flex-1">
-            <FinanceHistoryDisclosure />
-          </ResponsiveDialogBody>
-        ) : null}
-        {query.data &&
-        initialId !== "open" &&
-        !query.data.items.some((item) => item.id === initialId) ? (
-          <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
-            {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
-              <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
-                {(pending) => (
-                  <fieldset disabled={pending}>
-                    <FinanceContextualQuestionPage
-                      id={initialId.slice("finance-contextual:".length)}
-                    />
-                  </fieldset>
-                )}
-              </DecisionMutationScope>
-            ) : (
-              <p role="status">This review is no longer available. It may already be resolved.</p>
-            )}
-            {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
-          </ResponsiveDialogBody>
-        ) : query.data ? (
-          <ReviewSession
-            userId={userId}
-            onDisplay={setDisplayedId}
-            mutating={busy}
-            initialItems={query.data.items}
-            initialId={initialId}
-            unavailable={query.data.unavailable}
-            workspace={workspace}
-          />
-        ) : null}
+        {content}
       </ResponsiveDialogContent>
     </ResponsiveDialog>
   );

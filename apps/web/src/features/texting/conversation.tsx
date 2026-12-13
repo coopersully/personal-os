@@ -6,6 +6,9 @@ import { Link, useLocation } from "react-router-dom";
 import { ArrowUpIcon, LockIcon } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { workspaceIds } from "@/components/workspace-identity";
+import { ChatInfo } from "@/features/agent-chat/chat-info";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
+import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { api } from "../../api.js";
@@ -162,14 +165,33 @@ export function LiveConversation({
   const connection = history.data?.pages[0]?.connection;
   const locked = embedded && (privateDenied || (Boolean(status) && !chatReady));
   const thinking = runs.some((run) => run.state === "running");
+  const managedScroll = embedded || hasGlass();
+  const scroll = useChatScroll<HTMLElement>(
+    messages[0]?.id,
+    messages.at(-1)?.id,
+    thinking || send.isPending,
+    target,
+  );
   const lockReason = privateDenied
     ? "This account needs access to Messages before you can read or reply."
     : conversationSetupInstruction(status?.readiness);
   return (
     <>
+      <ChatInfo>
+        {!locked &&
+          !privateDenied &&
+          chatReady &&
+          connection?.state === "active" &&
+          connection.senderPhoneNumber && (
+            <p data-user-content>
+              Text {connection.senderPhoneNumber} from {connection.maskedPhoneNumber}.
+            </p>
+          )}
+      </ChatInfo>
       <section
+        ref={managedScroll ? scroll : undefined}
         inert={locked}
-        className={`mx-auto flex w-full max-w-3xl flex-col gap-4 py-2 ${embedded ? "chat-scroll min-h-0 min-w-0 flex-1" : ""}`}
+        className={`mx-auto flex w-full max-w-3xl flex-col gap-4 py-2 ${managedScroll ? "chat-scroll min-h-0 min-w-0 flex-1" : ""}`}
         aria-label="Messages"
       >
         {!embedded && <ConversationNavigation workspace={workspace} />}
@@ -182,11 +204,6 @@ export function LiveConversation({
           )
         ) : (
           <>
-            {connection?.state === "active" && connection.senderPhoneNumber && (
-              <p className="text-center text-xs text-muted-foreground">
-                Text {connection.senderPhoneNumber} from {connection.maskedPhoneNumber}.
-              </p>
-            )}
             <QueryFeedback query={history} title="Couldn’t load your messages." />
             {history.isPending ? (
               <DataViewLoading label="Loading your conversation" />
@@ -213,7 +230,7 @@ export function LiveConversation({
                 )}
               </>
             )}
-            {thinking && <AgentWaitStatus label="Agent is thinking…" />}
+            {thinking && <AgentWaitStatus active label="Agent is thinking…" />}
             {Boolean(status.pendingCount) && (
               <AgentWaitStatus
                 label={
@@ -287,6 +304,7 @@ export function LiveConversation({
       </section>
       {(embedded || !workspace) && (
         <form
+          data-sending={send.isPending || undefined}
           inert={locked}
           className="shrink-0 pb-3 pt-2"
           onSubmit={(e) => {

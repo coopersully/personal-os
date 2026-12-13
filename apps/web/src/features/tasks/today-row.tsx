@@ -4,6 +4,7 @@ import { invalidateMaterial } from "@/lib/material-queries";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { rememberTaskFocusReturn } from "./focus-return";
 import { useTaskCompletion } from "./task-completion";
+import { TaskStackItem } from "./task-stack";
 import { itemKey, runWorkspaceBatch, type WorkspaceAction } from "./workspace-actions";
 import { WorkspaceRow } from "./workspace-row";
 
@@ -44,22 +45,26 @@ export function TodayCommitmentRow({
   // Task completion runs the shared compare-and-set contract with reconciliation.
   const completion = useTaskCompletion();
   return (
-    <WorkspaceRow
-      item={item}
-      timeZone={timeZone}
-      details={["estimate"]}
-      selectionMode={false}
-      selected={false}
-      disabled={mutation.isPending || completion.pending}
-      onOpen={() => {
-        rememberTaskFocusReturn(itemKey(item));
-        onOpen();
-      }}
-      onAction={(action) =>
-        item.kind === "task" && action === "complete"
-          ? void completion.complete(item.record)
-          : mutation.mutate(action)
-      }
-    />
+    <TaskStackItem
+      action={completion.pending ? "complete" : mutation.isPending ? mutation.variables : undefined}
+    >
+      <WorkspaceRow
+        item={item}
+        timeZone={timeZone}
+        details={["estimate"]}
+        selectionMode={false}
+        selected={false}
+        disabled={mutation.isPending || completion.pending}
+        onOpen={() => {
+          rememberTaskFocusReturn(itemKey(item));
+          onOpen();
+        }}
+        onAction={(action) =>
+          item.kind === "task" && action === "complete"
+            ? void completion.complete(item.record)
+            : mutation.mutate(action)
+        }
+      />
+    </TaskStackItem>
   );
 }

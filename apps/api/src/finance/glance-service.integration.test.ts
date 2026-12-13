@@ -570,7 +570,9 @@ describe.sequential("Finances glance", () => {
     requestId: "finance-glance-settings",
   });
 
-  it("withholds the old payday until a new payroll candidate is resolved", async () => {
+  it.each([
+    8_200, 9_700,
+  ])("withholds the old payday until a new payroll candidate is resolved at confidence %i", async (confidence) => {
     const { person, account } = await ready();
     const read = () => service().getFinanceGlance(person.id);
     expect((await read()).leftToSpend?.amountCents).toBe(130_000);
@@ -586,7 +588,7 @@ describe.sequential("Finances glance", () => {
         amountTolerance: 500,
         lastObservedDate: "2026-12-04",
         nextExpectedDate: "2026-12-18",
-        confidence: 9_700,
+        confidence,
         source: "inferred",
         status: "needs_review",
       })
@@ -614,6 +616,19 @@ describe.sequential("Finances glance", () => {
       .values([
         { ...fields, direction: "income", amount: 30_000 },
         { ...fields, direction: "expense", amount: 10_000 },
+        { ...fields, direction: "transfer", providerDirection: "income", amount: 7_000 },
+        { ...fields, direction: "transfer", providerDirection: "expense", amount: 6_000 },
+        { ...fields, direction: "transfer", providerDirection: "income", amount: 9_000 },
+        { ...fields, direction: "transfer", providerDirection: "expense", amount: 8_000 },
+        ...(["expense", "income"] as const).flatMap((providerDirection, index) =>
+          [0, 1].map((flag) => ({
+            ...fields,
+            transactionDate: "2026-12-10",
+            direction: "transfer" as const,
+            providerDirection,
+            amount: 1_000 * (1 + 2 * index + flag),
+          })),
+        ),
       ])
       .returning();
     const read = () => service().getFinanceGlance(person.id);
@@ -641,11 +656,19 @@ describe.sequential("Finances glance", () => {
         transactionId: row.id,
         transactionContextualRevision: row.contextualRevision,
         reimbursementRelationshipRevision: row.reimbursementRelationshipRevision,
-        reflection: row.direction === "income" ? "included" : "not_included",
+        reflection: [30_000, 7_000, 8_000, 2_000, 4_000].includes(row.amount)
+          ? "included"
+          : "not_included",
         recordedAt: lastSynced,
       });
     }
-    expect((await read()).leftToSpend).toEqual({ amountCents: 100_000, untilDate: "2026-12-11" });
+    // Subtract included credits (30k, 7k and 4k) and only the excluded 1k debit due by payday.
+    expect((await read()).leftToSpend).toEqual({ amountCents: 88_000, untilDate: "2026-12-11" });
+    await database.db
+      .update(financeTransactions)
+      .set({ providerDirection: null })
+      .where(eq(financeTransactions.id, required(pending.find((row) => row.amount === 1_000)).id));
+    expect((await read()).leftToSpend).toBeNull();
   });
 
   it("is okay, defaults to the largest flexible budgets and counts pending charges without inferring refunds from deposits", async () => {

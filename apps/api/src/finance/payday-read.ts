@@ -33,6 +33,7 @@ import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
+import { movementDirection } from "./recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
 type Reader = Pick<Database, "select">;
@@ -494,7 +495,10 @@ export async function qualifyPayday(
         // A pending credit may already be in today's balance, even if its posting
         // date falls after payday. Only unreflected expenses have a horizon.
         or(
-          ne(financeTransactions.direction, "expense"),
+          ne(
+            sql<string>`coalesce(${financeTransactions.providerDirection}, ${financeTransactions.direction})`,
+            "expense",
+          ),
           lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
         ),
       ),
@@ -588,17 +592,19 @@ export async function qualifyPayday(
           r.recordedAt <= at,
       );
       if (!ref) return unavailable("balance_review");
+      const direction = movementDirection(row);
+      if (!direction) return unavailable("balance_review");
       if (row.pending) {
         // A pending credit included by the bank is not yet spendable. An
         // excluded debit has to be reserved. Apply the account's own share.
-        if ((row.direction === "expense") !== (ref.reflection === "included")) {
+        if ((direction === "expense") !== (ref.reflection === "included")) {
           const owned = financeOwnedBalanceCents(row.amount, account.ownershipShareBps);
           if (owned === null) return unavailable("missing_source");
           pendingCents += owned;
         }
       } else {
         if (ref.reflection !== "included") return unavailable("balance_review");
-        if (row.direction === "expense")
+        if (direction === "expense")
           reflectedCents += events.reduce(
             (sum, e, i) => sum + (actualIds[i] === id ? e.amountCents : 0),
             0,

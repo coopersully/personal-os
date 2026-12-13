@@ -498,12 +498,60 @@ it("retires every version once and releases the survivor for relinking after ban
     const updated = await repairFinanceLedger(db, userId);
     await repairFinanceLedger(db, userId, { revision: updated.revision });
     expect(await activeLinks(db, userId, [survivor])).toHaveLength(2);
-    expect(
+    const reviews = () =>
+      db.select().from(financeReviewCases).where(eq(financeReviewCases.transactionId, survivor));
+    const [previousReview] = await reviews();
+    expect(previousReview).toMatchObject({ evidence: { relationshipIds: linkIds } });
+    if (!previousReview) throw new Error("Expected active ledger review");
+    const rerun = async (expected: number) => {
+      const preview = await repairFinanceLedger(db, userId);
+      expect(preview.reviews).toBe(expected);
+      await repairFinanceLedger(db, userId, { revision: preview.revision });
+    };
+    await rerun(0);
+    const compete = async () => {
+      const event = crypto.randomUUID();
+      const id = crypto.randomUUID();
       await db
-        .select()
-        .from(financeReviewCases)
-        .where(eq(financeReviewCases.transactionId, survivor)),
-    ).toMatchObject([{ evidence: { relationshipIds: linkIds } }]);
+        .insert(financeEconomicEvents)
+        .values({ userId, id: event, kind: "refund", stableKey: event });
+      await db.insert(financeTransactionRelationships).values({
+        ...newLink,
+        id,
+        economicEventId: event,
+        transactionIds: [crypto.randomUUID(), survivor],
+      });
+      linkIds.push(id);
+      linkIds.sort();
+    };
+    await db
+      .update(financeReviewCases)
+      .set({ status: "deferred" })
+      .where(eq(financeReviewCases.id, previousReview.id));
+    await compete();
+    await rerun(1);
+    expect(await reviews()).toMatchObject([
+      {
+        id: previousReview.id,
+        status: "open",
+        contextualRevision: previousReview.contextualRevision + 2n,
+        evidence: { relationshipIds: linkIds },
+      },
+    ]);
+    await db
+      .update(financeReviewCases)
+      .set({ status: "resolved", resolvedAt: new Date() })
+      .where(eq(financeReviewCases.id, previousReview.id));
+    await rerun(0);
+    await compete();
+    await rerun(1);
+    const history = await reviews();
+    expect(history).toHaveLength(2);
+    expect(history.find((item) => item.status === "open")).toMatchObject({
+      reopenedFromId: previousReview.id,
+      evidence: { relationshipIds: linkIds },
+    });
+    await rerun(0);
   } finally {
     await client.close();
     await pg.stop();

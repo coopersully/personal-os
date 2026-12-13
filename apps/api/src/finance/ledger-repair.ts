@@ -25,6 +25,7 @@ import {
   retireLedgerEvents,
 } from "./ledger-relationships.js";
 import { normalizedMerchant } from "./merchant-identity.js";
+import { finishMaintenanceReviewFromApp } from "./review-action-service.js";
 
 type Link = typeof financeTransactionRelationships.$inferSelect;
 type Row = typeof financeTransactions.$inferSelect;
@@ -498,30 +499,63 @@ export async function repairFinanceLedger(
             effects.push("review_direction");
           if (effects.some((item) => item.startsWith("review"))) {
             const stableKey = "legacy-ledger:" + original.id;
+            const cases = financeReviewCases;
             const [prior] = await tx
-              .select({ id: financeReviewCases.id })
-              .from(financeReviewCases)
-              .where(
-                and(
-                  eq(financeReviewCases.userId, userId),
-                  eq(financeReviewCases.stableKey, stableKey),
-                ),
-              )
-              .limit(1);
-            if (!prior) {
-              await tx.insert(financeReviewCases).values({
-                userId,
-                transactionId: original.id,
-                stableKey,
-                economicEventId: link?.economicEventId,
+              .select()
+              .from(cases)
+              .where(and(eq(cases.userId, userId), eq(cases.stableKey, stableKey)))
+              .orderBy(sql`${cases.status} = 'resolved'`, desc(cases.createdAt), desc(cases.id))
+              .limit(1)
+              .for("update");
+            // Bind confirmation to the case as well as the links. A concurrent resolution
+            // must not be silently undone by applying an earlier preview.
+            digest.update(JSON.stringify([prior?.id, prior?.contextualRevision.toString()]));
+            const linkRevision = effects.includes("review_link")
+              ? createHash("sha256")
+                  .update(
+                    JSON.stringify(
+                      [overlaps.length ? overlaps : link, orphanGroup],
+                      (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+                    ),
+                  )
+                  .digest("hex")
+              : null;
+            if (prior && (!linkRevision || prior.evidence.linkRevision === linkRevision)) {
+              effects.push("already_reviewed");
+            } else {
+              const values = {
+                economicEventId: link?.economicEventId ?? null,
                 reason: suspectAliases.length ? "ambiguous_merchant" : "low_confidence",
                 reasonCode: suspectAliases.length ? "merchant_identity" : "missing_provenance",
                 rationale:
                   "Review the original account entry before confirming the merchant, category or linked amounts.",
-                evidence: { effects, ...evidence },
-              });
+                evidence: { effects, ...evidence, linkRevision },
+              } as const;
+              if (prior && prior.status !== "resolved") {
+                const terminal = await finishMaintenanceReviewFromApp(tx, prior, "withdraw");
+                await tx
+                  .update(cases)
+                  .set({
+                    ...values,
+                    ...(terminal ? { humanAction: terminal } : {}),
+                    status: "open",
+                    proposedResolution: null,
+                    suggestedCategoryId: null,
+                    lastSeenAt: now,
+                    updatedAt: now,
+                  })
+                  .where(and(eq(cases.userId, userId), eq(cases.id, prior.id)));
+              } else {
+                await tx.insert(cases).values({
+                  ...values,
+                  userId,
+                  transactionId: original.id,
+                  stableKey,
+                  reopenedFromId: prior?.id,
+                });
+              }
               summary.reviews++;
-            } else effects.push("already_reviewed");
+            }
           }
           digest.update(
             JSON.stringify(

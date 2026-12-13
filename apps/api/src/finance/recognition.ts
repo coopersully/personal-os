@@ -123,7 +123,9 @@ function recognizedCurrency(
   return (transaction.currencyCode ?? account.currencyCode) === "USD";
 }
 
-function movementDirection(transaction: RecognitionTransaction): "expense" | "income" | null {
+export function movementDirection(
+  transaction: Pick<RecognitionTransaction, "providerDirection" | "direction">,
+): "expense" | "income" | null {
   return (
     transaction.providerDirection ??
     (transaction.direction === "transfer" ? null : transaction.direction)

@@ -646,6 +646,21 @@ it("saves a reviewed bill list before starting the budget", async () => {
   expectNoInlineResult();
 });
 
+it("shows an unconfirmed recurring source before giving a payday estimate even with variable deposits", async () => {
+  const candidate = {
+    ...draft.pay[0],
+    id: id(86),
+    steady: false,
+    name: "New processor",
+    status: "needs_review" as const,
+    reviewed: false,
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [...draft.pay, candidate] });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("New processor");
+  expect(screen.queryByText("About $1,300.00 left until Dec 11")).toBeNull();
+  expect(screen.getByText("Still estimating")).toBeTruthy();
+});
 it("confirms a payroll switch once and reveals payday only after the server saves it", async () => {
   const previous = {
     ...draft.pay[0],

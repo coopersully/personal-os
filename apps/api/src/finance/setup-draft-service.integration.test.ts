@@ -1212,7 +1212,10 @@ describe.sequential("Finance setup draft", () => {
     expect(bills).toHaveLength(2);
   });
 
-  it("confirms one job without turning an undecided deposit into a permanent rejection", async () => {
+  it.each([
+    "irregular",
+    "biweekly",
+  ] as const)("preserves an undecided %s deposit and withholds incomplete recurring totals", async (cadence) => {
     const f = await fixture();
     const [another] = await database.db
       .insert(financeIncomeStreams)
@@ -1221,6 +1224,7 @@ describe.sequential("Finance setup draft", () => {
         id: crypto.randomUUID(),
         payer: "CHECK",
         displayName: "Other deposit",
+        cadence,
         confidence: 4000,
       })
       .returning();
@@ -1243,7 +1247,7 @@ describe.sequential("Finance setup draft", () => {
       reviewed: false,
       revision: 1,
     });
-    expect(draft.plan.incomeMonthlyCents).toBe(433333);
+    expect(draft.plan.incomeMonthlyCents).toBe(cadence === "irregular" ? 433333 : null);
     expect(
       await database.db.query.financeIncomeStreams.findFirst({
         where: eq(financeIncomeStreams.id, deferred.id),

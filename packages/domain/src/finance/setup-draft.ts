@@ -72,7 +72,7 @@ export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
   return (
     row.status !== "paused" &&
     (!row.reviewed || row.status === "needs_review") &&
-    row.steady &&
+    row.cadence !== "irregular" &&
     row.nextDate !== null &&
     row.nextDate > asOf
   );
@@ -244,7 +244,7 @@ export const financeSetupDraftSchema = z.object({
   }),
   plan: z.object({
     period: z.literal("monthly"),
-    /** Sum of steady pay converted to a month; null when no steady pay was found. */
+    /** Complete monthly take-home, or null until every current source has a usable schedule. */
     incomeMonthlyCents: centsSchema.nullable(),
     billsMonthlyCents: centsSchema.nullable(),
     /** Average monthly spending outside bills over `basisMonths` full months. */

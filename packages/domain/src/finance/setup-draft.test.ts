@@ -97,6 +97,18 @@ describe("projectFinanceSetupDraft", () => {
     expect(pending.verdict).toEqual({ state: "unknown", reason: "no_payday" });
     expect(pending.plan.incomeMonthlyCents).toBeNull();
 
+    const possibleJob = {
+      ...legacy,
+      status: "needs_review" as const,
+      confidenceBasisPoints: 8_200,
+    };
+    const unresolved = projectFinanceSetupDraft(base({ incomeStreams: [payroll, possibleJob] }));
+    expect(unresolved.verdict).toEqual({ state: "unknown", reason: "unconfirmed_schedule" });
+    expect(unresolved.plan.incomeMonthlyCents).toBeNull();
+    const oneOff = projectFinanceSetupDraft(
+      base({ incomeStreams: [payroll, { ...possibleJob, cadence: "irregular" }] }),
+    );
+    expect(oneOff.verdict.state).toBe("estimate");
     const deferred = projectFinanceSetupDraft(base({ incomeStreams: [legacy, payroll] }));
     expect(deferred.verdict).toEqual({ state: "unknown", reason: "unconfirmed_schedule" });
     const confirmed = projectFinanceSetupDraft(

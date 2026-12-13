@@ -100,6 +100,14 @@ for (const width of [390, 1100, 1440]) {
             data.user.email = "test@example.invalid";
             await route.fulfill({ response, json: data });
           });
+          await page.route("**/v1/today/dashboard", async (route) => {
+            const result = await route.fetch();
+            const board = await result.json();
+            await route.fulfill({
+              response: result,
+              json: { ...board, published: false, slots: ["schedule", "tasks"], preferences: {} },
+            });
+          });
           const title = "Walk through the next release with the whole design and engineering team";
           await page.route("**/v1/daily-brief", async (route) => {
             const response = await route.fetch();
@@ -136,7 +144,7 @@ for (const width of [390, 1100, 1440]) {
           const weather = page.getByRole("region", { name: "Weather" });
           await expect(weather).toBeVisible();
           await expect(
-            page.locator(".today-queue .today-weather ~ .today-commitments"),
+            page.locator('[data-card="weather"] ~ [data-card="tasks"] .today-commitments'),
           ).toHaveCount(1);
           for (const size of [1100, 1440]) {
             await page.setViewportSize({ width: size, height: 844 });
@@ -153,9 +161,160 @@ for (const width of [390, 1100, 1440]) {
           await expect(preview).toBeVisible();
         });
 
+        test("docks cards by drag and menu using the current shared layout revision", async ({
+          page,
+        }) => {
+          const date = "2026-12-07";
+          let board = {
+            date,
+            revision: 5,
+            published: false,
+            composition: { summaries: {} },
+            preferences: {},
+            slots: ["schedule", "tasks"],
+          };
+          const writes: unknown[] = [];
+          await page.route("**/v1/today/dashboard", (route) => route.fulfill({ json: board }));
+          await page.route("**/v1/today/preferences", (route) => {
+            const body = route.request().postDataJSON();
+            writes.push(body);
+            board = {
+              ...board,
+              revision: board.revision + 1,
+              preferences: body.action === "pin" ? { tasks: { pin: body.slot } } : {},
+              slots: body.slot === 0 ? ["tasks", "schedule"] : ["schedule", "tasks"],
+            };
+            return route.fulfill({ json: board });
+          });
+          await page.goto("/today");
+          const tasks = page.getByRole("button", { name: "Arrange Tasks & reminders" });
+          const order = () =>
+            page
+              .locator(".board-tile")
+              .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute("data-card")));
+          await expect(tasks).toBeEnabled();
+          await tasks.dragTo(page.locator('.board-tile[data-card="schedule"]'));
+          await expect.poll(order).toEqual(["tasks", "schedule", "weather"]);
+          await page.reload();
+          await expect.poll(order).toEqual(["tasks", "schedule", "weather"]);
+          await tasks.click();
+          await page.getByRole("button", { name: "Unpin", exact: true }).click();
+          await expect.poll(order).toEqual(["schedule", "weather", "tasks"]);
+          await tasks.click();
+          await page.getByLabel("Dock Tasks & reminders").selectOption("1");
+          await expect.poll(order).toEqual(["schedule", "tasks", "weather"]);
+          expect(writes).toEqual([
+            { date, revision: 5, card: "tasks", action: "pin", slot: 0 },
+            { date, revision: 6, card: "tasks", action: "unpin" },
+            { date, revision: 7, card: "tasks", action: "pin", slot: 1 },
+          ]);
+        });
+
+        test("advances a large decision queue without loading every page", async ({ page }) => {
+          const requests: string[] = [];
+          await page.route("**/v1/me", async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.user.email = "test@example.invalid";
+            await route.fulfill({ response, json: data });
+          });
+          await page.route("**/v1/today/glance", (route) =>
+            route.fulfill({
+              json: {
+                glance: {
+                  agentConnected: true,
+                  needsYou: [
+                    {
+                      kind: "decision",
+                      action: "yes_no",
+                      workspace: "calendar",
+                      recordId: "proposal",
+                      id: "decision:calendar:proposal",
+                      title: "Workshop",
+                      context: "Move to Thursday?",
+                      reason:
+                        "A long explanation that must be visible before choosing an answer. ".repeat(
+                          6,
+                        ),
+                    },
+                  ],
+                },
+              },
+            }),
+          );
+          await page.route("**/v1/assistant/work-items?*", (route) => {
+            const url = new URL(route.request().url());
+            const offset = Number(url.searchParams.get("cursor") ?? 0);
+            requests.push(url.search);
+            return route.fulfill({
+              json: {
+                items: Array.from({ length: 10 }, (_, index) => ({
+                  id: `calendar:${offset + index}`,
+                  updatedAt: "2026-12-01T10:00:00Z",
+                  action: null,
+                  actionAt: null,
+                  source: null,
+                  kind: "review",
+                  priority: "normal",
+                  domain: "calendar",
+                  title: `Decision ${offset + index + 1}`,
+                  summary: "Move the workshop to Thursday morning? ".repeat(18),
+                })),
+                filteredTotal: 1500,
+                nextCursor: String(offset + 10),
+                unavailableDomains: [],
+                snapshotAt: "2026-12-01T10:00:00Z",
+                summary: {
+                  total: 1500,
+                  byKind: { attention: 0, review: 1500 },
+                  byDomain: { calendar: 1500, mail: 0, finances: 0, tasks: 0 },
+                },
+              },
+            });
+          });
+          await page.goto("/tasks");
+          await page.getByRole("button", { name: "Float agent chat" }).click();
+          const pane = page.locator("#agent-chat-pane");
+          const tab = pane.getByRole("button", { name: /1501 decisions/ });
+          await expect(tab).toBeVisible();
+          await tab.click();
+          await expect(pane.getByText("Decision 1", { exact: true })).toBeVisible();
+          expect(requests.filter((url) => url.includes("cursor"))).toHaveLength(0);
+          await page.setViewportSize({ width: 950, height: 368 });
+          const dock = pane.locator(".chat-dock");
+          await expect(dock.locator("textarea")).toBeInViewport({ ratio: 1 });
+          for (const button of await dock.locator(".decision-choice").all())
+            await expect(button).toBeInViewport({ ratio: 1 });
+          expect(
+            await dock.evaluate(
+              (el) =>
+                [el, ...el.querySelectorAll("*")].filter(
+                  (node) =>
+                    getComputedStyle(node).overflowY === "auto" &&
+                    node.scrollHeight > node.clientHeight + 1,
+                ).length,
+            ),
+          ).toBe(0);
+          for (let i = 0; i < 10; i++)
+            await pane.getByRole("button", { name: "Next decision" }).click();
+          await expect(dock.getByText("Workshop", { exact: true })).toBeVisible();
+          await expect(dock.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+          await expect(dock.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
+          await dock.getByRole("button", { name: "Review", exact: true }).press("Enter");
+          const details = page.getByRole("dialog", { name: "Workshop" });
+          await expect(details.getByRole("button", { name: "Yes", exact: true })).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(details).toBeHidden();
+          await dock.getByRole("button", { name: "Later" }).click();
+          await expect(pane.getByText("Decision 11", { exact: true })).toBeVisible();
+          expect(requests.filter((url) => url.includes("cursor"))).toHaveLength(1);
+        });
+
         test("chat floats and docks without losing a draft or covering the create action", async ({
           page,
         }) => {
+          const errors: string[] = [];
+          page.on("pageerror", (error) => errors.push(error.message));
           await page.route("**/v1/manager/conversation?*", (route) =>
             route.fulfill({
               json: {
@@ -211,6 +370,7 @@ for (const width of [390, 1100, 1440]) {
           await chat.press("Enter");
           await page.getByRole("button", { name: "Dock agent chat" }).click();
           await expect(field).toHaveValue("Local unsent draft");
+          expect(errors).toEqual([]);
         });
 
         test("floating chat resizes and snaps to the same corner across workspaces", async ({
@@ -239,6 +399,8 @@ for (const width of [390, 1100, 1440]) {
             pane.getByRole("region", { name: "Manager decision request" }),
           ).toBeVisible();
           await expect(pane.locator(".chat-dock .decision-card").first()).toBeVisible();
+          await expect(pane.locator(".decision-choice")).toHaveCount(2);
+          await expect(pane.locator("[data-chat-decisions]")).toHaveJSProperty("scrollTop", 0);
           await tab.click();
           await drag("Resize floating chat", -40, -50);
           await expect(pane).toHaveCSS("width", "384px");

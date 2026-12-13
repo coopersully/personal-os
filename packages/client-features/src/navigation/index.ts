@@ -74,6 +74,7 @@ export {
   type TodayDestination,
   todayDestinationHref,
 } from "./today.js";
+export { type CardChange, saveTodayLayout, todayLayout, todayLayoutKey } from "./today-layout.js";
 export type {
   FamilyParse,
   NavigationFamily,

@@ -25,15 +25,21 @@ export function useChatScroll<T extends HTMLElement>(
       if (prior.current) prior.current.top = view.scrollTop;
     };
     view.addEventListener("scroll", scroll, { passive: true });
+    let frame = 0;
     const resize =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (pinned.current && !target) view.scrollTop = view.scrollHeight;
+            if (!pinned.current || target) return;
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+              if (pinned.current) view.scrollTop = view.scrollHeight;
+            });
           })
         : undefined;
     resize?.observe(view);
     return () => {
       resize?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       view.removeEventListener("scroll", scroll);
     };
   }, [target]);

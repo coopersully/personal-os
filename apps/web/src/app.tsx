@@ -31,6 +31,7 @@ import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
 import { TaskStack } from "./features/tasks/task-stack";
 import { TextConversation } from "./features/texting/conversation.js";
+import { MacDashboard } from "./features/today/mac-dashboard";
 
 export {
   positionTimelineEvents,
@@ -2274,7 +2275,9 @@ function WorkspaceAppBarForRoute({
     <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
   ) : pathname === "/today" ? (
     <div className="calendar-app-bar__identity-cluster">
-      {todayBrief ? (
+      {hasGlass() ? (
+        <span className="workspace-app-bar__title">Today</span>
+      ) : todayBrief ? (
         <TodayNavigationTitle
           generatedAt={todayBrief.generatedAt}
           timeZone={user.planningTimezone}
@@ -3068,7 +3071,7 @@ function TodayPage({
   );
   const tasks = (
     <aside aria-labelledby="today-queue-title" className="today-queue">
-      {(!demo || hasGlass()) && conditions}
+      {!demo && !hasGlass() && conditions}
       <TodayCommitmentList
         overdueReminders={overdueReminders}
         overdueTasks={overdueTasks}
@@ -3081,6 +3084,21 @@ function TodayPage({
     </aside>
   );
   const feedback = <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />;
+  if (hasGlass())
+    return (
+      <>
+        {feedback}
+        <MacDashboard
+          key={user.id}
+          owner={user.id}
+          zone={user.planningTimezone}
+          weather={weather.data}
+          ritual={<DueRitualCard userId={user.id} onSettled={focusTodayContent} />}
+        >
+          {{ schedule, tasks, weather: conditions }}
+        </MacDashboard>
+      </>
+    );
   if (demo)
     return (
       <>
@@ -3090,14 +3108,10 @@ function TodayPage({
           key={`dashboard-${user.id}`}
           userId={user.id}
           timeZone={user.planningTimezone}
-          decisions={
-            hasGlass() ? null : (
-              <DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />
-            )
-          }
+          decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
           schedule={schedule}
           tasks={tasks}
-          weather={hasGlass() ? null : conditions}
+          weather={conditions}
         />
       </>
     );

@@ -282,13 +282,14 @@ supersedes the initial workspace-specific visibility defaults.
   and mobile Chromium with one worker. They include dragging, resizing,
   changing workspaces, reload and constraining the window to 950 × 456.
 
-The [review session contract](../design/pages/reviews.md) still requires
-the complete priority-ordered snapshot. Large queues can take time to open
-or reconfirm. No live queue was expanded to measure latency. Use fixtures for
-mutations. A native accessibility tree confirms control order and roles.
+At this checkpoint chat still waited for the full review snapshot.
+The December 13 follow-up below supersedes that implementation. The
+[review session contract](../design/pages/reviews.md) continues to apply
+to explicit workspace sessions. A native accessibility tree confirms
+control order and roles.
 The isolated browser checks supply the geometry and drag evidence.
 
-## Remaining evidence## Remaining evidence
+## Remaining evidence
 
 - [ ] Repeat narrow Command-F, Escape and native menu dismissal with the
   keyboard on the next packaged candidate. Check where the next Tab lands.
@@ -305,3 +306,70 @@ The isolated browser checks supply the geometry and drag evidence.
 
 Live mail delivery remains unverified. The local demo has no real sender.
 Use the isolated compose and recovery tests as evidence for this change.
+
+## On-demand decisions and shared Today layout
+
+Sources include the [review contract](../design/pages/reviews.md),
+[Today contract](../design/pages/today.md), [iPhone briefing](../../apps/mobile/src/features/briefing/today.tsx)
+and [dashboard revision rules](../../packages/domain/src/today-dashboard.ts).
+The existing draft targets main. This pass does not change any API or
+perform a live decision, send or layout edit.
+
+- [x] Replace the chat session's full snapshot walk with the first available
+  decision and bounded cursor reads. Test large queues, partial reads,
+  stale cursors and guarded writes. Keep explicit review links working.
+- [x] Connect two-choice swipe cards to the composer. Use a consistent
+  hand, compact details and matching corners. Check small windows, long
+  evidence, keyboard and reduced motion.
+- [x] Restore the shared dashboard controls on iPhone and Mac. Keep the
+  mobile briefing and sky preview. Use the existing server date, revision
+  and slot rules. Test moves, pinning, conflict recovery and hidden cards.
+- [x] Check the desktop layout, focused suites, production-connected Mac
+  package and the existing draft. Do not change live preferences or decisions.
+
+Chat starts with one ten-item request. The previous loop would walk
+150 pages for 1,500 reviews in one workspace. With isolated API responses the new
+dock showed the first item without following a cursor and displayed item
+11 after one more request. The server still computes its initial
+snapshot. The request count does not establish production latency.
+The phone's bounded yes/no schedule proposals load independently.
+A left or right swipe matches the visible choice. Clipped questions and
+actions needing extra evidence offer Review and Later. Later skips for
+the current pass without a server write. A refresh starts a new pass.
+
+Both clients read the same dated preferences on focus and every 30 seconds
+while active. A drag or menu move pins the destination. An automatic
+weather card outside the server list must be shown before it can be
+pinned. If the second write conflicts the first can persist. A fresh
+read recovers the actual order. Hidden pins still reserve their positions.
+A phone running the earlier build needs an update. Device-to-device
+propagation and live changes remain unverified.
+
+- [x] Reproduce the earlier [three Reminders failures](https://github.com/coopersully/personal-os/actions/runs/49164489114/job/151240815034)
+  with one worker. All three failed with the old list, then passed after
+  keying the task stack by query. No test timeout or assertion changed.
+- [x] Remove the [three disallowed shadow declarations](https://github.com/coopersully/personal-os/actions/runs/49164489114/job/151240814955)
+  and use shared radius tokens. Theme, token, icon and import checks passed.
+- [x] Inspect the small floating pane and Today in Chromium. At 950 × 368,
+  the original locked-message placeholder was clipped. The new one-line
+  link and all dock controls fit. At 1,440 px the weather tile has one
+  surface and the long event wraps. Drag, reload, unpin and docking by
+  menu used the expected date and three successive revisions.
+- [x] Run 193 focused Vitest cases across 17 suites, 27 desktop release
+  tests and the web, mobile, client-features and E2E TypeScript checks.
+  All passed. React act, Vite and updater warnings remain.
+- [x] Reopen the 68.81 MiB Mac debug app with the production API.
+  The signed-in Today view exposed Schedule, Weather and Tasks controls.
+  Expanding the live queue exposed Next decision, Later, Review and details.
+  Escape returned focus from the visibility menu to Cards. No production
+  decision, layout edit or message was submitted. This check establishes
+  control availability, not animation quality or VoiceOver speech.
+- [x] Repeat the one-worker Mac keyboard group after moving dock animation
+  and transcript scroll writes out of resize delivery. All 20 cases passed in
+  2.9 minutes in desktop and mobile Chromium. The earlier observer loop
+  warning did not recur. The floating draft case now asserts no page errors.
+- [x] Run `pnpm lint`. It passed with 499 warnings and 124 informational
+  diagnostics across the repository. Changed-file Biome checks reported
+  22 existing warnings in the browser test file. The Markdown Work map
+  check passed. See [draft checks](https://github.com/coopersully/personal-os/pull/562/checks)
+  for the hosted result. Full candidate verification is still outstanding.

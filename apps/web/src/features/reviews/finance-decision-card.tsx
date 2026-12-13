@@ -4,7 +4,7 @@ import {
   financeReviewResolutionSchema,
   idSchema,
 } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useRef, useState } from "react";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
@@ -25,7 +25,11 @@ import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { requireFinanceResult } from "../finances/position-material";
 import { TransactionSummary } from "../finances/transaction-summary";
 import { ReviewActions } from "./review-actions";
-import { SwipeDecisionCard } from "./swipe-decision-card";
+import {
+  CompactSwipeDecisionCard,
+  type DecisionChoice,
+  SwipeDecisionCard,
+} from "./swipe-decision-card";
 
 type Transaction = ComponentProps<typeof TransactionSummary>["transaction"];
 type Decision = {
@@ -56,8 +60,13 @@ async function answerCase(
   );
 }
 
-async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
-  const id = item.id.split(":")[1]!;
+async function loadDecision(
+  item: AgentAccessWorkItem,
+  client: QueryClient,
+  userId: string,
+): Promise<Decision> {
+  const id = item.id.split(":")[1];
+  if (!id) throw Error("Missing review ID");
   const decline = (key: string) =>
     answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key);
   if (item.id.startsWith("finance-contextual:")) {
@@ -128,7 +137,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
       proposal: transfer
         ? ["Record this entry as a transfer between your accounts."]
         : ready
-          ? [category!]
+          ? [category ?? ""]
           : [],
       reason: review.rationale,
       editor: "category",
@@ -146,7 +155,11 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
         : {}),
     };
   }
-  const inbox = requireFinanceResult(await api.getFinanceInbox());
+  const inbox = await client.fetchQuery({
+    queryKey: ["finance-inbox", userId],
+    queryFn: async () => requireFinanceResult(await api.getFinanceInbox()),
+    staleTime: 30000,
+  });
   const review = inbox.data.find((r) => r.id === id && r.status !== "resolved");
   if (!review) throw Error("This review is no longer open.");
   const parsed = financeReviewResolutionSchema.safeParse(review.proposedResolution);
@@ -162,7 +175,12 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   if (!resolution) return base;
   let proposal: string;
   if ("categoryId" in resolution) {
-    const category = (await api.getFinanceCategories()).find((c) => c.id === resolution.categoryId);
+    const categories = await client.fetchQuery({
+      queryKey: ["finance-categories", userId],
+      queryFn: () => api.getFinanceCategories(),
+      staleTime: 30000,
+    });
+    const category = categories.find((c) => c.id === resolution.categoryId);
     if (!category) return base;
     proposal = category.name;
     base.title = "Use this category?";
@@ -202,17 +220,19 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
 
 type Props = Pick<ComponentProps<typeof SwipeDecisionCard>, "replyRef" | "disabled"> & {
   item: AgentAccessWorkItem;
+  compact?: { defer: DecisionChoice; details: () => void };
   userId: string;
   onChanged: () => Promise<void>;
 };
-export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props) {
+export function FinanceDecisionCard({ item, userId, onChanged, compact, ...card }: Props) {
   const client = useQueryClient();
   const [editing, setEditing] = useState<"editor" | "note" | null>(null);
   const [note, setNote] = useState("");
   const command = useRef({ signature: "", key: "" });
   const query = useQuery({
     queryKey: ["finance-card", userId, item.id, item.updatedAt],
-    queryFn: () => loadDecision(item),
+    queryFn: () => loadDecision(item, client, userId),
+    staleTime: 30000,
   });
   const decision = query.data;
   async function refresh() {
@@ -258,6 +278,58 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
     },
     onSuccess: refresh,
   });
+  if (compact) {
+    const tx = decision?.transactions[0];
+    const category = decision?.proposal[0];
+    const title =
+      decision?.title === "Use this category?" && category
+        ? `Use ${category}?`
+        : (decision?.title ?? item.title);
+    const summary = tx
+      ? [
+          tx.merchant,
+          tx.direction === "income" ? "In" : tx.direction === "transfer" ? "Transfer" : "Out",
+          new Intl.NumberFormat(
+            undefined,
+            tx.currencyCode
+              ? { style: "currency", currency: tx.currencyCode }
+              : { minimumFractionDigits: 2 },
+          ).format(tx.amount),
+          tx.date,
+          ...(tx.pending ? ["Pending"] : []),
+        ].join(" · ")
+      : (item.preview?.find((field) => field.label === "Transaction")?.value ?? item.summary);
+    // Only act directly on a single, fully identified proposal. Multiple changes,
+    // free-form answers and ambiguous records keep their domain confirmation.
+    const direct =
+      decision?.accept &&
+      item.id.startsWith("finance-review:") &&
+      decision.decline &&
+      tx?.currencyCode &&
+      decision.transactions.length === 1 &&
+      decision.proposal.length === 1 &&
+      (decision.title === "Use this category?" || decision.title === "Mark as a transfer?") &&
+      !!tx.merchant.trim() &&
+      !query.isError;
+    return (
+      <CompactSwipeDecisionCard
+        {...compact}
+        domain="finances"
+        title={title}
+        summary={summary}
+        disabled={card.disabled || mutation.isPending || query.isFetching}
+        binary={Boolean(direct)}
+        primary={
+          direct
+            ? { label: "Yes", run: () => mutation.mutate("accept") }
+            : { label: "Review", run: compact.details }
+        }
+        secondary={
+          direct ? { label: "Decline", run: () => mutation.mutate("decline") } : compact.defer
+        }
+      />
+    );
+  }
   const editorLabel = decision?.editor === "category" ? "Choose category" : "Add info";
   return (
     <>

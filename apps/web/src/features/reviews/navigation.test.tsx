@@ -9,7 +9,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChatReviews } from "./chat-reviews";
 import { ReviewNavigation, ReviewsInChat } from "./navigation.js";
 
-const mocks = vi.hoisted(() => ({ listAgentAccessWorkItems: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  listAgentAccessWorkItems: vi.fn(),
+  getTodayGlance: vi.fn().mockResolvedValue({ agentConnected: false }),
+}));
 vi.mock("../../api.js", () => ({ api: mocks }));
 function renderEntry(
   workspace: "calendar" | "tasks" | "mail" | "finances" = "calendar",
@@ -141,4 +144,80 @@ it("moves workspace decisions into chat without duplicating the header or openin
   );
   await user.click(screen.getByRole("button", { name: /Calendar.*1 decision/ }));
   expect(screen.getByRole("button", { name: /Calendar.*1 decision/ })).toBeVisible();
+});
+
+it("leaves the displayed card usable on cursor expiry and refreshes only the first page", async () => {
+  const user = userEvent.setup();
+  const item = { domain: "tasks", id: "task:one", title: "Earlier item", summary: "Due tomorrow" };
+  const page = {
+    filteredTotal: null,
+    items: [item],
+    nextCursor: "expired",
+    unavailableDomains: ["calendar"],
+  };
+  mocks.listAgentAccessWorkItems
+    .mockReset()
+    .mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(new Error("expired"))
+    .mockResolvedValueOnce({
+      ...page,
+      filteredTotal: 1,
+      nextCursor: null,
+      unavailableDomains: [],
+      items: [{ ...item, title: "Fresh item" }],
+    });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <ChatReviews userId="owner" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: /Check reviews/ }));
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  expect(screen.getByText("Earlier item")).toBeVisible();
+  await user.click(refresh);
+  expect(await screen.findByText("Fresh item")).toBeVisible();
+  expect(mocks.listAgentAccessWorkItems.mock.calls).toEqual([
+    [{ limit: 10 }],
+    [{ limit: 10, cursor: "expired" }],
+    [{ limit: 10 }],
+  ]);
+});
+
+it("includes the phone's yes/no schedule proposal when there are no review rows", async () => {
+  const user = userEvent.setup();
+  mocks.listAgentAccessWorkItems.mockResolvedValue({
+    items: [],
+    filteredTotal: 0,
+    nextCursor: null,
+    unavailableDomains: [],
+  });
+  mocks.getTodayGlance.mockResolvedValueOnce({
+    agentConnected: true,
+    needsYou: [
+      {
+        kind: "decision",
+        workspace: "calendar",
+        recordId: "proposal",
+        id: "proposal:1",
+        title: "Lunch",
+        context: "Move to noon?",
+        action: "yes_no",
+      },
+    ],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ChatReviews userId="owner" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: /Calendar.*1 decision/ }));
+  expect(screen.getByText("Move to noon?")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "No" })).toBeEnabled();
 });

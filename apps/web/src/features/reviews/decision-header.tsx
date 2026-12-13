@@ -26,7 +26,7 @@ export function DecisionHeader({
           className="flex items-start gap-2 outline-none"
         >
           <WorkspaceIcon workspace={domain} size="sm" />
-          {title}
+          <span className="decision-title">{title}</span>
         </h3>
       </CardTitle>
       {sample && <span className="text-xs text-muted-foreground">Demo example</span>}

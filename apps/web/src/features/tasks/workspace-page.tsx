@@ -492,7 +492,9 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             ) : null}
           </>
         ) : null}
-        <TaskStack>
+        {/* Filter changes replace the list. Exit animations belong only to a
+            mutation within one query, never to a different set of records. */}
+        <TaskStack key={queryIdentity}>
           {items.map((item, index) => (
             <TaskStackItem
               key={itemKey(item)}

@@ -23,7 +23,11 @@ import { FinanceContextualQuestionPage } from "../finances/contextual-question.j
 import { FinanceReviewBacklog } from "../finances/review-backlog.js";
 import { FinanceReviewHistory } from "../finances/review-page.js";
 import { DecisionHeader } from "./decision-header";
-import { DecisionMutationScope, decisionMutationKey } from "./decision-mutation";
+import {
+  DecisionMutationScope,
+  decisionMutationKey,
+  invalidateDecision,
+} from "./decision-mutation";
 import { ReviewActions } from "./review-actions.js";
 
 function FinanceHistoryDisclosure() {
@@ -48,12 +52,6 @@ function FinanceHistoryDisclosure() {
         </CollapsibleContent>
       </Collapsible>
     </div>
-  );
-}
-
-export function hasReviewContent(item: AgentAccessWorkItem) {
-  return Boolean(
-    item.title.trim() || item.summary.trim() || item.preview?.some((field) => field.value.trim()),
   );
 }
 
@@ -112,7 +110,6 @@ export function ReviewFlowHost({
 }
 
 export function ReviewFlow({
-  inline = false,
   userId,
   workspace,
   initialId,
@@ -121,7 +118,6 @@ export function ReviewFlow({
   workspace: AgentAccessDomain;
   initialId: string;
   userId: string;
-  inline?: boolean;
   onClose: () => void;
 }) {
   const [displayedId, setDisplayedId] = useState(initialId);
@@ -134,9 +130,6 @@ export function ReviewFlow({
     gcTime: 0,
     staleTime: 0,
   });
-  const visibleItems = inline ? query.data?.items.filter(hasReviewContent) : query.data?.items;
-  if (inline && !busy && visibleItems?.length === 0 && !query.data?.unavailable && !query.isError)
-    return null;
   const content = (
     <>
       {" "}
@@ -171,7 +164,7 @@ export function ReviewFlow({
           userId={userId}
           onDisplay={setDisplayedId}
           mutating={busy}
-          initialItems={visibleItems ?? query.data.items}
+          initialItems={query.data.items}
           initialId={initialId}
           unavailable={query.data.unavailable}
           workspace={workspace}
@@ -179,15 +172,6 @@ export function ReviewFlow({
       ) : null}
     </>
   );
-  if (inline)
-    return (
-      <section
-        aria-label={`${workspaceIdentities[workspace].label} decisions`}
-        className="chat-reviews"
-      >
-        <ResponsiveDialog>{content}</ResponsiveDialog>
-      </section>
-    );
   return (
     <ResponsiveDialog
       open
@@ -270,30 +254,7 @@ function ReviewSession({
         );
         setMessage("Your update was checked. This item still needs review.");
       }
-      await client.invalidateQueries({
-        predicate: (query) => {
-          const key = query.queryKey[0];
-          return (
-            typeof key === "string" &&
-            (key === "agent-access-work-items" ||
-              key === "assistant-setup-status" ||
-              key === "domain-profile" ||
-              key === "review-attention" ||
-              key === "review-mail-question" ||
-              key === "review-finance-legacy" ||
-              key.startsWith(
-                workspace === "finances"
-                  ? "finance-"
-                  : workspace === "tasks"
-                    ? "task"
-                    : workspace === "calendar"
-                      ? "calendar"
-                      : "mail",
-              ) ||
-              (workspace === "calendar" && key === "events"))
-          );
-        },
-      });
+      await invalidateDecision(client, workspace);
     } catch {
       setMessage(
         "Couldn’t confirm the result. Check again; this item hasn’t been counted as completed.",

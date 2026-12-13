@@ -703,7 +703,9 @@ record links and decision tabs above the input throughout. Skip empty rows
 and preserve meaningful attachments. Follow incoming messages while
 the person is at the bottom. Preserve reading position for earlier history
 and deep links. Keep texting numbers and setup links behind the information
-button. Show workspace decisions in chat once. Link nearby replies with an
+button. Show workspace decisions in chat once. Keep the decision tab, two choices
+and input inside one rounded surface. Grow it upward from the input and
+honor Reduce Motion. Move longer evidence to a separate detail view. Link nearby replies with an
 elbow and give distant replies a short, outlined excerpt. Only confirmed
 activity gets a typing animation.
 

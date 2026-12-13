@@ -4,6 +4,21 @@ Reviews collect human decisions and actionable conditions, not a generic activit
 experience is one shared flow in `features/reviews/flow.tsx`, using `ResponsiveDialog`: a dialog on
 desktop and a drawer on mobile. The underlying workspace or Settings page stays in place.
 
+## Mac chat decisions
+
+The Mac composer has one queue across workspaces. Its hand stays neutral. The
+mark beside a question identifies its source. Show the first ten items in
+server order and request one more page when two items remain on the current
+page. Keep the current item available if the next cursor expires and offer
+a fresh read. A partial read cannot establish the total or an empty queue.
+
+Show one question at a time with two visible actions. A left or right swipe
+matches the corresponding button. Only offer a direct answer when the
+consequence and evidence fit. For changes requiring more context, offer
+**Review** and **Later**. Open the domain controls outside the composer.
+Later advances or collapses the dock without changing the underlying item.
+Keep the full snapshot behavior below for explicit workspace review links.
+
 ## Entry and retained layout
 
 Two persistent product entry locations are the workspace's attention alert (SidebarFooter/SidebarMenu for

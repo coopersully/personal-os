@@ -1,3 +1,4 @@
+import hashlib
 import argparse
 import json
 import re
@@ -6,6 +7,9 @@ import subprocess
 from pathlib import Path
 
 from acceptance import review_problems, sha
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / ".codex" / "scripts"))
+from work_map import work_map_error
 
 PENDING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
 GITHUB_MERGE_STATES = {
@@ -262,7 +266,6 @@ def evaluate(state):
         "ci": "headSha",
         "feedback": "headSha",
         "selfReview": "headSha",
-        "linear": "headSha",
         "metadata": "headSha",
     }
     stale = [
@@ -286,21 +289,6 @@ def evaluate(state):
     if missing_sources:
         return result("BLOCK", head, ["evidence_sources_missing"],
                       [f"Supporting evidence references are missing: {', '.join(missing_sources)}"])
-
-    linear = state.get("linear") or {}
-    if (
-        linear.get("verified") is not True
-        or linear.get("paginationComplete") is not True
-        or linear.get("project") != "Nohmi"
-    ):
-        return result(
-            "BLOCK",
-            head,
-            ["linear_identity_unverified"],
-            [
-                "Live Linear evidence does not resolve exactly one complete Nohmi Project scope"
-            ],
-        )
 
     merge = state.get("merge") or {}
     if merge.get("capabilitiesVerified") is not True:
@@ -436,18 +424,12 @@ def evaluate(state):
             "PR metadata, diff, docs, and tracked work do not agree"
         )
 
-    direct_keys = set(linear.get("directIssueKeys") or [])
-    work_map_keys = set(linear.get("workMapIssueKeys") or [])
-    if (
-        not direct_keys
-        or direct_keys != work_map_keys
-        or linear.get("structuredBacklinksComplete") is not True
-        or linear.get("statusesCompatible") is not True
-    ):
-        remediation_codes.append("linear_coverage_incomplete")
-        remediation_reasons.append(
-            "Nohmi Work map, backlinks, direct issues, or statuses need reconciliation"
-        )
+    if error := work_map_error(metadata.get("body")):
+        remediation_codes.append("work_map_invalid")
+        remediation_reasons.append(error)
+    elif hashlib.sha256(metadata["body"].encode()).hexdigest() != pr.get("bodySha256"):
+        remediation_codes.append("metadata_drift")
+        remediation_reasons.append("Work map evidence does not match the observed PR description")
 
     if (
         type(feedback.get("unresolvedActionable")) is not int

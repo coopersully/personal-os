@@ -18,8 +18,7 @@ Treat base synchronization as engineering work, not a mechanical Git operation.
 
 ## Workflow
 
-1. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
-   `../linear-context/SKILL.md`, and `../linear-work-sync/SKILL.md` for a published PR.
+1. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, and `docs/engineering/work-context.md`.
 2. Run `git status -sb`; resolve branch, upstream, PR URL, base, draft state, and head SHA.
 3. Fetch the base. Inspect incoming commits, paths, and diff before integration.
 4. Identify overlap in files, domains, public contracts, helpers, dependencies, migrations, tests,
@@ -34,15 +33,12 @@ Treat base synchronization as engineering work, not a mechanical Git operation.
    complete verification runs after review convergence and commit under `delivery-verification.md`.
 10. Commit a merge when Git did not create one automatically; do not create an empty catch-up commit.
 11. Push without force, then re-read PR mergeability, head SHA, and checks.
-12. For a published PR, use the `create-pr` reconciliation phase to refresh the Work map and invoke
-    `linear-work-sync` for structured backlink/status repair. The conflict-resolution request grants
-    only those PR-scoped Linear writes unless the user explicitly skips Linear.
+12. For a published PR, use `create-pr` to recheck the Work map and task checklist.
 
 ## Output
 
 Use the PR workflow output contract. Include source/base, integration strategy, incoming changes,
-conflicts and resolutions, branch adaptations, commit/push state, exact verification, Nohmi Linear
-issue/backlink state, audit path, and blockers.
+conflicts and resolutions, branch adaptations, commit/push state, exact verification, task record, and blockers.
 
 ## Shipping verification policy
 

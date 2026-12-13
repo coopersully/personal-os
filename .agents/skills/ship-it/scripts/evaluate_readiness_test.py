@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import copy
 import json
@@ -15,6 +16,8 @@ from acceptance_test import acceptance_record, detailed_state
 
 HEAD = "a" * 40
 BASE = "b" * 40
+BODY = "## Work map\n- Project: nohmi — test\n- Task: [Test](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — validate"
+BODY_SHA = hashlib.sha256(BODY.encode()).hexdigest()
 
 
 def ready_state(**overrides):
@@ -24,7 +27,7 @@ def ready_state(**overrides):
             "repository": "owner/repo",
             "repositoryId": 1,
             "baseRef": "main",
-            "bodySha256": "d" * 64,
+            "bodySha256": BODY_SHA,
             "state": "OPEN",
             "isDraft": False,
             "headSha": HEAD,
@@ -91,17 +94,11 @@ def ready_state(**overrides):
             "complete": True,
             "newVerifiedFindings": 0,
         },
-        "linear": {
+        "metadata": {
             "headSha": HEAD,
-            "verified": True,
-            "paginationComplete": True,
-            "project": "Nohmi",
-            "directIssueKeys": ["COO-40"],
-            "workMapIssueKeys": ["COO-40"],
-            "structuredBacklinksComplete": True,
-            "statusesCompatible": True,
+            "consistent": True,
+            "body": BODY,
         },
-        "metadata": {"headSha": HEAD, "consistent": True},
         "merge": {
             "capabilitiesVerified": True,
             "serverGatesVerified": True,
@@ -118,7 +115,7 @@ def ready_state(**overrides):
                     baseRef="main", mergeSha=HEAD, forceFull=False, runId=13, runAttempt=1,
                     event="pull_request")
     value["ci"]["sourceObservation"] = dict(identity, schemaVersion=1, stable=True, state="success",
-        bodySha256="d" * 64, workflowId=12,
+        bodySha256=BODY_SHA, workflowId=12,
         receipt=dict(identity, schemaVersion=1, scope=scope, workflowSha=HEAD,
                      workflowRef="owner/repo/.github/workflows/ci.yml@refs/pull/42/merge",
                      workflowSha256="e" * 64, classifierSha256="f" * 64),
@@ -128,7 +125,7 @@ def ready_state(**overrides):
     value["reviewedProductionPlan"] = acceptance_record()["productionPlan"]
     value["evidence"] = {name: [f"bundle.json#{name}"] for name in
                          ("base", "verification", "ci", "feedback",
-                          "selfReview", "linear", "metadata", "merge")}
+                          "selfReview", "metadata", "merge")}
     for key, override in overrides.items():
         if isinstance(override, dict) and isinstance(value.get(key), dict):
             value[key] = {**value[key], **override}
@@ -506,25 +503,19 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
-    def test_fails_closed_for_wrong_or_unverified_linear_coverage(self):
-        blocked = (
-            ready_state(linear={"project": "Portfolio"}),
-            ready_state(linear={"verified": False}),
-            ready_state(linear={"paginationComplete": False}),
-        )
-        for state in blocked:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "BLOCK")
+    def test_rejects_valid_but_stale_work_map(self):
+        state = ready_state()
+        state["metadata"]["body"] = BODY.replace("validate", "other scope")
+        self.assertIn("metadata_drift", evaluate(state)["reasonCodes"])
 
-        remediable = (
-            ready_state(linear={"structuredBacklinksComplete": False}),
-            ready_state(linear={"statusesCompatible": False}),
-            ready_state(linear={"workMapIssueKeys": ["COO-999"]}),
-            ready_state(linear={"directIssueKeys": []}),
-        )
-        for state in remediable:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
+    def test_requires_current_work_map_without_external_tracker(self):
+        self.assertEqual(evaluate(ready_state())["decision"], "MERGE")
+        for body in (None, "", "## Work map", "## Work map\n- Task: [NOH-1](https://example.org) — test"):
+            state = ready_state()
+            state["metadata"]["body"] = body
+            decision = evaluate(state)
+            self.assertEqual(decision["decision"], "REMEDIATE")
+            self.assertIn("work_map_invalid", decision["reasonCodes"])
 
     def test_rejects_evidence_from_any_other_head(self):
         for section in (
@@ -533,7 +524,6 @@ class EvaluateReadinessTest(unittest.TestCase):
             "ci",
             "feedback",
             "selfReview",
-            "linear",
             "metadata",
         ):
             state = ready_state()

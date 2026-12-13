@@ -62,7 +62,7 @@ export async function applyFinanceDecision(
 
 export async function recordFinanceChoice(
   api: Writer,
-  card: FinanceDecision,
+  card: Pick<FinanceDecision, "id" | "revision" | "transaction">,
   resolution: FinanceReviewResolution,
   answer: string,
   command: string,

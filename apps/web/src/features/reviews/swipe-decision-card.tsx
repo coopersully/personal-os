@@ -1,6 +1,5 @@
 import type { AgentAccessDomain } from "@personal-os/domain";
 import {
-  type ComponentProps,
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
@@ -8,7 +7,6 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -224,43 +222,6 @@ export function SwipeDecisionCard({
           )}
         </Card>
       </div>
-    </div>
-  );
-}
-
-// A clipped question is a preview, never consent to an unseen action. Re-key
-// when the choices change so a gesture started before a resize cannot commit.
-export function CompactSwipeDecisionCard({
-  details,
-  defer,
-  ...card
-}: ComponentProps<typeof SwipeDecisionCard> & { details: () => void; defer: DecisionChoice }) {
-  const host = useRef<HTMLDivElement>(null);
-  const [clipped, setClipped] = useState(false);
-  useLayoutEffect(() => {
-    const root = host.current;
-    if (!root || !(card.title || card.summary)) return;
-    const measure = () =>
-      setClipped(
-        [...root.querySelectorAll('.decision-title,[data-slot="card-description"]')].some(
-          (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
-        ),
-      );
-    measure();
-    if (!window.ResizeObserver) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [card.title, card.summary]);
-  return (
-    <div ref={host}>
-      <SwipeDecisionCard
-        {...card}
-        key={clipped ? "details" : card.primary.label}
-        {...(clipped
-          ? { primary: { label: "Review", run: details }, secondary: defer, binary: false }
-          : {})}
-      />
     </div>
   );
 }

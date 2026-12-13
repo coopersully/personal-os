@@ -25,11 +25,7 @@ import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { requireFinanceResult } from "../finances/position-material";
 import { TransactionSummary } from "../finances/transaction-summary";
 import { ReviewActions } from "./review-actions";
-import {
-  CompactSwipeDecisionCard,
-  type DecisionChoice,
-  SwipeDecisionCard,
-} from "./swipe-decision-card";
+import { SwipeDecisionCard } from "./swipe-decision-card";
 
 type Transaction = ComponentProps<typeof TransactionSummary>["transaction"];
 type Decision = {
@@ -220,11 +216,10 @@ async function loadDecision(
 
 type Props = Pick<ComponentProps<typeof SwipeDecisionCard>, "replyRef" | "disabled"> & {
   item: AgentAccessWorkItem;
-  compact?: { defer: DecisionChoice; details: () => void };
   userId: string;
   onChanged: () => Promise<void>;
 };
-export function FinanceDecisionCard({ item, userId, onChanged, compact, ...card }: Props) {
+export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props) {
   const client = useQueryClient();
   const [editing, setEditing] = useState<"editor" | "note" | null>(null);
   const [note, setNote] = useState("");
@@ -278,58 +273,6 @@ export function FinanceDecisionCard({ item, userId, onChanged, compact, ...card 
     },
     onSuccess: refresh,
   });
-  if (compact) {
-    const tx = decision?.transactions[0];
-    const category = decision?.proposal[0];
-    const title =
-      decision?.title === "Use this category?" && category
-        ? `Use ${category}?`
-        : (decision?.title ?? item.title);
-    const summary = tx
-      ? [
-          tx.merchant,
-          tx.direction === "income" ? "In" : tx.direction === "transfer" ? "Transfer" : "Out",
-          new Intl.NumberFormat(
-            undefined,
-            tx.currencyCode
-              ? { style: "currency", currency: tx.currencyCode }
-              : { minimumFractionDigits: 2 },
-          ).format(tx.amount),
-          tx.date,
-          ...(tx.pending ? ["Pending"] : []),
-        ].join(" · ")
-      : (item.preview?.find((field) => field.label === "Transaction")?.value ?? item.summary);
-    // Only act directly on a single, fully identified proposal. Multiple changes,
-    // free-form answers and ambiguous records keep their domain confirmation.
-    const direct =
-      decision?.accept &&
-      item.id.startsWith("finance-review:") &&
-      decision.decline &&
-      tx?.currencyCode &&
-      decision.transactions.length === 1 &&
-      decision.proposal.length === 1 &&
-      (decision.title === "Use this category?" || decision.title === "Mark as a transfer?") &&
-      !!tx.merchant.trim() &&
-      !query.isError;
-    return (
-      <CompactSwipeDecisionCard
-        {...compact}
-        domain="finances"
-        title={title}
-        summary={summary}
-        disabled={card.disabled || mutation.isPending || query.isFetching}
-        binary={Boolean(direct)}
-        primary={
-          direct
-            ? { label: "Yes", run: () => mutation.mutate("accept") }
-            : { label: "Review", run: compact.details }
-        }
-        secondary={
-          direct ? { label: "Decline", run: () => mutation.mutate("decline") } : compact.defer
-        }
-      />
-    );
-  }
   const editorLabel = decision?.editor === "category" ? "Choose category" : "Add info";
   return (
     <>

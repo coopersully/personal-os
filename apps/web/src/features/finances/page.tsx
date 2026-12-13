@@ -140,6 +140,7 @@ import {
   TransactionDateEditor,
 } from "./transaction-interactions";
 import { FinanceTransactionItem } from "./transaction-item";
+import { isTransferCategory, TransferDirection, useTransferFacts } from "./transfer-facts";
 
 export { FinanceBudgetBucketManager } from "./bucket-manager.js";
 
@@ -327,11 +328,13 @@ export function FinancesPage() {
     expectedTransactionUpdatedAt: string;
     id: string;
     merchant: string;
-    nonTransferDirection?: "expense" | "income";
     possibleTransfer?: boolean;
     reviewId?: string;
     transaction: FinanceTransaction;
   } | null>(null);
+  const transferFacts = useTransferFacts(
+    categorizing?.possibleTransfer ? categorizing.transaction : undefined,
+  );
   const [breakdownTransaction, setBreakdownTransaction] = useState<FinanceTransaction | null>(null);
   const [transactionPageSize, setTransactionPageSize] = useState(50);
   const [transactionCursor, setTransactionCursor] = useState<string | null>(null);
@@ -1150,13 +1153,13 @@ export function FinancesPage() {
                   onCategorize={(review) => {
                     setLearnMerchant(false);
                     setCategorizing({
-                      category: review.transaction.category ?? "",
+                      category:
+                        review.reason === "possible_transfer"
+                          ? ""
+                          : (review.transaction.category ?? ""),
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.transaction.id,
                       merchant: review.transaction.merchant,
-                      ...(review.transaction.providerDirection
-                        ? { nonTransferDirection: review.transaction.providerDirection }
-                        : {}),
                       possibleTransfer: review.reason === "possible_transfer",
                       reviewId: review.id,
                       transaction: review.transaction,
@@ -1552,8 +1555,8 @@ export function FinancesPage() {
               Categorize {categorizing?.merchant ?? "transaction"}
             </ShadcnDialogTitle>
             <ShadcnDialogDescription>
-              Categorize this charge. Future matching charges stay in review unless you explicitly
-              choose to make this a reusable merchant rule.
+              Categorize this transaction. Future matching transactions stay in review unless you
+              explicitly choose to make this a reusable merchant rule.
             </ShadcnDialogDescription>
           </ShadcnDialogHeader>
           <ResponsiveDialogBody>
@@ -1577,31 +1580,11 @@ export function FinancesPage() {
                     />
                   </ShadcnField>
                 ) : null}
-                {categorizing.possibleTransfer ? (
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-non-transfer-direction">
-                      Treat this transaction as
-                    </ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-non-transfer-direction"
-                      onChange={(event) =>
-                        setCategorizing({
-                          ...categorizing,
-                          nonTransferDirection: event.target.value as "expense" | "income",
-                        })
-                      }
-                      value={categorizing.nonTransferDirection ?? ""}
-                    >
-                      <NativeSelectOption value="">Choose income or expense</NativeSelectOption>
-                      <NativeSelectOption value="expense">Expense</NativeSelectOption>
-                      <NativeSelectOption value="income">Income</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                ) : null}
+                {categorizing.possibleTransfer && <TransferDirection facts={transferFacts} />}
                 {categorizing.reviewId ? (
                   <ShadcnFieldDescription>
-                    Leave this off for a one-time charge. Turn it on only when this merchant should
-                    reliably use the same category in the future.
+                    Leave this off for a one-time transaction. Turn it on only when this merchant
+                    should reliably use the same category in the future.
                   </ShadcnFieldDescription>
                 ) : null}
               </ShadcnFieldGroup>
@@ -1631,10 +1614,11 @@ export function FinancesPage() {
                 resolveReview.isPending ||
                 !categorizing?.category.trim() ||
                 (categorizing?.possibleTransfer === true &&
-                  categorizing.nonTransferDirection === undefined) ||
+                  transferFacts.direction === undefined) ||
                 (categorizing?.reviewId !== undefined &&
                   !categories.data?.some(
                     (item) =>
+                      (!categorizing.possibleTransfer || !isTransferCategory(item)) &&
                       item.name.toLowerCase() === categorizing.category.trim().toLowerCase(),
                   ))
               }
@@ -1651,8 +1635,8 @@ export function FinancesPage() {
                       expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
-                      ...(categorizing.nonTransferDirection
-                        ? { nonTransferDirection: categorizing.nonTransferDirection }
+                      ...(transferFacts.direction
+                        ? { nonTransferDirection: transferFacts.direction }
                         : {}),
                       rationale: "Reviewed and recategorized by the user.",
                     },

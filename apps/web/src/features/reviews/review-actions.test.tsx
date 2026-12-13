@@ -330,11 +330,7 @@ it.each([
   if (action === "recategorize") {
     await userEvent.click(screen.getByRole("combobox", { name: "Category" }));
     await userEvent.click(await screen.findByRole("option", { name: "Business" }));
-    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
-    await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: "Money direction" }),
-      "expense",
-    );
+    expect(screen.queryByRole("combobox", { name: "Money direction" })).toBeNull();
   }
   const label =
     action === "approve"
@@ -350,7 +346,7 @@ it.each([
     learnMerchant: "never",
     rationale: null,
     ...(action === "recategorize"
-      ? { categoryId: "business", nonTransferDirection: "expense" }
+      ? { categoryId: "business", nonTransferDirection: "income" }
       : {}),
   });
 });

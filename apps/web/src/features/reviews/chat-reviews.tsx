@@ -182,8 +182,6 @@ function DecisionPage({
                     client.invalidateQueries({ queryKey: ["today", userId, "glance"] }),
                   ]);
                 }}
-                later={count > 1 || cursor ? advance : toggle}
-                waiting={pending}
               />
             )}
           </DecisionMutationScope>

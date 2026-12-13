@@ -210,6 +210,154 @@ for (const width of [390, 1100, 1440]) {
           ]);
         });
 
+        test("answers a transfer in a short floating chat without a dialog or direction picker", async ({
+          page,
+        }) => {
+          await page.route("**/v1/me", async (route) => {
+            const response = await route.fetch();
+            const data = await response.json();
+            data.user.email = "test@example.invalid";
+            await route.fulfill({ response, json: data });
+          });
+          const tx = {
+            id: "a1139981-4b18-47c9-982d-03cb37edcf10",
+            accountId: "ea502fc1-ea8c-4f02-8e94-ecb04a0fa184",
+            merchant: "City Credit Union",
+            amount: 84.25,
+            direction: "transfer",
+            currencyCode: null,
+            date: "2026-11-22",
+            updatedAt: "2026-12-01T10:00:00Z",
+          };
+          const id = "ec9971e1-d43c-4032-9ddc-482e823df28e";
+          const writes: unknown[] = [];
+          await page.route("**/v1/assistant/work-items?*", (route) =>
+            route.fulfill({
+              json: {
+                items: writes.length
+                  ? []
+                  : [
+                      {
+                        id: `finance-review:${id}`,
+                        updatedAt: tx.updatedAt,
+                        action: {
+                          to: `/finances/review/legacy?item=${id}`,
+                          label: "Open Finance review",
+                        },
+                        actionAt: null,
+                        source: null,
+                        kind: "review",
+                        priority: "person_review",
+                        domain: "finances",
+                        title: "Possible transfer",
+                        summary: "Check this entry.",
+                      },
+                    ],
+                filteredTotal: writes.length ? 0 : 1,
+                nextCursor: null,
+                unavailableDomains: [],
+                snapshotAt: tx.updatedAt,
+                summary: {
+                  total: 1,
+                  byKind: { attention: 0, review: 1 },
+                  byDomain: { finances: 1, tasks: 0, mail: 0, calendar: 0 },
+                },
+              },
+            }),
+          );
+          await page.route("**/v1/finances/review?*", (route) =>
+            route.fulfill({
+              json: {
+                reviews: [{ id, reason: "possible_transfer", transaction: tx, status: "open" }],
+              },
+            }),
+          );
+          await page.route("**/v1/finances/accounts", (route) =>
+            route.fulfill({
+              json: {
+                accounts: [
+                  { name: "Checking", id: tx.accountId, provider: "manual", status: "manual" },
+                ],
+              },
+            }),
+          );
+          await page.route("**/v1/finances/categories", (route) =>
+            route.fulfill({ json: { categories: [{ name: "Food", id: "food" }] } }),
+          );
+          await page.route("**/v1/finances/provider-transaction-evidence", (route) =>
+            route.fulfill({
+              json: {
+                observedAt: tx.updatedAt,
+                providerUpdatedAt: null,
+                coverage: "complete",
+                reason: "exhausted",
+                snapshotConsistency: "not_atomic",
+                entries: [
+                  {
+                    transactionId: tx.id,
+                    accountId: tx.accountId,
+                    transactionRevision: "6",
+                    accountRevision: "2",
+                    sourceAmount: 84.25,
+                    normalizedAmount: 84.25,
+                    currencyCode: "USD",
+                    date: tx.date,
+                    status: "found",
+                    economicDirection: "outflow",
+                  },
+                ],
+              },
+            }),
+          );
+          await page.route(`**/v1/finances/transactions/${tx.id}`, (route) =>
+            route.fulfill({ json: { outcome: "completed", data: { ...tx, version: 6 } } }),
+          );
+          await page.route(`**/v1/finances/review/${id}`, (route) => {
+            writes.push(route.request().postDataJSON());
+            return route.fulfill({
+              json: {
+                result: {
+                  applied: true,
+                  transaction: { ...tx, direction: "expense", categoryId: "food" },
+                },
+              },
+            });
+          });
+          await page.goto("/tasks");
+          await page.getByRole("button", { name: "Float agent chat" }).click();
+          await page.setViewportSize({ width: 950, height: 368 });
+          const pane = page.locator("#agent-chat-pane");
+          await pane.getByRole("button", { name: /1 decision/ }).click();
+          const dock = pane.locator(".chat-dock");
+          for (const label of ["Money out", "Checking", "City Credit Union", "$84.25"])
+            await expect(dock.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 });
+          await expect(dock.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
+          await dock.getByRole("button", { name: "No", exact: true }).press("Enter");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(dock.getByRole("combobox")).toHaveCount(1);
+          await dock.getByRole("combobox", { name: "Category" }).selectOption("food");
+          for (const locator of [
+            dock.locator("textarea"),
+            dock.getByRole("button", { name: "Save category" }),
+            dock.getByText("Choose a category", { exact: true }).first(),
+            pane.getByRole("button", { name: "Dock agent chat" }),
+          ])
+            await expect(locator).toBeInViewport({ ratio: 1 });
+          expect(writes).toEqual([]);
+          await dock.getByRole("button", { name: "Save category" }).click();
+          await expect(dock.getByText("City Credit Union")).toHaveCount(0);
+          expect(writes).toEqual([
+            {
+              action: "recategorize",
+              categoryId: "food",
+              nonTransferDirection: "expense",
+              expectedTransactionUpdatedAt: tx.updatedAt,
+              learnMerchant: "never",
+              rationale: null,
+            },
+          ]);
+        });
+
         test("advances a large decision queue without loading every page", async ({ page }) => {
           const requests: string[] = [];
           await page.route("**/v1/me", async (route) => {
@@ -298,14 +446,19 @@ for (const width of [390, 1100, 1440]) {
           for (let i = 0; i < 10; i++)
             await pane.getByRole("button", { name: "Next decision" }).click();
           await expect(dock.getByText("Workshop", { exact: true })).toBeVisible();
-          await expect(dock.getByRole("button", { name: "Review", exact: true })).toBeVisible();
-          await expect(dock.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
-          await dock.getByRole("button", { name: "Review", exact: true }).press("Enter");
-          const details = page.getByRole("dialog", { name: "Workshop" });
-          await expect(details.getByRole("button", { name: "Yes", exact: true })).toBeVisible();
-          await page.keyboard.press("Escape");
-          await expect(details).toBeHidden();
-          await dock.getByRole("button", { name: "Later" }).click();
+          const details = dock.getByRole("button", { name: /More context/ });
+          await details.press("Enter");
+          await expect(details).toHaveAccessibleName(/page 2 of/);
+          expect(
+            await dock.locator(".chat-decision-context > span").evaluate((node) => node.scrollTop),
+          ).toBeGreaterThan(0);
+          for (const label of ["Yes", "No"])
+            await expect(dock.getByRole("button", { name: label, exact: true })).toBeInViewport({
+              ratio: 1,
+            });
+          await expect(dock.getByRole("button", { name: /^(Review|Later)$/ })).toHaveCount(0);
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await pane.getByRole("button", { name: "Next decision" }).click();
           await expect(pane.getByText("Decision 11", { exact: true })).toBeVisible();
           expect(requests.filter((url) => url.includes("cursor"))).toHaveLength(1);
         });
@@ -347,9 +500,37 @@ for (const width of [390, 1100, 1440]) {
           await page.emulateMedia({ reducedMotion: "no-preference" });
           const field = page.getByRole("textbox", { name: "Reply to your agent" });
           await field.fill("Local unsent draft");
+          const composerStyle = () =>
+            field.evaluate((el) =>
+              [el, el.closest(".chat-composer")].map((node) => {
+                if (!node) throw Error("Missing composer");
+                const style = getComputedStyle(node);
+                return [
+                  style.backgroundColor,
+                  style.border,
+                  style.borderRadius,
+                  style.padding,
+                  style.fontSize,
+                ];
+              }),
+            );
+          // Compare the same resting state in both modes, after the focus transition.
+          await field.blur();
+          await field.evaluate(async (el) => {
+            const node = el.closest(".chat-composer");
+            if (node)
+              await Promise.allSettled(
+                node
+                  .getAnimations({ subtree: true })
+                  .filter((motion) => motion instanceof CSSTransition)
+                  .map((motion) => motion.finished),
+              );
+          });
+          const dockedStyle = await composerStyle();
           await page.getByRole("button", { name: "Float agent chat" }).click();
           const floating = page.locator(".agent-chat-preview[data-floating]");
           await expect(floating).toBeVisible();
+          await expect.poll(composerStyle).toEqual(dockedStyle);
           await expect(floating).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           await expect(
             floating.getByRole("link", { name: "Reply to previous message" }),

@@ -129,14 +129,12 @@ const outcomeCopy = {
 function DecisionCard({
   item,
   compact = false,
-  onLater,
   replyRef,
   busy,
   onChanged,
 }: {
   item: Decision;
   compact?: boolean;
-  onLater: () => void;
   replyRef?: Ref<ChatDecision> | undefined;
   busy: boolean;
   onChanged: () => Promise<void>;
@@ -178,14 +176,6 @@ function DecisionCard({
     summary: item.summary,
     disabled: busy,
   };
-  if (compact && ("managed" in item || "rule" in item))
-    return (
-      <SwipeDecisionCard
-        {...props}
-        primary={{ label: "Review", run: () => navigate("/mail/decisions") }}
-        secondary={{ label: "Later", run: () => onLater() }}
-      />
-    );
   if ("managed" in item)
     return (
       <SwipeDecisionCard
@@ -368,7 +358,6 @@ export function DemoDecisions({
               <DecisionCard
                 item={item}
                 compact={chat}
-                onLater={() => setSelected(items[(index + 1) % items.length]?.id ?? "")}
                 replyRef={chat ? replyRef : undefined}
                 busy={busy}
                 onChanged={refreshReviews}

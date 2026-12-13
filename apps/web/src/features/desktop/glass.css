@@ -497,9 +497,6 @@ html.mac-glass
   }
 }
 
-.mac-glass #agent-chat-pane[data-floating] .chat-composer {
-  background: var(--secondary);
-}
 .mac-glass .schedule-card .today-section-card {
   overflow: visible;
   border-radius: 0;
@@ -646,7 +643,9 @@ html.mac-glass
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }
-.mac-glass .chat-dock .chat-composer {
+.mac-glass #agent-chat-pane .chat-dock .chat-composer {
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--dock-radius);
 }
 .mac-glass .chat-tab-row {
@@ -737,18 +736,17 @@ html.mac-glass
   gap: 0.25rem;
   padding-inline: 0.25rem;
 }
-.chat-choice {
-  position: relative;
+.mac-glass .chat-dock .decision-card > div:has(> :is(.chat-transaction, .chat-decision-context)) {
+  padding: 0 0.125rem;
 }
-.mac-glass .chat-dock .chat-choice:has(.chat-choice-info) [data-slot="card-title"] {
-  padding-right: 1.75rem;
+.mac-glass .chat-dock .decision-card:has(.chat-transaction) {
+  gap: 0.25rem;
 }
-.chat-choice .chat-choice-info {
-  position: absolute;
-  top: -0.25rem;
-  right: 0;
-  width: 1.75rem;
-  height: 1.75rem;
+.mac-glass .chat-dock .chat-transaction {
+  line-height: 1rem;
+}
+.mac-glass .chat-dock .decision-card .chat-transaction button {
+  height: 1.25rem;
 }
 .mac-glass .agent-chat-preview:has(.chat-decision-toggle[aria-expanded="true"]) .chat-scroll {
   padding-block: 0;
@@ -941,5 +939,18 @@ html.mac-glass
     color: inherit;
     padding: 0;
     height: 1.75rem;
+  }
+}
+
+.chat-decision-text {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  max-height: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+@container (height < 270px) {
+  .chat-decision-text {
+    max-height: 1lh;
   }
 }

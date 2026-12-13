@@ -1,21 +1,12 @@
 import { applyScheduleDecision } from "@personal-os/api-client/decisions";
 import type { AgentAccessWorkItem } from "@personal-os/domain";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/api";
-import { InfoIcon } from "@/components/icons";
-import {
-  ResponsiveDialog,
-  ResponsiveDialogBody,
-  ResponsiveDialogContent,
-  ResponsiveDialogDescription,
-  ResponsiveDialogHeader,
-  ResponsiveDialogTitle,
-} from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
-import { FinanceDecisionCard } from "./finance-decision-card";
+import { ChatFinanceReview } from "./chat-finance-review";
 import { AttentionActions, ReviewActions } from "./review-actions";
-import { CompactSwipeDecisionCard, SwipeDecisionCard } from "./swipe-decision-card";
+import { SwipeDecisionCard } from "./swipe-decision-card";
 
 export type ScheduleChoice = {
   id: string;
@@ -30,17 +21,12 @@ export function ChatDecisionCard({
   userId,
   disabled,
   onChanged,
-  later,
-  waiting,
 }: {
   item: AgentAccessWorkItem | ScheduleChoice;
   userId: string;
   disabled: boolean;
   onChanged: () => Promise<void>;
-  later: () => void;
-  waiting: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const schedule = item.kind === "decision" ? item : null;
   const answer = useFeedbackMutation({
     feedback: { action: "save this schedule decision", safeToRetry: false, form: false },
@@ -57,119 +43,92 @@ export function ChatDecisionCard({
   });
   const domain = item.domain;
   if (!domain) return null;
-  const details = () => setOpen(true);
-  const preview = item.kind === "decision" ? undefined : item.preview;
-  const summary = item.summary.trim() || preview?.map((field) => field.value).join(" · ") || "";
-  const props = { domain, title: item.title, summary, disabled };
-  const defer = { label: "Later", run: later, disabled: waiting };
-  const finance = item.kind !== "decision" && item.id.startsWith("finance-review:");
-  const simple = item.kind !== "decision" && item.id.startsWith("attention:");
-  const choices = {
-    primary: { label: "Yes", run: () => answer.mutate("accept") },
-    secondary: { label: "No", run: () => answer.mutate("decline") },
+  const summary =
+    item.summary.trim() ||
+    (item.kind !== "decision" && item.preview?.map((field) => field.value).join(" · ")) ||
+    "";
+  const props = {
+    domain,
+    title: item.title,
+    summary: "",
+    disabled,
+    children: summary ? <DecisionContext key={summary} text={summary} /> : null,
   };
-  return (
-    <>
-      <div className="chat-choice">
-        {schedule ? (
-          <CompactSwipeDecisionCard {...props} {...choices} details={details} defer={defer} />
-        ) : finance ? (
-          <FinanceDecisionCard
-            item={item}
-            userId={userId}
-            disabled={disabled}
-            onChanged={onChanged}
-            compact={{ defer, details }}
-          />
-        ) : simple ? (
-          <AttentionActions
-            item={item}
-            onChanged={onChanged}
-            renderChoices={(resolve, dismiss, blocked) => (
-              <CompactSwipeDecisionCard
-                details={details}
-                defer={defer}
-                {...props}
-                disabled={disabled || blocked}
-                primary={{ label: "Resolved", run: resolve }}
-                secondary={{ label: "Dismiss", run: dismiss }}
-              />
-            )}
-          />
-        ) : (
+  if (item.kind === "decision")
+    return (
+      <SwipeDecisionCard
+        {...props}
+        binary
+        disabled={disabled || answer.isPending}
+        primary={{ label: "Yes", run: () => answer.mutate("accept") }}
+        secondary={{ label: "No", run: () => answer.mutate("decline") }}
+      />
+    );
+  if (item.id.startsWith("finance-review:"))
+    return (
+      <ChatFinanceReview item={item} userId={userId} disabled={disabled} onChanged={onChanged} />
+    );
+  if (item.id.startsWith("attention:"))
+    return (
+      <AttentionActions
+        item={item}
+        onChanged={onChanged}
+        renderChoices={(resolve, dismiss, blocked) => (
           <SwipeDecisionCard
             {...props}
-            primary={{ label: "Review", run: details }}
-            secondary={defer}
+            disabled={disabled || blocked}
+            primary={{ label: "Resolved", run: resolve }}
+            secondary={{ label: "Dismiss", run: dismiss }}
           />
         )}
-        {(simple || finance || schedule) && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="chat-choice-info"
-            aria-label="Decision details"
-            disabled={disabled}
-            onClick={details}
-          >
-            <InfoIcon aria-hidden />
-          </Button>
-        )}
-      </div>
-      <ResponsiveDialog
-        open={open}
-        dismissible={!disabled}
-        onOpenChange={(value) => {
-          if (!disabled) setOpen(value);
-        }}
-      >
-        <ResponsiveDialogContent
-          className="flex min-h-0 flex-col overflow-hidden sm:max-w-xl"
-          showCloseButton={!disabled}
+      />
+    );
+  return (
+    <div className="grid min-w-0 gap-1 text-sm">
+      <strong>{item.title}</strong>
+      {summary && <DecisionContext key={summary} text={summary} />}
+      <ReviewActions item={item} onChanged={onChanged} />
+    </div>
+  );
+}
+
+// Long reasons stay in the same two lines. Page them without moving the
+// input or handing the user's keyboard focus to another window.
+function DecisionContext({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pages, setPages] = useState(1);
+  const [page, setPage] = useState(0);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    function measure() {
+      if (!node?.clientHeight) return;
+      const count = Math.ceil(node.scrollHeight / node.clientHeight);
+      setPages(count);
+      setPage((value) => Math.min(value, count - 1));
+      node.scrollTop = Math.min(page, count - 1) * node.clientHeight;
+    }
+    measure();
+    if (!window.ResizeObserver) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [page]);
+  return (
+    <div className="chat-decision-context flex items-center gap-1 text-muted-foreground">
+      <span className="chat-decision-text min-w-0 flex-1" ref={ref}>
+        {text}
+      </span>
+      {pages > 1 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`More context, page ${page + 1} of ${pages}`}
+          onClick={() => setPage((page + 1) % pages)}
         >
-          <ResponsiveDialogHeader>
-            <ResponsiveDialogTitle>
-              {item.title.length > 36 ? "Decision details" : item.title}
-            </ResponsiveDialogTitle>
-            <ResponsiveDialogDescription className="sr-only">
-              Decision details
-            </ResponsiveDialogDescription>
-          </ResponsiveDialogHeader>
-          <ResponsiveDialogBody>
-            {item.title.length > 36 && <p className="break-words font-semibold">{item.title}</p>}
-            <p className="break-words">{summary}</p>
-            {preview?.map((field) => (
-              <p key={field.label} className="text-sm break-words">
-                <strong>{field.label}</strong> {field.value}
-              </p>
-            ))}
-            {item.kind === "decision" ? (
-              <div className="grid grid-cols-2 gap-2">
-                {[choices.secondary, choices.primary].map((choice) => (
-                  <Button
-                    key={choice.label}
-                    disabled={disabled}
-                    variant={choice === choices.primary ? "default" : "outline"}
-                    onClick={choice.run}
-                  >
-                    {choice.label}
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              open && (
-                <ReviewActions
-                  item={item}
-                  onChanged={async () => {
-                    await onChanged();
-                    setOpen(false);
-                  }}
-                />
-              )
-            )}
-          </ResponsiveDialogBody>
-        </ResponsiveDialogContent>
-      </ResponsiveDialog>
-    </>
+          {page + 1}/{pages}
+        </Button>
+      )}
+    </div>
   );
 }

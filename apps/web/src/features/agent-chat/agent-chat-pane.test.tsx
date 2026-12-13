@@ -157,6 +157,8 @@ it("keeps a draft while floating, minimizing and docking the Mac conversation", 
   await browser.click(screen.getByRole("button", { name: "Float agent chat" }));
   expect(screen.getByRole("complementary")).toHaveAttribute("data-floating");
   expect(screen.queryByRole("separator")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Dock agent chat" })).toBeVisible();
   await browser.click(screen.getByRole("button", { name: "Minimize agent chat" }));
   const open = screen.getByRole("button", { name: "Open agent chat" });
   expect(open).toHaveFocus();

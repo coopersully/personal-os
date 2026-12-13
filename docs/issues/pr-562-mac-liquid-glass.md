@@ -333,9 +333,8 @@ dock showed the first item without following a cursor and displayed item
 11 after one more request. The server still computes its initial
 snapshot. The request count does not establish production latency.
 The phone's bounded yes/no schedule proposals load independently.
-A left or right swipe matches the visible choice. Clipped questions and
-actions needing extra evidence offer Review and Later. Later skips for
-the current pass without a server write. A refresh starts a new pass.
+A left or right swipe matches the visible choice. The direct answers
+follow-up below supersedes the initial handoff for clipped questions.
 
 Both clients read the same dated preferences on focus and every 30 seconds
 while active. A drag or menu move pins the destination. An automatic
@@ -360,7 +359,7 @@ propagation and live changes remain unverified.
   All passed. React act, Vite and updater warnings remain.
 - [x] Reopen the 68.81 MiB Mac debug app with the production API.
   The signed-in Today view exposed Schedule, Weather and Tasks controls.
-  Expanding the live queue exposed Next decision, Later, Review and details.
+  At that checkpoint the live queue exposed Next decision, Later, Review and details.
   Escape returned focus from the visibility menu to Cards. No production
   decision, layout edit or message was submitted. This check establishes
   control availability, not animation quality or VoiceOver speech.
@@ -373,3 +372,72 @@ propagation and live changes remain unverified.
   22 existing warnings in the browser test file. The Markdown Work map
   check passed. See [draft checks](https://github.com/coopersully/personal-os/pull/562/checks)
   for the hosted result. Full candidate verification is still outstanding.
+
+## Direct chat answers and transfer evidence
+
+- [x] Compare signed-in review sources with the mobile decision cards and
+  shared decision API. Keep identifiable production evidence out of this record.
+- [x] Replace the chat detail handoff with in-place answers. Show transaction,
+  amount, account, date and signed movement. Declining a transfer must never
+  dismiss a case or silently choose a replacement category.
+- [x] Resolve missing signed direction from validated provider evidence on
+  demand. Test missing, conflicting, stale and unsupported evidence and keep
+  failed writes recoverable. No source admission or live review writes.
+- [x] Unify floating and attached inputs. Verify mode icons, toolbar presence,
+  keyboard restoration, compact geometry and the earlier Mac CI failures.
+- [x] Recheck the package, reopen the app and update the existing draft.
+
+### Direct answer evidence
+
+- Compared the signed-in backlog, transaction and finance inbox reads against
+  the mobile finance choice editor, the shared decision receipt, the finance
+  service and the provider evidence contract. A review count and a transaction
+  count describe different sets. Older transfers can have only an unsigned
+  magnitude and no currency. Read-only samples confirmed both directions.
+  A multi-record read hit the provider byte limit. The app requests only the
+  displayed transaction and checks the result against a fresh ledger revision.
+  No personal identifiers, amounts or account details are recorded here.
+- A category covering the entire amount can already exist on an unresolved
+  transfer. One matching personal allocation is eligible for a direct choice.
+  A split or reimbursement can receive a note without replacing the breakdown.
+  An inbox answer checks the exact saved history as on mobile. Other questions
+  can remain open after an answer. Retry never admits source data to the ledger.
+- Fixed the [hosted Mac failures](https://github.com/coopersully/personal-os/actions/runs/49168729214/job/151254357053)
+  in the app fixture. A missing Today read triggered connection recovery and
+  blocked keyboard interaction. The three cases failed before the fixture fix
+  and passed afterward without relaxing the assertions or timeouts.
+- The broader local run passed 228 tests in 19 suites and 27 desktop release
+  checks. The follow-up ran 27 focused cases in four suites, including both
+  signed directions, missing and contradictory evidence, failed writes, lost
+  responses, protected allocations, saved category and keyboard behavior.
+  The runs overlap. An earlier test confused budget and review category
+  fields. The corrected assertion targets the review dialog. A second failure
+  caught No being blocked during a source read. It now opens the picker
+  immediately while Save waits for verified direction.
+
+- All eight focused Playwright checks passed in 1.4 minutes on desktop and
+  mobile Chromium with one worker. The first run exposed a missing fixture
+  account type. One Vite startup failed before sign-in. Comparing the input
+  mid-focus transition also produced a timing failure. Both modes now compare
+  the same resting state. The 950 × 368 fixture showed merchant, account,
+  amount, date, sign, both choices and an inline category selector. Inspected
+  the preview and editor visually. The mock received one revision-bound write.
+  The queue test paged a long reason without opening a dialog.
+- Web and E2E TypeScript passed. Repository lint passed with 499 warnings
+  and 124 informational findings. Changed-file Biome reported 23 existing
+  warnings. The production-origin debug app built at 68.81 MiB with Vite
+  and updater warnings. Startup waited for the macOS local key store, then
+  reopened signed in. The old card showed Later and Review. Its replacement
+  showed currency, direction and enabled Yes and No in both attached and
+  floating modes. Only the floating header offered Dock in picture-in-picture.
+  A separate read of the visible transaction confirmed the sign against its
+  exact account, revision, amount and date. Restored sidebar mode.
+- Integrated main through `3ee3bc77` without conflicts. The last upstream
+  change affects verification policy and tooling only. The app inputs did
+  not change. The draft targets main and uses the Markdown Work map.
+- [ ] Before merge, obtain full verification and independent review. See
+  [hosted checks](https://github.com/coopersully/personal-os/pull/562/checks).
+  Production writes were deliberately excluded. Read-only samples do not
+  establish coverage for every historical import. Provider or source gaps
+  can still prevent recategorization. No background backfill, release signing,
+  deployment or VoiceOver speech verification was performed.

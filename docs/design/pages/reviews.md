@@ -13,10 +13,14 @@ page. Keep the current item available if the next cursor expires and offer
 a fresh read. A partial read cannot establish the total or an empty queue.
 
 Show one question at a time with two visible actions. A left or right swipe
-matches the corresponding button. Only offer a direct answer when the
-consequence and evidence fit. For changes requiring more context, offer
-**Review** and **Later**. Open the domain controls outside the composer.
-Later advances or collapses the dock without changing the underlying item.
+matches the corresponding button. Answer in the dock. Next moves to another
+item without changing the current one. For a possible transfer, show the
+merchant, amount, account, date and direction. Yes confirms the transfer.
+No opens an inline category picker. Back cancels and Save applies the choice.
+Use signed provider direction when recorded. For unsigned transfer entries
+check the original transaction against the current revision before using its
+sign or currency. If that fails, offer Retry and withhold changes that require
+the missing direction. Never ask the person to reconstruct the bank sign.
 Keep the full snapshot behavior below for explicit workspace review links.
 
 ## Entry and retained layout

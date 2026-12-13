@@ -457,6 +457,7 @@ const mocks = vi.hoisted(() => ({
   searchWorkspace: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
+  getTodayGlance: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
   getDesktopRelease: vi.fn(),
   completeReminder: vi.fn(),
@@ -1885,6 +1886,7 @@ beforeEach(() => {
     serverNow: new Date().toISOString(),
     syncStatus: "saved",
   });
+  mocks.getTodayGlance.mockResolvedValue({ agentConnected: false, needsYou: [] });
   mocks.listAgentAccessWorkItems.mockResolvedValue({
     items: [],
     nextCursor: null,

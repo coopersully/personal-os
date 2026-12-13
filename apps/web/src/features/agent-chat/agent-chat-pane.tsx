@@ -14,9 +14,10 @@ import {
 import { createPortal } from "react-dom";
 import {
   CommentIcon,
-  MinusIcon,
+  DockChatIcon,
+  FloatChatIcon,
+  MinimizeChatIcon,
   PanelLeftIcon,
-  ResizeIcon,
   SparklesIcon,
 } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
@@ -175,7 +176,7 @@ export function AgentChatPane({
         onClick: toggle,
       })}
     >
-      {compactButton ? (
+      {compactButton || compact ? (
         <CommentIcon aria-hidden />
       ) : (
         <PanelLeftIcon aria-hidden="true" className="rotate-180" />
@@ -196,6 +197,7 @@ export function AgentChatPane({
   return (
     <>
       {triggerTarget &&
+        (!floating || compactButton) &&
         (compactButton
           ? createPortal(
               <div className="floating-actions chat-launcher">{trigger}</div>,
@@ -271,18 +273,14 @@ export function AgentChatPane({
                       size="icon-sm"
                       variant="ghost"
                       aria-label={floating ? "Dock agent chat" : "Float agent chat"}
-                      title={floating ? "Dock agent chat" : "Float agent chat"}
+                      title={floating ? "Return chat to the sidebar" : "Open picture-in-picture"}
                       onClick={() => {
                         priorPosition.current = pane.current?.getBoundingClientRect();
                         setDetached(!floating);
                         savePanePreference("agent-chat-floating", String(!floating));
                       }}
                     >
-                      {floating ? (
-                        <PanelLeftIcon className="rotate-180" aria-hidden />
-                      ) : (
-                        <ResizeIcon aria-hidden />
-                      )}
+                      {floating ? <DockChatIcon aria-hidden /> : <FloatChatIcon aria-hidden />}
                     </Button>
                     <Button
                       size="icon-sm"
@@ -291,7 +289,7 @@ export function AgentChatPane({
                       title="Minimize agent chat"
                       onClick={toggle}
                     >
-                      <MinusIcon aria-hidden />
+                      <MinimizeChatIcon aria-hidden />
                     </Button>
                   </>
                 )}

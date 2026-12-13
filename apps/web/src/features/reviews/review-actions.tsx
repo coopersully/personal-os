@@ -9,7 +9,6 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "../../api.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
@@ -17,6 +16,11 @@ import { requireFinanceResult } from "../finances/position-material.js";
 import { ReviewQuestion } from "../finances/review-page.js";
 import { FinanceAgentReviewQueue } from "../finances/review-queue.js";
 import { TransactionSummary } from "../finances/transaction-summary.js";
+import {
+  isTransferCategory,
+  TransferDirection,
+  useTransferFacts,
+} from "../finances/transfer-facts";
 
 import { MailStewardshipPage } from "../mail/stewardship-page.js";
 
@@ -443,10 +447,10 @@ function LegacyFinanceActions({
     queryFn: api.getFinanceCategories,
   });
   const [category, setCategory] = useState("");
-  const [direction, setDirection] = useState<"income" | "expense" | "">("");
   const review = query.data?.find((item) => item.id === id);
-  const needsDirection =
-    review?.reason === "possible_transfer" && !review.transaction.providerDirection;
+  const transfer = review?.reason === "possible_transfer";
+  const facts = useTransferFacts(transfer ? review.transaction : undefined);
+  const { direction } = facts;
   const mutation = useFeedbackMutation({
     feedback: { action: "resolve this transaction review", safeToRetry: false, form: false },
     mutationFn: (action: "approve" | "confirm_transfer" | "recategorize") => {
@@ -469,7 +473,17 @@ function LegacyFinanceActions({
       <MutationFeedback feedback={mutation.feedback} />
       {review ? (
         <>
-          <TransactionSummary transaction={review.transaction} />
+          <TransactionSummary
+            transaction={
+              transfer
+                ? {
+                    ...review.transaction,
+                    direction: direction ?? review.transaction.direction,
+                    currencyCode: facts.currencyCode,
+                  }
+                : review.transaction
+            }
+          />
           <div className="grid gap-3">
             <div>
               <h3 className="font-medium">Label this transaction</h3>
@@ -486,31 +500,23 @@ function LegacyFinanceActions({
                 label="Category"
                 value={category}
                 onValueChange={setCategory}
-                options={(categories.data ?? []).map((entry) => ({
-                  value: entry.id,
-                  label: entry.name,
-                }))}
+                options={(categories.data ?? [])
+                  .filter((entry) => !transfer || !isTransferCategory(entry))
+                  .map((entry) => ({
+                    value: entry.id,
+                    label: entry.name,
+                  }))}
                 disabled={mutation.isPending || categories.isPending || categories.isError}
                 placeholder="Choose a category"
               />
-              {needsDirection && (
-                <NativeSelect
-                  aria-label="Money direction"
-                  value={direction}
-                  onChange={(event) => setDirection(event.target.value as typeof direction)}
-                >
-                  <NativeSelectOption value="">Choose direction</NativeSelectOption>
-                  <NativeSelectOption value="income">Money in</NativeSelectOption>
-                  <NativeSelectOption value="expense">Money out</NativeSelectOption>
-                </NativeSelect>
-              )}
+              {transfer && !direction && <TransferDirection facts={facts} />}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={
                 !category ||
-                (needsDirection && !direction) ||
+                (transfer && !direction) ||
                 mutation.isPending ||
                 query.isError ||
                 categories.isError

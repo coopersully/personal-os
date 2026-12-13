@@ -95,6 +95,21 @@ it("confirms the specific transfer inline and never requests a manual sign", asy
     rationale: null,
   });
 });
+it("only reports missing currency once the source read finishes", async () => {
+  let finish!: (value: typeof evidence) => void;
+  mocks.readFinanceProviderTransactionEvidence.mockReturnValueOnce(
+    new Promise<typeof evidence>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  setup();
+  expect(await screen.findByText("Checking direction…")).toBeVisible();
+  expect(screen.queryByText(/Currency unknown/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
+  finish(evidence);
+  expect(await screen.findByText("$120.00")).toBeVisible();
+  expect(screen.getByText("Money in")).toBeVisible();
+});
 it("keeps No reversible and blocks an unverified category change until a successful retry", async () => {
   mocks.readFinanceProviderTransactionEvidence.mockRejectedValueOnce(Error("offline"));
   mocks.resolveFinanceReview.mockResolvedValue({
@@ -102,6 +117,7 @@ it("keeps No reversible and blocks an unverified category change until a success
     transaction: { ...tx, direction: "income", categoryId: "food" },
   });
   const changed = setup();
+  expect(await screen.findByText(/Currency unknown/)).toBeVisible();
   await click("No");
   expect(screen.queryByRole("option", { name: "Transfers" })).toBeNull();
   await click("Back");

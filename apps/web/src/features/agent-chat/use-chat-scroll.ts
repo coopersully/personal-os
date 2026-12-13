@@ -20,26 +20,35 @@ export function useChatScroll<T extends HTMLElement>(
   useLayoutEffect(() => {
     const view = ref.current;
     if (!view) return;
+    let width = view.clientWidth;
+    let height = view.clientHeight;
     const scroll = () => {
+      // WebKit can report the old scroll position against the new viewport
+      // before delivering ResizeObserver. That isn't a reader scrolling up.
+      if (resize && height > 0 && (width !== view.clientWidth || height !== view.clientHeight))
+        return;
       pinned.current = view.scrollHeight - view.clientHeight - view.scrollTop < 48;
       if (prior.current) prior.current.top = view.scrollTop;
     };
     view.addEventListener("scroll", scroll, { passive: true });
-    let frame = 0;
     const resize =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (!pinned.current || target) return;
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => {
-              if (pinned.current) view.scrollTop = view.scrollHeight;
-            });
+            width = view.clientWidth;
+            height = view.clientHeight;
+            if (!height || target) return;
+            // Updating the offset doesn't resize the observed box. Apply it
+            // before paint, including each frame of a dock transition.
+            if (pinned.current) view.scrollTop = view.scrollHeight;
+            if (prior.current) {
+              prior.current.height = view.scrollHeight;
+              prior.current.top = view.scrollTop;
+            }
           })
         : undefined;
     resize?.observe(view);
     return () => {
       resize?.disconnect();
-      if (frame) cancelAnimationFrame(frame);
       view.removeEventListener("scroll", scroll);
     };
   }, [target]);

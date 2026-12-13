@@ -586,3 +586,33 @@ it("retains the decision dock without exposing Messages before routine setup", a
   expect(screen.getByRole("textbox", { name: "Reply to your agent" })).toBeDisabled();
   expect(mocks.getTextConversation).not.toHaveBeenCalled();
 });
+
+it("replaces only generic system finance reminders with the embedded decision dock", async () => {
+  const notice =
+    "nohmi: Review needed: Finance item. Review: https://example.test/finances?review=open";
+  const system = { ...message("system", "outbound", notice), senderKind: "system" };
+  mocks.getTextConversation.mockResolvedValue({
+    connection: { state: "disconnected" },
+    messages: [
+      system,
+      { ...system, id: "duplicate" },
+      { ...system, id: "detail", text: "Review the proposed split" },
+      { ...system, id: "parent" },
+      { ...message("reply", "inbound", "Which one?"), replyToMessageIds: ["parent"] },
+      message("user", "inbound", notice),
+    ],
+  });
+  const view = mount(
+    <ComposerReviews.Provider value={<span>Decision dock</span>}>
+      <LiveConversation embedded userId="one" timeZone="UTC" />
+    </ComposerReviews.Provider>,
+  );
+  expect(await screen.findByText("Review the proposed split")).toBeVisible();
+  expect(screen.getAllByText(notice)).toHaveLength(2);
+  expect(document.getElementById("message-parent")).toBeInTheDocument();
+  expect(document.getElementById("message-user")).toBeInTheDocument();
+  view.unmount();
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  await screen.findByText("Review the proposed split");
+  expect(screen.getAllByText(notice)).toHaveLength(4);
+});

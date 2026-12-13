@@ -143,7 +143,9 @@ export function todayTimelineDensity(durationMinutes: number): TodayTimelineDens
 export function TimelineAxis({
   startMinute = 0,
   endMinute = 1440,
+  currentMinute,
 }: {
+  currentMinute?: number;
   startMinute?: number;
   endMinute?: number;
 }) {
@@ -163,6 +165,10 @@ export function TimelineAxis({
         <li
           key={minute}
           data-major={minute % 60 === 0}
+          data-near-now={
+            currentMinute !== undefined &&
+            Math.abs(minuteToTimelinePixels(minute - currentMinute)) < 14
+          }
           style={{ top: minuteToTimelinePixels(minute - startMinute) }}
         >
           {minute % 60
@@ -228,7 +234,7 @@ export function DayTimeline<T extends TimelinePositionable>({
       role="list"
       style={{ height }}
     >
-      <TimelineAxis startMinute={startMinute} endMinute={endMinute} />
+      <TimelineAxis startMinute={startMinute} endMinute={endMinute} currentMinute={currentMinute} />
       <div
         className="calendar-timeline"
         style={{ height, backgroundPositionY: `${-minuteToTimelinePixels(startMinute)}px` }}

@@ -243,7 +243,7 @@ function FinanceChoice({
               </span>
               <span className="tabular-nums">
                 {amount}
-                {!currency && " · Currency unknown"}
+                {!currency && !facts.checking && " · Currency unknown"}
               </span>
             </div>
             <div className="flex items-center gap-1 text-muted-foreground">

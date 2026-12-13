@@ -1,13 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { nextAgentCheckLabel, type TextingAgentRun } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { LockIcon } from "@/components/icons";
 import { workspaceIds } from "@/components/workspace-identity";
 import { ChatInfo } from "@/features/agent-chat/chat-info";
 import { ChatRecord, hasChatContent } from "@/features/agent-chat/chat-message";
-import { ChatComposer } from "@/features/agent-chat/composer";
+import { ChatComposer, ComposerReviews } from "@/features/agent-chat/composer";
 import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
 import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
@@ -128,7 +128,7 @@ export function LiveConversation({
     refetchInterval: polling,
   });
   const privateDenied = denied(history.error) || denied(agent.error);
-  const messages =
+  const historyMessages =
     chatReady && !privateDenied
       ? [
           ...new Map(
@@ -140,6 +140,22 @@ export function LiveConversation({
           ).values(),
         ].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))
       : [];
+  // The desktop decision dock replaces generic SMS reminders. Keep
+  // specific notifications, reply anchors and the original Messages log.
+  const dock = useContext(ComposerReviews);
+  const referenced = new Set(historyMessages.flatMap((message) => message.replyToMessageIds ?? []));
+  const messages =
+    embedded && dock
+      ? historyMessages.filter(
+          (message) =>
+            message.senderKind !== "system" ||
+            message.id === target ||
+            !/^nohmi: Review needed: Finance item\. Review: https?:\/\/[^/\s]+\/finances\?review=open$/u.test(
+              message.text.trim(),
+            ) ||
+            referenced.has(message.id),
+        )
+      : historyMessages;
   useEffect(() => {
     if (!target) {
       scrolledTarget.current = undefined;

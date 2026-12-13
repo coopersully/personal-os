@@ -157,6 +157,50 @@ for (const width of [390, 1100, 1440]) {
           }
           await page.getByRole("button", { name: "Expand schedule" }).click();
           await expect(page.locator(".today-calendar-grid")).toBeVisible();
+          const event = page
+            .locator(".today-calendar-grid .calendar-timeline-event")
+            .filter({ hasText: title });
+          await expect(event).toBeVisible();
+          expect(
+            await event.evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              return [...node.children]
+                .filter((child) => child.getClientRects().length)
+                .every((child) => {
+                  const bounds = child.getBoundingClientRect();
+                  return bounds.top >= rect.top && bounds.bottom <= rect.bottom + 1;
+                });
+            }),
+          ).toBe(true);
+          const timeline = page.locator(".today-calendar-grid");
+          const clock = timeline.getByRole("timer");
+          await expect(clock).toBeVisible();
+          expect(
+            await clock.evaluate((node) => Number(getComputedStyle(node).zIndex)),
+          ).toBeLessThan(await event.evaluate((node) => Number(getComputedStyle(node).zIndex)));
+          expect(
+            await timeline.evaluate((node) => {
+              const now = node.querySelector('[role="timer"] > span')?.getBoundingClientRect();
+              return (
+                now &&
+                [...node.querySelectorAll(".calendar-time-axis li")].every((tick) => {
+                  if (getComputedStyle(tick).visibility === "hidden") return true;
+                  const label = tick.getBoundingClientRect();
+                  return label.top >= now.bottom || label.bottom <= now.top;
+                })
+              );
+            }),
+          ).toBe(true);
+          const scheduleActions = page.locator('[data-card="schedule"]');
+          const center = async (name: string) =>
+            scheduleActions.getByRole("button", { name }).evaluate((node) => {
+              const r = node.getBoundingClientRect();
+              return r.top + r.height / 2;
+            });
+          expect(
+            Math.abs((await center("Arrange Schedule")) - (await center("Collapse schedule"))),
+          ).toBeLessThanOrEqual(1);
+
           await page.getByRole("button", { name: "Collapse schedule" }).click();
           await expect(preview).toBeVisible();
         });
@@ -477,6 +521,7 @@ for (const width of [390, 1100, 1440]) {
                 queued: 0,
                 before: null,
                 messages: [
+                  ...Array.from({ length: 24 }, (_, i) => `Earlier message ${i}`),
                   "Which event is coming up?",
                   "The workshop is next.",
                   "When?",
@@ -491,7 +536,7 @@ for (const width of [390, 1100, 1440]) {
                   occurredAt: new Date(2026, 11, 12, 10, index).toISOString(),
                   status: "delivered",
                   workspaces: [],
-                  replyToMessageIds: index === 3 ? ["2"] : index === 5 ? ["0"] : [],
+                  replyToMessageIds: index === 27 ? ["26"] : index === 29 ? ["24"] : [],
                 })),
               },
             }),
@@ -531,6 +576,18 @@ for (const width of [390, 1100, 1440]) {
           const floating = page.locator(".agent-chat-preview[data-floating]");
           await expect(floating).toBeVisible();
           await expect.poll(composerStyle).toEqual(dockedStyle);
+          const log = floating.locator(".chat-scroll");
+          await expect
+            .poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+            .toBeLessThan(2);
+          await log.evaluate((el) => {
+            el.scrollTop = 80;
+          });
+          await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(80);
+          await page.setViewportSize({ width: 1100, height: 580 });
+          await expect.poll(() => log.evaluate((el) => el.clientHeight)).toBeLessThan(400);
+          expect(await log.evaluate((el) => el.scrollTop)).toBe(80);
+          await page.setViewportSize({ width: 1100, height: 844 });
           await expect(floating).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           await expect(
             floating.getByRole("link", { name: "Reply to previous message" }),

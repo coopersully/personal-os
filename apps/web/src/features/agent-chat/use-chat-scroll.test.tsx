@@ -40,3 +40,47 @@ it("follows new messages but preserves reading and deep-link positions", () => {
     media.mockRestore();
   }
 });
+
+it("keeps the tail through a resize scroll before observer delivery and respects manual scrolling", () => {
+  let resize = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const view = render(<Thread first="a" last="b" />);
+    const log = view.getByRole("log");
+    let height = 440;
+    let top = 0;
+    Object.defineProperties(log, {
+      scrollHeight: { value: 1000 },
+      clientHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(1000 - height, value);
+        },
+      },
+    });
+    resize();
+    expect(top).toBe(560);
+    height = 240;
+    fireEvent.scroll(log);
+    resize();
+    expect(top).toBe(760);
+    log.scrollTop = 150;
+    fireEvent.scroll(log);
+    height = 300;
+    resize();
+    expect(top).toBe(150);
+    view.unmount();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

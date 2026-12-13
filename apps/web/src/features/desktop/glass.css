@@ -182,8 +182,49 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
 .mac-glass .week-day-timeline .calendar-timeline-event:focus-visible {
   border-color: var(--foreground);
 }
-.mac-glass .calendar-timeline-event--compact {
-  container-type: inline-size;
+/* Keep the clock readable in the gutter and its rule behind appointments. */
+.mac-glass .today-calendar-grid .calendar-time-axis [data-near-now="true"] {
+  visibility: hidden;
+}
+.mac-glass .today-calendar-grid .calendar-now-line {
+  z-index: 1;
+}
+/* Use the actual space left after clipping an ongoing event to now. */
+.mac-glass .calendar-timeline-event {
+  container: appointment / size;
+  padding-block: clamp(1px, calc((var(--calendar-event-height) - 16px) / 2), 5px);
+}
+.mac-glass .calendar-timeline-event > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.mac-glass .calendar-timeline-event > :is(span:not([aria-hidden]), small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+@container appointment (height < 48px) {
+  .mac-glass .calendar-timeline-event > small {
+    display: none;
+  }
+}
+@container appointment (height < 36px) {
+  .mac-glass .calendar-timeline-event > strong {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: min(1.2em, 100cqh);
+  }
+}
+@container appointment (height < 24px) {
+  .mac-glass .calendar-timeline-event > span:not([aria-hidden]) {
+    display: none;
+  }
 }
 @container (width < 4rem) {
   .mac-glass .calendar-timeline-event--compact > strong {
@@ -833,12 +874,18 @@ html.mac-glass
   border-radius: 50%;
   cursor: grab;
 }
+.board-tile:is([data-card="schedule"], [data-card="tasks"]) .board-options {
+  top: 1.25rem;
+  right: 1rem;
+  width: 2rem;
+  height: 2rem;
+}
 .board-options:active {
   cursor: grabbing;
 }
 .board-tile .today-section-label,
-.board-tile .today-queue > :first-child {
-  padding-right: 2rem;
+.board-tile .today-queue .section-title-sentence {
+  padding-right: 2.375rem;
 }
 .board-tile .today-queue,
 .board-summary {
@@ -869,7 +916,7 @@ html.mac-glass
 .board-weather p:first-child {
   padding-right: 2rem;
 }
-.board-weather strong {
+.board-tile .board-weather strong {
   font-size: 3rem;
   line-height: 1.1;
   font-weight: 500;

@@ -1,58 +1,70 @@
 import { type AgentAccessDomain, agentAccessDomains } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "@/api";
-import { ChevronDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { ReviewFlow } from "./flow";
+import { workspaceIdentities } from "@/components/workspace-identity";
+import { DecisionTab } from "@/features/agent-chat/composer";
+import { hasReviewContent, ReviewFlow } from "./flow";
 
-export function ChatReviews({ userId, workspace }: { userId: string; workspace: string }) {
-  const domain = agentAccessDomains.find((id) => id === workspace);
+export function ChatReviews({ userId }: { userId: string }) {
   const [active, setActive] = useState<AgentAccessDomain>();
   const [params] = useSearchParams();
+  const busy = useIsMutating({ mutationKey: ["workspace-decision", userId] }) > 0;
   const query = useQuery({
-    queryKey: ["agent-access-work-items", "chat", userId, workspace],
-    queryFn: () => api.listAgentAccessWorkItems({ ...(domain ? { domain } : {}), limit: 10 }),
+    queryKey: ["agent-access-work-items", "chat", userId],
+    queryFn: () => api.listAgentAccessWorkItems({ limit: 10 }),
     refetchInterval: 60000,
   });
   if (params.has("review")) return null;
-  if (active)
+  const data = query.data;
+  const domains = agentAccessDomains.filter((id) => {
+    if (busy && id === active) return true;
+    if (data?.unavailableDomains.includes(id)) return true;
     return (
-      <ReviewFlow
-        userId={userId}
-        workspace={active}
-        initialId="open"
-        inline
-        onClose={() => setActive(undefined)}
-      />
+      data?.summary.byDomain[id] &&
+      (data.nextCursor || data.items.some((item) => item.domain === id && hasReviewContent(item)))
     );
+  });
+  if (!domains.length && !query.isError) return null;
   return (
-    <div className="chat-reviews">
-      {(domain ? [domain] : agentAccessDomains).map((id) => {
-        const count = query.data?.summary.byDomain[id];
-        const unavailable = query.data?.unavailableDomains.includes(id);
-        if (!count && !unavailable) return null;
-        return (
-          <Button
-            key={id}
-            variant="ghost"
-            size="sm"
-            className="chat-decision-toggle w-full justify-between"
-            onClick={() => setActive(id)}
-          >
-            {id[0]?.toUpperCase()}
-            {id.slice(1)} ·{" "}
-            {unavailable ? "Check reviews" : count === 1 ? "1 decision" : `${count} decisions`}
-            <ChevronDownIcon aria-hidden />
+    <>
+      <div className="chat-decision-tabs">
+        {domains.map((id) => {
+          const count = data?.summary.byDomain[id];
+          return (
+            <DecisionTab
+              key={id}
+              disabled={busy}
+              expanded={id === active}
+              onClick={() => setActive(id === active ? undefined : id)}
+            >
+              {workspaceIdentities[id].label} ·{" "}
+              {data?.unavailableDomains.includes(id)
+                ? "Check reviews"
+                : count === 1
+                  ? "1 decision"
+                  : `${count} decisions`}
+            </DecisionTab>
+          );
+        })}
+        {query.isError && (
+          <Button variant="ghost" onClick={() => void query.refetch()}>
+            Retry reviews
           </Button>
-        );
-      })}
-      {query.isError && (
-        <Button variant="ghost" onClick={() => void query.refetch()}>
-          Retry reviews
-        </Button>
+        )}
+      </div>
+      {active && domains.includes(active) && (
+        <ReviewFlow
+          key={active}
+          userId={userId}
+          workspace={active}
+          initialId="open"
+          inline
+          onClose={() => setActive(undefined)}
+        />
       )}
-    </div>
+    </>
   );
 }

@@ -199,7 +199,8 @@ contracts.
   Today decision stack. The active session remains separate from message sending.
 - [x] Preserve a draft through dock, float, minimize and reopen. Floating
   chat stays inside the main window. Give the minimized action, date picker
-  and creation controls 52 px targets and one native glass container.
+  and creation controls one native glass container. The initial 52 px
+  targets were resized in the shared layout follow-up below.
   Match the profile glyph and account destinations to mobile. Fade content
   scrollbars on idle and keep the contrast fallback.
 - [x] Move weather above commitments. Replace the collapsed timeline with a
@@ -236,7 +237,58 @@ contracts.
   Vite and updater warnings remain. Browser fixtures check fallback layout,
   not glass compositing or sustained frame rate.
 
-## Remaining evidence
+## Shared Mac chat layout and controls
+
+The [mobile conversation](../../apps/mobile/src/features/manager/conversation.tsx)
+and [design system](../design/system.md) guide this pass. The shared setting
+supersedes the initial workspace-specific visibility defaults.
+
+- [x] Share docked, floating and minimized preferences across workspaces.
+  Default to the trailing bottom corner, 72 points above the window edge.
+  Reserve the visible rail on the left. The opposite corner resizes the
+  window. Both handles take arrow keys. Persist only geometry and mode.
+- [x] Put the general, Mail and Finance composer and decision tabs in the
+  same layout. Share bubble rendering and message parsing with mobile.
+  Keep domain-owned actions, authorization and send destinations. Suppress
+  empty rows, retain usable links and avoid inventing missing Mail metadata.
+- [x] Reduce action buttons to 44 points. Tint primary glass, keep neutral
+  controls in the same native group and preserve the web fallback.
+- [x] Reproduce the top-left overlap. The first pointer test could move to
+  that corner but selected sidebar text on the next drag. Raise the pane
+  above the sidebar and below menus. Both focused Chromium scenarios then
+  passed. Inspect the fixture captures at 1100 × 844 for the expanded tab,
+  resized window, trailing buttons and cross-workspace alignment.
+- [x] Resolve two web type errors from the first pass. Only draw Mail
+  dates and delivery states when present. Use a neutral icon for Knowledge.
+  Keep the decision dock reachable before messaging setup and keep private
+  history out of the locked pane. Web TypeScript, import boundaries and all
+  145 tests across 12 conversation, Mail and review suites passed.
+- [x] Build the 68.81 MiB debug bundle and reopen signed in on Today.
+  Float on Today and switch to Tasks. Verify the move and resize buttons
+  and the collapsed decision tab preceding Send. Minimize to the focused
+  launcher, press Return and confirm the floating handles reappear. In
+  Tasks, Command-F opened search, Escape collapsed it and Tab focused
+  Filters. Return to Today in floating mode. No production messages,
+  decisions or task changes were submitted.
+- [x] Pass 240 tests in 18 focused suites and eight selected app tests.
+  Together with the 145-case run, these covered 319 distinct Vitest cases
+  after deduplicating the six overlapping suites. All four Swift glass and
+  27 desktop release tests passed. Strict Swift formatting and the mobile,
+  client-features and E2E type checks passed. Biome checked 30 files with
+  22 warnings and four suggestions. React act, Vite and updater warnings
+  remain. No full verification or signing was attempted for this draft.
+- [x] Repeat the focused checks after the source changed mid-run. All
+  16 Mac keyboard and layout checks passed in 2.4 minutes across desktop
+  and mobile Chromium with one worker. They include dragging, resizing,
+  changing workspaces, reload and constraining the window to 950 × 456.
+
+The [review session contract](../design/pages/reviews.md) still requires
+the complete priority-ordered snapshot. Large queues can take time to open
+or reconfirm. No live queue was expanded to measure latency. Use fixtures for
+mutations. A native accessibility tree confirms control order and roles.
+The isolated browser checks supply the geometry and drag evidence.
+
+## Remaining evidence## Remaining evidence
 
 - [ ] Repeat narrow Command-F, Escape and native menu dismissal with the
   keyboard on the next packaged candidate. Check where the next Tab lands.

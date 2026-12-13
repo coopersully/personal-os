@@ -204,12 +204,77 @@ for (const width of [390, 1100, 1440]) {
           await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
           const bounds = await chat.boundingBox();
           const create = await page.locator('[data-mac-action="Create"]').boundingBox();
+          expect(bounds?.width).toEqual(44);
           expect(bounds?.width).toEqual(create?.width);
           expect(bounds?.y).toEqual(create?.y);
           expect((create?.x ?? 0) + (create?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
           await chat.press("Enter");
           await page.getByRole("button", { name: "Dock agent chat" }).click();
           await expect(field).toHaveValue("Local unsent draft");
+        });
+
+        test("floating chat resizes and snaps to the same corner across workspaces", async ({
+          page,
+        }) => {
+          await page.goto("/tasks");
+          await page.getByRole("button", { name: "Float agent chat" }).click();
+          const pane = page.locator("#agent-chat-pane[data-floating]");
+          const rail = page.getByRole("navigation", { name: "Workspace navigation" });
+          await expect(pane).toHaveAttribute("data-corner", "bottom-right");
+          const drag = async (name: string, dx: number, dy: number) => {
+            const handle = pane.getByRole("button", { name });
+            const box = await handle.boundingBox();
+            if (!box) throw new Error("Missing chat handle");
+            const x = box.x + box.width / 2,
+              y = box.y + box.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + dx, y + dy, { steps: 6 });
+            await page.mouse.up();
+          };
+          await expect(pane.locator(".chat-dock textarea")).toBeVisible();
+          const tab = pane.getByRole("button", { name: /need.*your decision/ });
+          await tab.click();
+          await expect(
+            pane.getByRole("region", { name: "Manager decision request" }),
+          ).toBeVisible();
+          await expect(pane.locator(".chat-dock .decision-card").first()).toBeVisible();
+          await tab.click();
+          await drag("Resize floating chat", -40, -50);
+          await expect(pane).toHaveCSS("width", "384px");
+          await expect(pane).toHaveCSS("height", "470px");
+          for (const [corner, x, y] of [
+            ["top-left", -600, -280],
+            ["top-right", 600, 0],
+            ["bottom-left", -600, 280],
+            ["bottom-right", 600, 0],
+          ] as const) {
+            await drag("Move agent chat", x, y);
+            await expect(pane).toHaveAttribute("data-corner", corner);
+            const box = await pane.boundingBox();
+            expect(box?.x).toEqual(corner.endsWith("left") ? 80 : 700);
+            expect(box?.y).toEqual(corner.startsWith("top") ? 16 : 302);
+          }
+          for (const name of ["Mail", "Finances", "Calendar", "Tasks"]) {
+            await rail.getByRole("link", { name, exact: true }).click();
+            await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}`));
+            await expect(pane).toHaveAttribute("data-corner", "bottom-right");
+            await expect(pane).toHaveCSS("height", "470px");
+            const composer = pane.locator(".chat-dock .chat-composer");
+            await expect(composer.locator("textarea")).toBeVisible();
+            await expect(composer.locator('button[type="submit"]')).toBeVisible();
+            await expect(tab).toBeVisible();
+            const send = await composer.locator('button[type="submit"]').boundingBox();
+            expect(send?.x).toBeGreaterThan(1010);
+            expect(send?.y).toBeGreaterThan(715);
+          }
+          await page.reload();
+          await expect(pane).toHaveCSS("width", "384px");
+          await expect(pane).toHaveCSS("bottom", "72px");
+          await page.setViewportSize({ width: 950, height: 456 });
+          await expect(pane).toHaveCSS("height", "368px");
+          await expect(pane.locator(".chat-composer textarea")).toBeInViewport();
+          await expect(pane.getByRole("button", { name: "Move agent chat" })).toBeInViewport();
         });
 
         test("the profile follows the rail and keeps account routes reachable", async ({
@@ -282,6 +347,7 @@ for (const width of [390, 1100, 1440]) {
         });
 
         test("the narrow reader returns focus and restores the split", async ({ page }) => {
+          await page.evaluate(() => localStorage.setItem("agent-chat-hidden", "true"));
           await page.goto("/mail");
           const list = page.getByRole("region", { name: "Conversations" });
           const thread = list.getByRole("button", { name: /Dinner reservation confirmed/ });
@@ -302,6 +368,7 @@ for (const width of [390, 1100, 1440]) {
         });
 
         test("a crowded week keeps appointments and search reachable", async ({ page }) => {
+          await page.evaluate(() => localStorage.setItem("agent-chat-hidden", "true"));
           await page.goto("/calendar?follow=0&view=week");
           const appointment = page.getByRole("button", { name: /Design critique/ });
           await appointment.scrollIntoViewIfNeeded();

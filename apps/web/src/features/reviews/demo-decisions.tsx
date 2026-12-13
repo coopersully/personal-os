@@ -253,6 +253,7 @@ export function DemoDecisions({
   });
   const items = (query.data?.rows ?? []).filter(
     (item) =>
+      (!chat || item.title.trim() || item.summary.trim()) &&
       (!workspace || item.domain === workspace) &&
       (!search ||
         [item.title, item.summary, workspaceIdentities[item.domain].label].some((value) =>
@@ -311,7 +312,7 @@ export function DemoDecisions({
           </span>
         ) : (
           <h2 className="text-xl font-semibold">
-            {workspace ? workspaceIdentities[workspace].label + " decisions" : "All decisions"}
+            {workspace ? `${workspaceIdentities[workspace].label} decisions` : "All decisions"}
           </h2>
         )}
         {stack && (

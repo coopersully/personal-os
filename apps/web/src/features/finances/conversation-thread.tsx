@@ -1,7 +1,6 @@
 import type { FinanceConversationMessage } from "@personal-os/domain";
-import { useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
-import { MessageBubble } from "@/features/texting/message-bubble";
+import { useEffect, useMemo, useRef } from "react";
+import { ChatMessage, ChatRecord, hasChatContent } from "@/features/agent-chat/chat-message";
 
 const referenceRoutes = {
   transaction: ["View transaction", "/finances/transactions?transactionId="],
@@ -13,7 +12,7 @@ const referenceRoutes = {
 } as const;
 
 export function FinanceConversationThread({
-  messages,
+  messages: history,
   onRendered,
   targetMessageId = null,
 }: {
@@ -21,6 +20,14 @@ export function FinanceConversationThread({
   onRendered: (sequence: string) => void;
   targetMessageId?: string | null;
 }) {
+  const messages = useMemo(
+    () =>
+      history.filter(
+        (m) =>
+          hasChatContent(m) || m.recordRefs.some((ref) => Object.hasOwn(referenceRoutes, ref.kind)),
+      ),
+    [history],
+  );
   const root = useRef<HTMLOListElement>(null);
   const focusedTarget = useRef<string | null>(null);
   useEffect(() => {
@@ -59,8 +66,13 @@ export function FinanceConversationThread({
     }
     return () => observer.disconnect();
   }, [messages, onRendered]);
+  if (!messages.length) return null;
   return (
-    <ol ref={root} aria-label="Finance conversation" className="grid min-w-0 gap-6">
+    <ol
+      ref={root}
+      aria-label="Finance conversation"
+      className="chat-history flex min-w-0 flex-col gap-3"
+    >
       {messages.map((message) => (
         <li
           key={message.id}
@@ -73,34 +85,28 @@ export function FinanceConversationThread({
         >
           <article
             aria-label={message.authorKind === "user" ? "Your message" : "Agent message"}
-            className="grid gap-2"
+            className={`flex min-w-0 flex-col gap-1 ${message.authorKind === "user" ? "items-end" : "items-start"}`}
           >
             {message.id === targetMessageId ? (
               <p className="text-sm font-medium">Source message</p>
             ) : null}
-            <header className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-              <span>{message.authorKind === "user" ? "You" : "Agent"}</span>
-              <time dateTime={message.createdAt}>
-                {new Date(message.createdAt).toLocaleString()}
-              </time>
-            </header>
-            <div className="flex min-w-0 flex-col">
-              <MessageBubble human={message.authorKind === "user"}>{message.text}</MessageBubble>
-            </div>
+            <ChatMessage human={message.authorKind === "user"} text={message.text} />
             {message.recordRefs.map((ref) => {
               // Reference kinds this client cannot open yet are omitted, never linked nowhere.
-              if (!(ref.kind in referenceRoutes)) return null;
+              if (!Object.hasOwn(referenceRoutes, ref.kind)) return null;
               const [label, route] = referenceRoutes[ref.kind as keyof typeof referenceRoutes];
               return (
-                <Link
-                  className="text-sm underline underline-offset-4"
+                <ChatRecord
                   key={`${ref.kind}:${ref.id}${ref.kind === "budget_plan" ? `:${ref.budgetVersionId}` : ""}`}
                   to={`${route}${encodeURIComponent(ref.id)}${ref.kind === "budget_plan" ? `&versionId=${encodeURIComponent(ref.budgetVersionId)}` : ""}`}
                 >
                   {ref.kind === "account" && ref.displayLabel ? ref.displayLabel : label}
-                </Link>
+                </ChatRecord>
               );
             })}
+            <time className="px-1 text-xs text-muted-foreground" dateTime={message.createdAt}>
+              {new Date(message.createdAt).toLocaleString()}
+            </time>
           </article>
         </li>
       ))}

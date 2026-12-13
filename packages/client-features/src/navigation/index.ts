@@ -9,7 +9,7 @@ export {
   calendarViews,
   parseCalendarDestination,
 } from "./calendar.js";
-export { ChatBubble } from "./chat.js";
+export { ChatBubble, chatMessageParts } from "./chat.js";
 export {
   type Destination,
   type DestinationParseResult,
@@ -81,3 +81,4 @@ export type {
   NavigationRecovery,
 } from "./url.js";
 export { normalizedPath, trimTrailingSlashes } from "./url.js";
+export { managerWorkspaceLink } from "./workspace-link.js";

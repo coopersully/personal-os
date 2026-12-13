@@ -14,7 +14,7 @@ import {
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
 import { workspaceIdentities } from "@/components/workspace-identity";
@@ -22,6 +22,7 @@ import { api } from "../../api.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
 import { FinanceReviewBacklog } from "../finances/review-backlog.js";
 import { FinanceReviewHistory } from "../finances/review-page.js";
+import { DecisionHeader } from "./decision-header";
 import { DecisionMutationScope, decisionMutationKey } from "./decision-mutation";
 import { ReviewActions } from "./review-actions.js";
 
@@ -47,6 +48,12 @@ function FinanceHistoryDisclosure() {
         </CollapsibleContent>
       </Collapsible>
     </div>
+  );
+}
+
+export function hasReviewContent(item: AgentAccessWorkItem) {
+  return Boolean(
+    item.title.trim() || item.summary.trim() || item.preview?.some((field) => field.value.trim()),
   );
 }
 
@@ -127,6 +134,9 @@ export function ReviewFlow({
     gcTime: 0,
     staleTime: 0,
   });
+  const visibleItems = inline ? query.data?.items.filter(hasReviewContent) : query.data?.items;
+  if (inline && !busy && visibleItems?.length === 0 && !query.data?.unavailable && !query.isError)
+    return null;
   const content = (
     <>
       {" "}
@@ -161,7 +171,7 @@ export function ReviewFlow({
           userId={userId}
           onDisplay={setDisplayedId}
           mutating={busy}
-          initialItems={query.data.items}
+          initialItems={visibleItems ?? query.data.items}
           initialId={initialId}
           unavailable={query.data.unavailable}
           workspace={workspace}
@@ -175,9 +185,6 @@ export function ReviewFlow({
         aria-label={`${workspaceIdentities[workspace].label} decisions`}
         className="chat-reviews"
       >
-        <Button variant="ghost" className="w-full" disabled={busy} onClick={onClose}>
-          Hide decisions
-        </Button>
         <ResponsiveDialog>{content}</ResponsiveDialog>
       </section>
     );
@@ -321,20 +328,13 @@ function ReviewSession({
             key={current.id}
             className="animate-in fade-in slide-in-from-right-2 duration-150 motion-reduce:animate-none"
           >
-            <CardHeader
-              className={
-                /^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)
-                  ? "sr-only"
-                  : undefined
-              }
-            >
-              <CardTitle>
-                <h3 ref={title} tabIndex={-1} className="outline-none">
-                  {current.title}
-                </h3>
-              </CardTitle>
-              <CardDescription>{current.summary}</CardDescription>
-            </CardHeader>
+            <DecisionHeader
+              domain={workspace}
+              heading={title}
+              title={current.title}
+              summary={current.summary}
+              hidden={/^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)}
+            />
             <CardContent className="grid gap-4">
               {current.preview?.length &&
               !/^(finance-|mail-question:|mail-rule:)/.test(current.id) ? (

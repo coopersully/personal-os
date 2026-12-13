@@ -389,7 +389,7 @@ function OwnerConversation({
   };
   const available = question.data?.state === "available" ? question.data.question : null;
   const recovery = readiness.data ? financeConversationRecovery[readiness.data.reason] : null;
-  const scroll = useChatScroll<HTMLElement>(
+  const scroll = useChatScroll<HTMLDivElement>(
     visible[0]?.id,
     visible.at(-1)?.id,
     pending,
@@ -398,146 +398,159 @@ function OwnerConversation({
   const returnTo = `/finances/chat${params.size ? `?${params.toString()}` : ""}`;
   return (
     <section
-      ref={embedded ? scroll : undefined}
-      data-sending={pending || undefined}
-      aria-label="Finance chat"
       className={
         embedded
-          ? "chat-scroll flex min-h-0 flex-1 flex-col gap-3 p-4"
+          ? "flex min-h-0 flex-1 flex-col gap-3"
           : "mx-auto grid w-full min-w-0 max-w-3xl gap-4 p-4 sm:gap-6"
       }
+      aria-label="Finance chat"
     >
-      {accessDenied || !readiness.data?.canSend || readiness.isError ? (
-        <div className="grid gap-2">
-          <p className="text-sm text-muted-foreground">
-            Chat sending is locked.{" "}
-            {accessDenied
-              ? "Conversation access was denied. Refresh to check access again."
-              : readiness.isPending
-                ? "Checking automation access…"
-                : readiness.isError
-                  ? "Automation access could not be checked."
-                  : readiness.data
-                    ? recovery?.cause
-                    : "Check automation access."}
-          </p>
-          {!accessDenied && !readiness.isPending && !readiness.isError && recovery ? (
-            <Button asChild variant="secondary" className="min-h-11 justify-self-start">
-              <Link to={financeRecoveryHref(recovery.href, returnTo)}>{recovery.action}</Link>
-            </Button>
-          ) : null}
-          <p className="text-sm text-muted-foreground">
-            Your draft stays here while you check access. Existing questions can still be answered.
-          </p>
-        </div>
-      ) : null}
-      {!readiness.isError && !accessDenied ? (
-        <FinanceConversationHostSummary host={readiness.data?.host} />
-      ) : null}
-      {initial.isPending ? <ContentSkeleton label="Loading conversation…" rows={3} /> : null}
-      <Button
-        variant="outline"
-        className="min-h-11 justify-self-start"
-        disabled={initial.isFetching || loadingHistory}
-        onClick={() => {
-          void (async () => {
-            void readiness.refetch();
-            if (fetchedThrough.current !== "0" && !accessDenied) {
-              await loadMore(true);
-              return;
-            }
-            const id = toast.loading("Loading conversation…");
-            manualHistory.current = true;
-            try {
-              const result = await initial.refetch();
-              if (result.isError) toast.error("Couldn’t load conversation. Try again.", { id });
-              else {
-                setCursor(undefined);
-                toast.success("Conversation loaded", { id });
-              }
-            } finally {
-              manualHistory.current = false;
-            }
-          })();
-        }}
+      <div
+        ref={embedded ? scroll : undefined}
+        className={
+          embedded ? "chat-scroll flex min-h-0 flex-1 flex-col gap-3" : "grid min-w-0 gap-4"
+        }
       >
-        Refresh conversation
-      </Button>
-      {!accessDenied && !initial.isPending && !initial.isError && visible.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No messages yet.</p>
-      ) : null}
-      {targetMessageId && target.isError ? (
+        {accessDenied || !readiness.data?.canSend || readiness.isError ? (
+          <div className="grid gap-2">
+            <p className="text-sm text-muted-foreground">
+              Chat sending is locked.{" "}
+              {accessDenied
+                ? "Conversation access was denied. Refresh to check access again."
+                : readiness.isPending
+                  ? "Checking automation access…"
+                  : readiness.isError
+                    ? "Automation access could not be checked."
+                    : readiness.data
+                      ? recovery?.cause
+                      : "Check automation access."}
+            </p>
+            {!accessDenied && !readiness.isPending && !readiness.isError && recovery ? (
+              <Button asChild variant="secondary" className="min-h-11 justify-self-start">
+                <Link to={financeRecoveryHref(recovery.href, returnTo)}>{recovery.action}</Link>
+              </Button>
+            ) : null}
+            <p className="text-sm text-muted-foreground">
+              Your draft stays here while you check access. Existing questions can still be
+              answered.
+            </p>
+          </div>
+        ) : null}
+        {!readiness.isError && !accessDenied ? (
+          <FinanceConversationHostSummary host={readiness.data?.host} />
+        ) : null}
+        {initial.isPending ? <ContentSkeleton label="Loading conversation…" rows={3} /> : null}
         <Button
           variant="outline"
-          disabled={target.isFetching}
-          onClick={() => void target.refetch()}
+          className="min-h-11 justify-self-start"
+          disabled={initial.isFetching || loadingHistory}
+          onClick={() => {
+            void (async () => {
+              void readiness.refetch();
+              if (fetchedThrough.current !== "0" && !accessDenied) {
+                await loadMore(true);
+                return;
+              }
+              const id = toast.loading("Loading conversation…");
+              manualHistory.current = true;
+              try {
+                const result = await initial.refetch();
+                if (result.isError) toast.error("Couldn’t load conversation. Try again.", { id });
+                else {
+                  setCursor(undefined);
+                  toast.success("Conversation loaded", { id });
+                }
+              } finally {
+                manualHistory.current = false;
+              }
+            })();
+          }}
         >
-          Retry source message
+          Refresh conversation
         </Button>
-      ) : null}
-      {!accessDenied && target.data ? (
-        <p className="text-sm text-muted-foreground">
-          Showing the source message with nearby context. Other messages may be outside the loaded
-          pages.
-        </p>
-      ) : null}
-      {!accessDenied && batchId ? (
-        <FinanceConversationReviewBatch
-          key={batchId}
-          id={batchId}
-          sessionKey={`${ownerId}:${capturedSession.epoch}`}
-          isCurrent={currentSession}
-        />
-      ) : null}
-      <FinanceConversationThread
-        messages={visible}
-        onRendered={rendered}
-        targetMessageId={
-          accessDenied || initial.isPending ? null : (target.data?.targetMessageId ?? null)
-        }
-      />
-      {!accessDenied && (cursor === undefined ? initial.data?.nextCursor : cursor) ? (
-        <Button variant="outline" disabled={loadingHistory} onClick={() => void loadMore()}>
-          Load more messages
-        </Button>
-      ) : null}
-      {questionId ? (
-        <div className="grid gap-2">
-          <p>
-            {available?.prompt ??
-              (question.isPending
-                ? "Loading question…"
-                : "This question is unavailable. Your draft is retained.")}
-          </p>
-          {available ? (
-            <Link
-              className="text-sm underline underline-offset-4"
-              to={`/finances/transactions?transactionId=${encodeURIComponent(available.transactionId)}`}
-            >
-              View transaction
-            </Link>
-          ) : null}
+        {!embedded &&
+        !accessDenied &&
+        !initial.isPending &&
+        !initial.isError &&
+        visible.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No messages yet.</p>
+        ) : null}
+        {targetMessageId && target.isError ? (
           <Button
             variant="outline"
-            disabled={question.isFetching}
-            onClick={() => {
-              void (async () => {
-                const id = toast.loading("Loading question…");
-                const result = await question.refetch();
-                if (result.isError)
-                  toast.error("Couldn’t reload question. Your draft is retained.", { id });
-                else {
-                  setAnswerBlocked(false);
-                  toast.success("Question reloaded", { id });
-                }
-              })();
-            }}
+            disabled={target.isFetching}
+            onClick={() => void target.refetch()}
           >
-            Reload question
+            Retry source message
           </Button>
-          <Link to="/finances/chat">Return to conversation</Link>
-        </div>
-      ) : null}
+        ) : null}
+        {!accessDenied && target.data ? (
+          <p className="text-sm text-muted-foreground">
+            Showing the source message with nearby context. Other messages may be outside the loaded
+            pages.
+          </p>
+        ) : null}
+        {!accessDenied && batchId ? (
+          <FinanceConversationReviewBatch
+            key={batchId}
+            id={batchId}
+            sessionKey={`${ownerId}:${capturedSession.epoch}`}
+            isCurrent={currentSession}
+          />
+        ) : null}
+        <FinanceConversationThread
+          messages={visible}
+          onRendered={rendered}
+          targetMessageId={
+            accessDenied || initial.isPending ? null : (target.data?.targetMessageId ?? null)
+          }
+        />
+        {!accessDenied && (cursor === undefined ? initial.data?.nextCursor : cursor) ? (
+          <Button variant="outline" disabled={loadingHistory} onClick={() => void loadMore()}>
+            Load more messages
+          </Button>
+        ) : null}
+        {questionId ? (
+          <div className="grid gap-2">
+            <p>
+              {available?.prompt ??
+                (question.isPending
+                  ? "Loading question…"
+                  : "This question is unavailable. Your draft is retained.")}
+            </p>
+            {available ? (
+              <Link
+                className="text-sm underline underline-offset-4"
+                to={`/finances/transactions?transactionId=${encodeURIComponent(available.transactionId)}`}
+              >
+                View transaction
+              </Link>
+            ) : null}
+            <Button
+              variant="outline"
+              disabled={question.isFetching}
+              onClick={() => {
+                void (async () => {
+                  const id = toast.loading("Loading question…");
+                  const result = await question.refetch();
+                  if (result.isError)
+                    toast.error("Couldn’t reload question. Your draft is retained.", { id });
+                  else {
+                    setAnswerBlocked(false);
+                    toast.success("Question reloaded", { id });
+                  }
+                })();
+              }}
+            >
+              Reload question
+            </Button>
+            <Link to="/finances/chat">Return to conversation</Link>
+          </div>
+        ) : null}
+        <p id="finance-conversation-timing" className="text-xs text-muted-foreground text-center">
+          Messages wait for the next eligible automation run. Response time is unknown.
+        </p>
+      </div>
       <FinanceConversationComposer
         text={text}
         onChange={setText}

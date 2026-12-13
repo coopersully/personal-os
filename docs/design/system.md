@@ -685,7 +685,8 @@ Rows preserve leading icons, truncated labels, and end-aligned metadata with 44p
 touch targets.
 In the Mac window, primary creation actions float at the bottom right of
 the workspace, clear of the agent pane. Use the mobile artwork in a circular
-52 px glass control. Keep the accessible action name and tooltip, and retain
+44 px glass control. Tint primary glass with the workspace accent.
+Keep the accessible action name and tooltip, and retain
 the web glyph when keyboard focus, accessibility or an unavailable native
 renderer requires it. Keep the Calendar date control beside creation.
 Group neighboring creation, date and minimized chat controls in one AppKit
@@ -693,7 +694,13 @@ glass container. Keep the profile at the foot of the rail or in the header
 when the rail is hidden.
 
 On Mac, the same conversation can be docked, floating over the workspace or
-minimized. Keep the draft through each change. Follow incoming messages while
+minimized. Share the mode, dock width, floating size and corner across
+workspaces. Start at the bottom right above the action group. Drag the title
+to snap to a corner and resize from the opposite corner. Both handles support
+arrow keys. Keep the draft through mode changes. Keep the conversation and
+send destination scoped to their workspace. Use the same input, send button,
+record links and decision tabs above the input throughout. Skip empty rows
+and preserve meaningful attachments. Follow incoming messages while
 the person is at the bottom. Preserve reading position for earlier history
 and deep links. Keep texting numbers and setup links behind the information
 button. Show workspace decisions in chat once. Link nearby replies with an

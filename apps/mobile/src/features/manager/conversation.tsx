@@ -1,15 +1,11 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
   ChatBubble,
+  chatMessageParts,
   mailDecisionChatEvent,
   mailDecisionChatGlobal,
 } from "@personal-os/client-features/navigation";
-import {
-  formatMailConversation,
-  nextAgentCheckLabel,
-  splitDecisionReply,
-  splitMailConversation,
-} from "@personal-os/domain/texting";
+import { formatMailConversation, nextAgentCheckLabel } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
@@ -58,7 +54,6 @@ import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
 import { ManagerPaneVisibility } from "./pane-visibility";
 import { AgentWaitStatus } from "./wait-status";
-import { managerWorkspaceLink } from "./workspace-link";
 
 export function ManagerConversation({
   embedded = false,
@@ -379,15 +374,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         )}
         {messages.map((message) => {
           const mine = message.direction === "inbound";
-          const { body: rawBody, destination } = mine
-            ? { body: message.text, destination: null }
-            : managerWorkspaceLink(message.text);
-          const attachment = mine ? splitMailConversation(rawBody) : null;
-          const { reference, body } = attachment?.tag
-            ? { reference: null, body: attachment.body }
-            : mine
-              ? splitDecisionReply(rawBody)
-              : { reference: null, body: rawBody };
+          const { body, reference, destination, attachment } = chatMessageParts(message.text, mine);
           return (
             <View
               key={message.id}

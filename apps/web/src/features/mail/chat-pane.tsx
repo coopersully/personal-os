@@ -2,12 +2,11 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
-import { ArrowUpIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { hasChatContent } from "@/features/agent-chat/chat-message";
+import { ChatComposer } from "@/features/agent-chat/composer";
 import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
-import { hasGlass } from "@/features/desktop/glass";
-import { MessageBubble } from "@/features/texting/message-bubble";
+import { ConversationView } from "@/features/texting/conversation-view";
 import { decisionTagPrefix, useMailDecisionTag } from "./decision-chat";
 
 export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone: string }) {
@@ -49,10 +48,11 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
   const messages = pages
     .slice()
     .reverse()
-    .flatMap((page) => page.messages);
+    .flatMap((page) => page.messages)
+    .filter(hasChatContent);
   const scroll = useChatScroll<HTMLDivElement>(messages[0]?.id, messages.at(-1)?.id, sending);
   return (
-    <section aria-label="Mail chat" className="flex h-full min-h-0 flex-col gap-3 p-4">
+    <section aria-label="Mail chat" className="flex min-h-0 flex-1 flex-col gap-3">
       <h2 className="mail-chat-heading font-semibold">Mail chat</h2>
       <div ref={scroll} className="chat-scroll flex min-h-0 flex-1 flex-col gap-3" role="log">
         {history.hasNextPage && (
@@ -70,12 +70,7 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
             Retry conversation
           </Button>
         )}
-        {messages.map((message) => (
-          <MessageBubble key={message.id} human={message.direction === "inbound"}>
-            <span className="sr-only">{message.direction === "inbound" ? "You" : "Mail"}</span>
-            {message.text}
-          </MessageBubble>
-        ))}
+        <ConversationView messages={messages} timeZone={timeZone} />
         {!!pages[0]?.queued && (
           <p role="status" className="text-sm text-muted-foreground">
             {pages[0].upkeepConnected
@@ -84,48 +79,18 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
           </p>
         )}
       </div>
-      <form
-        data-sending={sending || undefined}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <InputGroup className={hasGlass() ? "chat-composer" : undefined}>
-          {tag && (
-            <InputGroupAddon align="block-start">
-              <Button
-                disabled={sending}
-                variant="secondary"
-                type="button"
-                onClick={clearTag}
-                aria-label={`Remove ${tag.title}`}
-              >
-                {tag.title} ×
-              </Button>
-            </InputGroupAddon>
-          )}
-          <InputGroupTextarea
-            aria-label="Message Mail"
-            placeholder="Message Mail"
-            maxLength={1600}
-            disabled={sending}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <InputGroupAddon align="block-end" className="justify-end">
-            <Button
-              type="submit"
-              aria-label="Send"
-              title="Send"
-              size={hasGlass() ? "icon-sm" : "default"}
-              disabled={sending || !payload || payload.length > 1600}
-            >
-              {hasGlass() ? <ArrowUpIcon aria-hidden="true" /> : "Send"}
-            </Button>
-          </InputGroupAddon>
-        </InputGroup>
-      </form>
+      <ChatComposer
+        text={draft}
+        label="Message Mail"
+        sendLabel="Send"
+        onChange={setDraft}
+        onSubmit={() => void send()}
+        sending={sending}
+        disabled={!payload || payload.length > 1600}
+        attachment={
+          tag ? { title: tag.title, label: `Remove ${tag.title}`, remove: clearTag } : undefined
+        }
+      />
     </section>
   );
 }

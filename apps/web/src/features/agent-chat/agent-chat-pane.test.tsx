@@ -89,34 +89,36 @@ it("keeps chat usable when browser preference storage is blocked", async () => {
   expect(screen.getByRole("textbox")).toBeVisible();
 });
 
-it("gives the Mac reader space while remembering separate chat choices", async () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
-  const browser = userEvent.setup();
-  const mail = render(<TestPane workspace="mail" />);
-  await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
-  expect(screen.getByRole("heading", { name: "Mail chat" })).toBeVisible();
-  mail.unmount();
-  for (const workspace of ["calendar", "settings", "finances"]) {
-    const view = render(<TestPane workspace={workspace} />);
-    expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
-    view.unmount();
-  }
-  const tasks = render(pane);
-  await browser.click(screen.getByRole("button", { name: "Hide agent chat" }));
-  tasks.unmount();
-  render(<TestPane workspace="mail" />);
-  expect(screen.getByRole("button", { name: "Hide agent chat" })).toBeVisible();
-});
-
-it("keeps an unsent draft when a Mac workspace temporarily hides the conversation", async () => {
+it("shares the Mac corner, size and visibility between workspaces and after remount", async () => {
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
   const browser = userEvent.setup();
   const view = render(pane);
-  await browser.type(screen.getByRole("textbox"), "Come back to this");
-  view.rerender(<TestPane workspace="calendar" />);
-  expect(screen.queryByRole("textbox")).toBeNull();
-  view.rerender(pane);
-  expect(screen.getByRole("textbox")).toHaveValue("Come back to this");
+  await browser.type(screen.getByRole("textbox"), "Unsent");
+  await browser.click(screen.getByRole("button", { name: "Float agent chat" }));
+  const move = screen.getByRole("button", { name: "Move agent chat" });
+  expect(move.closest("aside")).toHaveAttribute("data-corner", "bottom-right");
+  move.focus();
+  await browser.keyboard("{ArrowLeft}{ArrowUp}");
+  screen.getByRole("button", { name: "Resize floating chat" }).focus();
+  await browser.keyboard("{ArrowRight}");
+  for (const workspace of ["calendar", "settings", "mail", "finances", "tasks"]) {
+    view.rerender(<TestPane workspace={workspace} />);
+    expect(move.closest("aside")).toHaveAttribute("data-corner", "top-left");
+    expect(screen.getByRole("textbox")).toHaveValue("Unsent");
+  }
+  await browser.click(screen.getByRole("button", { name: "Minimize agent chat" }));
+  view.unmount();
+  render(<TestPane workspace="mail" />);
+  await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(screen.getByRole("button", { name: "Move agent chat" }).closest("aside")).toHaveAttribute(
+    "data-corner",
+    "top-left",
+  );
+  expect(JSON.parse(localStorage.getItem("agent-chat-floating-layout") ?? "{}")).toMatchObject({
+    right: false,
+    bottom: false,
+    width: 288,
+  });
 });
 
 it("collapses Mac chat by dragging or pressing Home and restores the draft and width", async () => {

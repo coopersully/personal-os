@@ -3,10 +3,11 @@ import { nextAgentCheckLabel, type TextingAgentRun } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowUpIcon, LockIcon } from "@/components/icons";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { LockIcon } from "@/components/icons";
 import { workspaceIds } from "@/components/workspace-identity";
 import { ChatInfo } from "@/features/agent-chat/chat-info";
+import { ChatRecord, hasChatContent } from "@/features/agent-chat/chat-message";
+import { ChatComposer } from "@/features/agent-chat/composer";
 import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
 import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
@@ -134,6 +135,7 @@ export function LiveConversation({
             [...(history.data?.pages ?? [])]
               .reverse()
               .flatMap((page) => page.messages)
+              .filter(hasChatContent)
               .map((message) => [message.id, message]),
           ).values(),
         ].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))
@@ -188,9 +190,24 @@ export function LiveConversation({
             </p>
           )}
       </ChatInfo>
+      {locked && (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto py-3">
+          <section
+            aria-label="Messages locked"
+            className="my-auto w-full max-w-sm rounded-xl border border-foreground/25 bg-background p-4"
+          >
+            <LockIcon aria-hidden="true" className="mb-3 size-5 text-muted-foreground" />
+            <h3 className="font-semibold">Messages locked</h3>
+            <p className="mb-4 mt-1 text-sm text-muted-foreground">{lockReason}</p>
+            <Button asChild size="sm">
+              <Link to="/settings?page=texting">Open Texting settings</Link>
+            </Button>
+          </section>
+        </div>
+      )}
       <section
         ref={managedScroll ? scroll : undefined}
-        inert={locked}
+        hidden={locked}
         className={`mx-auto flex w-full max-w-3xl flex-col gap-4 py-2 ${managedScroll ? "chat-scroll min-h-0 min-w-0 flex-1" : ""}`}
         aria-label="Messages"
       >
@@ -269,19 +286,28 @@ export function LiveConversation({
                     {chatReady &&
                       run.work.some(
                         (item) =>
-                          item.state !== "completed" && (!workspace || item.domain === workspace),
+                          item.note.trim() &&
+                          item.state !== "completed" &&
+                          (!workspace || item.domain === workspace),
                       ) && (
                         <ul aria-label="Pending work" className="flex flex-col gap-2">
                           {run.work
                             .filter(
                               (item) =>
+                                item.note.trim() &&
                                 item.state !== "completed" &&
                                 (!workspace || item.domain === workspace),
                             )
                             .map((item) => (
                               <li key={`${item.domain}:${item.key}`}>
-                                <span className="font-medium capitalize">{item.domain}</span>:{" "}
-                                {item.note} ({item.state}, reported by your agent)
+                                <ChatRecord
+                                  {...(item.domain === "knowledge"
+                                    ? {}
+                                    : { workspace: item.domain })}
+                                >
+                                  <span className="font-medium capitalize">{item.domain}</span>:{" "}
+                                  {item.note} ({item.state}, reported by your agent)
+                                </ChatRecord>
                               </li>
                             ))}
                         </ul>
@@ -303,73 +329,27 @@ export function LiveConversation({
         )}
       </section>
       {(embedded || !workspace) && (
-        <form
-          data-sending={send.isPending || undefined}
-          inert={locked}
-          className="shrink-0 pb-3 pt-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (chatReady && !privateDenied && validDraft && !send.isPending) send.mutate();
+        <ChatComposer
+          text={locked ? "" : draft}
+          onSubmit={() => send.mutate()}
+          onChange={(value) => {
+            setDraft(value);
+            setMessageId(crypto.randomUUID());
           }}
-        >
-          {tag && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={clearTag}
-              aria-label={`Unlink ${tag.title}`}
-            >
-              {tag.title} ×
-            </Button>
-          )}
-          <InputGroup className="chat-composer">
-            <InputGroupTextarea
-              className="min-h-12 max-h-36 overflow-y-auto"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-              aria-label="Reply to your agent"
-              placeholder={chatReady ? "Reply to your agent…" : "Connect your agent to reply"}
-              maxLength={1600 - prefix.length}
-              disabled={!chatReady || privateDenied || send.isPending}
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setMessageId(crypto.randomUUID());
-              }}
-            />
-            <InputGroupAddon align="block-end" className="justify-end">
-              <Button
-                size="icon-sm"
-                aria-label="Send message"
-                title="Send message"
-                type="submit"
-                disabled={!chatReady || privateDenied || !validDraft || send.isPending}
-              >
-                <ArrowUpIcon />
-              </Button>
-            </InputGroupAddon>
-          </InputGroup>
-        </form>
-      )}
-      {locked && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-muted/50 p-3 chat-lock-backdrop">
-          <section
-            aria-label="Messages locked"
-            className="my-auto w-full max-w-sm rounded-xl border border-foreground/25 bg-background p-4"
-          >
-            <LockIcon aria-hidden="true" className="mb-3 size-5 text-muted-foreground" />
-            <h3 className="font-semibold">Messages locked</h3>
-            <p className="mb-4 mt-1 text-sm text-muted-foreground">{lockReason}</p>
-            <Button asChild size="sm">
-              <Link to="/settings?page=texting">Open Texting settings</Link>
-            </Button>
-          </section>
-        </div>
+          sending={send.isPending}
+          disabled={!validDraft}
+          blocked={!chatReady || privateDenied}
+          hideReviews={privateDenied}
+          maxLength={1600 - prefix.length}
+          placeholder={
+            chatReady && !privateDenied ? "Reply to your agent…" : "Connect your agent to reply"
+          }
+          attachment={
+            !locked && tag
+              ? { title: tag.title, label: `Unlink ${tag.title}`, remove: clearTag }
+              : undefined
+          }
+        />
       )}
     </>
   );

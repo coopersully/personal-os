@@ -4,10 +4,11 @@ import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ComposerReviews } from "@/features/agent-chat/composer";
 import { tagDecision } from "@/features/mail/decision-chat";
 import { renderWithFeedback as render } from "@/test-utils/feedback";
 import { TextingAgentSettings } from "./agent-settings.js";
-import { TextConversation } from "./conversation.js";
+import { LiveConversation, TextConversation } from "./conversation.js";
 import { TextingRunRecovery } from "./run-recovery.js";
 
 const mocks = vi.hoisted(() => ({
@@ -571,4 +572,17 @@ it("only discloses active texting details when the reader opens chat information
     "rel",
     "noreferrer",
   );
+});
+
+it("retains the decision dock without exposing Messages before routine setup", async () => {
+  mocks.getTextingAgentStatus.mockResolvedValue({ ...status, chatReady: false, verifiedAt: null });
+  mount(
+    <ComposerReviews.Provider value={<button type="button">Calendar decisions</button>}>
+      <LiveConversation userId="one" timeZone="UTC" embedded />
+    </ComposerReviews.Provider>,
+  );
+  expect(await screen.findByRole("region", { name: "Messages locked" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Calendar decisions" })).toBeEnabled();
+  expect(screen.getByRole("textbox", { name: "Reply to your agent" })).toBeDisabled();
+  expect(mocks.getTextConversation).not.toHaveBeenCalled();
 });

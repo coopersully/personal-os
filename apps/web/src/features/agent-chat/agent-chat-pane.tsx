@@ -27,6 +27,8 @@ import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { ChatInfo, ChatInfoSlot } from "./chat-info";
+import { ComposerReviews } from "./composer";
+import { useFloatingChat } from "./floating-chat";
 
 function readPanePreference(key: string) {
   try {
@@ -42,19 +44,6 @@ function savePanePreference(key: string, value: string) {
   } catch {
     // Private or restricted browsers can still use the in-memory pane state.
   }
-}
-
-// Spatial views need their full width. An explicit choice in Mail should
-// neither hide the general conversation in Tasks nor reopen it in Calendar.
-function chatPaneScope(workspace?: string) {
-  if (workspace === "finances") return "finance";
-  if (
-    hasGlass() &&
-    (workspace === "mail" || workspace === "settings" || workspace === "calendar")
-  ) {
-    return workspace;
-  }
-  return "agent";
 }
 
 export function AgentChatPane({
@@ -76,19 +65,22 @@ export function AgentChatPane({
 }) {
   const compact = useMediaQuery("(max-width: 900px)");
   const [open, setOpen] = useState(false);
-  const scope = chatPaneScope(workspace);
+  const glass = hasGlass();
+  const scope = !glass && workspace === "finances" ? "finance" : "agent";
   const preferenceKey = `${scope}-chat-hidden`;
   const saved = useMemo(() => readPanePreference(preferenceKey), [preferenceKey]);
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const collapsed = choices[scope] ?? (saved === null ? scope !== "agent" : saved === "true");
-  const glass = hasGlass();
-  const [floatScope, setFloatScope] = useState<string>();
-  const floating = glass && !compact && floatScope === scope;
+  const [detached, setDetached] = useState(
+    () => glass && readPanePreference("agent-chat-floating") === "true",
+  );
+  const floating = glass && !compact && detached;
   const [infoSlot, setInfoSlot] = useState<HTMLDivElement | null>(null);
   const compactButton = glass && !compact && collapsed;
   const focusToggle = useRef<boolean | null>(null);
   const priorPosition = useRef<DOMRect | undefined>(undefined);
   const pane = useRef<HTMLElement>(null);
+  const pip = useFloatingChat(pane);
   const opener = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (focusToggle.current === collapsed) opener.current?.focus({ preventScroll: true });
@@ -158,7 +150,7 @@ export function AgentChatPane({
     setChoices((current) => ({ ...current, [scope]: !collapsed }));
   };
   const conversation = (
-    <div className={`relative isolate flex min-h-0 flex-1 flex-col${content ? "" : " px-4"}`}>
+    <div className="chat-pane-content relative isolate flex min-h-0 flex-1 flex-col px-3">
       {content ??
         (demo ? (
           <DemoConversation userId={userId} timeZone={timeZone} embedded />
@@ -220,7 +212,10 @@ export function AgentChatPane({
           aria-hidden={collapsed}
           data-floating={floating || undefined}
           data-resizing={preview !== null || undefined}
-          style={{ width: floating ? 368 : collapsed ? 0 : `min(${preview ?? width}px, 38vw)` }}
+          data-corner={floating ? pip.corner : undefined}
+          style={
+            floating ? pip.style : { width: collapsed ? 0 : `min(${preview ?? width}px, 38vw)` }
+          }
           aria-label="Agent chat"
           className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
         >
@@ -255,7 +250,19 @@ export function AgentChatPane({
               <div className="agent-chat-toolbar gap-1">
                 <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
                   <SparklesIcon aria-hidden className="size-4" />
-                  {workspace === "mail" && glass ? "Mail chat" : "Agent chat"}
+                  {floating ? (
+                    <button
+                      type="button"
+                      className="pip-move"
+                      aria-label="Move agent chat"
+                      title="Drag to a corner or use arrow keys"
+                      {...pip.move}
+                    >
+                      Agent chat
+                    </button>
+                  ) : (
+                    "Agent chat"
+                  )}
                 </h2>
                 <div ref={setInfoSlot}>{(demo || content) && <ChatInfo />}</div>
                 {glass && (
@@ -267,7 +274,8 @@ export function AgentChatPane({
                       title={floating ? "Dock agent chat" : "Float agent chat"}
                       onClick={() => {
                         priorPosition.current = pane.current?.getBoundingClientRect();
-                        setFloatScope(floating ? undefined : scope);
+                        setDetached(!floating);
+                        savePanePreference("agent-chat-floating", String(!floating));
                       }}
                     >
                       {floating ? (
@@ -288,8 +296,18 @@ export function AgentChatPane({
                   </>
                 )}
               </div>
-              <ChatInfoSlot.Provider value={infoSlot}>{conversation}</ChatInfoSlot.Provider>
-              {reviews}
+              <ComposerReviews.Provider value={reviews}>
+                <ChatInfoSlot.Provider value={infoSlot}>{conversation}</ChatInfoSlot.Provider>
+              </ComposerReviews.Provider>
+              {floating && (
+                <button
+                  type="button"
+                  className="pip-resize"
+                  aria-label="Resize floating chat"
+                  title="Drag or use arrow keys to resize"
+                  {...pip.resize}
+                />
+              )}
             </div>
           </Activity>
         </aside>

@@ -96,9 +96,6 @@ struct GlassSurface: Decodable {
     override var acceptsFirstResponder: Bool { false }
     override func isAccessibilityHidden() -> Bool { true }
 
-    private static let calendar = glassIcon("Calendar", directory: "actions", size: 23)
-    private static let chat = glassIcon("ChatRound", directory: "actions", size: 23)
-    private static let plus = glassIcon("Plus", directory: "actions", size: 23)
     private var lastSurface: GlassSurface?
 
     func update(_ surface: GlassSurface) {
@@ -112,17 +109,46 @@ struct GlassSurface: Decodable {
       lastSurface = surface
       bezelStyle = .glass
       controlSize = bounds.height >= 36 ? .large : .regular
-      switch (surface.floating, surface.title) {
-      case (true, "Choose date"): image = Self.calendar
-      case (true, "Open agent chat"): image = Self.chat
-      case (true, _): image = Self.plus
-      default: image = nil
-      }
-      imagePosition = image == nil ? .noImage : .imageOnly
-      title = surface.floating == true ? (image == nil ? "+" : "") : (surface.title ?? "")
+      title = surface.title ?? ""
       tintProminence = surface.primary == true ? .primary : .none
       bezelColor = surface.primary == true ? surface.actionColor : nil
       highlight(surface.pressed == true)
+    }
+  }
+
+  @available(macOS 26, *)
+  private final class FloatingGlass: NSGlassEffectView {
+    private static let calendar = glassIcon("Calendar", directory: "actions", size: 20)
+    private static let chat = glassIcon("ChatRound", directory: "actions", size: 20)
+    private static let plus = glassIcon("Plus", directory: "actions", size: 20)
+    private let glyph = NSImageView()
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityHidden() -> Bool { true }
+
+    static func icon(_ title: String?) -> NSImage? {
+      switch title {
+      case "Choose date": return calendar
+      case "Open agent chat": return chat
+      default: return plus
+      }
+    }
+
+    func update(_ surface: GlassSurface) {
+      if contentView == nil {
+        glyph.imageScaling = .scaleNone
+        glyph.imageAlignment = .alignCenter
+        glyph.setAccessibilityElement(false)
+        contentView = glyph
+      }
+      glyph.frame = bounds
+      glyph.image = Self.icon(surface.title)
+      glyph.contentTintColor = .labelColor
+      cornerRadius = min(bounds.width, bounds.height) / 2
+      let pressed = surface.pressed == true
+      tintColor =
+        surface.primary == true
+        ? surface.actionColor.withAlphaComponent(pressed ? 0.52 : 0.30)
+        : (pressed ? NSColor.labelColor.withAlphaComponent(0.12) : nil)
     }
   }
 
@@ -203,7 +229,8 @@ struct GlassSurface: Decodable {
         JSONSerialization.isValidJSONObject(frames),
         let data = try? JSONSerialization.data(withJSONObject: frames), data.count <= 16384,
         let surfaces = try? JSONDecoder().decode([GlassSurface].self, from: data),
-        surfaces.allSatisfy(\.valid)
+        surfaces.allSatisfy(\.valid),
+        surfaces.allSatisfy({ $0.floating != true || FloatingGlass.icon($0.title) != nil })
       else {
         clear()
         return replyHandler(nil, "Invalid surfaces")
@@ -245,10 +272,19 @@ struct GlassSurface: Decodable {
       }
       while views.count > surfaces.count { views.removeLast().removeFromSuperview() }
       for (index, surface) in surfaces.enumerated() {
-        let action = surface.title != nil
-        if index == views.count || (views[index] is ActionGlass) != action {
+        let floating = surface.floating == true
+        let action = !floating && surface.title != nil
+        if index == views.count || (views[index] is ActionGlass) != action
+          || (views[index] is FloatingGlass) != floating
+        {
           if index < views.count { views.remove(at: index).removeFromSuperview() }
-          if action {
+          if floating {
+            let glass = FloatingGlass(frame: .zero)
+            glass.setAccessibilityElement(false)
+            glass.setAccessibilityHidden(true)
+            actionContent.addSubview(glass)
+            views.insert(glass, at: index)
+          } else if action {
             let button = ActionGlass(frame: .zero)
             button.setAccessibilityElement(false)
             button.setAccessibilityHidden(true)
@@ -261,17 +297,16 @@ struct GlassSurface: Decodable {
           }
         }
         let rect = viewport.rect(surface.frame)
-        if let button = views[index] as? ActionGlass {
+        if let floating = views[index] as? FloatingGlass {
+          floating.appearance = backdrop.appearance
+          floating.frame = backdrop.convert(rect, to: actionContent)
+          floating.update(surface)
+        } else if let button = views[index] as? ActionGlass {
           button.appearance = backdrop.appearance
-          if surface.floating == true {
-            if button.superview !== actionContent { actionContent.addSubview(button) }
-            button.frame = backdrop.convert(rect, to: actionContent)
-          } else {
-            if button.superview !== parent {
-              parent.addSubview(button, positioned: .above, relativeTo: web)
-            }
-            button.frame = backdrop.convert(rect, to: parent)
+          if button.superview !== parent {
+            parent.addSubview(button, positioned: .above, relativeTo: web)
           }
+          button.frame = backdrop.convert(rect, to: parent)
           button.update(surface)
         } else if let glass = views[index] as? NSGlassEffectView {
           if glass.frame != rect { glass.frame = rect }

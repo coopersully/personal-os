@@ -107,9 +107,17 @@ it("marks an unavailable domain honestly even when a stale count remains", async
 
 it("moves workspace decisions into chat without duplicating the header or opening a dialog", async () => {
   mocks.listAgentAccessWorkItems.mockResolvedValue({
-    summary: { byDomain: { calendar: 1 } },
+    summary: { byDomain: { calendar: 1, mail: 1 } },
     unavailableDomains: [],
-    items: [],
+    items: [
+      {
+        domain: "calendar",
+        id: "calendar:1",
+        title: "Confirm a new time",
+        summary: "Thursday morning",
+      },
+      { domain: "mail", id: "mail:2", title: " ", summary: "" },
+    ],
   });
   const user = userEvent.setup();
   render(
@@ -118,14 +126,19 @@ it("moves workspace decisions into chat without duplicating the header or openin
         <ReviewsInChat.Provider value>
           <ReviewNavigation workspace="calendar" />
         </ReviewsInChat.Provider>
-        <ChatReviews userId="owner" workspace="calendar" />
+        <ChatReviews userId="owner" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
   await user.click(await screen.findByRole("button", { name: /Calendar.*1 decision/ }));
   expect(screen.queryByRole("button", { name: "1 item needs review" })).toBeNull();
-  expect(await screen.findByText("You’re caught up")).toBeVisible();
+  expect(await screen.findByText("Confirm a new time")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Hide decisions" }));
+  expect(screen.queryByRole("button", { name: /Mail.*decision/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Calendar.*1 decision/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await user.click(screen.getByRole("button", { name: /Calendar.*1 decision/ }));
   expect(screen.getByRole("button", { name: /Calendar.*1 decision/ })).toBeVisible();
 });

@@ -3,7 +3,11 @@ import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { ChatInfoSlot } from "@/features/agent-chat/chat-info";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
-import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
+import {
+  DemoChatReviews,
+  DemoConversation,
+  isLocalChatDemo,
+} from "@/features/texting/demo-conversation";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
@@ -1633,8 +1637,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             hasGlass() &&
             !isMobileWorkspaceDock &&
             !isMessageView &&
-            shellPathname !== "/finances/chat" &&
-            sectionOwner !== "settings"
+            shellPathname !== "/finances/chat"
           }
         >
           <WorkspaceLayout
@@ -1831,10 +1834,11 @@ function AuthenticatedApp({ user }: { user: User }) {
             reviews={
               hasGlass() &&
               !isMobileWorkspaceDock &&
-              sectionOwner !== "settings" &&
-              !isLocalChatDemo(user.email) && (
-                <ChatReviews key={sectionOwner} userId={user.id} workspace={sectionOwner} />
-              )
+              (isLocalChatDemo(user.email) ? (
+                <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
+              ) : (
+                <ChatReviews userId={user.id} />
+              ))
             }
             content={
               sectionOwner === "mail" ? (
@@ -1852,7 +1856,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               )
             }
             demo={isLocalChatDemo(user.email)}
-            key={`${user.id}:${sectionOwner === "finances" ? "finances" : "default"}`}
+            key={user.id}
             userId={user.id}
             timeZone={user.planningTimezone}
           />

@@ -91,6 +91,63 @@ for (const width of [390, 1100, 1440]) {
           await logIn(page);
         });
 
+        test("the profile follows the rail and keeps account routes reachable", async ({
+          page,
+        }) => {
+          await page.goto("/tasks");
+          const profile = page.getByRole("button", { name: "Account menu" });
+          const rail = page.getByRole("navigation", { name: "Workspace navigation" });
+          await expect(rail.getByRole("button", { name: "Account menu" })).toBeVisible();
+          await expect(rail.getByRole("link", { name: /^(Settings|Messages)$/ })).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Keep window on top" })).toHaveCount(0);
+          await profile.click();
+          for (const name of [
+            "Profile",
+            "Messages",
+            "Agent chat",
+            "Settings",
+            "Workspace settings",
+            "Agent settings",
+            "Log out",
+          ]) {
+            await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+          }
+          await page.keyboard.press("Escape");
+          await expect(profile).toBeFocused();
+          await page.getByRole("separator", { name: "Minimize workspace rail" }).press("Home");
+          await expect(
+            page.locator(".workspace-app-bar").getByRole("button", { name: "Account menu" }),
+          ).toBeVisible();
+          await profile.click();
+          await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+          await expect(page).toHaveURL(/\/settings/);
+          await expect(profile).toBeVisible();
+        });
+
+        test("dragging between destinations selects on release and leaves a reachable create button", async ({
+          page,
+        }) => {
+          await page.goto("/tasks");
+          const rail = page.getByRole("navigation", { name: "Workspace navigation" });
+          const tasks = rail.getByRole("link", { name: "Tasks", exact: true });
+          const calendar = rail.getByRole("link", { name: "Calendar", exact: true });
+          await tasks.hover();
+          await page.mouse.down();
+          await calendar.hover();
+          await expect(page).toHaveURL(/\/tasks/);
+          await page.mouse.up();
+          await expect(page).toHaveURL(/\/calendar/);
+          const create = page.getByRole("button", { name: "New event", exact: true });
+          await expect(create).toBeVisible();
+          const bounds = await create.boundingBox();
+          expect(bounds?.y).toBeGreaterThan(740);
+          expect(bounds?.width).toBe(bounds?.height);
+          await create.click();
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(create).toBeFocused();
+        });
+
         test("the sidebar can reopen with the rail hidden", async ({ page }) => {
           await page.goto("/tasks");
           await page.getByRole("separator", { name: "Minimize workspace rail" }).press("Home");

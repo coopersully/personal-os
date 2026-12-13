@@ -118,3 +118,31 @@ it("keeps an unsent draft when a Mac workspace temporarily hides the conversatio
   view.rerender(pane);
   expect(screen.getByRole("textbox")).toHaveValue("Come back to this");
 });
+
+it("collapses Mac chat by dragging or pressing Home and restores the draft and width", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  const user = userEvent.setup();
+  render(pane);
+  const handle = chatWidth();
+  await user.type(screen.getByRole("textbox"), "Unsent");
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  Object.assign(handle, {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => true,
+    releasePointerCapture: vi.fn(),
+  });
+  fireEvent.pointerDown(handle, { clientX: 600 });
+  fireEvent.pointerMove(handle, { clientX: 955 });
+  fireEvent.pointerUp(handle, { clientX: 955 });
+  const opener = screen.getByRole("button", { name: "Open agent chat" });
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(opener);
+  expect(chatWidth()).toHaveAttribute("aria-valuenow", "344");
+  expect(screen.getByRole("textbox")).toHaveValue("Unsent");
+  chatWidth().focus();
+  await user.keyboard("{Home}");
+  expect(opener).toHaveFocus();
+  expect(localStorage.getItem("agent-chat-hidden")).toBe("true");
+});

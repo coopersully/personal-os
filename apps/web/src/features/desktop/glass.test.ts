@@ -166,6 +166,12 @@ it("decorates visible actions once, then releases them when obscured or disabled
     window.dispatchEvent(new Event("scroll"));
     sync();
     expect(postMessage).toHaveBeenCalledOnce();
+    button.className = "floating-actions__button";
+    button.style.setProperty("--floating-workspace-accent", "#005be6");
+    sync();
+    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([
+      { floating: true, tint: 0x005be6 },
+    ]);
     document.elementFromPoint = () => document.body;
     sync();
     await Promise.resolve();
@@ -312,5 +318,37 @@ it("keeps a rejected native menu on the same page and reports a single Sonner er
     expect(document.body.textContent).toBe("");
   } finally {
     error.mockRestore();
+  }
+});
+
+it("tracks one native rail lens without redrawing on every pixel of pointer movement", async () => {
+  const postMessage = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  const frame = vi.fn().mockReturnValue(1);
+  vi.stubGlobal("requestAnimationFrame", frame);
+  document.body.innerHTML =
+    '<div class="workspace-rail-container"><div class="workspace-rail__destinations"><a class="workspace-rail__link" aria-current="page">Tasks</a><a class="workspace-rail__link">Calendar</a></div></div>';
+  const links = document.querySelectorAll("a");
+  links.forEach((link, index) => {
+    link.checkVisibility = () => true;
+    link.getBoundingClientRect = () => new DOMRect(8, 12 + index * 48, 48, 48);
+  });
+  const dispose = installGlass();
+  try {
+    await frame.mock.lastCall?.[0]();
+    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([{ lens: true, y: 12 }]);
+    const destination = links.item(1);
+    for (let pixel = 0; pixel < 100; pixel++)
+      destination.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: pixel }));
+    expect(frame).toHaveBeenCalledOnce();
+    destination.tabIndex = 0;
+    destination.focus();
+    destination.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    expect(frame).toHaveBeenCalledTimes(2);
+    await frame.mock.lastCall?.[0]();
+    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([{ lens: true, y: 60 }]);
+    expect(links.item(0).getAttribute("aria-current")).toBe("page");
+  } finally {
+    dispose?.();
   }
 });

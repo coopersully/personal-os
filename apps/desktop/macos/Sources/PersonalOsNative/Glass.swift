@@ -57,6 +57,15 @@ struct GlassSurface: Decodable {
   let x, y, width, height, radius: CGFloat
   let title: String?
   let primary, pressed: Bool?
+  var floating, lens: Bool?
+  var tint: UInt32?
+
+  var actionColor: NSColor {
+    guard floating == true, let tint, tint <= 0xffffff else { return .controlAccentColor }
+    return NSColor(
+      srgbRed: CGFloat(tint >> 16) / 255, green: CGFloat((tint >> 8) & 255) / 255,
+      blue: CGFloat(tint & 255) / 255, alpha: 1)
+  }
 
   var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
@@ -68,6 +77,17 @@ struct GlassSurface: Decodable {
 }
 
 #if compiler(>=6.2)
+  @available(macOS 26, *)
+  @MainActor private func glassIcon(_ name: String, directory: String, size: CGFloat) -> NSImage? {
+    guard
+      let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: directory),
+      let image = NSImage(contentsOf: url)
+    else { return nil }
+    image.size = NSSize(width: size, height: size)
+    image.isTemplate = true
+    return image
+  }
+
   // AppKit owns the bezel and its active/inactive contrast. The original HTML
   // button remains the sole hit target, key view and accessibility element.
   @available(macOS 26, *)
@@ -76,12 +96,25 @@ struct GlassSurface: Decodable {
     override var acceptsFirstResponder: Bool { false }
     override func isAccessibilityHidden() -> Bool { true }
 
+    private static let plus = glassIcon("Plus", directory: "actions", size: 23)
+    private var lastSurface: GlassSurface?
+
     func update(_ surface: GlassSurface) {
+      if let lastSurface, lastSurface.title == surface.title,
+        lastSurface.floating == surface.floating, lastSurface.tint == surface.tint,
+        lastSurface.primary == surface.primary,
+        lastSurface.pressed == surface.pressed, lastSurface.height == surface.height
+      {
+        return
+      }
+      lastSurface = surface
       bezelStyle = .glass
       controlSize = bounds.height >= 36 ? .large : .regular
-      title = surface.title ?? ""
+      image = surface.floating == true ? Self.plus : nil
+      imagePosition = image == nil ? .noImage : .imageOnly
+      title = surface.floating == true ? (image == nil ? "+" : "") : (surface.title ?? "")
       tintProminence = surface.primary == true ? .primary : .none
-      bezelColor = surface.primary == true ? .controlAccentColor : nil
+      bezelColor = surface.primary == true ? surface.actionColor : nil
       highlight(surface.pressed == true)
     }
   }
@@ -90,6 +123,13 @@ struct GlassSurface: Decodable {
   @MainActor private final class GlassBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let backdrop: NSView
     private var views: [NSView] = []
+    private let lens = NSGlassEffectView()
+    private var lastLens: CGRect?
+    private static let workspaceIcons = ["today", "tasks", "calendar", "mail", "finances"]
+      .reduce(into: [String: NSImage]()) { icons, id in
+        let file = id == "today" ? "index" : id
+        icons[id] = glassIcon("light-\(file)-outline", directory: "workspace-menu", size: 21)
+      }
     private var choice = -1
     private var showingMenu = false
 
@@ -118,6 +158,9 @@ struct GlassSurface: Decodable {
           (0...width).contains(x), (0...height).contains(y)
         else { return replyHandler(-1, nil) }
         let menu = NSMenu()
+        let ids = body["workspaces"] as? [String] ?? []
+        menu.minimumWidth = 232
+        menu.font = .systemFont(ofSize: 15, weight: .medium)
         for (index, label) in labels.enumerated() {
           if label.isEmpty {
             menu.addItem(.separator())
@@ -125,6 +168,7 @@ struct GlassSurface: Decodable {
           }
           let item = menu.addItem(
             withTitle: String(label.prefix(80)), action: #selector(selectItem), keyEquivalent: "")
+          if ids.indices.contains(index) { item.image = Self.workspaceIcons[ids[index]] }
           item.target = self
           item.tag = index
           if index == body["active"] as? Int { item.state = .on }
@@ -132,7 +176,9 @@ struct GlassSurface: Decodable {
         choice = -1
         showingMenu = true
         let point = viewport.rect(CGRect(x: x, y: y, width: 0, height: 0)).origin
-        menu.popUp(positioning: nil, at: point, in: backdrop)
+        // Keep the selected row at the switcher, as in an AppKit pop-up button.
+        let selected = menu.items.first { $0.state == .on }
+        menu.popUp(positioning: selected, at: point, in: backdrop)
         showingMenu = false
         return replyHandler(choice, nil)
       }
@@ -155,6 +201,8 @@ struct GlassSurface: Decodable {
     }
 
     private func clear() {
+      lens.removeFromSuperview()
+      lastLens = nil
       for view in views { view.removeFromSuperview() }
       views.removeAll()
     }
@@ -162,6 +210,9 @@ struct GlassSurface: Decodable {
     private func display(
       _ surfaces: [GlassSurface], in viewport: GlassViewport, web: WKWebView, parent: NSView
     ) {
+      // Keep the rail lens separate so crossing a gap never rebuilds the other views.
+      let selection = surfaces.first { $0.lens == true }
+      let surfaces = surfaces.filter { $0.lens != true }
       while views.count > surfaces.count { views.removeLast().removeFromSuperview() }
       for (index, surface) in surfaces.enumerated() {
         let action = surface.title != nil
@@ -186,10 +237,34 @@ struct GlassSurface: Decodable {
           button.frame = backdrop.convert(rect, to: parent)
           button.update(surface)
         } else if let glass = views[index] as? NSGlassEffectView {
-          glass.frame = rect
+          if glass.frame != rect { glass.frame = rect }
           glass.cornerRadius = surface.radius * viewport.scale
         }
       }
+      guard let selection else {
+        lens.removeFromSuperview()
+        lastLens = nil
+        return
+      }
+      let target = viewport.rect(selection.frame)
+      guard target != lastLens else { return }
+      if lens.superview == nil {
+        backdrop.addSubview(lens)
+        lens.tintColor = .labelColor.withAlphaComponent(0.12)
+        // The macOS 26 SDK does not yet declare this macOS 27 property.
+        if #available(macOS 27, *) { lens.setValue(true, forKey: "effectIsInteractive") }
+      }
+      lens.cornerRadius = min(target.width, target.height) / 2
+      if lastLens == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        lens.frame = target
+      } else {
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = 0.14
+          context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+          lens.animator().frame = target
+        }
+      }
+      lastLens = target
     }
   }
 #endif

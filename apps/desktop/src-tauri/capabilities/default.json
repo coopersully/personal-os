@@ -5,7 +5,6 @@
   "windows": ["main", "ritual", "pet"],
   "permissions": [
     "core:default",
-    "core:window:allow-set-always-on-top",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

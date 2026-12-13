@@ -130,6 +130,58 @@ also passed on GitHub.
   This pass used static inspection and simulated DOM and bridge behavior.
   The packaged walkthrough above predates these corrections.
 
+## Mobile alignment and Mac performance
+
+- [x] Merge `main` at `4777c040`. The merge was clean. The existing Work map
+  passed the repository validator after [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+- [x] Follow the [mobile picker](../../apps/mobile/src/components/workspace-picker.ios.tsx)
+  and [profile menu](../../apps/mobile/src/components/workspace-header.tsx).
+  Move Messages and Settings into the account menu. Replace pinning with a
+  single visible avatar in the rail or app bar. Remove the pin permission.
+- [x] Animate a native rail highlight on destination changes, select on
+  release and anchor the icon menu to the compact workspace button.
+- [x] Restore trailing floating creation, including Calendar. Keep WebKit
+  keyboard controls and native system glass on supported Macs.
+- [x] Preserve chat width and draft through drag, keyboard and button collapse.
+- [x] Check the revised desktop behavior, packaging and render cost.
+  The first focused run passed 92 of 94 cases. Corrected the stale Calendar
+  placement expectation and restored the compositor's original corner limit.
+  The new rail test sends 100 pointer moves within one destination without
+  adding a frame request. Entering a different link moves just one lens.
+  AppKit reuses the button artwork and skips unchanged button updates.
+- [x] Run `swift test --package-path apps/desktop/macos --jobs 1 --filter GlassTests`.
+  All four passed, including the new workspace tint constraints. Strict Swift
+  formatting passed. The Vite build transformed 3,999 modules. A first
+  package run overlapped test edits, so the final `tauri build --debug --bundles app --ci`
+  ran again with stable sources. The bundle measured 68.76 MiB. All 24 bundled
+  icon and sound files matched their source bytes. Vite reported large chunks,
+  a deprecated option and a redundant dynamic import. The updater retained two warnings.
+- [x] Run the Mac keyboard group in `e2e/desktop-settings.spec.ts` with one
+  Playwright worker and isolated fixtures. All ten cases passed across desktop
+  and mobile Chromium at 1100 px with reduced motion and increased contrast.
+  The first run logged two Mail resize delivery warnings. After batching
+  reader layout in the next frame the same ten tests passed in 1.5 minutes
+  with zero resize warnings. The prior Today fixture key warning remains.
+- [x] Exercise the debug app on macOS 27.2.1. Dragging Calendar to Tasks
+  changed the route. The bottom avatar exposed Messages and Settings.
+  Minimizing the rail moved the account control into the header. The native
+  picker restored the rail and focus returned to Tasks. The final build
+  reopened signed in. Dragging the chat edge to the right closed the pane
+  and focused Open agent chat. Return restored the pane. Calendar's round
+  action remained at the trailing corner. No record edits or messages were
+  needed. Sustained frame rate, total memory across WebKit processes and
+  cold-launch performance remain unmeasured.
+- [x] Run focused Vitest with one worker. The first expanded run passed
+  100 of 101. The reader test expected an immediate write. It now checks
+  that two deliveries share one frame, 64 px becomes 96 px after that frame
+  and cleanup cancels a pending write. All 101 tests in eight suites passed
+  in 41.68 s. Four selected app tests passed in 8.92 s. The Mail tests
+  emitted a React test warning about toast updates outside `act`.
+  Biome checked 14 changed files with 23 warnings and two suggestions.
+  Git whitespace checks passed. The web and E2E no-emit TypeScript checks
+  passed. `pnpm lint:imports` passed three tests and the import scan.
+  `pnpm test:desktop-release` passed 27 tests.
+
 ## Remaining evidence
 
 - [ ] Repeat narrow Command-F, Escape and native menu dismissal with the
@@ -138,9 +190,6 @@ also passed on GitHub.
   The [draft checks](https://github.com/coopersully/personal-os/pull/562/checks)
   track the published head. The [draft workflow](../engineering/delivery-verification.md)
   defers desktop and browser jobs and cannot satisfy `CI required`.
-- [ ] Recheck the Work map after [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
-  The current shared check requires a Linear issue and rejects the Markdown
-  task. This branch leaves that check unchanged.
 - [ ] Obtain independent acceptance and complete candidate verification
   before merge. This draft has no merge authorization.
 - [ ] Before release, check the signed build, the fallback on older macOS,

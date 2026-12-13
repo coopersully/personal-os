@@ -650,7 +650,6 @@ const mocks = vi.hoisted(() => ({
   revokeSession: vi.fn(),
   revokeOAuthClient: vi.fn(),
   setCalendarSelected: vi.fn(),
-  setAlwaysOnTop: vi.fn(),
   listen: vi.fn(),
   sendMailDraft: vi.fn(),
   syncConnector: vi.fn(),
@@ -675,10 +674,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
-
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ setAlwaysOnTop: mocks.setAlwaysOnTop }),
-}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: mocks.isTauri,
@@ -1545,7 +1540,6 @@ function defaults() {
         : undefined,
   );
   mocks.openUrl.mockResolvedValue(undefined);
-  mocks.setAlwaysOnTop.mockResolvedValue(undefined);
   mocks.listen.mockImplementation(async () => vi.fn());
   mocks.syncConnector.mockResolvedValue({ changed: 1, pending: false, nextSyncAt: null });
   mocks.selectXBookmarkFolder.mockResolvedValue(1);
@@ -10316,8 +10310,7 @@ describe("Personal OS web app", () => {
     authView.unmount();
   });
 
-  it("redirects to Today and supports desktop listeners and pinning", async () => {
-    const browser = userEvent.setup();
+  it("redirects to Today and supports desktop listeners without a pin", async () => {
     vi.stubGlobal("__TAURI_INTERNALS__", {});
     const desktopView = setup("/unknown");
     const readiness = () => ({
@@ -10358,18 +10351,7 @@ describe("Personal OS web app", () => {
       ]) {
         expect(mocks.listen).toHaveBeenCalledWith(event, expect.any(Function));
       }
-      await browser.click(screen.getByRole("button", { name: "Keep window on top" }));
-      await waitFor(() => expect(mocks.setAlwaysOnTop).toHaveBeenCalledWith(true));
-      expect(screen.getByRole("button", { name: "Keep window on top" })).toHaveAttribute(
-        "data-variant",
-        "secondary",
-      );
-      await browser.click(screen.getByRole("button", { name: "Keep window on top" }));
-      await waitFor(() => expect(mocks.setAlwaysOnTop).toHaveBeenCalledWith(false));
-      expect(screen.getByRole("button", { name: "Keep window on top" })).toHaveAttribute(
-        "data-variant",
-        "ghost",
-      );
+      expect(screen.queryByRole("button", { name: "Keep window on top" })).toBeNull();
     } finally {
       desktopView.unmount();
     }

@@ -42,7 +42,7 @@ export function FloatingActionButton({
             size="icon"
             variant="ghost"
           >
-            {title ?? props.children}
+            {props.children}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={8}>

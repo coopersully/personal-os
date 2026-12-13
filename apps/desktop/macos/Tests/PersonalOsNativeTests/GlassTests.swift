@@ -34,6 +34,18 @@ final class GlassTests: XCTestCase {
     }
   }
 
+  func testFloatingTintIsBoundedAndDoesNotChangeEditorButtons() {
+    var surface = GlassSurface(
+      x: 0, y: 0, width: 52, height: 52, radius: 26, title: "Compose", primary: true, pressed: false
+    )
+    surface.tint = 0x005be6
+    XCTAssertEqual(surface.actionColor, .controlAccentColor)
+    surface.floating = true
+    XCTAssertEqual(surface.actionColor.blueComponent, 230.0 / 255, accuracy: 0.001)
+    surface.tint = .max
+    XCTAssertEqual(surface.actionColor, .controlAccentColor)
+  }
+
   func testRejectsUnusableGeometryAndOversizedActionLabels() {
     XCTAssertNil(GlassViewport(width: 0, height: 768, bounds: bounds))
     XCTAssertNil(GlassViewport(width: 1100, height: .infinity, bounds: bounds))

@@ -167,6 +167,7 @@ import {
   LayersIcon,
   ListChecksIcon,
   LockIcon,
+  LogOutIcon,
   MailIcon,
   MapPinIcon,
   MonitorIcon,
@@ -174,7 +175,6 @@ import {
   PaintBrushIcon,
   PanelLeftIcon,
   PauseIcon,
-  PinIcon,
   PlayIcon,
   PlugIcon,
   PlusIcon,
@@ -1284,7 +1284,6 @@ function AuthenticatedApp({ user }: { user: User }) {
   const [calendarTodaySnap, setCalendarTodaySnap] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
   const [chatTriggerTarget, setChatTriggerTarget] = useState<HTMLDivElement | null>(null);
-  const [pinned, setPinned] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try {
@@ -1452,13 +1451,6 @@ function AuthenticatedApp({ user }: { user: User }) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
-
-  const togglePin = async () => {
-    const next = !pinned;
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().setAlwaysOnTop(next);
-    setPinned(next);
-  };
 
   const updateSidebarWidth = (width: number, persist: boolean) => {
     if (isMobileWorkspaceDock || !sidebarMode) return;
@@ -1735,10 +1727,8 @@ function AuthenticatedApp({ user }: { user: User }) {
                 onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
                 pageTitle={pageTitle}
                 pathname={shellPathname}
-                pinned={pinned}
                 setEditor={setEditor}
                 todayBrief={todayBrief.data}
-                togglePin={togglePin}
                 user={user}
               />
             )
@@ -1806,6 +1796,18 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>
           </main>
         </WorkspaceLayout>
+        {hasGlass() &&
+          chatTriggerTarget &&
+          createPortal(
+            <div
+              className="mac-profile-slot"
+              inert={!isMobileWorkspaceDock && !railCollapsed}
+              aria-hidden={!isMobileWorkspaceDock && !railCollapsed}
+            >
+              <MacProfile user={user} pathname={shellPathname} header />
+            </div>,
+            chatTriggerTarget,
+          )}
         {!isMessageView && shellPathname !== "/finances/chat" && (
           <AgentChatPane
             workspace={sectionOwner}
@@ -2218,10 +2220,8 @@ function WorkspaceAppBarForRoute({
   onCalendarToday,
   pageTitle,
   pathname,
-  pinned,
   setEditor,
   todayBrief,
-  togglePin,
   user,
   workspaceSwitcher,
 }: {
@@ -2229,10 +2229,8 @@ function WorkspaceAppBarForRoute({
   onCalendarToday: () => void;
   pageTitle: string | null;
   pathname: string;
-  pinned: boolean;
   setEditor: (editor: Editor) => void;
   todayBrief: DailyBrief | undefined;
-  togglePin: () => void;
   user: User;
   workspaceSwitcher: ReactNode;
 }) {
@@ -2306,24 +2304,6 @@ function WorkspaceAppBarForRoute({
       <WorkspaceAppBar
         actionsRef={actionsRef}
         compact={isMessages}
-        actions={
-          "__TAURI_INTERNALS__" in window && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <ShadcnButton
-                  aria-label="Keep window on top"
-                  aria-pressed={pinned}
-                  onClick={togglePin}
-                  size="icon"
-                  variant={pinned ? "secondary" : "ghost"}
-                >
-                  <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
-                </ShadcnButton>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Keep window on top</TooltipContent>
-            </Tooltip>
-          )
-        }
         attention={
           isSpatialCalendar ? (
             <ReviewNavigation workspace="calendar" />
@@ -2355,6 +2335,108 @@ function WorkspaceAppBarForRoute({
   );
 }
 
+function useLogout() {
+  const queryClient = useQueryClient();
+  const { confirm, confirmation } = useConfirmAction();
+  const logout = useFeedbackMutation({
+    feedback: {
+      action: "log out",
+      safeToRetry: true,
+      pending: "Logging out…",
+      success: "Logged out.",
+    },
+    mutationFn: api.logout,
+    onSuccess: () => {
+      if (isTauri()) {
+        void resetDesktopSession(queryClient);
+        return;
+      }
+      queryClient.clear();
+      window.location.assign("/");
+    },
+  });
+  const requestLogout = () =>
+    confirm({
+      title: "Log out?",
+      description: "You’ll be logged out on this device. You can sign in again at any time.",
+      actionLabel: "Log out",
+      onConfirm: () => logout.mutate(),
+    });
+  return { logout, confirmation, requestLogout };
+}
+
+function MacProfile({
+  user,
+  pathname,
+  header = false,
+}: {
+  user: User;
+  pathname: string;
+  header?: boolean;
+}) {
+  const workspace = workspaceForPath(pathname);
+  const { logout, confirmation, requestLogout } = useLogout();
+  const links = [
+    { label: "Messages", to: "/messages", Icon: ReplyIcon },
+    { label: "Agent chat", to: "/agent-chat", Icon: SparklesIcon },
+    { label: "Settings", to: "/settings", Icon: SettingsIcon },
+    ...(workspace && workspace.id !== "today"
+      ? [{ label: "Workspace settings", to: settingsPath(workspace.id), Icon: GridIcon }]
+      : []),
+    { label: "Agent settings", to: settingsPath("workspace-access"), Icon: TargetIcon },
+  ];
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <ShadcnButton
+            className="mac-account"
+            size="icon"
+            variant="ghost"
+            aria-label="Account menu"
+            title="Account menu"
+          >
+            {(user.displayName.trim() || user.email).slice(0, 1).toUpperCase()}
+          </ShadcnButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label="Account menu"
+          side={header ? "bottom" : "right"}
+          align="end"
+          sideOffset={8}
+          className="mac-profile-menu"
+        >
+          <DropdownMenuItem asChild>
+            <Link to={settingsPath("profile")} aria-label="Profile">
+              <UserIcon aria-hidden="true" />
+              <span className="min-w-0" data-user-content>
+                <strong className="block truncate">{user.displayName}</strong>
+                <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+              </span>
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {links.map(({ label, to, Icon }) => (
+            <DropdownMenuItem key={to} asChild>
+              <Link to={to}>
+                <Icon aria-hidden="true" />
+                {label}
+              </Link>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={logout.isPending} onSelect={requestLogout}>
+            <LogOutIcon aria-hidden="true" />
+            Log out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {confirmation}
+      <MutationFeedback feedback={logout.feedback} />
+    </>
+  );
+}
+
 function WorkspaceRail({
   pathname,
   user,
@@ -2364,11 +2446,22 @@ function WorkspaceRail({
   user: User;
   weather: WeatherSnapshot | undefined;
 }) {
-  const navigate = useNavigate();
   const owner = navigationOwnerForLocation(pathname);
+  const glass = hasGlass();
+  const pressed = useRef<HTMLAnchorElement | null>(null);
   return (
-    <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
-      <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
+    <nav
+      aria-label="Workspace navigation"
+      className="workspace-rail"
+      id="workspace-rail"
+      onPointerLeave={() => {
+        pressed.current = null;
+      }}
+      onPointerCancel={() => {
+        pressed.current = null;
+      }}
+    >
+      {!glass && <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />}
       <div className="workspace-rail__destinations">
         {workspaceDefinitions.map((workspace) => {
           const active = owner.kind === "workspace" && owner.workspace === workspace.id;
@@ -2389,6 +2482,24 @@ function WorkspaceRail({
                     aria-current={active ? "page" : undefined}
                     aria-label={workspace.label}
                     data-workspace={workspace.id}
+                    draggable={glass ? false : undefined}
+                    onPointerDown={(event) => {
+                      pressed.current =
+                        glass &&
+                        event.button === 0 &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.shiftKey &&
+                        !event.altKey
+                          ? event.currentTarget
+                          : null;
+                    }}
+                    onPointerUp={(event) => {
+                      const start = pressed.current;
+                      pressed.current = null;
+                      if (start && start !== event.currentTarget && event.button === 0)
+                        event.currentTarget.click();
+                    }}
                     to={workspace.path}
                   >
                     <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
@@ -2401,62 +2512,50 @@ function WorkspaceRail({
         })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
-        {hasGlass() && (
-          <ActionButton
-            className="mac-account"
-            size="icon"
-            variant="secondary"
-            aria-label="Account menu"
-            aria-haspopup="menu"
-            onClick={(event) =>
-              void showGlassMenu(event.currentTarget, [
-                { label: "Profile", run: () => navigate(settingsPath("profile")) },
-                { label: "Connections", run: () => navigate(settingsPath("connections")) },
-                { label: "Security", run: () => navigate(settingsPath("security")) },
-              ])
-            }
-          >
-            {user.email.slice(0, 1).toUpperCase()}
-          </ActionButton>
+        {glass ? (
+          <MacProfile user={user} pathname={pathname} />
+        ) : (
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  asChild
+                  className="workspace-rail__link"
+                  size="icon"
+                  variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
+                >
+                  <Link
+                    aria-current={owner.kind === "shared-channel" ? "page" : undefined}
+                    aria-label="Messages"
+                    to="/messages"
+                  >
+                    <ReplyIcon aria-hidden="true" />
+                  </Link>
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="right">Messages</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  asChild
+                  className="workspace-rail__link"
+                  size="icon"
+                  variant={owner.kind === "account-utility" ? "secondary" : "ghost"}
+                >
+                  <Link
+                    aria-current={owner.kind === "account-utility" ? "page" : undefined}
+                    aria-label="Settings"
+                    to="/settings"
+                  >
+                    <SettingsIcon aria-hidden="true" />
+                  </Link>
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="right">Settings</TooltipContent>
+            </Tooltip>
+          </>
         )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ShadcnButton
-              asChild
-              className="workspace-rail__link"
-              size="icon"
-              variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
-            >
-              <Link
-                aria-current={owner.kind === "shared-channel" ? "page" : undefined}
-                aria-label="Messages"
-                to="/messages"
-              >
-                <ReplyIcon aria-hidden="true" />
-              </Link>
-            </ShadcnButton>
-          </TooltipTrigger>
-          <TooltipContent side="right">Messages</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ShadcnButton
-              asChild
-              className="workspace-rail__link"
-              size="icon"
-              variant={owner.kind === "account-utility" ? "secondary" : "ghost"}
-            >
-              <Link
-                aria-current={owner.kind === "account-utility" ? "page" : undefined}
-                aria-label="Settings"
-                to="/settings"
-              >
-                <SettingsIcon aria-hidden="true" />
-              </Link>
-            </ShadcnButton>
-          </TooltipTrigger>
-          <TooltipContent side="right">Settings</TooltipContent>
-        </Tooltip>
       </div>
     </nav>
   );
@@ -2507,15 +2606,9 @@ function WorkspaceSwitcher({
             ...workspaceShortcuts.map(({ label, path, id }) => ({
               label,
               active: workspace?.id === id,
+              workspace: id,
               run: go(path),
             })),
-            null,
-            { label: "Messages", active: pathname === "/messages", run: go("/messages") },
-            { label: "Settings", active: isSettings, run: go("/settings") },
-            null,
-            ...workspaceShortcuts
-              .filter((item) => item.id !== "today")
-              .map(({ label, id }) => ({ label: `${label} settings`, run: go(settingsPath(id)) })),
             ...(onShowRail ? [null, { label: "Show workspace rail", run: onShowRail }] : []),
           ])
         }
@@ -8350,31 +8443,13 @@ function ProfileSettings({ user }: { user: User }) {
 
 function ProfileSecurity({ user }: { user: User }) {
   const [action, setAction] = useState<"password" | null>(null);
-  const queryClient = useQueryClient();
-  const { confirm, confirmation } = useConfirmAction();
+  const { logout, confirmation, requestLogout } = useLogout();
   const passwordReset = useFeedbackMutation({
     feedback: { action: "send a password reset link", safeToRetry: true },
     mutationFn: () => api.requestPasswordReset({ email: user.email }),
     onSuccess: () => {
       setAction(null);
       toast.success(`Password reset link sent to ${user.email}.`);
-    },
-  });
-  const logout = useFeedbackMutation({
-    feedback: {
-      action: "log out",
-      safeToRetry: true,
-      pending: "Logging out…",
-      success: "Logged out.",
-    },
-    mutationFn: api.logout,
-    onSuccess: () => {
-      if (isTauri()) {
-        void resetDesktopSession(queryClient);
-        return;
-      }
-      queryClient.clear();
-      window.location.assign("/");
     },
   });
   return (
@@ -8386,15 +8461,7 @@ function ProfileSecurity({ user }: { user: User }) {
           ariaLabel="Log out"
           variant="danger"
           disabled={logout.isPending}
-          onClick={() =>
-            confirm({
-              title: "Log out?",
-              description:
-                "You’ll be logged out on this device. You can sign in again at any time.",
-              actionLabel: "Log out",
-              onConfirm: () => logout.mutate(),
-            })
-          }
+          onClick={requestLogout}
         />
       </ProfileSection>
       <Dialog

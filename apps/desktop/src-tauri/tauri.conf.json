@@ -49,7 +49,11 @@
     "macOS": {
       "minimumSystemVersion": "14.0"
     },
-    "resources": ["sounds/*.wav"]
+    "resources": {
+      "sounds/*.wav": "sounds/",
+      "../../mobile/assets/workspace-menu/*.png": "workspace-menu/",
+      "../../mobile/assets/navigation/Plus@3x.png": "actions/Plus.png"
+    }
   },
   "plugins": {
     "deep-link": {

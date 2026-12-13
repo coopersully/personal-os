@@ -209,7 +209,7 @@ it("selects time segments for replacement and advances completed hours to minute
   vi.useRealTimers();
 });
 
-it("keeps Mac event creation clear of the week grid and restores focus after dismissal", async () => {
+it("floats Mac event creation at the trailing edge and restores focus after dismissal", async () => {
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
   const media = window.matchMedia;
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -222,8 +222,9 @@ it("keeps Mac event creation clear of the week grid and restores focus after dis
     const browser = userEvent.setup();
     renderCalendar();
     const trigger = screen.getByRole("button", { name: "New event" });
-    expect(trigger.closest(".workspace-header-controls")).not.toBeNull();
-    expect(trigger.closest(".floating-action-region")).toBeNull();
+    expect(trigger.closest(".workspace-header-controls")).toBeNull();
+    expect(trigger.closest(".floating-action-region")).toHaveAttribute("data-align", "end");
+    expect(trigger.querySelector("svg")).not.toBeNull();
     await browser.click(trigger);
     await browser.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());

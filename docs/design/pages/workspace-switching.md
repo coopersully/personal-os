@@ -23,12 +23,22 @@ as the other workspaces. Settings is a separate neutral link pinned
 to the bottom and stays selected throughout account utilities. Route ownership
 controls selection, so Reminders continues to highlight Tasks.
 
-The Mac window with native glass uses an AppKit menu for compact switching.
-Use the manifest order, a system checkmark for the current destination and
-separators before the workspace settings shortcuts and the rail restore action.
-The account initial opens Profile, Connections and Security. Dismissing either
-menu leaves the route alone. The ordinary rail links keep their accessible names.
-When the rail is minimized, reserve space beside the title for the switcher.
+On Macs with Liquid Glass, one glass highlight follows hover, drag and
+keyboard focus. Switch on release over a destination. Keep the current route
+on hover alone. The avatar sits at the bottom of the rail and moves to the
+trailing app bar when the rail is hidden. It replaces the window pin.
+The account menu shows identity, Messages, Agent chat, Settings, applicable
+workspace settings, agent settings and confirmed logout. Keep identity text
+inside the web view. Use an AppKit pop-up for the compact switcher with the
+mobile workspace icons, manifest order, current checkmark and Show workspace
+rail. The profile menu owns Messages and Settings in both rail states.
+Dismissing either menu leaves the route alone. Reserve room for the compact
+switcher beside the title.
+
+The Mac agent pane follows the sidebar motion and reduced-motion preference.
+Dragging past half the minimum open width or pressing Home collapses it.
+Restore the last usable width and the unsent draft on reopening.
+
 In the Mac window the expanded contextual sidebar adapts between 13 and 16 rem
 except in Settings, which keeps its full width. The header toggle and keyboard
 shortcut share the existing collapse behavior. The keyboard handle remains
@@ -114,7 +124,7 @@ For the shared web selector:
 
 All desktop contextual sidebars share one collapse control at their trailing edge. Drag inward to collapse to a 48px icon rail and outward to restore the fixed 256px sidebar; arbitrary width expansion is unavailable. Arrow keys, Home/End, and Enter/Space provide keyboard equivalents. The shared preference persists across workspaces. The sidebar, primary app bar, and secondary app bar share the sidebar surface token, without a resting divider at the sidebar edge. The workspace rail uses a slightly lighter semantic surface in each theme.
 
-The desktop workspace rail can also be minimized by dragging its trailing edge inward (or using Home/ArrowLeft on its handle). A compact workspace picker then occupies the leading header slot: contextual sidebars reserve that slot in their header, while Today and Calendar reserve it in the primary app bar. The picker includes Settings and a Show workspace rail action. The minimized preference persists across routes and reloads; mobile navigation is unchanged.
+The desktop workspace rail can also be minimized by dragging its trailing edge inward (or using Home/ArrowLeft on its handle). A compact workspace picker then occupies the leading header slot: contextual sidebars reserve that slot in their header, while Today and Calendar reserve it in the primary app bar. The picker includes Show workspace rail. Outside Mac glass mode it also includes Settings. The minimized preference persists across routes and reloads; mobile navigation is unchanged.
 
 Rail and sidebar width changes, header space reservation, and the compact picker slide use the shared fast motion duration (140ms) and spatial easing. Layout moves with the controls; hidden navigation is inert. Reduced-motion users receive the same final layout immediately.
 

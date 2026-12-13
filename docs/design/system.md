@@ -683,10 +683,13 @@ Contextual search and filters can occupy a second row. Mobile page sheets contai
 page navigation only: account, password, and sign-out controls belong in Settings.
 Rows preserve leading icons, truncated labels, and end-aligned metadata with 44px
 touch targets.
-Desktop placement remains workspace-specific. In a Mac window above 900 px
-with native glass, Choose date and New event share Calendar's page controls
-so they leave the last day of the grid unobstructed. Below that width they
-return to the floating group.
+In the Mac window, primary creation actions float at the bottom right of
+the workspace, clear of the agent pane. Use the mobile artwork in a circular
+52 px glass control. Keep the accessible action name and tooltip, and retain
+the web glyph when keyboard focus, accessibility or an unavailable native
+renderer requires it. Keep the Calendar date control beside creation.
+Use translucent, rounded menus for web-owned dropdowns with an opaque
+fallback for reduced transparency and increased contrast.
 
 The feature owns positioning, safe-area/mobile-dock clearance, and the opened
 workflow; the shared block owns appearance and targets. Do not move either action

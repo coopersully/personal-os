@@ -117,9 +117,9 @@ and verify matching computed backgrounds and column alignment in both themes.
   into the scrolling timeline so content recedes without a hard edge. The fade
   remains translucent and paints behind header and all-day material; navigation
   content itself stays fully opaque and sharp.
-- In Mac windows with native glass above 900 px, Choose date and New event
-  sit in the header beside period navigation so they clear the last day.
-  Elsewhere a bottom-right floating pill owns date jump and event creation.
+- Choose date and New event float together at the bottom right. On the Mac,
+  use a circular glass creation button and return focus to it on dismissal.
+  Other hosts use a shared floating pill for date jump and event creation.
   Search stays in the top navigation. The pill's resting surface uses
   the shared translucent navigation treatment, with both actions inheriting its
   foreground. Each action transforms the pill in place. Creation exposes the

@@ -1089,9 +1089,12 @@ export function Reader({
         message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - scrollOffset();
     };
     const resize = () => {
-      article.style.setProperty("--reader-height", `${viewport.clientHeight}px`);
-      article.style.setProperty("--reader-history-height", `${scrollOffset()}px`);
-      article.style.setProperty("--last-message-height", `${latest?.offsetHeight ?? 0}px`);
+      const height = viewport.clientHeight;
+      const history = scrollOffset();
+      const message = latest?.offsetHeight ?? 0;
+      article.style.setProperty("--reader-height", `${height}px`);
+      article.style.setProperty("--reader-history-height", `${history}px`);
+      article.style.setProperty("--last-message-height", `${message}px`);
       if (openedAtRef.current?.isConnected) align(openedAtRef.current);
       updateMessagesAbove();
     };
@@ -1100,7 +1103,17 @@ export function Reader({
       openedAtRef.current = null;
     };
     resize();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    // A pane resize may change the last message's own height. Never write
+    // its layout inside the same ResizeObserver delivery.
+    let frame = 0;
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          resize();
+        });
+    };
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
     observer?.observe(viewport);
     if (historyHeaderRef.current) observer?.observe(historyHeaderRef.current);
     if (latest) observer?.observe(latest);
@@ -1120,6 +1133,7 @@ export function Reader({
     for (const event of releases) viewport.addEventListener(event, release, { passive: true });
     return () => {
       observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       viewport.removeEventListener("scroll", updateMessagesAbove);
       for (const event of releases) viewport.removeEventListener(event, release);
     };

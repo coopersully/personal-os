@@ -5,7 +5,30 @@ work in Markdown by explicit request. The target
 is the Tauri main window with its Vite renderer on macOS 26 and later. The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
-## What to fix first
+## Current Mac controls
+
+The mobile alignment pass supersedes the original toolbar placement and
+account menu in the walkthrough below. The current
+[workspace switching contract](../design/pages/workspace-switching.md)
+covers both rail states.
+
+- Drag across the workspace icons. One AppKit glass highlight follows the
+  destination. Release to switch. With Reduce Motion the highlight snaps.
+  On macOS 27 the highlight also enables interactive glass feedback.
+- Open the avatar at the bottom. Check Profile, Messages, Agent chat, Settings,
+  contextual workspace settings, Agent settings and Log out. Dismiss the menu.
+  Minimize the rail and check the avatar in the trailing toolbar. The compact
+  picker at the leading edge uses a native pop-up and the mobile icon set.
+- Drag chat fully right and press Return on the focused opener to restore it.
+  Check draft preservation with local fixtures. Creation in Calendar, Tasks and Mail
+  floats at the lower right of the workspace as the chat edge moves.
+- The profile and shared web menus use translucent WebKit surfaces, with
+  opaque alternatives for contrast and reduced transparency. The workspace
+  menu, rail and creation controls use AppKit. Only workspace
+  identifiers, public control labels, geometry and appearance are needed for
+  native drawing. Account names and email addresses stay in WebKit.
+
+## Original audit priorities
 
 1. **Keep actions reachable.** Remove the overhang on Calendar, give narrow Mail
    one readable pane, make disabled compose actions conditional and give each
@@ -90,7 +113,7 @@ All data is synthetic. Screenshots stay local.
   also allow the local development server on port 5173. Measurements use viewport
   points adjusted for zoom.
   Upper bounds are 32 surfaces and 16 KiB of surface data. Only short action
-  labels, menu choices, appearance and geometry cross this bridge. No draft
+  labels, workspace IDs, menu choices, appearance and geometry cross this bridge. No draft
   text, credential, new permission or network destination is required.
 - Navigation occurs only after a valid choice while the trigger is still
   connected and available. A dismissed menu leaves the current page in place. A failed

@@ -2,7 +2,15 @@ import {
   mailDecisionChatEvent,
   mailDecisionChatGlobal,
 } from "@personal-os/client-features/navigation";
-import { Activity, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
@@ -64,6 +72,32 @@ export function AgentChatPane({
   const saved = useMemo(() => readPanePreference(preferenceKey), [preferenceKey]);
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const collapsed = choices[scope] ?? (saved === null ? scope !== "agent" : saved === "true");
+  const glass = hasGlass();
+  const pane = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [suspended, setSuspended] = useState(collapsed);
+  const [preview, setPreview] = useState<number | null>(null);
+  // Let the closing animation finish before Activity hides the draft and
+  // suspends subscriptions. A quick reversal cancels the previous close.
+  useLayoutEffect(() => {
+    if (!glass || compact) return;
+    if (!collapsed) {
+      setSuspended(false);
+      return;
+    }
+    const animations = pane.current?.getAnimations?.() ?? [];
+    if (!animations.length) {
+      setSuspended(true);
+      return;
+    }
+    let cancelled = false;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (!cancelled) setSuspended(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [glass, collapsed, compact]);
   const [width, setWidth] = useState(() =>
     Math.max(240, Math.min(560, Number(readPanePreference("agent-chat-width")) || 320)),
   );
@@ -95,6 +129,7 @@ export function AgentChatPane({
   const label = compact || collapsed ? "Open agent chat" : "Hide agent chat";
   const trigger = (
     <Button
+      ref={opener}
       variant="ghost"
       size="icon"
       aria-label={label}
@@ -124,34 +159,52 @@ export function AgentChatPane({
       {triggerTarget && createPortal(trigger, triggerTarget)}
       {/* Mac routes can collapse the same conversation when changing workspace.
           Suspend its effects and preserve the draft until the pane is reopened. */}
-      {(!collapsed || hasGlass()) && (
-        <Activity mode={collapsed ? "hidden" : "visible"}>
-          <aside
-            id="agent-chat-pane"
-            style={{ width: `min(${width}px, 38vw)` }}
-            aria-label="Agent chat"
-            className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
-          >
-            <SidebarCollapseHandle
-              className="agent-chat-resize"
-              reversed
-              controls="agent-chat-pane"
-              label="Resize agent chat"
-              collapsedWidth={240}
-              expandedWidth={560}
-              width={width}
-              onResize={(next, persist) => {
-                setWidth(next);
-                if (persist) savePanePreference("agent-chat-width", String(next));
-              }}
-            />
-            <h2 className="agent-chat-toolbar gap-2 text-sm font-semibold">
-              <SparklesIcon className="size-4" />
-              {workspace === "mail" && hasGlass() ? "Mail chat" : "Agent chat"}
-            </h2>
-            {conversation}
-          </aside>
-        </Activity>
+      {(!collapsed || glass) && (
+        <aside
+          id="agent-chat-pane"
+          ref={pane}
+          inert={collapsed}
+          aria-hidden={collapsed}
+          data-resizing={preview !== null || undefined}
+          style={{ width: collapsed ? 0 : `min(${preview ?? width}px, 38vw)` }}
+          aria-label="Agent chat"
+          className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
+        >
+          <SidebarCollapseHandle
+            className="agent-chat-resize"
+            reversed
+            controls="agent-chat-pane"
+            label="Resize agent chat"
+            collapsedWidth={glass ? 0 : 240}
+            minimumOpenWidth={240}
+            expandedWidth={560}
+            width={preview ?? width}
+            onResize={(next, persist) => {
+              if (!persist) {
+                setPreview(next);
+                return;
+              }
+              setPreview(null);
+              if (glass && next < 120) {
+                opener.current?.focus({ preventScroll: true });
+                toggle();
+                return;
+              }
+              const restored = Math.max(240, next);
+              setWidth(restored);
+              savePanePreference("agent-chat-width", String(restored));
+            }}
+          />
+          <Activity mode={collapsed && suspended ? "hidden" : "visible"}>
+            <div className="agent-chat-body flex min-h-0 flex-1 flex-col">
+              <h2 className="agent-chat-toolbar gap-2 text-sm font-semibold">
+                <SparklesIcon className="size-4" />
+                {workspace === "mail" && hasGlass() ? "Mail chat" : "Agent chat"}
+              </h2>
+              {conversation}
+            </div>
+          </Activity>
+        </aside>
       )}
     </>
   );

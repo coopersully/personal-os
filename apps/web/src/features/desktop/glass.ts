@@ -17,7 +17,7 @@ function viewport() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
-type MenuItem = { label: string; run: () => void; active?: boolean };
+type MenuItem = { label: string; run: () => void; active?: boolean; workspace?: string };
 
 const unavailable = "[inert], [hidden], [aria-hidden=true], [aria-disabled=true], :disabled";
 
@@ -26,6 +26,7 @@ export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null
   const available = () => anchor.isConnected && !anchor.closest(unavailable);
   if (!native || !available()) return;
   const { left, bottom } = anchor.getBoundingClientRect();
+  anchor.setAttribute("aria-expanded", "true");
   let index: number | boolean | undefined;
   try {
     index = await native.postMessage({
@@ -33,10 +34,13 @@ export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null
       x: Math.max(0, left),
       y: Math.min(window.innerHeight, bottom),
       menu: items.map((item) => item?.label ?? ""),
+      workspaces: items.map((item) => item?.workspace ?? ""),
       active: items.findIndex((item) => item?.active),
     });
   } catch {
     if (available()) toast.error("Couldn’t open the menu. Try again.");
+  } finally {
+    anchor.setAttribute("aria-expanded", "false");
   }
   if (!available()) return;
   const choice = typeof index === "number" ? items[index] : undefined;
@@ -104,8 +108,14 @@ function actionFor(element: Element, rect: DOMRect) {
   const label = element.getAttribute("data-mac-action");
   const title = label ?? element.textContent?.trim();
   if (!title || !actionLabels.has(title)) return;
+  const floating = element.classList.contains("floating-actions__button");
+  const accent = floating
+    ? getComputedStyle(element).getPropertyValue("--floating-workspace-accent").trim()
+    : "";
   return {
     title,
+    ...(floating ? { floating: true } : {}),
+    ...(/^#[0-9a-f]{6}$/i.test(accent) ? { tint: Number.parseInt(accent.slice(1), 16) } : {}),
     primary:
       Boolean(label) || (element.getAttribute("data-variant") === "default" && title !== "Cancel"),
     pressed: element.matches(":active"),
@@ -153,6 +163,7 @@ export function installGlass() {
   };
   const sizes = new ResizeObserver(schedule);
   const observed = new Set<Element>();
+  let workspace: Element | null = null;
   const covered = new Set<Element>();
   function cover(buttons: Set<Element>) {
     for (const button of covered) {
@@ -171,7 +182,23 @@ export function installGlass() {
   async function sync() {
     pending = 0;
     if (!window.innerWidth || !window.innerHeight) return;
+    // A fixed action can move without changing its size while chat is dragged.
+    // Observe its containing block, so native drawing follows each layout frame.
+    const container = document.querySelector(".app-shell > .workspace");
+    if (container !== workspace) {
+      if (workspace) sizes.unobserve(workspace);
+      if (container) sizes.observe(container);
+      workspace = container;
+    }
     const targets = new Set(document.querySelectorAll(`${surfaces},${actions}`));
+    const rail = document.querySelector(
+      ".workspace-rail-container:not([inert]) .workspace-rail__destinations",
+    );
+    const selection =
+      rail?.querySelector(".workspace-rail__link:hover") ??
+      rail?.querySelector(".workspace-rail__link:focus-visible") ??
+      rail?.querySelector(".workspace-rail__link[aria-current=page]");
+    if (selection) targets.add(selection);
     for (const element of observed) {
       if (!targets.has(element)) {
         sizes.unobserve(element);
@@ -196,10 +223,20 @@ export function installGlass() {
         !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
       )
         continue;
-      const action = element.matches(actions) ? actionFor(element, rect) : undefined;
-      if (!action && element.matches(actions)) continue;
+      const button = element.matches(actions);
+      const action = button ? actionFor(element, rect) : undefined;
+      if (!action && button) continue;
+      const lens = element.classList.contains("workspace-rail__link");
       if (action) buttons.add(element);
-      frames.push({ x, y, width, height, radius: Math.min(width / 2, height / 2, 24), ...action });
+      frames.push({
+        x,
+        y,
+        width,
+        height,
+        radius: Math.min(width / 2, height / 2, 24),
+        ...(lens ? { lens: true } : {}),
+        ...action,
+      });
     }
     const payload = { ...viewport(), frames, dark: root.classList.contains("dark") };
     const key = JSON.stringify(payload);
@@ -222,6 +259,14 @@ export function installGlass() {
     if (request.accepted) cover(request.buttons);
     else current = undefined;
   }
+  // Only entering or leaving a destination changes the lens. Never measure
+  // every surface on pointermove, even during a long drag.
+  const trackRail = (event: PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest(".workspace-rail__link"))
+      schedule();
+  };
+  window.addEventListener("pointerover", trackRail, true);
+  window.addEventListener("pointerout", trackRail, true);
   const mutations = new MutationObserver(schedule);
   mutations.observe(root, {
     subtree: true,
@@ -234,6 +279,7 @@ export function installGlass() {
       "inert",
       "hidden",
       "disabled",
+      "aria-current",
       "aria-disabled",
       "aria-hidden",
       "data-user-content",
@@ -259,6 +305,8 @@ export function installGlass() {
   schedule();
   return () => {
     cancelAnimationFrame(pending);
+    window.removeEventListener("pointerover", trackRail, true);
+    window.removeEventListener("pointerout", trackRail, true);
     mutations.disconnect();
     sizes.disconnect();
     for (const event of events) window.removeEventListener(event, schedule, true);

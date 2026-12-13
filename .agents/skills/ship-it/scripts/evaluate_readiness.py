@@ -483,11 +483,21 @@ def evaluate(state):
 
     pending_checks = []
     failed_checks = []
+    background_incomplete = False
     for check in checks:
         name = check.get("name")
         if not name:
             continue
         status, conclusion = check_state(check)
+        # Only explicitly evidenced background work may explain UNSTABLE.
+        # Live requirements and the selected inventory always take precedence.
+        evidence = check.get("backgroundEvidence")
+        if (name not in expected and check.get("required") is False
+                and isinstance(evidence, str) and evidence.strip()
+                and (status in PENDING or (status == "COMPLETED" and conclusion in
+                     {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"}))):
+            background_incomplete = True
+            continue
         if status in PENDING or not conclusion:
             pending_checks.append(name)
         elif (status != "COMPLETED" or conclusion not in {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -531,7 +541,8 @@ def evaluate(state):
         return result("BLOCK", head, ["acceptance_incomplete"], acceptance_errors)
 
     if merge.get("normalMergeAllowed") is True:
-        if pr.get("mergeStateStatus") != "CLEAN":
+        if (pr.get("mergeStateStatus") != "CLEAN" and not
+                (pr.get("mergeStateStatus") == "UNSTABLE" and background_incomplete)):
             return result(
                 "BLOCK",
                 head,

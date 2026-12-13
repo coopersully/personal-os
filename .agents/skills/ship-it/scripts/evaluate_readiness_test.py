@@ -433,6 +433,24 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
+    def test_only_evidenced_background_checks_can_explain_unstable(self):
+        self.assertEqual(evaluate(ready_state(pr={"mergeStateStatus": "UNSTABLE"}))["decision"], "BLOCK")
+        for status, conclusion in [("IN_PROGRESS", ""), ("COMPLETED", "FAILURE")]:
+            state = ready_state(pr={"mergeStateStatus": "UNSTABLE"})
+            check = state["ci"]["checks"][2]
+            check.update(status=status, conclusion=conclusion)
+            self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+            check["backgroundEvidence"] = "inventory.json#coverage-equivalence"
+            self.assertEqual(evaluate(state)["decision"], "MERGE")
+            state["pr"]["mergeStateStatus"] = "BLOCKED"
+            self.assertEqual(evaluate(state)["decision"], "BLOCK")
+            state["pr"]["mergeStateStatus"] = "CLEAN"
+            for group in ("expectedRequiredChecks", "expectedSelectedChecks"):
+                ci = copy.deepcopy(state["ci"])
+                ci[group].append(check["name"])
+                ci["expectedCheckApps"][check["name"]] = check["appId"]
+                self.assertNotEqual(evaluate({**state, "ci": ci})["decision"], "MERGE")
+
     def test_waits_for_pending_ci(self):
         pending_ci = ready_state()
         pending_ci["ci"]["checks"][0]["status"] = "IN_PROGRESS"

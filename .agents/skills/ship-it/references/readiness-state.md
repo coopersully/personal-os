@@ -91,6 +91,14 @@ remains unresolved and blocks readiness. Advisory findings and threads
 remain in the complete feedback ledger. Optional `NEUTRAL` or `SKIPPED`
 checks may be marked `required: false`; a required check satisfies the gate only with `SUCCESS`.
 
+For unselected background checks only, provide `required: false` and a nonempty
+`backgroundEvidence` reference to the inspected workflow, provider and classification.
+Examples include coverage equivalence and nonrequired security scans. Preserve their actual
+outcomes. Investigate failures and route findings to the responsible owner. A confirmed
+blocking finding remains actionable feedback. Only these evidenced background checks can
+explain UNSTABLE when all selected checks passed and normal merge is otherwise available.
+Never use this classification for an input to a selected job or a live-required context.
+
 CodeRabbit is optional advisory review. Its absence, rate limit or skipped coverage does not block
 readiness. Collect and adjudicate actual bot feedback alongside all other review surfaces; unresolved
 threads and verified actionable findings still block. Preserve any check required by live GitHub rules.

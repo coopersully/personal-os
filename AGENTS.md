@@ -118,7 +118,7 @@ policy, not proof that all gates are already automated. Preserve existing role a
 
 Use `docs/engineering/development-handbook.md` to select the next required step and reuse valid
 evidence. Run policy-complete verification on the frozen candidate after review convergence and before
-merge; only the Git-verified prose exception in `delivery-verification.md` may omit full stages.
+merge; only the Git-verified prose or feature scope in `delivery-verification.md` may omit full stages.
 Draft publication and early review use focused checks. The complete local command remains:
 
 ```bash
@@ -172,7 +172,7 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
 ## Shipping verification policy
 
 For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
+with focused checks, freeze/commit the candidate, then obtain the selected local or hosted
 verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
 any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
 shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

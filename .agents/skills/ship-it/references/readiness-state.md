@@ -91,13 +91,23 @@ remains unresolved and blocks readiness. Advisory findings and threads
 remain in the complete feedback ledger. Optional `NEUTRAL` or `SKIPPED`
 checks may be marked `required: false`; a required check satisfies the gate only with `SUCCESS`.
 
+For unselected background checks only, provide `required: false` and a nonempty
+`backgroundEvidence` reference to the inspected workflow, provider and classification.
+Examples include coverage equivalence and nonrequired security scans. Preserve their actual
+outcomes. Investigate failures and route findings to the responsible owner. A confirmed
+blocking finding remains actionable feedback. Only these evidenced background checks can
+explain UNSTABLE when all selected checks passed and normal merge is otherwise available.
+Never use this classification for an input to a selected job or a live-required context.
+
 CodeRabbit is optional advisory review. Its absence, rate limit or skipped coverage does not block
 readiness. Collect and adjudicate actual bot feedback alongside all other review surfaces; unresolved
 threads and verified actionable findings still block. Preserve any check required by live GitHub rules.
 Independent deep-review acceptance below is mandatory regardless of bot status.
 
-Set `serverGatesVerified` only from live enforcement of up-to-date required checks, required
-approvals, and resolved conversations, for the normal protected merge path; never infer permission to bypass them. Set
+Set `serverGatesVerified` only from live enforcement of GitHub Actions CI required and resolved
+conversations for the normal protected PR path, including administrators. Honor any required
+approvals. Zero approvals and strict=false are expected. Verify the latest head and base under
+the merge claim. A changed base invalidates integration evidence. Set
 `normalMergeAllowed` only from live actor authority and the normal protected merge path.
 Administrator and deferred auto-merge fields are not supported; they never grant readiness.
 
@@ -157,7 +167,12 @@ issue-specific requirements pass. Record each attempted local failure in `localF
 workflow revision, configuration comparison, workflow-run PR/head/base association, and failure diagnosis records; do not invent them.
 
 
-## Git-verified prose mode
+## Git-verified prose and feature modes
+
+For `repo: true` plus `node: true` use `verification.mode: "feature"` with the exact
+Git-derived scope and source run below. Additionally select `Lint and format` and
+`Feature tests and types` in that same attempt. Both scoped modes require a matching
+receipt with forceFull false. Unselected matrices and scheduled runs do not block a PR.
 
 For the canonical prose-only exception set `verification.mode: "prose"`, `focused: "SUCCESS"`,
 current `headSha` and `baseSha`, and `scope` to the complete JSON from

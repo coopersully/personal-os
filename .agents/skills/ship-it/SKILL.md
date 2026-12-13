@@ -61,8 +61,9 @@ Do not report completion when merely waiting or after enabling some external ope
    Obtain current independent deep-review acceptance and collect eligible approvals. CodeRabbit is
    optional advisory feedback; missing, skipped or rate-limited coverage does not block delivery.
    Inspect its actual findings through the common feedback gate; preserve any live GitHub-required check.
-   Only the canonical Git-verified prose exception may omit full stages; use its `prose` readiness
-   mode and actual source-run receipts. Otherwise obtain one complete verification set: `pnpm verify` through the shared runner, or evidenced
+   Use the Git classifier and current source receipts. For `prose` or `feature` evidence follow
+   references/readiness-state.md. Do not wait for unselected or background jobs. Use `ci:full`
+   for elevated risk before pushing. For full scope obtain one complete verification set: `pnpm verify` through the shared runner, or evidenced
    equivalent current-candidate hosted stages under the delivery-verification contract. Diagnose
    any local failures; green CI never excuses an unexplained defect. Do not edit a running verifier’s
    checkout. If a new finding requires a change, stop the owned run, retire that candidate, fix it,
@@ -97,8 +98,11 @@ Freeze the candidate. Re-read PR head/base, rules, selected current check attemp
 thread, independent deep-review acceptance, task acceptance, and dependencies. Rebuild the complete
 state and evaluate it again; any changed input requires re-auditing the affected gate.
 
-Require normal actor authority and live server enforcement of up-to-date required checks and
-conversation resolution for the normal merge path. Never invoke an administrator bypass. Every selected scoped job must pass;
+Require normal actor authority and GitHub enforcement of CI required and conversation
+resolution, including for administrators. Strict branch updates and a second human approval
+are optional. Use the existing merge grant without another prompt. Serialize the final base
+and head check, then match the head on merge. Recollect if either revision changes and
+verify the actual main push before deployment. Never invoke an administrator bypass. Every selected scoped job must pass;
 missing jobs do not disappear from the expected inventory. Every thread must be resolved, including
 outdated threads. Independent deep-review acceptance is mandatory; bot review is optional and never substitutes for it.
 The evaluator checks supplied evidence; it cannot authenticate it or make this multi-service read

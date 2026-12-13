@@ -20,7 +20,7 @@ does not authorize a merge or external tracker writes.
 - Detect an open PR for the current branch before creating one. Refine it instead of opening a
   duplicate.
 - Follow `docs/engineering/development-handbook.md` and `delivery-verification.md`: focused
-  checks support draft publication and review convergence; complete frozen-candidate verification
+  checks support draft publication and review convergence; scope-complete frozen-candidate verification
   is required before merge. Publishing never supplies missing acceptance evidence.
 - Keep title/body-only drafting requests read-only: report proposed relationships, but do not create
   or update Linear issues, branches, commits, or PRs.
@@ -85,7 +85,7 @@ only for an explicit request, with no effect on PR eligibility.
   Refresh changed or comparison-sensitive inputs and preserve newer failures.
   This does not narrow full frozen-candidate acceptance or grant publication outside assigned scope.
 - Early review and draft publication need focused evidence with gaps recorded. After convergence,
-  freeze/commit and obtain complete local or equivalent hosted verification before merge.
+  freeze/commit and obtain the selected local or hosted verification before merge.
 - Fix failures and rerun the relevant stage, then the required verifier.
 - Record every exact command, outcome, what it proves, and any explicitly authorized gap.
 - Re-inspect the final diff for unrelated changes, secrets, generated output, and accidental churn.
@@ -125,7 +125,7 @@ Read [pressure scenarios](references/pressure-scenarios.md) when changing this s
 ## Shipping verification policy
 
 For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
+with focused checks, freeze/commit the candidate, then obtain the selected local or hosted
 verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
 any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
 shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

@@ -43,6 +43,11 @@ for file in ./.codex/scripts/*.mjs; do
   node --check "$file"
 done
 
+# Worktree setup only needs the required files and valid scripts. pnpm check:repo runs the suites.
+if [[ "${1:-}" == --setup ]]; then
+  exit 0
+fi
+
 node --test \
   ./.codex/scripts/worktree-runtime.test.mjs \
   ./.codex/scripts/compose-runtime-manager.test.mjs

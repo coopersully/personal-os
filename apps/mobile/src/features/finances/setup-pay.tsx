@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinancePayrollChange,
@@ -6,7 +7,9 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   type ManualFinanceSetupPay,
+  needsCurrentPayReview,
   nextPayCalendarDate,
+  reviewedMonthlyIncome,
   splitPayComponents,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
@@ -98,8 +101,7 @@ const annual = (value: number, currency: string) =>
   }).format(Math.round(value / 5000) * 5000);
 
 export function reviewedTakeHome(draft: FinanceSetupDraft) {
-  const current = draft.pay.filter((row) => row.reviewed && row.status === "active");
-  return current.length && current.every((row) => row.steady)
+  return reviewedMonthlyIncome(draft.pay, draft.asOf) !== null
     ? draft.plan.incomeMonthlyCents
     : null;
 }
@@ -158,6 +160,7 @@ function SalaryEditor({
   const current = useCurrentSession();
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
+  const [conflict, setConflict] = useState<"reload" | "compare" | null>(null);
   const cents = amountCents(text);
   if (!editing)
     return (
@@ -169,6 +172,27 @@ function SalaryEditor({
         }}
       />
     );
+
+  async function reload(saveToast?: ReturnType<typeof toast.loading>) {
+    setPending(true);
+    const id = saveToast ?? toast.loading("Checking saved salary…");
+    try {
+      const latest = await api.getFinanceProfile();
+      if (!current()) return void toast.dismiss(id);
+      if (!latest) throw new Error("No current payroll profile");
+      saved(latest);
+      setConflict("compare");
+      if (saveToast !== undefined)
+        toast.error("Salary changed elsewhere. Check the saved value before replacing it.", { id });
+      else toast.success("Saved salary loaded", { id });
+    } catch {
+      if (current())
+        toast.error("Salary changed elsewhere. Reload it to compare your entry.", { id });
+      else toast.dismiss(id);
+    } finally {
+      if (current()) setPending(false);
+    }
+  }
 
   async function save() {
     if (pending || cents === null || cents <= 0 || cents > 2_147_483_647) return;
@@ -194,9 +218,15 @@ function SalaryEditor({
         }
         saved(result.result);
       } else saved(result);
+      setConflict(null);
       setEditing(false);
       toast.success("Gross salary saved", { id });
-    } catch {
+    } catch (error) {
+      if (current() && error instanceof ApiClientError && error.status === 409) {
+        setConflict("reload");
+        await reload(id);
+        return;
+      }
       if (current()) toast.error("Couldn’t save gross salary. Reload or try again.", { id });
       else toast.dismiss(id);
     } finally {
@@ -213,21 +243,41 @@ function SalaryEditor({
         onChangeText={setText}
         editable={!pending}
       />
-      <Hint>Save or cancel your salary edit to continue.</Hint>
+      {conflict === "compare" ? (
+        <Hint>
+          {profile?.grossAnnualIncome == null
+            ? "No salary is currently saved. Compare your entry before saving."
+            : `Currently saved: $${profile.grossAnnualIncome.toLocaleString("en-US", { maximumFractionDigits: 2 })} a year. Compare your entry before replacing it.`}
+        </Hint>
+      ) : (
+        <Hint>Save or cancel your salary edit to continue.</Hint>
+      )}
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Choice
           label="Cancel"
           role="button"
           selected={false}
           disabled={pending}
-          onPress={() => setEditing(false)}
+          onPress={() => {
+            if (conflict === "compare") setConflict(null);
+            setEditing(false);
+          }}
         />
         <Choice
-          label="Save salary"
+          label={
+            conflict === "reload"
+              ? "Reload salary"
+              : conflict === "compare"
+                ? "Replace saved salary"
+                : "Save salary"
+          }
           role="button"
           selected={false}
-          disabled={pending || cents === null || cents <= 0 || cents > 2_147_483_647}
-          onPress={() => void save()}
+          disabled={
+            pending ||
+            (conflict !== "reload" && (cents === null || cents <= 0 || cents > 2_147_483_647))
+          }
+          onPress={() => void (conflict === "reload" ? reload() : save())}
         />
       </View>
     </Stack>
@@ -347,10 +397,7 @@ export function SetupPayReview({
       !ending.has(row.id) && row.id !== transition?.previousId && row.id !== transition?.currentId,
   );
   const main = openRows.filter(
-    (row) =>
-      row.reviewed ||
-      decisions[row.id]?.keep ||
-      (row.steady && row.nextDate !== null && row.nextDate > draft.asOf),
+    (row) => row.reviewed || decisions[row.id]?.keep || needsCurrentPayReview(row, draft.asOf),
   );
   const invalidCalendar = kept.some((row) => {
     const choice = decisions[row.id];

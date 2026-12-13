@@ -3535,6 +3535,40 @@ it("returns from pay-only review without writing when no deposit was changed", a
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
 });
 
+it("retains the salary draft and requires comparison after a concurrent edit", async () => {
+  const newer = {
+    ...knownPayroll,
+    updatedAt: "2026-12-04T00:00:00.000Z",
+    grossAnnualIncome: 132400,
+  };
+  h.api.updateFinanceProfile
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ ...newer, grossAnnualIncome: 147400 });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Enter gross salary");
+  press("Enter gross salary");
+  const gross = screen.getByLabelText("Annual gross salary before tax");
+  fireEvent.change(gross, { target: { value: "147400" } });
+  h.api.getFinanceProfile.mockRejectedValueOnce(rejection(503)).mockResolvedValueOnce(newer);
+  press("Save salary");
+  await screen.findByText("Reload salary");
+  press("Reload salary");
+  await screen.findByText(/Currently saved: .132,400 a year/);
+  expect(gross).toHaveValue("147400");
+  expect(h.api.updateFinanceProfile).toHaveBeenCalledTimes(1);
+  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    id: "feedback",
+  });
+  expectNoInlineResult();
+  press("Replace saved salary");
+  await waitFor(() =>
+    expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedUpdatedAt: newer.updatedAt, grossAnnualIncome: 147400 }),
+    ),
+  );
+  await screen.findByText("Edit gross salary");
+});
+
 it("keeps a first salary unsaved while approval is pending, then accepts the applied profile", async () => {
   h.api.getFinanceProfile.mockResolvedValue(null);
   h.api.updateFinanceProfile

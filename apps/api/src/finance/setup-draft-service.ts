@@ -938,15 +938,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             requestId: context.requestId,
             sourceId: null,
           };
-          const steady = keptPay.filter(
-            (row) => row.steady && row.nextDate && row.nextDate > asOf && !draft.unavailableReason,
-          );
-          const monthlyIncome = steady.length
-            ? steady.reduce(
-                (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
-                0,
-              )
-            : null;
+          const monthlyIncome = draft.plan.incomeMonthlyCents;
           const payday =
             keptPay
               .filter((row) => row.cadence !== "irregular" && row.nextDate && row.nextDate > asOf)
@@ -965,7 +957,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             ...(input.payReview && keptPay.length
               ? {
                   incomeStability:
-                    steady.length === keptPay.length ? ("stable" as const) : ("variable" as const),
+                    monthlyIncome !== null ? ("stable" as const) : ("variable" as const),
                 }
               : {}),
             ...(input.payReview && updateTakeHome

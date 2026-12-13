@@ -76,7 +76,7 @@ function parseValue(field: Field, raw: string | null): unknown {
   if (raw === null) return null;
   if (field.type === "string") return raw.trim();
   if (field.type === "number")
-    return /^[+-]?(?:\d+\.?\d*|\.\d+)$/u.test(raw.trim()) ? Number(raw) : undefined;
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(raw.trim()) ? Number(raw) : undefined;
   if (field.type === "string_array") return raw.split(",").map((part) => part.trim());
   try {
     return JSON.parse(raw);

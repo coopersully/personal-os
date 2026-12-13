@@ -2725,6 +2725,9 @@ it("keeps a failed list draft open, then selects the confirmed new list after re
   const save = screen.getByRole("button", { name: "Save" });
   expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Travel " } });
+  const fields = screen.getByTestId("mail-list-fields");
+  expect(fields).toContainElement(screen.getByLabelText("Description"));
+  expect(fields).not.toContainElement(save);
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Upcoming trips" } });
   fireEvent.click(screen.getByRole("switch", { name: "Keep permanently" }));
   fireEvent.click(screen.getByRole("switch", { name: "Allow agent management" }));

@@ -9,6 +9,7 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
+  needsCurrentPayReview,
   setupBudgetResources,
   setupGoalReview,
   setupPaySources,
@@ -290,7 +291,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
               : loadedDraft.verdict,
           plan: { ...loadedDraft.plan, incomeMonthlyCents: null },
         }
-      : loadedDraft;
+      : loadedDraft?.verdict.state === "estimate" &&
+          loadedDraft.pay.some((row) => needsCurrentPayReview(row, loadedDraft.asOf))
+        ? { ...loadedDraft, verdict: { state: "unknown", reason: "unconfirmed_schedule" } }
+        : loadedDraft;
   const [showPay, setShowPay] = useState(payOnly);
 
   if (finished) return <FinanceSetupFinished summary={finished} />;

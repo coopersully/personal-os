@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
+import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SheetHeader } from "../../components/sheet-header";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -273,7 +274,10 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       >
         <View style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader title={name} onClose={() => setOpen(false)} />
-          <View style={{ padding: spacing.lg, gap: spacing.sm }}>
+          <KeyboardSheetBody
+            testID="ritual-fields"
+            contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
+          >
             {steps.map((step) =>
               step.source && ritualStepType(step) !== "ask" ? (
                 <RitualSourceStepRow
@@ -300,7 +304,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 onPress={() => void act("complete")}
               />
             )}
-          </View>
+          </KeyboardSheetBody>
         </View>
       </Modal>
     </View>

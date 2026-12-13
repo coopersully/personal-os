@@ -468,6 +468,42 @@ it("retires every version once and releases the survivor for relinking after ban
       { expectedAmount: 1000, receivedAmount: 0, revision: 1 },
     ]);
     expect(await db.select().from(financeTransactionCoverage)).toHaveLength(1);
+
+    // Two independent orphan events share one surviving posting. Never pick one
+    // to retire. The operator must see both and approve the exact evidence.
+    const survivor = crypto.randomUUID();
+    await db.insert(financeTransactions).values({ ...shared, id: survivor, direction: "expense" });
+    const linkIds = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    for (const linkId of linkIds) {
+      const event = crypto.randomUUID();
+      await db
+        .insert(financeEconomicEvents)
+        .values({ userId, id: event, kind: "refund", stableKey: event });
+      await db.insert(financeTransactionRelationships).values({
+        ...newLink,
+        id: linkId,
+        economicEventId: event,
+        transactionIds: [crypto.randomUUID(), survivor],
+      });
+    }
+    const overlap = await repairFinanceLedger(db, userId);
+    expect(overlap).toMatchObject({ inspected: 2, retiredOrphans: 0, reviews: 1, next: null });
+    await db
+      .update(financeTransactionRelationships)
+      .set({ rationale: "Another source" })
+      .where(eq(financeTransactionRelationships.id, linkIds[1] as string));
+    await expect(repairFinanceLedger(db, userId, { revision: overlap.revision })).rejects.toThrow(
+      "historical evidence changed",
+    );
+    const updated = await repairFinanceLedger(db, userId);
+    await repairFinanceLedger(db, userId, { revision: updated.revision });
+    expect(await activeLinks(db, userId, [survivor])).toHaveLength(2);
+    expect(
+      await db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.transactionId, survivor)),
+    ).toMatchObject([{ evidence: { relationshipIds: linkIds } }]);
   } finally {
     await client.close();
     await pg.stop();

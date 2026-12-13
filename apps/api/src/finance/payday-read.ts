@@ -26,7 +26,7 @@ import {
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
@@ -491,7 +491,12 @@ export async function qualifyPayday(
         eq(financeTransactions.userId, userId),
         inArray(financeTransactions.accountId, ids),
         eq(financeTransactions.pending, true),
-        lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
+        // A pending credit may already be in today's balance, even if its posting
+        // date falls after payday. Only unreflected expenses have a horizon.
+        or(
+          ne(financeTransactions.direction, "expense"),
+          lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
+        ),
       ),
     )
     .limit(1001);

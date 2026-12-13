@@ -570,6 +570,84 @@ describe.sequential("Finances glance", () => {
     requestId: "finance-glance-settings",
   });
 
+  it("withholds the old payday until a new payroll candidate is resolved", async () => {
+    const { person, account } = await ready();
+    const read = () => service().getFinanceGlance(person.id);
+    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+    const [candidate] = await database.db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: person.id,
+        accountId: account.id,
+        payer: "NEW PAYROLL",
+        displayName: "New payroll",
+        cadence: "biweekly",
+        expectedAmount: 215_000,
+        amountTolerance: 500,
+        lastObservedDate: "2026-12-04",
+        nextExpectedDate: "2026-12-18",
+        confidence: 9_700,
+        source: "inferred",
+        status: "needs_review",
+      })
+      .returning();
+    expect((await read()).leftToSpend).toBeNull();
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ status: "paused", setupPayReviewedAt: firstRead })
+      .where(eq(financeIncomeStreams.id, required(candidate).id));
+    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+  });
+
+  it("removes included future pending credits without reserving debits beyond payday", async () => {
+    const { person, account } = await ready();
+    const fields = {
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Pending",
+      pending: true,
+      category: "Other",
+      transactionDate: "2026-12-15",
+    };
+    const pending = await database.db
+      .insert(financeTransactions)
+      .values([
+        { ...fields, direction: "income", amount: 30_000 },
+        { ...fields, direction: "expense", amount: 10_000 },
+      ])
+      .returning();
+    const read = () => service().getFinanceGlance(person.id);
+    expect((await read()).leftToSpend).toBeNull();
+    const [basis] = await database.db
+      .insert(financeCashBalanceBases)
+      .values({
+        userId: person.id,
+        actorUserId: person.id,
+        accountId: account.id,
+        basisRevision: 1,
+        accountContextualRevision: account.contextualRevision,
+        amountCents: 250000,
+        kind: "current",
+        currencyCode: "USD",
+        asOf: lastSynced,
+        recordedAt: lastSynced,
+        validUntil: new Date(firstRead.getTime() + 3600000),
+      })
+      .returning();
+    for (const row of pending) {
+      await database.db.insert(financeBalanceInclusions).values({
+        userId: person.id,
+        basisId: required(basis).id,
+        transactionId: row.id,
+        transactionContextualRevision: row.contextualRevision,
+        reimbursementRelationshipRevision: row.reimbursementRelationshipRevision,
+        reflection: row.direction === "income" ? "included" : "not_included",
+        recordedAt: lastSynced,
+      });
+    }
+    expect((await read()).leftToSpend).toEqual({ amountCents: 100_000, untilDate: "2026-12-11" });
+  });
+
   it("is okay, defaults to the largest flexible budgets and counts pending charges without inferring refunds from deposits", async () => {
     const { person, account } = await ready();
     const named = await categories(person.id);

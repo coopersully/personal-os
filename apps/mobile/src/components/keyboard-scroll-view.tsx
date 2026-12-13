@@ -1,5 +1,24 @@
 import { type ComponentRef, useCallback, useEffect, useRef } from "react";
-import { Keyboard, Platform, ScrollView, type ScrollViewProps, TextInput } from "react-native";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  type ScrollViewProps,
+  TextInput,
+} from "react-native";
+
+/** Page sheets keep their header fixed while the form resizes above the keyboard. */
+export function KeyboardSheetBody(props: ScrollViewProps) {
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <KeyboardScrollView {...props} automaticallyAdjustKeyboardInsets={false} />
+    </KeyboardAvoidingView>
+  );
+}
 
 /** Native form scrolling, with a second visibility check when focus changes under an open keyboard. */
 export function KeyboardScrollView({

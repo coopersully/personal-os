@@ -406,8 +406,8 @@ export function financeMailSenderDomains(own: readonly FinanceMailInstitution[] 
 const lastFourPatterns = [
   /\bending\s+in\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
   /\b(?:card|account)\s+ending\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
-  /\blast (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?\s*(?:is|:|#|-)?\s*(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
-  /[x*•]{2,}\s*-?\s*(\d{4})(?![\d/-])/i,
+  /\blast (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?\s*(?:(?:is|:|#|-)\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
+  /[x*•]{2}\s*(?:-\s*)?(\d{4})(?![\d/-])/i,
 ];
 
 function lastFour(text: string): string | null {
@@ -434,9 +434,22 @@ function kindOf(text: string): FinanceMailAccountKind {
 
 /** Text with HTML tags and entities taken out, for mail that only has an HTML body. */
 function plain(text: string) {
-  return text
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+  // Scan each tag once. An unterminated script or stylesheet cannot supply evidence.
+  const visible: string[] = [];
+  let hidden: string | undefined;
+  let offset = 0;
+  for (const tag of text.matchAll(/<[^<>]*>/g)) {
+    if (hidden) {
+      if (tag[0].toLowerCase() === "</" + hidden + ">") hidden = undefined;
+    } else {
+      visible.push(text.slice(offset, tag.index));
+      hidden = /^<(script|style)\b/i.exec(tag[0])?.[1]?.toLowerCase();
+    }
+    offset = tag.index + tag[0].length;
+  }
+  if (!hidden) visible.push(text.slice(offset));
+  return visible
+    .join(" ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&#?\w+;/g, " ")
     .replace(/\s+/g, " ");

@@ -7,6 +7,7 @@ import { toast } from "sonner-native";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
+import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -101,8 +102,8 @@ export function MailListEditor({
             disabled={busy}
             trailing={<Action label="Save" disabled={busy || !title.trim()} onPress={submit} />}
           />
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
+          <KeyboardSheetBody
+            testID="mail-list-fields"
             contentContainerStyle={{ paddingHorizontal: spacing.page }}
           >
             <Field
@@ -130,7 +131,7 @@ export function MailListEditor({
                 <ToggleRow label="Allow agent management" value={agent} onChange={setAgent} />
               </>
             )}
-          </ScrollView>
+          </KeyboardSheetBody>
         </SafeAreaView>
       </SettingsAccentProvider>
     </Modal>

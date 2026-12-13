@@ -97,7 +97,11 @@ describe("projectFinanceSetupDraft", () => {
     expect(pending.verdict).toEqual({ state: "unknown", reason: "no_payday" });
     expect(pending.plan.incomeMonthlyCents).toBeNull();
 
-    const confirmed = projectFinanceSetupDraft(base({ incomeStreams: [legacy, payroll] }));
+    const deferred = projectFinanceSetupDraft(base({ incomeStreams: [legacy, payroll] }));
+    expect(deferred.verdict).toEqual({ state: "unknown", reason: "unconfirmed_schedule" });
+    const confirmed = projectFinanceSetupDraft(
+      base({ incomeStreams: [{ ...legacy, status: "paused" }, payroll] }),
+    );
     expect(confirmed.verdict).toMatchObject({ state: "estimate", untilDate: "2026-12-11" });
     expect(confirmed.plan.incomeMonthlyCents).toBe(433_333);
 
@@ -105,6 +109,18 @@ describe("projectFinanceSetupDraft", () => {
       state: "unknown",
       reason: "no_payday",
     });
+  });
+
+  it("does not count only one of two current jobs as total take-home", () => {
+    for (const other of [
+      { ...payroll, id: id(11), cadence: "irregular" as const },
+      { ...payroll, id: id(11), nextExpectedDate: "2026-12-05" },
+      { ...payroll, id: id(11), confidenceBasisPoints: 1000 },
+    ]) {
+      expect(
+        projectFinanceSetupDraft(base({ incomeStreams: [payroll, other] })).plan.incomeMonthlyCents,
+      ).toBeNull();
+    }
   });
 
   it("retains all confirmed pay while only a funded paycheck can set the window", () => {

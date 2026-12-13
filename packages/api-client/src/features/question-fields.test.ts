@@ -41,6 +41,8 @@ describe("Finance answer encoding", () => {
   it.each([
     ["boolean", "false", false],
     ["number", "0", 0],
+    ["number", "-.25", -0.25],
+    ["number", " +42. ", 42],
     ["string_array", "A, B", ["A", "B"]],
     ["object_array", '[{"a":1}]', [{ a: 1 }]],
     ["object", '{"notes":"ok"}', { notes: "ok" }],
@@ -52,6 +54,8 @@ describe("Finance answer encoding", () => {
   it.each([
     ["object", "[]"],
     ["number", "1e3000"],
+    ["number", "7".repeat(50000) + "!"],
+    ["number", "2.5.6"],
     ["string", ""],
     ["string_array", "A,"],
     ["object_array", "[null]"],

@@ -283,8 +283,8 @@ const pageSize = 25;
 // An account cascade can remove the first leg. Page each orphan by its
 // first surviving posting, and ignore superseded versions of the same event.
 async function orphanedLinks(tx: FinanceTransaction, owner: string, after?: string) {
-  const result = await tx.execute<{ survivor: string; link_id: string }>(sql`
-    select distinct on (survivor) survivor, link_id from (
+  const result = await tx.execute<{ survivor: string; link_ids: string[] }>(sql`
+    select survivor, array_agg(link_id order by link_id) as link_ids from (
       select r.id as link_id,
         (array_agg(t.id order by leg.ordinal) filter (where t.id is not null))[1] as survivor
       from ${links} r
@@ -301,9 +301,9 @@ async function orphanedLinks(tx: FinanceTransaction, owner: string, after?: stri
       having count(*) between 2 and 100 and count(t.id) between 1 and count(*) - 1
     ) missing
     ${after ? sql`where survivor > ${after}::uuid` : sql``}
-    order by survivor, link_id limit ${pageSize + 1}
+    group by survivor order by survivor limit ${pageSize + 1}
   `);
-  return new Map(result.rows.map((pair) => [pair.survivor, pair.link_id]));
+  return new Map(result.rows.map((pair) => [pair.survivor, pair.link_ids]));
 }
 
 // Never rewrite a posting or a claim to make a broken link look balanced.
@@ -414,14 +414,24 @@ export async function repairFinanceLedger(
         const now = new Date();
         for (const original of page) {
           const effects: string[] = [];
-          const orphanId = orphanIds.get(original.id);
-          const [link] = (await activeLinks(tx, userId, [original.id])).filter((item) =>
-            orphanId
-              ? item.id === orphanId
-              : item.transactionIds[0] === original.id &&
-                (item.relationship === "split" ||
-                  !financeProvenanceSchema.safeParse(item.provenance).success),
-          );
+          const orphanGroup = orphanIds.get(original.id);
+          const active = await activeLinks(tx, userId, [original.id]);
+          // Keep all overlapping events intact. A single review covers the survivor,
+          // and a change to any competing link must invalidate the operator's preview.
+          const overlaps =
+            orphanGroup && active.length > 1 ? active.sort((a, b) => a.id.localeCompare(b.id)) : [];
+          const link = overlaps.length
+            ? undefined
+            : active.find((item) =>
+                orphanGroup
+                  ? orphanGroup.includes(item.id)
+                  : item.transactionIds[0] === original.id &&
+                    (item.relationship === "split" ||
+                      !financeProvenanceSchema.safeParse(item.provenance).success),
+              );
+          const evidence = overlaps.length
+            ? { relationshipIds: overlaps.map((item) => item.id) }
+            : { relationshipId: link?.id ?? null };
           const suspectAliases = original.merchantId
             ? (
                 await tx
@@ -434,7 +444,7 @@ export async function repairFinanceLedger(
                   !item.normalizedName || normalizedMerchant(item.rawName) !== item.normalizedName,
               )
             : [];
-          const ids = orphanId
+          const ids = orphanGroup
             ? (link?.transactionIds.filter((id) => id !== original.id) ?? [])
             : (link?.transactionIds.slice(1) ?? []);
           const related =
@@ -449,7 +459,9 @@ export async function repairFinanceLedger(
                   .for("update")
               : [];
           const parts = ids.flatMap((id) => related.filter((item) => item.id === id));
-          if (link && orphanId) {
+          if (overlaps.length) {
+            effects.push("review_link");
+          } else if (link && orphanGroup) {
             if (await retireOrphan(tx, link, [original, ...parts], now)) {
               summary.retiredOrphans++;
               effects.push("retired_orphan");
@@ -506,14 +518,15 @@ export async function repairFinanceLedger(
                 reasonCode: suspectAliases.length ? "merchant_identity" : "missing_provenance",
                 rationale:
                   "Review the original account entry before confirming the merchant, category or linked amounts.",
-                evidence: { effects, relationshipId: link?.id ?? null },
+                evidence: { effects, ...evidence },
               });
               summary.reviews++;
             } else effects.push("already_reviewed");
           }
           digest.update(
-            JSON.stringify([original, link, parts, suspectAliases, effects], (_key, value) =>
-              typeof value === "bigint" ? value.toString() : value,
+            JSON.stringify(
+              [original, overlaps.length ? overlaps : link, parts, suspectAliases, effects],
+              (_key, value) => (typeof value === "bigint" ? value.toString() : value),
             ),
           );
           if (
@@ -531,7 +544,7 @@ export async function repairFinanceLedger(
               requestId: options.revision ?? "preview",
               entityType: "finance_transaction",
               entityId: original.id,
-              before: { relationshipId: link?.id ?? null },
+              before: evidence,
               after: { effects },
             });
         }

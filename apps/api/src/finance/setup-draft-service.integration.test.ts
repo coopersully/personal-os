@@ -769,6 +769,46 @@ describe.sequential("Finance setup draft", () => {
     ]);
   });
 
+  it("does not save a partial income total for one regular and one irregular job", async () => {
+    const f = await fixture();
+    const [other] = await database.db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        payer: "FREELANCE",
+        displayName: "Freelance",
+        cadence: "irregular",
+        expectedAmount: 35000,
+        amountTolerance: 500,
+        confidence: 9800,
+        source: "inferred",
+        status: "needs_review",
+      })
+      .returning();
+    if (!other) throw new Error("Missing second job");
+    const result = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: `setup-${crypto.randomUUID()}`,
+        pay: [f.stream, other].map((row) => ({ id: row.id, revision: row.revision, keep: true })),
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    expect(result.draft.pay.filter((row) => row.reviewed)).toHaveLength(2);
+    expect(result.draft.plan.incomeMonthlyCents).toBeNull();
+    const [profile] = await database.db
+      .select()
+      .from(financeProfileVersions)
+      .where(eq(financeProfileVersions.userId, f.owner.id));
+    expect(profile).toMatchObject({
+      incomeStability: "variable",
+      expectedMonthlyTakeHome: null,
+      planning: { recurringIncome: null },
+    });
+  });
+
   it("applies answers, fixes and the derived profile facts in one idempotent commit", async () => {
     const f = await fixture();
     const input = {

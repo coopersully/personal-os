@@ -791,6 +791,14 @@ The follow-up numbers in this section refer to the December 12 review above. The
 - **Setup database reads.** A signed-in browser run exposed overlapping reads on one PostgreSQL connection. Configuration can still load independent sections in parallel. Within the guided setup transaction each read now finishes before the next one starts. A PostgreSQL test reproduced the overlap and checks that it stays fixed.
 - **Fixture recovery.** Live refresh exposed duplicate inference during seeding and a PostgreSQL deadlock during replacement. Finance creation and the review answers now commit together. Retries recreate generated inbox references after a confirmed rollback. A retained schema without an applicable migration history gets an early diagnostic and a [safe worktree recovery path](../local-development.md).
 
+### Pull request review
+
+- **Pay and balance.** A second likely current paycheck now requires a decision before showing money left. The plan omits an incomplete take-home total when a current source lacks a usable schedule. A pending credit already reflected by the bank can fall after payday and still needs to come out of the starting balance. Domain and PostgreSQL tests cover these cases.
+- **Conflicting edits.** After a salary conflict, setup keeps the draft and shows the latest saved salary before accepting a deliberate replacement. A failed reload can be retried. Tests cover two editing sessions and the retry.
+- **Keyboard access.** The Today ritual and Mail list editor use the shared scrolling sheet body. Component checks verify both use it. Device keyboard geometry still needs a physical phone check.
+- **Ledger repair.** Several incomplete links can share a surviving posting. Keep all links intact for review and bind the preview to each competing record. The integration test changes the second link before confirmation and expects the stale preview to fail.
+- **Input handling.** Decimal answers and masked account suffixes use unambiguous patterns. The statement reader scans tags once and ignores unfinished script and style blocks. Tests include long malformed inputs.
+
 ### Reproduce locally
 
 | Check | Command |

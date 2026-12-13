@@ -66,6 +66,32 @@ export const financeSetupPaySchema = z.object({
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
+/** Only an unresolved current payroll candidate can supersede the old payday.
+ * A paused payer, an expired schedule or an uncertain one-off deposit cannot. */
+export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
+  return (
+    row.status !== "paused" &&
+    (!row.reviewed || row.status === "needs_review") &&
+    row.steady &&
+    row.nextDate !== null &&
+    row.nextDate > asOf
+  );
+}
+
+/** A partial sum of current jobs must not become the owner's total take-home. */
+export function reviewedMonthlyIncome(pay: readonly FinanceSetupPay[], asOf: string) {
+  const current = pay.filter((row) => row.reviewed && row.status === "active");
+  if (!current.length || pay.some((row) => needsCurrentPayReview(row, asOf))) return null;
+  let total = 0;
+  for (const row of current) {
+    if (!row.steady || !row.nextDate || row.nextDate <= asOf) return null;
+    const monthly = financeSetupMonthlyCents(row.amountCents, row.cadence);
+    if (monthly === null) return null;
+    total += monthly;
+  }
+  return total;
+}
+
 /** Split components retire together. A payroll switch is a boundary between
  * two pay events even when both events belong to the same job. */
 export function splitPayComponents(
@@ -868,6 +894,8 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   let verdict: FinanceSetupVerdict;
   if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
+  else if (pay.some((row) => needsCurrentPayReview(row, input.asOf)))
+    verdict = { state: "unknown", reason: "unconfirmed_schedule" };
   else if (!cash.length)
     verdict = {
       state: "unknown",
@@ -961,16 +989,6 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
-  const steadyMonthly = pay
-    .filter(
-      (row) =>
-        row.reviewed &&
-        row.status === "active" &&
-        row.steady &&
-        row.nextDate &&
-        row.nextDate > input.asOf,
-    )
-    .map((row) => financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0);
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,
@@ -1100,9 +1118,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         }
       : {
           period: "monthly",
-          incomeMonthlyCents: steadyMonthly.length
-            ? steadyMonthly.reduce((sum, value) => sum + value, 0)
-            : null,
+          incomeMonthlyCents: reviewedMonthlyIncome(pay, input.asOf),
           billsMonthlyCents,
           flexibleMonthlyCents: fullMonths.length
             ? Math.max(0, Math.round(flexibleTotal / fullMonths.length))

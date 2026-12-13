@@ -16,8 +16,7 @@ is not scoped permission to merge. Required checks, coverage floors and independ
   and complete collection cannot be replaced by cached JSON. Respect timeouts and backoff.
 - **Focused execution:** select tests and typechecks for affected owners and transitive consumers.
   One execution owner runs them once and shares candidate-bound receipts with reviewers.
-- **Final verification:** freeze the reviewed candidate, then obtain one complete local or equivalent
-  hosted verification set. Never rerun all suites merely because another skill was invoked.
+- **Final verification:** freeze the reviewed candidate, then obtain one scope-complete verification set. Never rerun all suites merely because another skill was invoked.
 
 Use [the development handbook](development-handbook.md) and `scripts/development-plan.mjs`
 for step dependencies and receipt invalidation. The existing scope planner remains its shared
@@ -230,7 +229,7 @@ Reuse a completed applicable authoring receipt when file bytes, selected command
 configuration/dependencies remain identical and no newer relevant failure exists. A new commit ID
 or base alone does not require repeating unchanged file formatting/import/lint checks. Reconcile
 changed file selection, comparison-sensitive checks and unknown dependencies explicitly. This narrow
-reuse does not waive the delivery contract's complete frozen-candidate verification.
+reuse does not waive the delivery contract's scope-complete frozen-candidate verification.
 
 Allocate a finite conditional sequence once: setup only if missing, named focused checks, required
 type/contract closure, then the selected final local **or** equivalent hosted gate. Preserve each
@@ -257,7 +256,7 @@ are evidence gaps. Do not implement these capabilities by writing optimistic pla
 
 The [acceleration plan](../implementation/plans/2026-08-26-ci-hardening-and-acceleration.md#current-follow-up-plan-october-23-2026)
 records staged owners, measured evidence and acceptance. The canonical delivery contract now permits
-only its Git-verified prose exception; other candidates retain full verification. Path-only planning,
+its Git-verified prose or feature scope; other candidates retain full verification. Path-only planning,
 optimistic receipts and future cache proposals cannot narrow final acceptance.
 
 ## Workspace builds and typechecks

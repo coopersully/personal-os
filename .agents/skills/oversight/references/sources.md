@@ -37,6 +37,6 @@ Heavy verification uses Nohmi's existing [shared local capacity](../../../../doc
 Exit 75 means queued: retain the waiting owner and release-triggered retry; it is not a failed test
 or a FIFO reservation. Exit 78 cannot supply candidate acceptance evidence. Never remove a lock,
 kill another owner or duplicate its verifier. Inventory older/ad hoc runs that do not participate.
-Use the current frozen-candidate verification contract and its proven prose-only exception.
+Use the current frozen-candidate verification contract and its Git-verified prose and feature scopes.
 No Occupi queue helper, monitor runtime or scheduler is installed by this skill. Do not claim FIFO
 fairness, automatic retry or unattended continuation without an actual supporting runtime.

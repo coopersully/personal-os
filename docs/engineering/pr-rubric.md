@@ -175,10 +175,10 @@ URL when one exists.
 
 `main` is intended to require:
 
-- a PR with all conversations resolved;
-- strict, up-to-date branches and linear history;
-- **CI required** (including Work map validation) and the selected scoped checks;
-- no force pushes or deletion; and
+- a PR with all conversations resolved and zero mandatory human approvals,
+- linear history and a final live base check by the merge owner (GitHub strict updates off),
+- **CI required** from GitHub Actions (including Work map validation),
+- no force pushes or deletion, and
 - enforcement for administrators.
 
 Treat live branch protection as authoritative if it differs from this snapshot.
@@ -186,7 +186,7 @@ Treat live branch protection as authoritative if it differs from this snapshot.
 ## Shipping verification policy
 
 For an authorized ship-it run, follow [delivery verification](delivery-verification.md): converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
+with focused checks, freeze/commit the candidate, then obtain the selected local or hosted
 verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
 any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
 shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

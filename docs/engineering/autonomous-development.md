@@ -276,9 +276,9 @@ the provider's expected-head condition (for example `gh pr merge <PR> --squash
 --match-head-commit <SHA>`). Serialize all participating merges into the same base using ship-it checkpoint
 `<repository-url>#merge:<base>` in the shared Git common directory; a separate network lock is not
 equivalent. Reconcile legacy network merge claims before adopting that shared claim. Head matching alone does
-not atomically lock the base or reviews: rely on live branch protection to enforce up-to-date checks
-and conversation resolution where available, and pause unattended merging if an equivalent gate
-cannot be enforced. Do not claim Markdown role instructions create a credential-level boundary.
+not atomically lock the base or reviews: require live CI required and conversation resolution enforcement,
+including for administrators. Strict updates are optional. Recheck the base under the merge
+claim and verify the resulting main push before deployment. Do not claim Markdown role instructions create a credential-level boundary.
 
 After an uncertain merge response, read GitHub before retrying. Verify the merged commit and source
 head, then update the direct tasks only when their outcomes are complete. A parent is done

@@ -566,6 +566,10 @@ class ProseReadinessTests(unittest.TestCase):
             self.state["ci"]["expectedCheckApps"][name] = 15368
             self.state["ci"]["checks"].append(dict(source, name=name, appId=15368,
                                                    status="COMPLETED", conclusion="SUCCESS"))
+        observation = self.state["ci"]["sourceObservation"]
+        observation["receipt"]["scope"] = scope
+        observation["jobs"] = [dict(id=i+1, name=name, conclusion="success")
+                               for i, name in enumerate(self.state["ci"]["expectedSelectedChecks"])]
         self.location = patch("evaluate_readiness.__file__", str(self.root / ".agents/skills/ship-it/scripts/evaluate_readiness.py"))
         self.location.start()
         self.addCleanup(self.location.stop)
@@ -577,6 +581,32 @@ class ProseReadinessTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-m", "Fixture")
         return self.git("rev-parse", "HEAD")
+
+    def test_real_feature_requires_matching_jobs_and_receipt(self):
+        path = self.root / "apps/mobile/src/features/tasks/task-row.tsx"
+        path.parent.mkdir(parents=True)
+        path.write_text("export const row = 1;")
+        head = self.commit()
+        state = json.loads(json.dumps(self.state).replace(self.head, head))
+        verification = state["verification"]
+        verification["mode"] = "feature"
+        verification["scope"].update(prose_only=False, node=True)
+        ci = state["ci"]
+        observation = ci["sourceObservation"]
+        observation["receipt"]["scope"] = verification["scope"]
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        for name in ("Lint and format", "Feature tests and types"):
+            ci["expectedSelectedChecks"].append(name)
+            ci["expectedCheckApps"][name] = 15368
+            ci["checks"].append(dict(verification["sourceRun"], name=name, appId=15368,
+                                     status="COMPLETED", conclusion="SUCCESS"))
+            observation["jobs"].append(dict(id=len(observation["jobs"])+1, name=name, conclusion="success"))
+        self.assertEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = True
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = False
+        ci["checks"][-1]["conclusion"] = "SKIPPED"
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
 
     def test_real_git_prose_candidate_can_complete_readiness(self):
         self.assertEqual(evaluate(self.state)["decision"], "MERGE")

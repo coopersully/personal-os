@@ -19,7 +19,7 @@ Existing implementation progress does not excuse missing setup; repair it before
 | Actionable review feedback | Route one evidence-backed repair to the existing implementation owner |
 | Implementation complete, required evidence missing | Request the named check or independent repository `deep-review` |
 | Requested draft not published | Use repository `create-pr`; record pending final gates honestly |
-| Reviewed candidate frozen | One verification owner obtains complete local or equivalent hosted evidence |
+| Reviewed candidate frozen | One verification owner obtains the selected local or hosted evidence |
 | Current candidate reviewed and verified | Outcome owner reviews its work, refreshes live gates and performs normal protected merge under standing authority; no routine permission question |
 | Merged but acceptance remains | Verify the explicit release/observation criteria; merging alone is insufficient |
 | Full outcome accepted | Report receipts and remaining unrelated work; archive completed dedicated chats under the standing portfolio cleanup grant |

@@ -65,6 +65,11 @@ Supply a sanitized payload containing:
   Missing, remote, incomplete, changed or oversized evidence blocks recovery. Original files and
   reviewed plans must remain untouched; never omit a path to evade unavailable historical proof.
 
+### VERSION 11 scoped delivery
+
+Reload the Git classifier, readiness evaluator and live protection settings. Verify the selected
+jobs from one source attempt. Keep the version 10 tracking and retention contracts.
+
 ### VERSION 10 tracking policy
 
 Reload the Markdown tracking contract on resume. Recheck the live Work map, task and
@@ -73,7 +78,7 @@ in `metadata.body`. Retain the original checkpoint history. The retention format
 
 ### VERSION 9 opt-in lossless retention
 
-After independently accepted policy/distribution and explicit owner release, a VERSION 10 recovery
+After independently accepted policy/distribution and explicit owner release, a VERSION 11 recovery
 request may set `retentionEncodingVersion: 1` (an exact integer, never a boolean). This selects
 one fixed zlib-wrapped stream per retained file for the entire entry. All its rows use
 `encoding: zlib-base64`, `rawLength` (exact nonnegative integer), and `bytes` (canonical strict
@@ -81,7 +86,7 @@ base64 of that stream), alongside the unchanged original `path`, raw-file `sha25
 No gzip, raw-deflate, dictionaries, alternate algorithm, mixed encoding or automatic fallback is
 supported. A request without this field keeps the legacy raw mode, including its 256 KiB limit.
 New recovery requests require the current writer policy. Replay accepts compressed entries
-from VERSION 9 and 10. Unknown encodings and unsupported versions fail validation.
+from VERSION 9 through 11. Unknown encodings and unsupported versions fail validation.
 
 The new mode has distinct aggregate budgets per entry: at most **1,048,576 original decoded
 bytes**, **262,144 binary compressed bytes** before base64, and **32 selected files**. Base64 text
@@ -97,7 +102,7 @@ budgets; declarations cannot reset them. Selected path/order/set, original raw b
 provenance remain exact, with no upgrade of unknown historical proof.
 
 Existing VERSION 7/8 history retains its recorded raw semantics and literal prefix unchanged;
-new fields coincidentally present in old requests do not reinterpret old raw rows. VERSION 9 and 10
+new fields coincidentally present in old requests do not reinterpret old raw rows. VERSION 9 through 11
 entries explicitly dispatch their recorded mode on replay. A legacy writer cannot emit compressed
 rows. Normal owner, fresh whole-checkpoint CAS, frozen plan, policy/review, pending/merge claim,
 provenance/continuity and history reconstruction checks remain mandatory before atomic replacement.

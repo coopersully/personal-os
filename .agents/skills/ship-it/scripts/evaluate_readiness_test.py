@@ -433,6 +433,24 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
+    def test_only_evidenced_background_checks_can_explain_unstable(self):
+        self.assertEqual(evaluate(ready_state(pr={"mergeStateStatus": "UNSTABLE"}))["decision"], "BLOCK")
+        for status, conclusion in [("IN_PROGRESS", ""), ("COMPLETED", "FAILURE")]:
+            state = ready_state(pr={"mergeStateStatus": "UNSTABLE"})
+            check = state["ci"]["checks"][2]
+            check.update(status=status, conclusion=conclusion)
+            self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+            check["backgroundEvidence"] = "inventory.json#coverage-equivalence"
+            self.assertEqual(evaluate(state)["decision"], "MERGE")
+            state["pr"]["mergeStateStatus"] = "BLOCKED"
+            self.assertEqual(evaluate(state)["decision"], "BLOCK")
+            state["pr"]["mergeStateStatus"] = "CLEAN"
+            for group in ("expectedRequiredChecks", "expectedSelectedChecks"):
+                ci = copy.deepcopy(state["ci"])
+                ci[group].append(check["name"])
+                ci["expectedCheckApps"][check["name"]] = check["appId"]
+                self.assertNotEqual(evaluate({**state, "ci": ci})["decision"], "MERGE")
+
     def test_waits_for_pending_ci(self):
         pending_ci = ready_state()
         pending_ci["ci"]["checks"][0]["status"] = "IN_PROGRESS"
@@ -566,6 +584,10 @@ class ProseReadinessTests(unittest.TestCase):
             self.state["ci"]["expectedCheckApps"][name] = 15368
             self.state["ci"]["checks"].append(dict(source, name=name, appId=15368,
                                                    status="COMPLETED", conclusion="SUCCESS"))
+        observation = self.state["ci"]["sourceObservation"]
+        observation["receipt"]["scope"] = scope
+        observation["jobs"] = [dict(id=i+1, name=name, conclusion="success")
+                               for i, name in enumerate(self.state["ci"]["expectedSelectedChecks"])]
         self.location = patch("evaluate_readiness.__file__", str(self.root / ".agents/skills/ship-it/scripts/evaluate_readiness.py"))
         self.location.start()
         self.addCleanup(self.location.stop)
@@ -577,6 +599,32 @@ class ProseReadinessTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-m", "Fixture")
         return self.git("rev-parse", "HEAD")
+
+    def test_real_feature_requires_matching_jobs_and_receipt(self):
+        path = self.root / "apps/mobile/src/features/tasks/task-row.tsx"
+        path.parent.mkdir(parents=True)
+        path.write_text("export const row = 1;")
+        head = self.commit()
+        state = json.loads(json.dumps(self.state).replace(self.head, head))
+        verification = state["verification"]
+        verification["mode"] = "feature"
+        verification["scope"].update(prose_only=False, node=True)
+        ci = state["ci"]
+        observation = ci["sourceObservation"]
+        observation["receipt"]["scope"] = verification["scope"]
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        for name in ("Lint and format", "Feature tests and types"):
+            ci["expectedSelectedChecks"].append(name)
+            ci["expectedCheckApps"][name] = 15368
+            ci["checks"].append(dict(verification["sourceRun"], name=name, appId=15368,
+                                     status="COMPLETED", conclusion="SUCCESS"))
+            observation["jobs"].append(dict(id=len(observation["jobs"])+1, name=name, conclusion="success"))
+        self.assertEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = True
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = False
+        ci["checks"][-1]["conclusion"] = "SKIPPED"
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
 
     def test_real_git_prose_candidate_can_complete_readiness(self):
         self.assertEqual(evaluate(self.state)["decision"], "MERGE")

@@ -15,16 +15,20 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  aggregateJobs,
   classifyChanges,
   classifyGitChanges,
   classifyPushChanges,
   deferredDraftJobs,
   expectedJobs,
+  featurePlan,
   jobIds,
   laneJobs,
   requiredGate,
   sourceLane,
 } from "./ci-scope.mjs";
+import { needsFull } from "./production-scope.mjs";
+import { selectedJobNames } from "./source-receipt.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -187,12 +191,16 @@ test("rejects absolute paths and traversal fail closed", () => {
 
 function resultsFor(selected) {
   return Object.fromEntries(
-    jobIds.map((job) => [job, selected.includes(job) ? "success" : "skipped"]),
+    aggregateJobs.map((job) => [job, selected.includes(job) ? "success" : "skipped"]),
   );
 }
 
 test("required gate rejects absent, skipped and failed selected jobs", () => {
-  for (const candidate of [scope({ full: true }), scope({ prose_only: true, repo: true })]) {
+  for (const candidate of [
+    scope({ full: true }),
+    scope({ prose_only: true, repo: true }),
+    scope({ node: true, repo: true }),
+  ]) {
     const selected = expectedJobs(candidate);
     const good = resultsFor(selected);
     assert.equal(requiredGate(good, candidate), true);
@@ -995,6 +1003,11 @@ test("readiness full-source inventory matches workflow names and both complete m
       assert.match(workflow, /^ {2}browser:\n(?: {4}.*\n)*? {4}needs: \[changes, web-release\]$/m);
       continue;
     }
+    if (block.startsWith("  focused:\n")) {
+      assert.equal(match[1], "Feature tests and types");
+      assert.match(block, /run: node .github\/scripts\/verify-feature.mjs/);
+      continue;
+    }
     if (/^ {2}desktop-package:\n/.test(block)) {
       assert.doesNotMatch(workflow, /^ {6}- desktop-package$/m);
       continue;
@@ -1115,4 +1128,94 @@ test("workflow defers draft matrices in the classifier and keeps read-only permi
   // No job can start workflows or write anything; the workflow default is read-only.
   assert.doesNotMatch(workflow, /actions: write|statuses: write|checks: write/);
   assert.match(workflow, /^permissions:\n {2}contents: read\n\nconcurrency:/m);
+});
+
+test("Git selects a complete feature gate including its task checklist", (t) => {
+  const f = gitFixture(t);
+  f.write("docs/issues/delivery.md", "- [x] Verify");
+  const docs = f.commit();
+  assert.equal(classifyGitChanges(f.base, docs, { root: f.root }).prose_only, true);
+  f.write("apps/mobile/src/features/tasks/task-row.tsx", "export const row=1;");
+  const head = f.commit();
+  const selected = classifyGitChanges(f.base, head, { root: f.root });
+  assert.deepEqual(selected, scope({ repo: true, node: true }));
+  assert.deepEqual(expectedJobs(selected), ["changes", "repository", "lint-and-format", "focused"]);
+  assert.deepEqual(selectedJobNames(selected), [
+    "Classify changes",
+    "Repository contracts",
+    "Lint and format",
+    "Feature tests and types",
+    "Source verification",
+  ]);
+  assert.equal(classifyGitChanges(f.base, head, { root: f.root, forceFull: true }).full, true);
+  f.write("packages/database/src/schema.ts", "export {}");
+  assert.equal(classifyGitChanges(f.base, f.commit(), { root: f.root }).full, true);
+});
+
+test("focused tests follow directories, API integration owners and dependent clients", () => {
+  assert.deepEqual(
+    featurePlan([
+      "apps/web/src/features/calendar/event.tsx",
+      "apps/api/src/task-workspace-service.ts",
+      "docs/issues/today/01.md",
+    ]),
+    {
+      packages: ["api", "mobile", "web"],
+      filters: [
+        "apps/api/src/sharing-service.integration.test.ts",
+        "apps/api/src/task-workspace-service.integration.test.ts",
+        "apps/web/src/features/calendar/",
+      ],
+    },
+  );
+  for (const path of [
+    "apps/mobile/src/features/auth/login.tsx",
+    "apps/web/src/features/tasks/access.ts",
+    "apps/api/src/task-sharing-access.ts",
+    "apps/api/src/task-new.ts",
+    "apps/api/src/task-service.ts",
+    "apps/api/src/task-project-service.ts",
+    "apps/api/src/finance-service.ts",
+    "apps/api/src/config.ts",
+    "apps/api/src/task-migration.ts",
+    "apps/mobile/src/features/tasks/../auth/login.ts",
+    "apps/mobile/src/features/today/new.ts",
+    "apps/web/src/features/calendar/secret.ts",
+    ".github/workflows/ci.yml",
+    "packages/database/src/schema.ts",
+    "deploy/mac-mini/continuous.mjs",
+    "apps/mobile/src/features/unknown/data.ts",
+  ])
+    assert.equal(featurePlan([path]), null, path);
+});
+
+test("a deployment cannot inherit an unverified push or ignore a failed regression run", () => {
+  const previous = "a".repeat(40);
+  const pass = { head_sha: previous, status: "completed", conclusion: "success" };
+  const fail = { ...pass, conclusion: "failure" };
+  assert.equal(needsFull(previous, [pass], []), false);
+  assert.equal(needsFull(previous, [pass], [pass, fail]), false);
+  assert.equal(needsFull(previous, [pass], [{ status: "in_progress" }, fail]), true);
+  assert.equal(needsFull(previous, [pass], [fail]), true);
+  assert.equal(needsFull(previous, [fail], []), true);
+  assert.equal(needsFull(previous, [{ ...pass, status: "in_progress" }], []), true);
+  assert.equal(needsFull(previous, [], []), true);
+  assert.equal(needsFull(previous, [pass], null), true);
+});
+
+test("the scheduled suite is full and isolated from exact-main deployment", () => {
+  const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
+  assert.match(workflow, /schedule:\n {4}- cron:/);
+  assert.match(workflow, /if \[\[ "\$EVENT_NAME" == schedule .*\n\s+export CI_FULL=true/);
+  assert.match(workflow, /group: ci-\$\{\{ github.event_name \}\}/);
+  assert.match(workflow, /run: node .github\/scripts\/production-scope.mjs/);
+  const focus = workflowJobBlocks(workflow).find((block) => block.startsWith("  focused:\n"));
+  assert.match(focus, /run: node .github\/scripts\/verify-feature.mjs/);
+  assert.match(
+    focus,
+    /if: github.event_name == 'push'\n\s+run: \|\n\s+pnpm --filter @personal-os\/api build/,
+  );
+  assert.match(focus, /node deploy\/check-static-output.mjs/);
+  assert.doesNotMatch(focus, /continue-on-error|passWithNoTests/);
+  assert.match(workflow, /^ {6}- focused$/m);
 });

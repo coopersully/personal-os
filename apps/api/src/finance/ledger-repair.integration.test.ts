@@ -552,6 +552,56 @@ it("retires every version once and releases the survivor for relinking after ban
       evidence: { relationshipIds: linkIds },
     });
     await rerun(0);
+    const active = history.find((item) => item.status === "open");
+    if (!active) throw new Error("Missing reopened review");
+    await db
+      .update(financeReviewCases)
+      .set({
+        resolution: { type: "clarify", answer: "Previous explanation" },
+        resolutionProvenance: { requestId: "original" },
+      })
+      .where(eq(financeReviewCases.id, active.id));
+    await rerun(0);
+    // Change only the merchant evidence. Keep all four relationships identical.
+    const merchantId = crypto.randomUUID();
+    await db
+      .insert(financeMerchants)
+      .values({ id: merchantId, userId, displayName: "Café", normalizedName: "café" });
+    await db
+      .insert(financeMerchantAliases)
+      .values({ merchantId, userId, rawName: "Café", normalizedName: "", source: "provider" });
+    await db
+      .update(financeTransactions)
+      .set({ merchantId })
+      .where(eq(financeTransactions.id, survivor));
+    await rerun(1);
+    const revised = await reviews();
+    expect(revised.find((item) => item.id === active.id)).toMatchObject({
+      status: "resolved",
+      resolution: { type: "clarify", answer: "Previous explanation" },
+    });
+    expect(revised.filter((item) => item.status === "open")).toMatchObject([
+      {
+        reopenedFromId: active.id,
+        reason: "ambiguous_merchant",
+        resolution: null,
+        resolutionProvenance: null,
+        evidence: { effects: ["review_link", "review_alias"], relationshipIds: linkIds },
+      },
+    ]);
+    await db
+      .update(financeMerchantAliases)
+      .set({ normalizedName: "café" })
+      .where(eq(financeMerchantAliases.merchantId, merchantId));
+    await rerun(1);
+    expect((await reviews()).filter((item) => item.status === "open")).toMatchObject([
+      {
+        reason: "low_confidence",
+        reasonCode: "missing_provenance",
+        evidence: { effects: ["review_link"], relationshipIds: linkIds },
+      },
+    ]);
+    await rerun(0);
   } finally {
     await client.close();
     await pg.stop();

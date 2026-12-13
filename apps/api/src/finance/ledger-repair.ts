@@ -338,6 +338,107 @@ async function retireOrphan(tx: FinanceTransaction, link: Link, survivors: Row[]
   return true;
 }
 
+// A prior decision applies only to the same causes and supporting records.
+// The receipt and the review use different keys: a case change invalidates a
+// preview, but the review's own timestamps must never trigger another review.
+async function refreshLedgerReview(
+  tx: FinanceTransaction,
+  input: {
+    original: Row;
+    link: Link | undefined;
+    overlaps: Link[];
+    orphanGroup: string[] | undefined;
+    suspectAliases: (typeof financeMerchantAliases.$inferSelect)[];
+    effects: string[];
+    evidence: Record<string, unknown>;
+    now: Date;
+    digest: ReturnType<typeof createHash>;
+  },
+) {
+  const { original, link, overlaps, orphanGroup, suspectAliases, effects, evidence, now, digest } =
+    input;
+  const { userId } = original;
+  const stableKey = "legacy-ledger:" + original.id;
+  const cases = financeReviewCases;
+  const [prior] = await tx
+    .select()
+    .from(cases)
+    .where(and(eq(cases.userId, userId), eq(cases.stableKey, stableKey)))
+    .orderBy(sql`${cases.status} = 'resolved'`, desc(cases.createdAt), desc(cases.id))
+    .limit(1)
+    .for("update");
+  digest.update(JSON.stringify([prior?.id, prior?.contextualRevision.toString()]));
+  const reason = suspectAliases.length ? "ambiguous_merchant" : "low_confidence";
+  const reasonCode = suspectAliases.length ? "merchant_identity" : "missing_provenance";
+  const causes = effects.filter((effect) => effect.startsWith("review"));
+  const reviewRevision = createHash("sha256")
+    .update(
+      JSON.stringify(
+        [
+          causes,
+          reason,
+          reasonCode,
+          evidence,
+          overlaps.length ? overlaps : link,
+          orphanGroup,
+          suspectAliases.map((alias) => [alias.id, alias.rawName, alias.normalizedName]),
+          causes.includes("review_direction")
+            ? [original.direction, original.providerDirection, original.categoryRationale]
+            : null,
+        ],
+        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+      ),
+    )
+    .digest("hex");
+  if (prior?.evidence.reviewRevision === reviewRevision) return false;
+
+  const values = {
+    economicEventId: link?.economicEventId ?? null,
+    reason,
+    reasonCode,
+    rationale:
+      "Review the original account entry before confirming the merchant, category or linked amounts.",
+    evidence: { effects: causes, ...evidence, reviewRevision },
+  } as const;
+  if (prior && prior.status !== "resolved") {
+    const terminal = await finishMaintenanceReviewFromApp(tx, prior, "withdraw");
+    const ownerCase = and(eq(cases.userId, userId), eq(cases.id, prior.id));
+    const action = terminal ? { humanAction: terminal } : {};
+    if (!prior.resolution && !prior.resolutionProvenance) {
+      await tx
+        .update(cases)
+        .set({
+          ...values,
+          ...action,
+          status: "open",
+          proposedResolution: null,
+          suggestedCategoryId: null,
+          resolvedAt: null,
+          resolvedByActorId: null,
+          resolvedByActorType: null,
+          lastSeenAt: now,
+          updatedAt: now,
+        })
+        .where(ownerCase);
+      return true;
+    }
+    // Clarifications belong to the evidence the owner saw. Retain that
+    // history and give the new question its own unanswered generation.
+    await tx
+      .update(cases)
+      .set({ ...action, status: "resolved", resolvedAt: now, updatedAt: now })
+      .where(ownerCase);
+  }
+  await tx.insert(cases).values({
+    ...values,
+    userId,
+    transactionId: original.id,
+    stableKey,
+    reopenedFromId: prior?.id,
+  });
+  return true;
+}
+
 type Summary = {
   inspected: number;
   converted: number;
@@ -498,64 +599,19 @@ export async function repairFinanceLedger(
           )
             effects.push("review_direction");
           if (effects.some((item) => item.startsWith("review"))) {
-            const stableKey = "legacy-ledger:" + original.id;
-            const cases = financeReviewCases;
-            const [prior] = await tx
-              .select()
-              .from(cases)
-              .where(and(eq(cases.userId, userId), eq(cases.stableKey, stableKey)))
-              .orderBy(sql`${cases.status} = 'resolved'`, desc(cases.createdAt), desc(cases.id))
-              .limit(1)
-              .for("update");
-            // Bind confirmation to the case as well as the links. A concurrent resolution
-            // must not be silently undone by applying an earlier preview.
-            digest.update(JSON.stringify([prior?.id, prior?.contextualRevision.toString()]));
-            const linkRevision = effects.includes("review_link")
-              ? createHash("sha256")
-                  .update(
-                    JSON.stringify(
-                      [overlaps.length ? overlaps : link, orphanGroup],
-                      (_key, value) => (typeof value === "bigint" ? value.toString() : value),
-                    ),
-                  )
-                  .digest("hex")
-              : null;
-            if (prior && (!linkRevision || prior.evidence.linkRevision === linkRevision)) {
-              effects.push("already_reviewed");
-            } else {
-              const values = {
-                economicEventId: link?.economicEventId ?? null,
-                reason: suspectAliases.length ? "ambiguous_merchant" : "low_confidence",
-                reasonCode: suspectAliases.length ? "merchant_identity" : "missing_provenance",
-                rationale:
-                  "Review the original account entry before confirming the merchant, category or linked amounts.",
-                evidence: { effects, ...evidence, linkRevision },
-              } as const;
-              if (prior && prior.status !== "resolved") {
-                const terminal = await finishMaintenanceReviewFromApp(tx, prior, "withdraw");
-                await tx
-                  .update(cases)
-                  .set({
-                    ...values,
-                    ...(terminal ? { humanAction: terminal } : {}),
-                    status: "open",
-                    proposedResolution: null,
-                    suggestedCategoryId: null,
-                    lastSeenAt: now,
-                    updatedAt: now,
-                  })
-                  .where(and(eq(cases.userId, userId), eq(cases.id, prior.id)));
-              } else {
-                await tx.insert(cases).values({
-                  ...values,
-                  userId,
-                  transactionId: original.id,
-                  stableKey,
-                  reopenedFromId: prior?.id,
-                });
-              }
-              summary.reviews++;
-            }
+            const refreshed = await refreshLedgerReview(tx, {
+              original,
+              link,
+              overlaps,
+              orphanGroup,
+              suspectAliases,
+              effects,
+              evidence,
+              now,
+              digest,
+            });
+            if (refreshed) summary.reviews++;
+            else effects.push("already_reviewed");
           }
           digest.update(
             JSON.stringify(

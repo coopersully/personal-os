@@ -221,6 +221,12 @@ export const personalOsToolCatalog = {
   }),
   search_calendar: read("calendar", ["calendar:read"]),
   get_task_settings: read("tasks", ["tasks:read"]),
+  get_tasks_host_setup: read("tasks", ["tasks:read"]),
+  report_tasks_check: write("tasks", ["tasks:read", "today:publish"]),
+  register_tasks_host: write("tasks", ["tasks:read", "today:publish"]),
+  propose_task_suggestion: write("tasks", ["tasks:read", "today:publish"], {
+    policy: "approved_rule",
+  }),
   update_task_settings: write("tasks", ["tasks:write", "tasks:execute"], {
     policy: "approved_rule",
   }),

@@ -11,6 +11,8 @@ export function WorkspaceTabs({
   workspace: WorkspaceWithPages;
   /** Shown by the native tab bar; this fallback has no tab bar of its own. */
   badges?: WorkspaceTabBadges;
+  /** Pages the native tab bar leaves out; this fallback has no tab bar of its own. */
+  hidden?: readonly string[];
 }) {
   return <Stack screenOptions={{ headerShown: false, animation: "none" }} />;
 }

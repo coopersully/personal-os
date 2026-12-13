@@ -1,1 +1,1 @@
-export { ManagerConversation as default } from "../features/manager/conversation";
+export { default } from "./messages";

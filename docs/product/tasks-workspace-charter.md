@@ -110,6 +110,10 @@ by priority, then deadline (dated before undated), and stable identity. Paginati
 initial observation time.
 These are query options, not persisted workspace preferences or automatic changes to records.
 
+`view=today` also rolls in open items reserved on an earlier day, ranked with today's reserved
+work, so unfinished items carry forward quietly. There is no red overdue pile: rows, the date
+control and the Today chip say "Late" in plain text, and only a missed deadline is late.
+
 History contains completed/cancelled items in active containers. Archived container contents
 remain separate from History; Trash contains deleted items. The API keeps these distinctions
 consistent for web, mobile and MCP callers.
@@ -189,6 +193,63 @@ Integration owns composition roots, Today composition, global navigation, shared
 infrastructure, the migration journal, and eventual physical Task extraction. Tracking owns future
 repeated observations, habits, check-ins, and related goals. Reminders owns current standalone
 Reminder lifecycle until Prompt persistence and a reviewed migration exist.
+
+## 9a. Tasks upkeep agent
+
+Tasks follows the Mail pattern: it is complete with no agent, and its agent surfaces stay hidden
+until the person registers one. The Tasks browse page offers a guided upkeep setup in the Mail
+tour layout. It ends when the person's agent calls `register_tasks_host` on its own connection,
+which records an automation host with exactly `tasks:read` and `today:publish`. nohmi never
+registers a host for the agent, and only the owner can disconnect one.
+
+On each run the host checks its registration with `get_tasks_host_setup`, reads open tasks with
+`list_tasks` and `get_task`, and calls `report_tasks_check` only after a successful check. No
+Reminders grant is needed. Registration starts with no observed check. Only the original live
+connection can report against an active registration at the saved version. Reports must be current,
+monotonic and no more than five minutes old. An identical retry returns the recorded result.
+Codex supplies the actual next invocation. The displayed time is the host’s report, not evidence
+that a future invocation will run. Disconnecting does not delete a schedule in an external app.
+
+
+While an active host exists, Tasks shows a Decisions page and a one-line upkeep status under
+to-do. Without one, the Decisions page, its legacy `/tasks/decisions` bookmark and the
+`/tasks/messages` chat bookmark redirect to Tasks. The agent's only way to suggest a time is
+`propose_schedule_decision`; its bootstrap forbids reprioritizing or rescheduling directly. Each
+suggestion is a yes/no card with its reason and a link to the task. Accept and skip each offer a
+ten-second Undo: a skip returns the card, and an accept restores the previous reserved time while
+the task still holds the accepted one. Accepting and skipping stay human-only, so an agent cannot
+answer its own proposal.
+
+The agent may also offer two kinds of yes/no card with `propose_task_suggestion`:
+
+- **A task found in Mail.** The card names the sender and subject. A yes creates the task in Inbox;
+  each Mail message can be proposed once. The agent never adds a task itself.
+- **A stale task.** "Still want to do this?" Keep leaves it alone and is not asked again for 30
+  days. Someday moves it to a Someday list, found or created by name, never to Trash.
+
+Both answers are human-only and offer a ten-second Undo: an untouched task a yes created goes to
+Trash, and a task a no moved returns to its list and Project. Tasks has no interrupt setting of its
+own. Mail’s “Once a day”, “Only when it can't wait” and “As it happens” settings cap waiting
+Tasks cards at 1, 3 and 6 respectively. Scheduling and suggestion cards share the same budget.
+A deferred card still waits for an answer. Lowering the limit never deletes an existing proposal.
+A full queue refuses new proposals and an Undo that would reopen a card beyond the limit.
+Shared project members cannot create private cards for another owner’s task. A stale suggestion
+also requires that the owner can move that task. Without an agent nothing asks about stale tasks, and the person
+moves tasks to Someday by hand. No push notification is sent for these cards yet.
+
+### Apple Reminders
+
+On first opening to-do on iPhone, offer a one-time copy into the signed-in person’s Inbox.
+Ask for EventKit access only after consent. Copy the title, notes and due date of each open
+reminder as a task. Date-only deadlines run through the local day. Alerts and repeat rules stay
+in Apple Reminders. Nothing is deleted or synchronized. The person manages the new tasks in nohmi.
+
+The decision is local to this account and device. The read-only bridge returns a deterministic
+key per local item, and the existing authenticated create endpoint checks replay per account.
+Validate the collection before writing, then create one task at a time. Interrupted copies may
+leave a partial import. Retry from Tasks with the same source items. A changed source with the
+same key can conflict and must never overwrite a task. Only record completion after every create
+is confirmed. See the [verification record](../issues/pr-466-task-onboarding.md) for device limits.
 
 ## 10. Acceptance evidence
 

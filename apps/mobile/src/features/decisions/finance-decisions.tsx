@@ -3,13 +3,20 @@ import {
   applyFinanceDecision,
   applyMailDecision,
   applyScheduleDecision,
+  applyTaskSuggestion,
   composeWorkspaceDecisions,
   type FinanceDecisionReply,
   readFinanceDecisions,
   type WorkspaceDecision,
 } from "@personal-os/api-client/decisions";
-import type { ManagedMailDecision, WorkspaceDecisionRef } from "@personal-os/domain";
+import { taskEditorRoute } from "@personal-os/client-features/tasks";
+import type {
+  ManagedMailDecision,
+  TaskSuggestion,
+  WorkspaceDecisionRef,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
@@ -46,6 +53,8 @@ type Props = {
   preferredMailThread?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
+/** Undo stays available for ten seconds, per the Expo feedback rules. */
+export const DECISION_UNDO_MS = 10_000;
 function timeLabel(value: string, zone: string) {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
@@ -59,6 +68,10 @@ function timeLabel(value: string, zone: string) {
 }
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
+  if ("suggestion" in card)
+    return card.suggestion.kind === "create"
+      ? "Add this task from Mail?"
+      : "Still want to do this?";
   if ("schedule" in card)
     return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
@@ -131,9 +144,17 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
   });
+  // Yes/no Tasks cards an agent proposed: tasks found in Mail and stale tasks.
+  const suggestions = useQuery({
+    ...settings,
+    enabled: !!owner && show("tasks"),
+    queryKey: ["decisions", owner, "task-suggestions"],
+    queryFn: () => api.listTaskSuggestions(),
+  });
   const sources = [
     ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
     ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
+    ...(show("tasks") ? [{ workspace: "tasks" as const, query: suggestions }] : []),
     ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
   ];
   const sourceFailure = decisionSourceFailure(
@@ -195,6 +216,7 @@ function DecisionQueue({
     rules: show("mail") ? mail.data : undefined,
     calendar: show("calendar") ? calendar.data : undefined,
     tasks: show("tasks") ? tasks.data : undefined,
+    suggestions: show("tasks") ? suggestions.data : undefined,
     deferred: deferrals.data?.deferred,
   });
   const index = Math.max(
@@ -210,9 +232,11 @@ function DecisionQueue({
       title(top),
       "schedule" in top
         ? top.schedule.title
-        : "review" in top
-          ? top.review.transaction.merchant
-          : "",
+        : "suggestion" in top
+          ? top.suggestion.title
+          : "review" in top
+            ? top.review.transaction.merchant
+            : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -225,7 +249,7 @@ function DecisionQueue({
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
-    (!show("tasks") || sourceSettled(tasks)) &&
+    (!show("tasks") || (sourceSettled(tasks) && sourceSettled(suggestions))) &&
     (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
@@ -472,12 +496,29 @@ function DecisionCard({
           ? await applyFinanceDecision(api, card.review, side)
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
-            : await applyScheduleDecision(api, card, side);
+            : "suggestion" in card
+              ? await applyTaskSuggestion(api, card, side)
+              : await applyScheduleDecision(api, card, side);
       if (scope.current !== owner) {
         toast.dismiss(id);
         return outcome;
       }
-      if (outcome === "applied")
+      if (outcome === "applied" && "suggestion" in card)
+        // Each answer has a faithful inverse, so it offers the ten-second Undo.
+        toast.success(suggestionResult(card.suggestion, side), {
+          id,
+          duration: DECISION_UNDO_MS,
+          action: { label: "Undo", onClick: () => void undo(card.id, true) },
+        });
+      else if (outcome === "applied" && card.workspace === "tasks")
+        // A Tasks answer has a faithful inverse: a skip returns the card and an accept puts
+        // the task's time back, so both offer the ten-second Undo.
+        toast.success(side === "decline" ? "Skipped" : "Task scheduled", {
+          id,
+          duration: DECISION_UNDO_MS,
+          action: { label: "Undo", onClick: () => void undo(card.id) },
+        });
+      else if (outcome === "applied")
         toast.success(
           side === "decline"
             ? "Proposal declined"
@@ -499,6 +540,25 @@ function DecisionCard({
       setPending(false);
     }
   }
+  async function undo(proposalId: string, suggestion = false) {
+    const started = owner;
+    const id = toast.loading("Undoing…");
+    try {
+      if (suggestion) await api.undoTaskSuggestion(proposalId);
+      else await api.undoScheduleProposal("tasks", proposalId);
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.success("Undone", { id });
+    } catch (error) {
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.error(
+        error instanceof ApiClientError && error.status === 409
+          ? "The task changed or the queue is full. Nothing was undone."
+          : "Couldn’t confirm the undo. Refresh and check the task.",
+        { id },
+      );
+    }
+    await refresh();
+  }
   // A reviewed candidate's evidence is part of a typed answer's target. Refreshing an
   // unchanged preview only renews its signed timestamp and does not invalidate a draft.
   useImperativeHandle(replyRef, () => ({
@@ -508,9 +568,11 @@ function DecisionCard({
       "review" in card ? card.review.transaction.revision : null,
       preview.data?.candidates,
     ]),
-    ...("schedule" in card
-      ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
-      : {}),
+    ...("suggestion" in card && card.suggestion.kind === "stale"
+      ? { verb: "keep" as const }
+      : "schedule" in card
+        ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
+        : {}),
     run,
   }));
   const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
@@ -610,6 +672,8 @@ function DecisionCard({
                 <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
               )}
             </>
+          ) : "suggestion" in card ? (
+            <SuggestionBody suggestion={card.suggestion} color={color} />
           ) : "schedule" in card ? (
             <>
               <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
@@ -619,6 +683,24 @@ function DecisionCard({
                 </Text>
               )}
               <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
+              {card.workspace === "tasks" && (
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open task ${card.schedule.title}`}
+                  onPress={() =>
+                    router.push(
+                      taskEditorRoute({
+                        kind: "task",
+                        id: card.schedule.sourceId,
+                        origin: { view: "today" },
+                      }),
+                    )
+                  }
+                  style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+                >
+                  <Text style={{ color: color, fontWeight: "600" }}>Open task</Text>
+                </Pressable>
+              )}
             </>
           ) : (
             <>
@@ -653,15 +735,7 @@ function DecisionCard({
                 }}
               >
                 <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
-                  {side === "accept"
-                    ? card.workspace === "tasks"
-                      ? "Schedule"
-                      : card.workspace === "calendar"
-                        ? "Move"
-                        : "Accept"
-                    : "schedule" in card
-                      ? "Keep"
-                      : "Decline"}
+                  {sideLabel(card, side)}
                 </Text>
               </Pressable>
             ))}
@@ -690,20 +764,63 @@ function DecisionCard({
               <Text
                 style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
               >
-                {side === "accept"
-                  ? card.workspace === "tasks"
-                    ? "Schedule"
-                    : card.workspace === "calendar"
-                      ? "Move"
-                      : "Accept"
-                  : "schedule" in card
-                    ? "Keep"
-                    : "Decline"}
+                {sideLabel(card, side)}
               </Text>
             </Animated.View>
           ))}
         </Animated.View>
       </View>
     </View>
+  );
+}
+
+/** The answer buttons' words. A no to a stale task is "Someday", because that is where it goes. */
+function sideLabel(card: Decision, side: "accept" | "decline") {
+  if ("suggestion" in card)
+    return card.suggestion.kind === "create"
+      ? side === "accept"
+        ? "Add task"
+        : "Skip"
+      : side === "accept"
+        ? "Keep"
+        : "Someday";
+  if (side === "accept")
+    return card.workspace === "tasks"
+      ? "Schedule"
+      : card.workspace === "calendar"
+        ? "Move"
+        : "Accept";
+  return card.workspace === "tasks" ? "Skip" : "schedule" in card ? "Keep" : "Decline";
+}
+function suggestionResult(suggestion: TaskSuggestion, side: "accept" | "decline") {
+  if (suggestion.kind === "create") return side === "accept" ? "Task added" : "Skipped";
+  return side === "accept" ? "Kept" : "Moved to Someday";
+}
+function SuggestionBody({ suggestion, color }: { suggestion: TaskSuggestion; color: string }) {
+  const t = useTheme();
+  return (
+    <>
+      <Text style={{ color: t.ink, fontWeight: "600" }}>{suggestion.title}</Text>
+      {suggestion.kind === "create" && (
+        <Text style={{ color: t.secondary }} numberOfLines={2}>
+          From {suggestion.source.sender} · {suggestion.source.subject}
+        </Text>
+      )}
+      <Text style={{ color: t.secondary }}>{suggestion.reason}</Text>
+      {suggestion.kind === "stale" && (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Open task ${suggestion.title}`}
+          onPress={() =>
+            router.push(
+              taskEditorRoute({ kind: "task", id: suggestion.taskId, origin: { view: "today" } }),
+            )
+          }
+          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+        >
+          <Text style={{ color, fontWeight: "600" }}>Open task</Text>
+        </Pressable>
+      )}
+    </>
   );
 }

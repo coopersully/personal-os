@@ -41,6 +41,54 @@ describe.sequential("schema baseline migration", () => {
     return createDatabaseClient(url.toString());
   }
 
+  it("appends Tasks suggestions after main without changing deployed receipts", async () => {
+    const client = await newDatabase("tasks_upgrade");
+    const folder = await mkdtemp(join(tmpdir(), "tasks-upgrade-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8"));
+      const index = journal.entries.findIndex(
+        (entry: { tag: string }) => entry.tag === "0187_task_suggestions",
+      );
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      expect(before).toHaveLength(index);
+      const owners = [randomUUID(), randomUUID()];
+      for (const owner of owners)
+        await client.pool.query(
+          "INSERT INTO users (id,email,display_name,password_hash) VALUES ($1,$2,'Owner','unused')",
+          [owner, `${owner}@example.test`],
+        );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, index)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      expect((await client.pool.query("SELECT * FROM task_suggestions")).rows).toEqual([]);
+      const insert =
+        "INSERT INTO task_suggestions (user_id,id,kind,source_message_id,suggestion) VALUES ($1,$2,'create',$3,'{}') RETURNING status";
+      const message = randomUUID(),
+        card = randomUUID();
+      for (const owner of owners)
+        expect((await client.pool.query(insert, [owner, card, message])).rows).toEqual([
+          { status: "pending" },
+        ]);
+      await expect(
+        client.pool.query(insert, [owners[0], randomUUID(), message]),
+      ).rejects.toMatchObject({ code: "23505", constraint: "task_suggestions_message_idx" });
+      await expect(
+        client.pool.query(insert, [owners[0], randomUUID(), null]),
+      ).rejects.toMatchObject({ code: "23514", constraint: "task_suggestions_source_check" });
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it("initializes the application schema exactly once on concurrent starts", async () => {
     const client = await newDatabase("baseline_fresh");
     try {
@@ -56,8 +104,8 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185).
-      ).toEqual([{ count: 215 }]);
+        // project_members (0185), and task_suggestions (0187).
+      ).toEqual([{ count: 216 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

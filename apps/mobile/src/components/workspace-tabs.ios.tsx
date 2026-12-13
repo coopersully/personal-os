@@ -8,9 +8,11 @@ import type { WorkspaceTabBadges } from "./workspace-tabs";
 export function WorkspaceTabs({
   workspace,
   badges,
+  hidden = [],
 }: {
   workspace: WorkspaceWithPages;
   badges?: WorkspaceTabBadges;
+  hidden?: readonly string[];
 }) {
   const theme = useTheme();
   return (
@@ -24,6 +26,7 @@ export function WorkspaceTabs({
           <NativeTabs.Trigger
             key={page.name}
             name={page.name}
+            hidden={hidden.includes(page.name)}
             accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
             // Pages reserve the fixed search header themselves. Otherwise the tabs switch a tab's
             // first scroll view to UIKit's automatic insets on top of that padding.

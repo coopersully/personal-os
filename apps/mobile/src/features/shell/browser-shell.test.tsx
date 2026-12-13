@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   },
   noticeError: vi.fn(),
   financeBadge: undefined as { value: string; label: string } | undefined,
+  tasksInstalled: false,
   mailHosts: undefined as { schedules: { state: string }[] } | undefined,
 }));
 vi.mock("react-native", async () => ({
@@ -88,6 +89,7 @@ vi.mock("../tasks/data", async () => {
 });
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
 vi.mock("../mail/data", () => ({ useMailUpkeep: () => ({ data: h.mailHosts }) }));
+vi.mock("../tasks/upkeep", () => ({ useTasksUpkeep: () => ({ installed: h.tasksInstalled }) }));
 vi.mock("../manager/conversation-draft", () => ({ resetManagerDraft: h.resetDraft }));
 vi.mock("../auth/sign-in", async () => {
   const { useAuth } = await import("../auth/context");
@@ -198,6 +200,7 @@ afterEach(() => {
   h.width = 1280;
   h.routes = {};
   h.financeBadge = undefined;
+  h.tasksInstalled = false;
   h.mailHosts = undefined;
   h.webClients = 0;
   window.localStorage.clear();
@@ -434,7 +437,7 @@ it("applies the account theme to the document and resets on sign-out", async () 
   h.me = () => json(200, { user: account({ theme: "dark" }) });
   shell();
   await screen.findByText("routed screen");
-  expect(document.documentElement).toHaveClass("dark");
+  await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
   expect(document.documentElement.style.colorScheme).toBe("dark");
   h.routes["/v1/tasks"] = unauthorized;
   // Any owned request the API rejects ends the session in place.
@@ -482,6 +485,18 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   // Settings renders in the web host, but under the same history.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
   expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
+});
+
+it("shows the Tasks decisions link only with a registered host", async () => {
+  h.me = () => json(200, { user: account() });
+  const first = shell();
+  await screen.findByRole("navigation", { name: "tasks pages" });
+  expect(screen.queryByRole("link", { name: "decisions" })).toBeNull();
+  first.unmount();
+  h.tasksInstalled = true;
+  shell();
+  fireEvent.click(await screen.findByRole("link", { name: "decisions" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks/review");
 });
 
 it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {

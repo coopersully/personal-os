@@ -170,8 +170,10 @@ import {
 } from "./routes/support.js";
 import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
+import { registerTaskSuggestions } from "./routes/task-suggestions.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerTasksHostRoutes } from "./routes/tasks-hosts.js";
 import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
@@ -184,6 +186,7 @@ import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
+import { createTasksHostService } from "./tasks-host-service.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
 import { createTextingAgentNotices } from "./texting-agent-notices.js";
 import { createTextingAgentService } from "./texting-agent-service.js";
@@ -1371,6 +1374,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
+  app.use("/v1/task-upkeep/*", authenticate);
   for (const path of [
     "/v1/shared-projects",
     "/v1/shared-projects/*",
@@ -1751,6 +1755,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerSpecialistRequests(app, dependencies.db, now);
   registerWeeklyReview(app, dependencies.db, now, tasks);
   registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
+  registerTaskSuggestions(app, { db: dependencies.db, tasks, lists: taskLists, now });
   registerDecisionDeferrals(app, dependencies.db, now);
   registerTodayDashboard(
     app,
@@ -1790,6 +1795,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerTasksHostRoutes(app, createTasksHostService(dependencies.db, now));
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,

@@ -24,6 +24,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(linkHost ? { associatedDomains: [`applinks:${linkHost}`] } : {}),
       infoPlist: {
         ...config.ios?.infoPlist,
+        NSRemindersFullAccessUsageDescription:
+          "Copy open reminders into your nohmi Tasks Inbox once. Your Apple reminders stay unchanged.",
+        NSRemindersUsageDescription:
+          "Copy open reminders into your nohmi Tasks Inbox once. Your Apple reminders stay unchanged.",
         PersonalOsAppGroup: appGroup,
         PersonalOsKeychainAccessGroup: keychainGroup,
         // The due ritual's Live Activity (modules/ritual-activity, drawn by targets/widgets).

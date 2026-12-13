@@ -2,6 +2,7 @@ import {
   applyFinanceDecision,
   applyMailDecision,
   applyScheduleDecision,
+  applyTaskSuggestion,
   composeWorkspaceDecisions,
   type DecisionOutcome,
   readFinanceDecisions,
@@ -56,6 +57,21 @@ function present(card: WorkspaceDecision): Decision {
   const domain = card.workspace;
   if ("managed" in card)
     return { ...card, domain, title: card.managed.title, summary: card.managed.sourceSender };
+  if ("suggestion" in card) {
+    const offer = card.suggestion;
+    return {
+      ...card,
+      domain,
+      title: offer.kind === "create" ? "Add this task from Mail?" : "Still want to do this?",
+      summary: [
+        offer.title,
+        offer.kind === "create" ? offer.source.sender + " · " + offer.source.subject : null,
+        offer.reason,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  }
   if ("schedule" in card)
     return {
       ...card,
@@ -90,7 +106,7 @@ async function settle<T>(source: Source<T>, unavailable: Set<AgentAccessDomain>)
 async function readDecisions() {
   const unavailable = new Set<AgentAccessDomain>();
   // A failed deferral read would show hidden cards, so it fails the whole queue.
-  const [deferrals, managed, finance, rules, calendar, tasks] = await Promise.all([
+  const [deferrals, managed, finance, rules, calendar, suggestions, tasks] = await Promise.all([
     api.listDecisionDeferrals(),
     api.getManagedMailState().then(
       (state) => state.decisions,
@@ -107,6 +123,7 @@ async function readDecisions() {
       { workspace: "calendar", read: () => api.listScheduleProposals("calendar") },
       unavailable,
     ),
+    settle({ workspace: "tasks", read: () => api.listTaskSuggestions() }, unavailable),
     settle({ workspace: "tasks", read: () => api.listScheduleProposals("tasks") }, unavailable),
   ]);
   return {
@@ -117,6 +134,7 @@ async function readDecisions() {
       rules,
       calendar,
       tasks,
+      suggestions,
       deferred: deferrals.deferred,
     }).map(present),
     unavailable: [...unavailable],
@@ -139,10 +157,23 @@ function DecisionCard({
 }) {
   const navigate = useNavigate();
   const scope = useContext(FeedbackMutationScope);
+  const stale = "suggestion" in item && item.suggestion.kind === "stale";
+  async function undo() {
+    const id = toast.loading("Undoing decision…");
+    try {
+      if ("suggestion" in item) await api.undoTaskSuggestion(item.id);
+      else await api.undoScheduleProposal("tasks", item.id);
+      toast.success("Decision undone", { id });
+    } catch {
+      toast.error("Couldn’t undo this decision.", { id });
+    }
+    await onChanged();
+  }
   const answer = useMutation({
     ...(scope ? { mutationKey: scope.mutationKey } : {}),
     retry: false,
     mutationFn: async (side: "accept" | "decline"): Promise<DecisionOutcome> => {
+      if ("suggestion" in item) return applyTaskSuggestion(api, item, side);
       if ("review" in item) return applyFinanceDecision(api, item.review, side);
       if ("rule" in item) return applyMailDecision(api, item.rule, undefined, "decline");
       if ("schedule" in item) return applyScheduleDecision(api, item, side);
@@ -151,7 +182,23 @@ function DecisionCard({
     onMutate: () => toast.loading("Saving decision…", { id: workspaceDecisionKey(item) }),
     onSettled: async (outcome, _error, side) => {
       const id = workspaceDecisionKey(item);
-      if (outcome === "applied")
+      if (outcome === "applied" && item.workspace === "tasks") {
+        const message =
+          side === "decline"
+            ? stale
+              ? "Moved to Someday"
+              : "Skipped"
+            : stale
+              ? "Task kept"
+              : "suggestion" in item
+                ? "Task added"
+                : "Task scheduled";
+        toast.success(message, {
+          id,
+          duration: 10_000,
+          action: { label: "Undo", onClick: () => void undo() },
+        });
+      } else if (outcome === "applied")
         toast.success(
           side === "decline"
             ? "Proposal declined"
@@ -206,8 +253,14 @@ function DecisionCard({
       {...props}
       summary={"review" in item ? "" : item.summary}
       binary
-      primary={{ label: "Accept", run: () => answer.mutate("accept") }}
-      secondary={{ label: "Decline", run: () => answer.mutate("decline") }}
+      primary={{
+        label: stale ? "Keep" : "suggestion" in item ? "Add task" : "Accept",
+        run: () => answer.mutate("accept"),
+      }}
+      secondary={{
+        label: stale ? "Someday" : "suggestion" in item ? "Skip" : "Decline",
+        run: () => answer.mutate("decline"),
+      }}
     >
       {"review" in item && (
         <ItemGroup>

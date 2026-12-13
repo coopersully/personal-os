@@ -36,6 +36,7 @@ import {
   maintenanceRunStatusSchema,
   managedMailCalibrationCandidateSchema,
   managedMailDecisionSchema,
+  managedMailInterruptSchema,
   managedMailListSchema,
   managedMailProfileSchema,
   managedMailStateSchema,
@@ -46,13 +47,19 @@ import {
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
   registerManagedMailHostSchema,
+  registerTasksHostSchema,
+  reportTasksCheckSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
+  scheduleProposalSchema,
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
+  taskSuggestionInputSchema,
+  taskSuggestionSchema,
+  taskSuggestionStatusSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -158,6 +165,37 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         ManagedMailDecisionLookup: z.toJSONSchema(
           z.object({ decision: managedMailDecisionSchema.nullable() }),
           { io: "input" },
+        ),
+        TasksSetup: z.toJSONSchema(
+          z.object({
+            bootstrap: z.string(),
+            schedules: z.array(automationHostScheduleSchema),
+            interrupt: managedMailInterruptSchema.optional(),
+          }),
+          { io: "input" },
+        ),
+        TasksHost: z.toJSONSchema(
+          z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
+          { io: "input" },
+        ),
+        TasksHostState: z.toJSONSchema(z.object({ schedule: automationHostScheduleSchema }), {
+          io: "input",
+        }),
+        RegisterTasksHost: z.toJSONSchema(registerTasksHostSchema, { io: "input" }),
+        ReportTasksCheck: z.toJSONSchema(reportTasksCheckSchema, { io: "input" }),
+        CancelTasksHost: z.toJSONSchema(z.object({ expectedVersion: z.int().positive() }).strict()),
+        TaskSuggestionInput: z.toJSONSchema(taskSuggestionInputSchema, { io: "input" }),
+        TaskSuggestion: z.toJSONSchema(taskSuggestionSchema),
+        TaskSuggestions: z.toJSONSchema(z.array(taskSuggestionSchema)),
+        TaskSuggestionAnswer: z.toJSONSchema(z.object({ choice: z.enum(["accept", "decline"]) })),
+        TasksScheduleDecision: z.toJSONSchema(
+          scheduleProposalSchema.extend({
+            title: z.string(),
+            previousAt: z.string().nullable(),
+            endsAt: z.string().nullable(),
+            timezone: z.string(),
+            status: taskSuggestionStatusSchema,
+          }),
         ),
         ManagedMailSetup: z.toJSONSchema(
           z.object({ bootstrap: z.string(), schedules: z.array(automationHostScheduleSchema) }),
@@ -1471,6 +1509,84 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           undefined,
           200,
           false,
+        ),
+      },
+      "/v1/task-upkeep/hosts": {
+        get: workspaceOperation("Read Tasks setup and schedules", "TasksSetup", ["tasks:read"]),
+        post: workspaceOperation(
+          "Register the calling Tasks host",
+          "TasksHost",
+          ["tasks:read", "today:publish"],
+          "RegisterTasksHost",
+        ),
+      },
+      "/v1/task-upkeep/hosts/check": {
+        post: workspaceOperation(
+          "Report a completed check on the original active connection",
+          "TasksHostState",
+          ["tasks:read", "today:publish"],
+          "ReportTasksCheck",
+        ),
+      },
+      "/v1/task-upkeep/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects a Tasks host",
+          "TasksHostState",
+          ["tasks:write"],
+          "CancelTasksHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/decisions/task-suggestions": {
+        get: workspaceOperation("List the person's pending task suggestions", "TaskSuggestions", [
+          "tasks:read",
+        ]),
+        post: workspaceOperation(
+          "Propose a task suggestion. Mail sources also require mail:read.",
+          "TaskSuggestion",
+          ["tasks:read", "today:publish"],
+          "TaskSuggestionInput",
+        ),
+      },
+      "/v1/decisions/task-suggestions/{id}": {
+        get: workspaceOperation(
+          "Read a task suggestion as its owner",
+          "TaskSuggestion",
+          ["tasks:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/decisions/task-suggestions/{id}/answer": {
+        post: workspaceOperation(
+          "Owner answers a task suggestion",
+          "TaskSuggestion",
+          ["tasks:write"],
+          "TaskSuggestionAnswer",
+          200,
+          true,
+        ),
+      },
+      "/v1/decisions/task-suggestions/{id}/undo": {
+        post: workspaceOperation(
+          "Owner undoes an unchanged suggestion",
+          "TaskSuggestion",
+          ["tasks:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/decisions/schedule/tasks/{id}/undo": {
+        post: workspaceOperation(
+          "Owner undoes a Tasks scheduling decision",
+          "TasksScheduleDecision",
+          ["tasks:read", "tasks:write"],
+          undefined,
+          200,
+          true,
         ),
       },
       "/v1/mail/managed/hosts": {

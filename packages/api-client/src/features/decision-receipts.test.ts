@@ -3,6 +3,7 @@ import {
   answerFinanceDecisionReply,
   applyFinanceDecision,
   applyScheduleDecision,
+  applyTaskSuggestion,
   readFinanceDecisions,
 } from "./finance-decision.js";
 
@@ -92,4 +93,36 @@ it("presents only actionable finance proposals with existing categories and veri
   expect(await applyFinanceDecision(writer, card, "accept")).toBe("stale");
   writer.getFinanceReviewHistoryItem.mockRejectedValue(Error("Lost receipt"));
   expect(await applyFinanceDecision(writer, card, "decline")).toBe("unconfirmed");
+});
+
+it("keeps a stale task when the person says keep as is", async () => {
+  const card = { id: "stale", verb: "keep" as const, run: vi.fn().mockResolvedValue("applied") };
+  for (const text of ["keep", "keep as is", "keep it as is", "leave it"]) {
+    await answerFinanceDecisionReply(text, card, card);
+    expect(card.run).toHaveBeenLastCalledWith("accept");
+  }
+  await answerFinanceDecisionReply("Someday", card, card);
+  expect(card.run).toHaveBeenLastCalledWith("decline");
+});
+
+it("uses only a matching Tasks receipt as proof after losing an answer", async () => {
+  const api = {
+    answerTaskSuggestion: vi.fn().mockRejectedValue(Error("Lost response")),
+    getTaskSuggestion: vi.fn(),
+  };
+  const card = { id: "suggestion" };
+  for (const [side, status, expected] of [
+    ["accept", "accepted", "applied"],
+    ["decline", "declined", "applied"],
+    ["accept", "declined", "stale"],
+    ["decline", "pending", "unconfirmed"],
+    ["accept", "stale", "stale"],
+  ] as const) {
+    api.getTaskSuggestion.mockResolvedValueOnce({ status });
+    expect(await applyTaskSuggestion(api, card, side)).toBe(expected);
+    expect(api.answerTaskSuggestion).toHaveBeenLastCalledWith(card.id, side);
+    expect(api.getTaskSuggestion).toHaveBeenLastCalledWith(card.id);
+  }
+  api.getTaskSuggestion.mockRejectedValueOnce(Error("offline"));
+  expect(await applyTaskSuggestion(api, card, "accept")).toBe("unconfirmed");
 });

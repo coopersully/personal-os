@@ -174,7 +174,7 @@ describe("task row details", () => {
   it("summarizes the row for assistive technology in reading order", () => {
     const shown = taskRowDetails(item, { details: ["estimate", "tags", "notes"], list: "Home" });
     expect(taskRowSummary(["High priority", "Due Nov 5, 4:30 PM"], shown, true)).toBe(
-      "High priority, Overdue Nov 5, 4:30 PM, Reserved Nov 6, 12:30 AM, 50 min, Home, Bring the long ladder, Tags: home, errands",
+      "High priority, Late, due Nov 5, 4:30 PM, Reserved Nov 6, 12:30 AM, 50 min, Home, Bring the long ladder, Tags: home, errands",
     );
     expect(taskRowSummary([], taskRowDetails({ ...item, kind: "reminder" } as never))).toBe("");
   });

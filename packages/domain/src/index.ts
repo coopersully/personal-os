@@ -60,6 +60,7 @@ export * from "./sharing.js";
 export * from "./specialist-request.js";
 export * from "./task.js";
 export * from "./task-organization.js";
+export * from "./task-suggestion.js";
 export * from "./task-workspace.js";
 export * from "./task-workspace-url.js";
 export * from "./texting.js";

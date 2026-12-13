@@ -3,7 +3,7 @@ import {
   calendars,
   type Database,
   workspaceScheduleProposals as proposals,
-  reminders,
+  taskSuggestions,
 } from "@personal-os/database";
 import {
   idSchema,
@@ -19,6 +19,12 @@ import { AppError } from "../errors.js";
 import type { createTaskService } from "../task-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
+import {
+  currentTaskSchedule,
+  lockTaskQueue,
+  requireOwnedOpenTask,
+  requireTaskSlot,
+} from "./task-queue.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Dependencies = {
@@ -36,10 +42,7 @@ const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
 // Read the current source generation in the same snapshot as the pending queue.
 const sourceCurrent = (w: "tasks" | "calendar") =>
   w === "tasks"
-    ? sql<boolean>`EXISTS (
-    SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
-    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`
+    ? currentTaskSchedule
     : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
       WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
       AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
@@ -162,16 +165,35 @@ export function registerScheduleProposals(
     });
     if (!existing) {
       const proposal = await prepare(p.userId, input);
-      await db
-        .insert(proposals)
-        .values({
-          userId: p.userId,
-          id: input.id,
-          sourceId: input.sourceId,
-          workspace: w,
-          proposal,
-        })
-        .onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        if (w === "tasks") {
+          await lockTaskQueue(tx, p.userId);
+          if (
+            await tx.query.workspaceScheduleProposals.findFirst({
+              where: scope(p.userId, w, input.id),
+            })
+          )
+            return;
+          if (
+            await tx.query.taskSuggestions.findFirst({
+              where: and(eq(taskSuggestions.userId, p.userId), eq(taskSuggestions.id, input.id)),
+            })
+          )
+            throw new AppError("conflict", "That decision ID was already used.");
+          await requireOwnedOpenTask(tx, p.userId, input.sourceId, input.expectedSourceRevision);
+          await requireTaskSlot(tx, p.userId);
+        }
+        await tx
+          .insert(proposals)
+          .values({
+            userId: p.userId,
+            id: input.id,
+            sourceId: input.sourceId,
+            workspace: w,
+            proposal,
+          })
+          .onConflictDoNothing();
+      });
     }
     const saved = await latest(p.userId, w, input.id);
     if (
@@ -246,6 +268,68 @@ export function registerScheduleProposals(
             .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")));
         throw error;
       }
+    return c.json(await latest(principal.userId, w, id));
+  });
+  /**
+   * The ten-second Undo of a Tasks answer. A skip returns the proposal to the queue. An accept
+   * puts the Task's reserved time back and returns the proposal too, but only while the Task
+   * still holds the accepted time; anything newer is a conflict and nothing changes.
+   */
+  app.post(root + "/:id/undo", requireHuman, async (c) => {
+    const principal = c.get("principal"),
+      w = workspaces.parse(c.req.param("workspace")),
+      id = idSchema.parse(c.req.param("id"));
+    if (w !== "tasks") throw new AppError("invalid_request", "Only Tasks decisions can be undone.");
+    if (!principal.scopes.has("tasks:write"))
+      throw new AppError("forbidden", "Workspace write access required.");
+    const row = await latest(principal.userId, w, id);
+    if (row.status === "pending") return c.json(row);
+    if (row.status === "declined") {
+      await db.transaction(async (tx) => {
+        await lockTaskQueue(tx, principal.userId);
+        await requireTaskSlot(tx, principal.userId);
+        const [record] = await tx
+          .select({ sourceCurrent: sourceCurrent(w) })
+          .from(proposals)
+          .where(scope(principal.userId, w, id));
+        if (!record?.sourceCurrent) throw new AppError("conflict", "This task changed.");
+        const reopened = await tx
+          .update(proposals)
+          .set({ status: "pending", answeredAt: null })
+          .where(and(scope(principal.userId, w, id), eq(proposals.status, "declined")))
+          .returning({ id: proposals.id });
+        if (!reopened.length) throw new AppError("conflict", "This decision changed.");
+      });
+      return c.json(await latest(principal.userId, w, id));
+    }
+    if (row.status !== "accepted") throw new AppError("conflict", "This decision changed.");
+    const task = await tasks.get(row.sourceId, principal.userId);
+    if (
+      task.lifecycle !== "open" ||
+      task.deletedAt ||
+      !task.scheduledAt ||
+      Date.parse(task.scheduledAt) !== Date.parse(row.scheduledAt)
+    )
+      throw new AppError("conflict", "This task changed.");
+    await tasks.update(
+      row.sourceId,
+      { scheduledAt: row.previousAt, expectedRevision: task.revision },
+      { principal, requestId: c.get("requestId") },
+      async (tx) => {
+        await lockTaskQueue(tx, principal.userId);
+        await requireTaskSlot(tx, principal.userId);
+        const result = await tx
+          .update(proposals)
+          .set({
+            status: "pending",
+            answeredAt: null,
+            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text))`,
+          })
+          .where(and(scope(principal.userId, w, id), eq(proposals.status, "accepted")))
+          .returning({ id: proposals.id });
+        if (!result.length) throw new AppError("conflict", "This decision changed.");
+      },
+    );
     return c.json(await latest(principal.userId, w, id));
   });
 }

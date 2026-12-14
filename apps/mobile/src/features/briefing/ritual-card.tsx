@@ -34,8 +34,9 @@ import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
 import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
 import { RitualSourceStepRow } from "./ritual-source-step";
+import { currentRitualKey } from "./setup-data";
 
-const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
+const ritualKey = currentRitualKey;
 type Snapshot = { state: RitualState; receivedAt: number };
 const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
 const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title;

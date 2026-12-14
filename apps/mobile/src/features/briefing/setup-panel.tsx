@@ -1,4 +1,5 @@
 import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, Text, View } from "react-native";
@@ -8,6 +9,7 @@ import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ProfileTime } from "../settings/profile-time";
 import {
+  currentRitualKey,
   defaultRitualSteps,
   setRitualEnabled,
   shouldAskAgentOrder,
@@ -106,10 +108,11 @@ export function TodaySetupPanel({
   glance: TodayGlance;
   setup: TodaySetup;
   step: SetupStep;
-  onStep: (step: SetupStep | "done") => void;
+  onStep: (step: SetupStep | "done") => void | Promise<void>;
 }) {
   const t = useTheme();
   const { session, state } = useAuth();
+  const client = useQueryClient();
   const timeZone = state.user?.planningTimezone ?? glance.timeZone;
   const morning = useMorningBriefingChange();
   const [choosing, setChoosing] = useState(false);
@@ -141,6 +144,9 @@ export function TodaySetupPanel({
       ] as const) {
         try {
           await setRitualEnabled(session.api(), ritual, answer, timeZone);
+          // A cached check-in may belong to the definition that just changed; reread it now, so a
+          // later failure cannot leave this saved change showing stale.
+          void client.invalidateQueries({ queryKey: currentRitualKey(state.user?.id) });
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
@@ -151,7 +157,7 @@ export function TodaySetupPanel({
           return;
         }
       }
-      onStep("done");
+      await onStep("done");
     } finally {
       setBusy(false);
     }
@@ -268,10 +274,16 @@ export function useTodaySetupFlow(glance: TodayGlance | null) {
     // Once per account: from here on, leaving keeps the defaults and setup does not return.
     step.mutate("seen");
   }, [offer, step]);
-  const onStep = (next: SetupStep | "done") => {
+  const onStep = async (next: SetupStep | "done") => {
     if (next === "done") {
+      // Leave setup only once completion is saved. A failure gets one Sonner error and keeps the
+      // last question on screen, so answering it again retries.
+      try {
+        await step.mutateAsync("completed");
+      } catch {
+        return;
+      }
       setCurrent(null);
-      step.mutate("completed");
       router.push("/today-set-up");
       return;
     }

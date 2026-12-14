@@ -13,6 +13,9 @@ import { actionToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 
+/** The account's current check-in, as Today's ritual card caches it. */
+export const currentRitualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
+
 export const todaySetupKey = (owner: string | undefined) => ["today", owner, "setup"] as const;
 
 type Api = ReturnType<ReturnType<typeof useAuth>["session"]["api"]>;
@@ -65,10 +68,18 @@ export function useMorningBriefingChange() {
     scope: { id: JSON.stringify(key) },
     mutationFn: (change: TodayMorningBriefingUpdate) => session.api().updateMorningBriefing(change),
     onMutate: () => client.cancelQueries({ queryKey: key }),
-    onError: (error) => {
-      if (client.isMutating({ mutationKey }) > 1) return;
-      actionToast("Morning briefing not saved").error(message(error));
-      void client.invalidateQueries({ queryKey: key });
+    onError: (error, change) => {
+      // Queued edits run in order. Stay quiet only when later edits replace every field this one
+      // tried to change; an edit to another field still needs its own error.
+      const later = client
+        .getMutationCache()
+        .findAll({ mutationKey, status: "pending" })
+        .map((mutation) => mutation.state.variables as TodayMorningBriefingUpdate)
+        .filter((variables) => variables !== change);
+      const fields = Object.keys(change) as (keyof TodayMorningBriefingUpdate)[];
+      const replaced = fields.every((field) => later.some((next) => next[field] !== undefined));
+      if (!replaced) actionToast("Morning briefing not saved").error(message(error));
+      if (later.length === 0) void client.invalidateQueries({ queryKey: key });
     },
     onSuccess: (setup) => client.setQueryData(key, setup),
   });

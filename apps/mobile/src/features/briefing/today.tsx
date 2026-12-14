@@ -37,6 +37,7 @@ import {
   workspaceName,
 } from "./live-data";
 import { TodayRitualCard } from "./ritual-card";
+import { useTodaySetup } from "./setup-data";
 import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
@@ -381,6 +382,12 @@ export default function TodayHome() {
   const data = useTodayData();
   const glance = data.glance;
   const setupFlow = useTodaySetupFlow(glance ?? null);
+  const setupRead = useTodaySetup();
+  // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
+  const refresh = async () => {
+    void setupRead.refetch();
+    await data.pull();
+  };
   if (!timezone)
     return (
       <Screen chrome>
@@ -402,7 +409,7 @@ export default function TodayHome() {
       chrome
       edgeToEdge
       fadingScrollbar
-      onRefresh={data.pull}
+      onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);

@@ -52,6 +52,18 @@ describe("workspaceSetUpSignal", () => {
     expect(JSON.stringify(entry)).not.toContain(userId);
   });
 
+  it("logs the write request that reread the setup", async () => {
+    const log = vi.fn();
+    const signal = workspaceSetUpSignal(async () => {
+      throw new Error("down");
+    }, log);
+    await signal(userId, "request-5", { method: "PATCH", path: "/v1/today/morning-briefing" });
+    expect(log.mock.calls[0]?.[0]).toMatchObject({
+      method: "PATCH",
+      path: "/v1/today/morning-briefing",
+    });
+  });
+
   it("still answers unknown when no log is wired", async () => {
     const signal = workspaceSetUpSignal(async () => {
       throw new Error("down");

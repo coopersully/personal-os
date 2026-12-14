@@ -61,7 +61,7 @@ export function createNativePushRuntime(options: {
         LEFT JOIN today_dashboard_settings s ON s.user_id=u.id
         LEFT JOIN (SELECT DISTINCT name FROM pg_timezone_names) z ON z.name=u.planning_timezone
         WHERE COALESCE(s.morning_briefing_enabled,true)
-          AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id WHERE d.user_id=u.id AND (d.finance_enabled OR d.mail_enabled) AND se.expires_at>${instant.toISOString()}::timestamptz)
+          AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id WHERE d.user_id=u.id AND (d.finance_enabled OR d.mail_enabled) AND d.enrolled_at<=${instant.toISOString()}::timestamptz AND se.expires_at>${instant.toISOString()}::timestamptz)
           AND ${morningCursor ? sql`u.id::text>${morningCursor}` : sql`true`}
       ), clocks AS (
         SELECT c.*,(extract(hour FROM c.local_at)*60+extract(minute FROM c.local_at))::int AS local_minute,c.local_at::date::text AS local_date

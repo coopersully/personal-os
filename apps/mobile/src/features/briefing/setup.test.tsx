@@ -368,6 +368,36 @@ it("reports a failed answer with Sonner and stays on the question", async () => 
   expect(screen.queryByText(inlineResult)).toBeNull();
 });
 
+it("stays in setup and can retry when completion is not saved", async () => {
+  const record = h.api.recordTodaySetupStep;
+  let failCompletion = true;
+  h.api.recordTodaySetupStep = vi.fn(async (step: string) => {
+    if (step === "completed" && failCompletion) throw new Error("Network unavailable");
+    return record(step);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" });
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
+      description: "Network unavailable",
+    }),
+  );
+  expect(h.push).not.toHaveBeenCalledWith("/today-set-up");
+  expect(
+    screen.getByRole("heading", { name: "Want a one-minute evening check-in?" }),
+  ).toBeVisible();
+  expect(screen.queryByText(inlineResult)).toBeNull();
+
+  failCompletion = false;
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
+});
+
 it("reports a failed check-in answer with Sonner, even without an error message", async () => {
   h.api.saveRitual = vi.fn(async () => {
     throw "offline";
@@ -642,6 +672,33 @@ it("reports a failing burst of picker changes with one Sonner error", async () =
     await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(call));
     await act(async () => pending[call - 1]?.(new Error("Network unavailable")));
   }
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
+      description: "Network unavailable",
+    }),
+  );
+  expect(h.toast.error).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
+it("still reports a failed time change when a later switch change saves", async () => {
+  const settle: Array<{ resolve: (setup: TodaySetup) => void; reject: (error: Error) => void }> =
+    [];
+  h.api.updateMorningBriefing = vi.fn(
+    (_change: Partial<TodaySetup["morningBriefing"]>) =>
+      new Promise<TodaySetup>((resolve, reject) => settle.push({ resolve, reject })),
+  );
+  mount(<MorningBriefingSettings />);
+  await screen.findByRole("checkbox", { name: "Morning briefing" });
+  h.pickMinute = 8 * 60;
+  fireEvent.click(screen.getByRole("button", { name: "Pick Time" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Morning briefing" }));
+  await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(1));
+  await act(async () => settle[0]?.reject(new Error("Network unavailable")));
+  await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(2));
+  await act(async () =>
+    settle[1]?.resolve(setup({ morningBriefing: { enabled: false, minute: 450 } })),
+  );
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
       description: "Network unavailable",

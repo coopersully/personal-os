@@ -65,6 +65,7 @@ it("finishes with the saved briefing time and offers widgets or an agent", async
 
 it("walks through adding a widget with locked surfaces kept to counts", () => {
   mount(<TodayWidgetsWalkthrough />);
-  expect(screen.getByText(/Lock Screen they show counts only/)).toBeVisible();
+  expect(screen.getByText(/can show event titles and sender names/)).toBeVisible();
+  expect(screen.queryByText(/counts only|your verdict/)).toBeNull();
   expect(screen.getByText(/Search for nohmi/)).toBeVisible();
 });

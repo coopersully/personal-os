@@ -14,7 +14,11 @@ import { parseBody, requireHuman, requireScope } from "./support.js";
 type Store = Pick<Database, "select">;
 
 /** Whether any workspace is set up, or null when that could not be checked. */
-export type WorkspaceSetUp = (userId: string, requestId: string) => Promise<boolean | null>;
+export type WorkspaceSetUp = (
+  userId: string,
+  requestId: string,
+  request?: { method: string; path: string },
+) => Promise<boolean | null>;
 
 /**
  * Adapts the glance's set-up check to the route. A failed check is logged and reported as null,
@@ -25,7 +29,7 @@ export function workspaceSetUpSignal(
   log?: (entry: RequestLog) => void,
   clock: () => number = Date.now,
 ): WorkspaceSetUp {
-  return async (userId, requestId) => {
+  return async (userId, requestId, request = { method: "GET", path: "/v1/today/setup" }) => {
     const started = clock();
     try {
       return await check(userId);
@@ -35,8 +39,8 @@ export function workspaceSetUpSignal(
         errorName: error instanceof Error ? error.name : "UnknownError",
         ...(error instanceof AppError ? { errorCode: error.code } : {}),
         event: "today_setup_signal_failed",
-        method: "GET",
-        path: "/v1/today/setup",
+        method: request.method,
+        path: request.path,
         requestId,
         status: 503,
       });
@@ -76,7 +80,12 @@ export function registerTodaySetup(
   workspaceSetUp: WorkspaceSetUp,
 ) {
   const read = (c: Context<AppEnv>, userId: string) =>
-    readSetup(db, userId, workspaceSetUp(userId, c.get("requestId")));
+    readSetup(
+      db,
+      userId,
+      // The writes reread after saving, so log the request that actually ran the check.
+      workspaceSetUp(userId, c.get("requestId"), { method: c.req.method, path: c.req.path }),
+    );
   app.get("/v1/today/setup", requireScope("today:read"), async (c) =>
     c.json(await read(c, c.get("principal").userId)),
   );

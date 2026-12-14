@@ -110,14 +110,19 @@ const widgetSteps = [
   "For the Lock Screen, touch and hold it, tap Customize, choose Lock Screen and add nohmi.",
 ];
 
-/** A static walkthrough for adding nohmi widgets. Locked surfaces show counts only. */
+/**
+ * A static walkthrough for adding nohmi widgets. It names only the widgets the bundle registers,
+ * and says plainly that they can show titles and names on the Lock Screen.
+ */
 export function TodayWidgetsWalkthrough() {
   const t = useTheme();
   return (
     <View style={{ flex: 1, padding: spacing.lg, gap: spacing.md, backgroundColor: t.canvas }}>
       <Stack.Screen options={{ title: "Widgets" }} />
       <Text style={{ color: t.secondary, fontSize: 15 }}>
-        Widgets show your verdict and what needs you. On the Lock Screen they show counts only.
+        Mail widgets show what needs you and who you’re waiting on. Calendar widgets show what’s
+        next. On the Lock Screen they can show event titles and sender names, so add them there only
+        if that’s fine with you.
       </Text>
       {widgetSteps.map((step, index) => (
         <Text key={step} style={{ color: t.ink, fontSize: 15, lineHeight: 21 }}>

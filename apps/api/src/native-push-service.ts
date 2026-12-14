@@ -230,10 +230,15 @@ export function createNativePushService(options: {
    * glance can produce that body; a failed set-up check stays `setup_unknown` and sends nothing.
    */
   async function readBriefing(userId: string): Promise<TodayBriefingRead> {
-    const [owner] = await db
+    // A failed owner lookup leaves readiness unknown: the delivery retries rather than being
+    // stranded mid-claim, and nothing is sent until the workspace check can run.
+    const owner = await db
       .select({ zone: users.planningTimezone })
       .from(users)
-      .where(eq(users.id, userId));
+      .where(eq(users.id, userId))
+      .then(([row]) => row ?? null)
+      .catch(() => undefined);
+    if (owner === undefined) return { status: "setup_unknown" };
     if (!owner || !options.todayBriefingBody) return { status: "not_set_up" };
     // Never derived from the user id; the source-failure logs for this read share it.
     const requestId = `morning-briefing-${randomUUID()}`;
@@ -804,6 +809,12 @@ export function createNativePushService(options: {
               return;
             }
             body = briefing.body;
+            // The preferences read above can outlast the morning window: recheck the cutoff
+            // after the last database read, just before the transport call.
+            if (!(await sourceCurrent(tx, row.event))) {
+              await finish("suppressed", "authority_or_source_changed");
+              return;
+            }
           }
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {

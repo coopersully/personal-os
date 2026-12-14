@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     includeArchivedInSearch: true,
   },
   focus: (() => {}) as () => void,
+  listSharedProjects: vi.fn(async () => [] as object[]),
   listTaskWorkspace: vi.fn(),
   listTaskLists: vi.fn(),
   listTaskProjects: vi.fn(),
@@ -297,6 +298,43 @@ it("applies progressive filters and sorting, displays active chips and resets th
   await waitFor(() =>
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ due: "today" })),
   );
+});
+it("retains the shared project and assignee on a task outside the local directory", async () => {
+  h.items = [task("one", { projectId: "shared", assigneeUserId: "member" })];
+  h.listSharedProjects.mockResolvedValueOnce([
+    { id: "shared", name: "Moving", members: [{ userId: "member", displayName: "Robin" }] },
+  ]);
+  show();
+  expect(await screen.findByRole("button", { name: /Task one, assigned to Robin/ })).toBeVisible();
+  expect(screen.getByText(/Moving/)).toBeVisible();
+});
+it("keeps one selected task pending until the toolbar completion settles", async () => {
+  let finish!: () => void;
+  h.completeTask.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve({ ...task("one").record, lifecycle: "completed", revision: 7 });
+    }),
+  );
+  show();
+  fireEvent.contextMenu(await loaded());
+  const button = screen.getByRole("button", { name: "Complete" });
+  fireEvent.click(button);
+  await waitFor(() => expect(h.completeTask).toHaveBeenCalledOnce());
+  expect(button).toBeDisabled();
+  expect(h.loading).toHaveBeenCalledWith("Completing task…");
+  expect(screen.queryByText("Completing task…")).toBeNull();
+  finish();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Task completed",
+      expect.objectContaining({
+        id: "task-toast",
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText("Task completed")).toBeNull();
 });
 it("completes one task through the shared contract and reverses only its confirmed revision", async () => {
   h.completeTask.mockResolvedValue({ ...task("one").record, lifecycle: "completed", revision: 7 });
@@ -865,7 +903,7 @@ it("shows clear empty states and includes completed work only when preferences r
   h.items = [];
   h.preferences.showCompletedTasks = true;
   show();
-  await screen.findByText("You’re all caught up here.");
+  await screen.findByText("Nothing needs you here.");
   await waitFor(() =>
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: "open_and_completed" }),
@@ -1646,7 +1684,7 @@ it("pages and refreshes archived matches after the other matches, and retries a 
       : { items: [task("old", { title: "Garden shed" })], total: 2, nextCursor: "more" };
   });
   show({ standalone: true });
-  await screen.findByText("You’re all caught up here.");
+  await screen.findByText("Nothing needs you here.");
   search("garden");
   // The failed archived read is one Sonner error and a retry, never an empty result.
   const retry = await screen.findByRole("button", { name: "Retry loading" });

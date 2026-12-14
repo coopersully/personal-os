@@ -630,7 +630,7 @@ it("drops a reopen result that lands after the account changed", async () => {
 });
 
 it("reports a Retry whose reread fails, and a source missing from the glance as checked", async () => {
-  mount();
+  const { client, rerender } = mount();
   await screen.findByText("Loaded");
   // Calendar has no source on this glance: syncing its calendar connectors settles it.
   await act(() => hook.retrySource("calendar"));
@@ -639,10 +639,25 @@ it("reports a Retry whose reread fails, and a source missing from the glance as 
 
   h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
   await act(() => hook.retrySource("mail"));
+  // Flush the cached failure through the background effect, even when
+  // React Query batches its notification until after the command returns.
+  rerender(
+    <QueryClientProvider client={client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  expect(h.toast.error).toHaveBeenCalledOnce();
   expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t check Mail", {
     id: "toast-1",
     description: errorMessage(new Error("offline")),
   });
+  await act(async () => h.listener?.("active"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Today couldn’t refresh.",
+      expect.objectContaining({ id: "today-glance-owner" }),
+    ),
+  );
 });
 
 it("advises reconnecting a source that is not connected or whose finance link needs sign-in", async () => {

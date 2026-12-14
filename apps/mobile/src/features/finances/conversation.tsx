@@ -7,7 +7,7 @@ import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-nati
 import { toast } from "sonner-native";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
-import { radius, spacing, useTheme } from "../../theme";
+import { radius, spacing, useTheme, withAlpha } from "../../theme";
 import { ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
@@ -262,7 +262,7 @@ export function Conversation({ target }: { target?: string } = {}) {
                       style={{
                         padding: spacing.md,
                         borderRadius: radius.panel,
-                        backgroundColor: mine ? (t.dark ? "#173b2a" : "#e4f1e8") : t.surface,
+                        backgroundColor: mine ? withAlpha(t.ink, 0.08) : t.surface,
                         ...(referenced ? { borderWidth: 2, borderColor: t.ink } : {}),
                       }}
                     >

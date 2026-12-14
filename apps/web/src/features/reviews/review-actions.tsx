@@ -1,3 +1,4 @@
+import { applyTransactionReview, transactionReviewChoice } from "@personal-os/api-client/decisions";
 import type { AgentAccessWorkItem, MailRuleAction, MailRulePreview } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -9,7 +10,6 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "../../api.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
@@ -17,6 +17,11 @@ import { requireFinanceResult } from "../finances/position-material.js";
 import { ReviewQuestion } from "../finances/review-page.js";
 import { FinanceAgentReviewQueue } from "../finances/review-queue.js";
 import { TransactionSummary } from "../finances/transaction-summary.js";
+import {
+  isTransferCategory,
+  TransferDirection,
+  useTransferFacts,
+} from "../finances/transfer-facts";
 
 import { MailStewardshipPage } from "../mail/stewardship-page.js";
 
@@ -443,22 +448,20 @@ function LegacyFinanceActions({
     queryFn: api.getFinanceCategories,
   });
   const [category, setCategory] = useState("");
-  const [direction, setDirection] = useState<"income" | "expense" | "">("");
-  const review = query.data?.find((item) => item.id === id);
-  const needsDirection =
-    review?.reason === "possible_transfer" && !review.transaction.providerDirection;
+  const review = query.data?.find((item) => item.id === id && item.status !== "resolved");
+  const choice = review && transactionReviewChoice(review);
+  const transfer = choice?.transfer;
+  const facts = useTransferFacts(transfer ? review?.transaction : undefined);
+  const { direction } = facts;
   const mutation = useFeedbackMutation({
     feedback: { action: "resolve this transaction review", safeToRetry: false, form: false },
     mutationFn: (action: "approve" | "confirm_transfer" | "recategorize") => {
       if (!review) throw new Error("Reload this decision.");
-      return api.resolveFinanceReview(id, {
-        action,
-        ...(action === "recategorize" ? { categoryId: category } : {}),
-        ...(action === "recategorize" && direction ? { nonTransferDirection: direction } : {}),
-        expectedTransactionUpdatedAt: review.transaction.updatedAt,
-        learnMerchant: "never",
-        rationale: null,
-      });
+      return applyTransactionReview(
+        api,
+        review,
+        action === "recategorize" ? { categoryId: category, direction } : undefined,
+      );
     },
     onSuccess: onChanged,
   });
@@ -467,9 +470,26 @@ function LegacyFinanceActions({
       <QueryFeedback query={query} title="Couldn’t load this transaction." />
       <QueryFeedback query={categories} title="Couldn’t load categories." />
       <MutationFeedback feedback={mutation.feedback} />
-      {review ? (
+      {choice?.protectedBreakdown ? (
+        <p>This transaction has a breakdown. Review its allocations before changing categories.</p>
+      ) : choice?.requiresContext && review ? (
         <>
           <TransactionSummary transaction={review.transaction} />
+          <p>{review.rationale || review.reason.replaceAll("_", " ")}</p>
+        </>
+      ) : review ? (
+        <>
+          <TransactionSummary
+            transaction={
+              transfer
+                ? {
+                    ...review.transaction,
+                    direction: direction ?? review.transaction.direction,
+                    currencyCode: facts.currencyCode,
+                  }
+                : review.transaction
+            }
+          />
           <div className="grid gap-3">
             <div>
               <h3 className="font-medium">Label this transaction</h3>
@@ -486,31 +506,23 @@ function LegacyFinanceActions({
                 label="Category"
                 value={category}
                 onValueChange={setCategory}
-                options={(categories.data ?? []).map((entry) => ({
-                  value: entry.id,
-                  label: entry.name,
-                }))}
+                options={(categories.data ?? [])
+                  .filter((entry) => !transfer || !isTransferCategory(entry))
+                  .map((entry) => ({
+                    value: entry.id,
+                    label: entry.name,
+                  }))}
                 disabled={mutation.isPending || categories.isPending || categories.isError}
                 placeholder="Choose a category"
               />
-              {needsDirection && (
-                <NativeSelect
-                  aria-label="Money direction"
-                  value={direction}
-                  onChange={(event) => setDirection(event.target.value as typeof direction)}
-                >
-                  <NativeSelectOption value="">Choose direction</NativeSelectOption>
-                  <NativeSelectOption value="income">Money in</NativeSelectOption>
-                  <NativeSelectOption value="expense">Money out</NativeSelectOption>
-                </NativeSelect>
-              )}
+              {transfer && !direction && <TransferDirection facts={facts} />}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={
                 !category ||
-                (needsDirection && !direction) ||
+                (transfer && !direction) ||
                 mutation.isPending ||
                 query.isError ||
                 categories.isError
@@ -526,7 +538,7 @@ function LegacyFinanceActions({
               >
                 Confirm transfer
               </Button>
-            ) : review.transaction.categoryId ? (
+            ) : choice?.category ? (
               <Button
                 disabled={mutation.isPending || query.isError}
                 onClick={() => mutation.mutate("approve")}

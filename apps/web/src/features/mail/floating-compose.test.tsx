@@ -838,3 +838,19 @@ describe("FloatingMailComposer", () => {
     expect(screen.queryByRole("dialog", { name: "Send this message?" })).not.toBeInTheDocument();
   });
 });
+
+it("shows recovery instead of disabled draft actions when no Mac sender is available", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    renderComposer({ accounts: [] });
+    await userEvent.click(screen.getByRole("button", { name: "Compose a message" }));
+    expect(await screen.findByRole("button", { name: "Manage accounts" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Review and send" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});

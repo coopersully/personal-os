@@ -16,7 +16,7 @@ import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
-import { useTheme, workspaceColor } from "../../theme";
+import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
@@ -551,11 +551,7 @@ function DecisionCard({
             borderRadius: 14,
             backgroundColor: drag.interpolate({
               inputRange: [-90, 0, 90],
-              outputRange: [
-                t.dark ? "#442932" : "#ffebec",
-                t.surface,
-                t.dark ? "#173b2a" : "#e4f1e8",
-              ],
+              outputRange: [withAlpha(t.destructive, 0.14), t.surface, withAlpha(t.success, 0.14)],
               extrapolate: "clamp",
             }),
             transform: [{ translateX: drag }],

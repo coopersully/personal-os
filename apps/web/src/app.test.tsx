@@ -457,6 +457,7 @@ const mocks = vi.hoisted(() => ({
   searchWorkspace: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
+  getTodayGlance: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
   getDesktopRelease: vi.fn(),
   completeReminder: vi.fn(),
@@ -650,7 +651,6 @@ const mocks = vi.hoisted(() => ({
   revokeSession: vi.fn(),
   revokeOAuthClient: vi.fn(),
   setCalendarSelected: vi.fn(),
-  setAlwaysOnTop: vi.fn(),
   listen: vi.fn(),
   sendMailDraft: vi.fn(),
   syncConnector: vi.fn(),
@@ -675,10 +675,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
-
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ setAlwaysOnTop: mocks.setAlwaysOnTop }),
-}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: mocks.isTauri,
@@ -1545,7 +1541,6 @@ function defaults() {
         : undefined,
   );
   mocks.openUrl.mockResolvedValue(undefined);
-  mocks.setAlwaysOnTop.mockResolvedValue(undefined);
   mocks.listen.mockImplementation(async () => vi.fn());
   mocks.syncConnector.mockResolvedValue({ changed: 1, pending: false, nextSyncAt: null });
   mocks.selectXBookmarkFolder.mockResolvedValue(1);
@@ -1754,10 +1749,21 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  // Complete enough for the Spending page too, which stays mounted while navigation settles.
   mocks.getFinanceSpending.mockResolvedValue({
-    snapshot: { netCents: 4250, coverage: "complete" },
+    snapshot: {
+      netCents: 4250,
+      coverage: "complete",
+      scope: { from: "2026-07-01", through: "2026-07-31" },
+      bins: [],
+      contributions: [],
+      qualifications: [],
+    },
+    accounts: [],
+    groups: [],
+    excludedUncategorizedCents: 0,
     currency: { unsupported: [] },
-    source: { freshness: "current" },
+    source: { freshness: "current", reasons: [] },
   });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
@@ -1891,6 +1897,7 @@ beforeEach(() => {
     serverNow: new Date().toISOString(),
     syncStatus: "saved",
   });
+  mocks.getTodayGlance.mockResolvedValue({ agentConnected: false, needsYou: [] });
   mocks.listAgentAccessWorkItems.mockResolvedValue({
     items: [],
     nextCursor: null,
@@ -3395,7 +3402,7 @@ describe("Personal OS web app", () => {
     await screen.findByRole("heading", { name: "Tasks" });
     const taskSidebar = screen.getByRole("complementary", { name: "Tasks Sidebar" });
     expect(taskSidebar).toHaveAttribute("data-slot", "sidebar");
-    expect(taskSidebar.querySelector('[data-slot="sidebar-header"]')).toHaveTextContent("Tasks");
+    expect(taskSidebar.querySelector('[data-slot="sidebar-header"]')).toBeNull();
     expect(within(taskSidebar).getByText("Views")).toBeVisible();
     const taskHeader = screen.getByRole("navigation", { name: "Top navigation" });
     expect(
@@ -3572,10 +3579,8 @@ describe("Personal OS web app", () => {
     expect(within(header).getByRole("button", { name: "Switch workspace" })).toBeInTheDocument();
 
     await browser.click(screen.getByRole("link", { name: "app" }));
-    expect(screen.getByRole("link", { name: "Appearance" })).toHaveAttribute(
-      "href",
-      "/settings?page=appearance",
-    );
+    // nohmi follows the system theme, so Settings has no Appearance page.
+    expect(screen.queryByRole("link", { name: "Appearance" })).not.toBeInTheDocument();
     await browser.click(screen.getByRole("link", { name: "workspaces" }));
     expect(screen.getByRole("link", { name: "Mail" })).toHaveAttribute(
       "href",
@@ -3717,6 +3722,158 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(within(rail).getByRole("link", { name: "Tasks" })).toHaveFocus());
     expect(view.location.value).toBe("/tasks");
     expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
+  });
+
+  function macWindow(path: string) {
+    const postMessage = vi.fn(async ({ workspaces }: { workspaces: string[] }) =>
+      workspaces.indexOf("calendar"),
+    );
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+    const view = setup(path);
+    return {
+      ...view,
+      postMessage,
+      command: (detail: string) =>
+        act(() => {
+          window.dispatchEvent(new CustomEvent("nohmi-command", { detail }));
+        }),
+    };
+  }
+
+  it("opens the Mac account menu with workspace-specific settings and restores chat", async () => {
+    const browser = userEvent.setup();
+    const reveal = vi.fn();
+    const { location } = macWindow("/tasks?view=all");
+    window.addEventListener("nohmi-reveal-chat", reveal);
+    try {
+      const account = await screen.findByRole("button", { name: "Account menu" });
+      await browser.click(account);
+      const menu = within(await screen.findByRole("menu", { name: "Account menu" }));
+      expect(menu.queryByRole("menuitem", { name: "Messages" })).toBeNull();
+      expect(menu.getByRole("menuitem", { name: "Tasks Settings" })).toHaveAttribute(
+        "href",
+        "/settings?page=tasks",
+      );
+      expect(menu.getByRole("menuitem", { name: "Agent Settings" })).toHaveAttribute(
+        "href",
+        "/settings?page=connections&subpage=agent-settings",
+      );
+      await browser.click(menu.getByRole("menuitem", { name: "Agent Chat" }));
+      expect(reveal).toHaveBeenCalledOnce();
+      expect(location.value).toBe("/tasks?view=all");
+    } finally {
+      window.removeEventListener("nohmi-reveal-chat", reveal);
+    }
+  });
+  it("keeps Mac agent setup, permissions, reviews and policy reachable in one directory", async () => {
+    const browser = userEvent.setup();
+    macWindow("/tasks?view=today");
+    await browser.click(await screen.findByRole("button", { name: "Account menu" }));
+    expect(screen.queryByRole("menuitem", { name: "Profile" })).toBeNull();
+    await browser.click(await screen.findByRole("menuitem", { name: "Agent Settings" }));
+    expect(await screen.findByRole("link", { name: "Open Connected Agents" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections&subpage=agent-connections",
+    );
+    expect(screen.getByRole("link", { name: "Open Reviews" })).toHaveAttribute(
+      "href",
+      "/settings?page=reviews",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
+    expect(screen.getByText("Agent review policy")).toBeVisible();
+    await browser.click(screen.getByRole("button", { name: "Setup protocol details" }));
+    expect(await screen.findByText("Agent setup request")).toBeVisible();
+  });
+
+  it("uses Mac workspace defaults from the picker and stops following today after selecting a date", async () => {
+    const browser = userEvent.setup();
+    localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+    const { command, location, postMessage } = macWindow("/tasks?view=all");
+    await browser.click(await screen.findByRole("button", { name: "Switch workspace" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaces: expect.arrayContaining(["tasks", "calendar", "mail", "finances"]),
+      }),
+    );
+    await waitFor(() => expect(location.value).toBe("/calendar?view=day&follow=1"));
+    const filters = within(await screen.findByRole("group", { name: "Calendar filters" }));
+    await browser.click(filters.getByRole("button", { name: /View.*Day/i }));
+    const search = await screen.findByRole("combobox", { name: "Search View" });
+    await browser.type(search, "week{Enter}");
+    await waitFor(() => expect(location.value).toContain("view=week"));
+    await browser.click(filters.getByRole("button", { name: /Date:/ }));
+    const picker = within(await screen.findByLabelText("Calendar date picker"));
+    const days = picker
+      .getAllByRole("gridcell")
+      .flatMap((cell) => within(cell).queryAllByRole("button"));
+    const day = days.find((button) => button.textContent === "12");
+    if (!day) throw Error("Missing date button");
+    await browser.click(day);
+    await waitFor(() => expect(location.value).toContain("follow=0"));
+    expect(location.value).toMatch(/date=\d{4}-\d\d-12/);
+    expect(screen.queryByLabelText("Calendar date picker")).toBeNull();
+    command("tasks");
+    await waitFor(() => expect(location.value).toBe("/tasks?view=today"));
+    command("rail");
+    expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+  });
+
+  it.each([
+    ["mail", "/mail?managed=setup"],
+    ["finances", "/finances/automations"],
+  ])("opens Mac workspace automations for %s", async (workspace, destination) => {
+    const { command, location } = macWindow("/tasks?view=all");
+    await screen.findByRole("navigation", { name: "Workspace navigation" });
+    command("automations");
+    expect(location.value).toBe("/tasks?view=all");
+    command(workspace);
+    await waitFor(() => expect(location.value).toBe(`/${workspace}`));
+    command("automations");
+    await waitFor(() => expect(location.value).toBe(destination));
+    expect(
+      await screen.findByText("Workspace Automations", {
+        selector: '[data-slot="workspace-app-bar-title"] *',
+      }),
+    ).toBeVisible();
+  });
+  it.each([
+    ["/messages?workspace=tasks", "/tasks?view=today"],
+    ["/finances/chat", "/finances"],
+    [
+      "/finances/chat?message=source%2Bitem&review=old#source",
+      "/finances?message=source%2Bitem#source",
+    ],
+    ["/finances/assistant?view=Conversation&question=q", "/finances?question=q"],
+    ["/messages?workspace=finances&batch=b", "/finances?batch=b"],
+    ["/finances/chat?message=%0Aalert", "/finances"],
+    ["/finances/assistant?view=Conversation", "/finances"],
+    ["/finances/profile#details", "/settings?page=finances&financeSection=profile#details"],
+    ["/finances/setup?section=accounts", "/settings?page=finances&financeSection=accounts"],
+  ])("redirects Mac legacy destination %s without losing the intended workspace", async (path, destination) => {
+    const { location } = macWindow(path);
+    await waitFor(() => expect(location.value).toBe(destination));
+  });
+
+  it("keeps the Mac sidebar keyboard handle reachable with the workspace rail hidden", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+    const browser = userEvent.setup();
+    setup("/tasks");
+    const collapse = await screen.findByRole("button", { name: "Collapse sidebar" });
+    act(() => collapse.focus());
+    await browser.keyboard("{Enter}");
+    const handle = screen.getByRole("separator", { name: "Collapse or show sidebar" });
+    expect(handle).toHaveFocus();
+    expect(handle).toHaveAttribute("aria-valuetext", "Collapsed");
+    await browser.keyboard("{ArrowRight}");
+    expect(handle).toHaveAttribute("aria-valuetext", "Expanded");
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("preserves a legacy chat link’s preview and message anchor in the shared view", async () => {
@@ -5800,14 +5957,16 @@ describe("Personal OS web app", () => {
   });
 
   it("presents Settings as a neutral utility destination in the shared shell", async () => {
-    const view = setup("/settings?page=appearance");
+    const view = setup("/settings?page=security");
     const sidebar = await screen.findByRole("complementary", {
       name: "Account utility navigation",
     });
 
     // Settings shares the workspace title and search header.
     expect(screen.getByRole("navigation", { name: "Top navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Appearance", level: 1 })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Security & Access", level: 1 }),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole("navigation", { name: "Top navigation" })).getByRole("searchbox", {
         name: "Search settings",
@@ -5821,7 +5980,7 @@ describe("Personal OS web app", () => {
     ).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("heading", { name: "Test User" })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("link", { name: "Appearance" })).toHaveAttribute(
+    expect(within(sidebar).getByRole("link", { name: "Security & Access" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -5830,7 +5989,7 @@ describe("Personal OS web app", () => {
   });
 
   it("returns from Settings through the workspace rail", async () => {
-    const view = setup("/settings?page=appearance");
+    const view = setup("/settings?page=security");
     const browser = userEvent.setup();
 
     await screen.findByRole("complementary", {
@@ -5914,7 +6073,7 @@ describe("Personal OS web app", () => {
     });
     const browser = userEvent.setup();
     const view = setup("/finances/review");
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     expect(view.location.value).toBe("/finances?review=open");
     await browser.click(screen.getByRole("button", { name: "Finance review history" }));
     expect(await screen.findByRole("heading", { name: "Review history" })).toBeInTheDocument();
@@ -6001,7 +6160,7 @@ describe("Personal OS web app", () => {
         resolution: { categoryId: id, meaning: "Household supplies", type: "classify_transaction" },
       }),
     );
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Close" }));
     await browser.click(
       within(screen.getByRole("complementary", { name: "Finances Sidebar" })).getByRole("link", {
@@ -6139,6 +6298,16 @@ describe("Personal OS web app", () => {
     view.unmount();
   });
 
+  it("renders the empty Finance Spending selection after loading", async () => {
+    // Keep cold transformation of the lazy workspace outside the query assertion's deadline.
+    await import("./features/finances/workspace-page.js");
+    configureFinanceWorkspace();
+    setup("/finances/spending");
+    expect(
+      await screen.findByText("No spending in this selection", {}, { timeout: 10_000 }),
+    ).toBeVisible();
+  }, 15_000);
+
   it("shows each Finance page name at the start of the top navigation", async () => {
     configureFinanceWorkspace();
     for (const [path, title] of [
@@ -6171,7 +6340,12 @@ describe("Personal OS web app", () => {
     ] as const) {
       const view = setup(path);
       const sidebar = await screen.findByRole("complementary", { name: "Finances Sidebar" });
-      expect(within(sidebar).getByText("Finances")).toBeInTheDocument();
+      expect(within(sidebar).queryByText("Finances")).toBeNull();
+      const header = screen.getByRole("navigation", { name: "Top navigation" });
+      expect(within(header).getByRole("link", { name: "Finances" })).toHaveAttribute(
+        "href",
+        "/finances",
+      );
       await waitFor(() =>
         expect(within(sidebar).getByRole("link", { name: title })).toHaveAttribute(
           "aria-current",
@@ -6330,7 +6504,7 @@ describe("Personal OS web app", () => {
 
   it("keeps Finance Inbox empty states and source failures explicit", async () => {
     const empty = setup("/finances/review");
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Older questions and approvals" }),
     ).not.toBeInTheDocument();
@@ -6651,6 +6825,27 @@ describe("Personal OS web app", () => {
     finances.unmount();
   });
 
+  it("moves focus to Back only when the Mac reader hides its row and returns to the opener", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    const browser = userEvent.setup();
+    setup("/mail");
+    const row = await screen.findByRole("button", { name: /Project update/ });
+    const rects = vi.spyOn(row, "getClientRects");
+    rects.mockReturnValue([new DOMRect(0, 0, 280, 60)] as unknown as DOMRectList);
+    row.focus();
+    await browser.keyboard("{Enter}");
+    const back = await screen.findByRole("button", { name: "Back to conversations" });
+    expect(row).toHaveFocus();
+    await browser.click(back);
+    expect(row).toHaveFocus();
+
+    rects.mockReturnValue([] as unknown as DOMRectList);
+    await browser.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: "Back to conversations" })).toHaveFocus();
+    await browser.keyboard("{Enter}");
+    expect(row).toHaveFocus();
+  });
+
   it("switches Mail list scopes without retaining a selected conversation", async () => {
     const browser = userEvent.setup();
     const view = setup("/mail?thread=f1000000-0000-4000-8000-000000000136");
@@ -6832,7 +7027,9 @@ describe("Personal OS web app", () => {
   it("profile inline fields save on blur without duplicate writes", async () => {
     const browser = userEvent.setup();
     setup("/settings?page=profile");
-    await browser.click(await screen.findByRole("button", { name: "Edit First name" }));
+    await browser.click(
+      await screen.findByRole("button", { name: "Edit First name" }, { timeout: 5_000 }),
+    );
     const input = screen.getByLabelText("First name");
     await browser.clear(input);
     await browser.type(input, "Taylor");
@@ -6842,6 +7039,29 @@ describe("Personal OS web app", () => {
       displayName: expect.stringContaining("Taylor"),
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("retains a failed name edit on the retired Appearance link and reports it only in Sonner", async () => {
+    const browser = userEvent.setup();
+    setup("/settings?page=appearance");
+    await browser.click(
+      await screen.findByRole("button", { name: "Edit First name" }, { timeout: 5_000 }),
+    );
+    const input = screen.getByLabelText("First name");
+    await browser.clear(input);
+    await browser.type(input, "Robin");
+    mocks.updateUser.mockRejectedValueOnce(new Error("internal provider exception"));
+    await browser.tab();
+    const message = /Couldn’t confirm whether we could save your first name/;
+    await findToast(message);
+    expectNoInlineResult(message);
+    expect(screen.queryByText("internal provider exception")).toBeNull();
+    expect(input).toHaveValue("Robin");
+    expect(mocks.updateUser).toHaveBeenCalledTimes(1);
+    await browser.click(input);
+    await browser.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "Edit First name" });
+    expect(mocks.updateUser).toHaveBeenCalledTimes(2);
   });
 
   it("serializes sibling name edits without overwriting a pending first name", async () => {
@@ -7192,7 +7412,9 @@ describe("Personal OS web app", () => {
     ).toBeVisible();
     expect(todayTimeline).toHaveStyle({ height: "96px" });
     await browser.click(screen.getByRole("button", { name: "Collapse schedule" }));
-    expect(todaySchedule.querySelectorAll(".calendar-timeline-event")).toHaveLength(1);
+    expect(todaySchedule.querySelector(".today-calendar-grid")).not.toBeInTheDocument();
+    expect(todaySchedule.querySelector(".today-schedule-preview time")).toBeVisible();
+    expect(todaySchedule.querySelector(".today-schedule-preview strong")).toBeVisible();
     expect(within(todaySchedule).getByRole("button", { name: /All day Quiet day/ })).toBeVisible();
     await browser.click(screen.getByRole("button", { name: "Expand schedule" }));
     await browser.click(screen.getByRole("button", { name: /All day Quiet day/ }));
@@ -7849,6 +8071,42 @@ describe("Personal OS web app", () => {
     expect(screen.queryByRole("button", { name: /Spread.*overlapping/ })).not.toBeInTheDocument();
     await userEvent.setup().click(first);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("previews each overlapping Mac appointment without opening or moving it", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    const browser = userEvent.setup();
+    mocks.listEvents.mockResolvedValue(
+      Array.from({ length: 5 }, (_, index) => ({
+        ...event,
+        id: `event-${index}`,
+        title: `Planning session ${index + 1}`,
+      })),
+    );
+    const { container } = setup("/calendar?date=2026-07-13&view=week");
+    const first = await screen.findByRole("button", { name: "1:00 PM Planning session 1" });
+    const grid = container.querySelector<HTMLElement>(".week-calendar-grid");
+    const dates = container.querySelector<HTMLElement>(".calendar-secondary-app-bar__week-grid");
+    expect(grid?.style.gridTemplateColumns).toContain("minmax(131px, 1fr)");
+    expect(dates?.style.gridTemplateColumns).toBe(grid?.style.gridTemplateColumns);
+    expect(first).toHaveStyle({ "--calendar-event-width": "calc(20% - 2px)" });
+    act(() => first.focus());
+    const preview = await screen.findByRole("tooltip");
+    expect(preview).toHaveTextContent("Planning session 1");
+    expect(preview).toHaveTextContent("1:00 PM–2:00 PM");
+    await browser.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    expect(first).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await browser.tab();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Planning session 2");
+    await browser.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Planning session 2");
+    await browser.keyboard("{Escape}");
+    const second = screen.getByRole("button", { name: "1:00 PM Planning session 2" });
+    await waitFor(() => expect(second).toHaveFocus());
+    await browser.tab();
+    expect(screen.getByRole("button", { name: "1:00 PM Planning session 3" })).toHaveFocus();
   });
 
   it("clamps overlap orbits inside the timeline at day boundaries", () => {
@@ -9127,7 +9385,7 @@ describe("Personal OS web app", () => {
     );
   });
 
-  it("updates profile, appearance, security, authorization, and logout", async () => {
+  it("updates profile, security, authorization, and logout", async () => {
     setup("/settings?page=connections&subpage=agent-connections");
     const browser = userEvent.setup();
     const settingsNavigation = within(
@@ -9146,13 +9404,7 @@ describe("Personal OS web app", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(settingsNavigation.getByRole("link", { name: "Appearance" }));
-    expect(screen.queryByRole("radiogroup", { name: "Accent color" })).not.toBeInTheDocument();
-    await browser.click(screen.getByRole("radio", { name: "Dark" }));
-    await waitFor(() => expect(mocks.updateUser).toHaveBeenCalledWith({ theme: "dark" }));
-    mocks.updateUser.mockRejectedValueOnce(new Error("Appearance unavailable"));
-    await browser.click(screen.getByRole("radio", { name: "Light" }));
-    expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
+    expect(settingsNavigation.queryByRole("link", { name: "Appearance" })).not.toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
     // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
     expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
@@ -9255,7 +9507,7 @@ describe("Personal OS web app", () => {
     }
   });
 
-  it("follows a system appearance change for system-mode accounts", async () => {
+  it("follows the system appearance, whatever an account stored", async () => {
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     const media = {
       addEventListener: vi.fn((_type: string, callback: (event: MediaQueryListEvent) => void) => {
@@ -9269,8 +9521,8 @@ describe("Personal OS web app", () => {
       ),
     };
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(media));
-    const view = setup("/settings?page=appearance");
-    await screen.findByRole("heading", { name: "Appearance", level: 2 });
+    const view = setup("/settings?page=security");
+    await screen.findByRole("complementary", { name: "Account utility navigation" });
     expect(document.documentElement).not.toHaveClass("dark");
 
     media.matches = true;
@@ -9280,10 +9532,12 @@ describe("Personal OS web app", () => {
     view.unmount();
     expect(media.removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
 
+    // A theme stored by the retired picker no longer overrides the system.
+    media.matches = false;
     mocks.getMe.mockResolvedValue({ ...user, theme: "dark" });
-    const fixedView = setup("/settings?page=appearance");
-    await screen.findByRole("heading", { name: "Appearance", level: 2 });
-    expect(document.documentElement).toHaveClass("dark");
+    const fixedView = setup("/settings?page=security");
+    await screen.findByRole("complementary", { name: "Account utility navigation" });
+    expect(document.documentElement).not.toHaveClass("dark");
     fixedView.unmount();
   });
 
@@ -10219,7 +10473,7 @@ describe("Personal OS web app", () => {
     settingsView.unmount();
   });
 
-  it("shows pending mutations, desktop pinning, redirects, and page-level alternatives", async () => {
+  it("reports the eventual failure of a pending sign-in", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
     let rejectLogin: (error: Error) => void = () => undefined;
     mocks.login.mockReturnValueOnce(
@@ -10238,8 +10492,10 @@ describe("Personal OS web app", () => {
       await screen.findByText(/Couldn’t confirm whether we could sign in/),
     ).toBeInTheDocument();
     authView.unmount();
+  });
 
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+  it("redirects to Today and supports desktop listeners without a pin", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
     const desktopView = setup("/unknown");
     const readiness = () => ({
       route: desktopView.location.value,
@@ -10279,23 +10535,13 @@ describe("Personal OS web app", () => {
       ]) {
         expect(mocks.listen).toHaveBeenCalledWith(event, expect.any(Function));
       }
-      await browser.click(screen.getByRole("button", { name: "Keep window on top" }));
-      await waitFor(() => expect(mocks.setAlwaysOnTop).toHaveBeenCalledWith(true));
-      expect(screen.getByRole("button", { name: "Keep window on top" })).toHaveAttribute(
-        "data-variant",
-        "secondary",
-      );
-      await browser.click(screen.getByRole("button", { name: "Keep window on top" }));
-      await waitFor(() => expect(mocks.setAlwaysOnTop).toHaveBeenCalledWith(false));
-      expect(screen.getByRole("button", { name: "Keep window on top" })).toHaveAttribute(
-        "data-variant",
-        "ghost",
-      );
+      expect(screen.queryByRole("button", { name: "Keep window on top" })).toBeNull();
     } finally {
       desktopView.unmount();
-      Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
     }
+  }, 15_000);
 
+  it("offers recovery for failed calendar and reminder reads", async () => {
     mocks.listEvents.mockRejectedValueOnce(new Error("week unavailable"));
     const calendarView = setup("/calendar");
     expect(await readRecovery()).toBeInTheDocument();
@@ -10305,7 +10551,10 @@ describe("Personal OS web app", () => {
     const remindersErrorView = setup("/reminders");
     expect(await readRecovery()).toBeInTheDocument();
     remindersErrorView.unmount();
+  });
 
+  it("applies completed reminder filters to empty History", async () => {
+    const browser = userEvent.setup();
     mocks.listReminders.mockResolvedValue({ items: [], nextCursor: null });
     const remindersView = setup("/reminders");
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
@@ -10325,7 +10574,9 @@ describe("Personal OS web app", () => {
       limit: 50,
     });
     remindersView.unmount();
+  });
 
+  it("preserves legacy activity parameters on failure and handles empty activity", async () => {
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
     const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
@@ -10337,7 +10588,10 @@ describe("Personal OS web app", () => {
     const emptyActivityView = setup("/activity");
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
     emptyActivityView.unmount();
+  });
 
+  it("keeps calendar edits and creation disabled until calendars load", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockResolvedValue([event]);
     mocks.listReminders.mockResolvedValue({ items: [reminder], nextCursor: null });
     mocks.listCalendars.mockReturnValueOnce(new Promise(() => undefined));
@@ -10354,8 +10608,10 @@ describe("Personal OS web app", () => {
     expect(await screen.findByLabelText("Description")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create event" })).toBeDisabled();
     calendarPendingView.unmount();
+  });
 
-    mocks.listCalendars.mockResolvedValue([calendar, googleCalendar, nullColorCalendar]);
+  it("disables reminder submission while creation is pending", async () => {
+    const browser = userEvent.setup();
     let resolveReminder: (value: typeof reminder) => void = () => undefined;
     mocks.createReminder.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -10371,7 +10627,10 @@ describe("Personal OS web app", () => {
     resolveReminder(reminder);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     pendingEditorView.unmount();
+  });
 
+  it("shows a pending connector sync in Settings", async () => {
+    const browser = userEvent.setup();
     let resolveSync: (value: ConnectorSyncResult) => void = () => undefined;
     mocks.syncConnector.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -10384,7 +10643,7 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(syncingView.container.querySelector(".spin")).toBeInTheDocument());
     resolveSync({ changed: 1, pending: false, nextSyncAt: null });
     syncingView.unmount();
-  }, 15_000);
+  });
 
   it("renders the empty branches and catches mutation failures", async () => {
     mocks.getDailyBrief.mockResolvedValue({
@@ -11281,15 +11540,14 @@ describe("Personal OS web app", () => {
   it("keeps Pinterest wallpaper desktop-only and exposes its desktop controls intentionally", async () => {
     const webView = setup("/settings?page=wallpaper");
     try {
-      expect(
-        await screen.findByRole("heading", { name: "Appearance", level: 2 }),
-      ).toBeInTheDocument();
+      // Outside the desktop app the wallpaper page falls back to Profile; there is no Appearance page.
+      expect(await screen.findByRole("heading", { name: "Profile", level: 1 })).toBeInTheDocument();
     } catch (error) {
       // Inspect only after the original lookup fails; retain no application data or full DOM.
       try {
         const route = new URL(webView.location.value, "https://fixture.invalid");
         const page = route.searchParams.get("page");
-        const labels = ["Appearance", "Wallpaper", "Pinterest wallpaper", "Connections"];
+        const labels = ["Profile", "Wallpaper", "Pinterest wallpaper", "Connections"];
         const queries = [["me"], ["connectors"], ["pinterest-wallpaper"]].map((queryKey) => {
           const state = webView.queryClient.getQueryState(queryKey);
           return {

@@ -1,0 +1,1377 @@
+/* WebKit paints the content and focus cues. Only the controls measured in
+   glass.ts expose the AppKit material through the window canvas. */
+html.mac-glass:has(.app-shell),
+.mac-glass body:has(.app-shell),
+.mac-glass
+  :is(
+    #root,
+    [data-slot="sidebar-wrapper"],
+    .app-shell,
+    .workspace-app-bar,
+    .workspace-finder-trigger,
+    .workspace-chrome .segmented-control,
+    .sidebar__workspace-trigger,
+    .agent-chat-preview,
+    .chat-composer,
+    #finance-conversation-draft,
+    .chat-composer > textarea
+  ) {
+  background: transparent;
+}
+
+/* Personal destinations share the same compact rows and disclosure controls. */
+@media (min-width: 901px) {
+  .sidebar-collection-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0.5rem;
+    height: 1.875rem;
+    border-radius: var(--radius-md);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .sidebar-collection-toggle:is(:hover, [data-selected="true"]) {
+    background: var(--sidebar-accent);
+    color: var(--foreground);
+  }
+  .sidebar-collection-toggle svg,
+  .sidebar-collection-marker svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar-collection-toggle svg {
+      transition: rotate 150ms ease;
+    }
+  }
+  .sidebar-collection-toggle[aria-expanded="false"] svg {
+    rotate: -90deg;
+  }
+  .sidebar[data-state="expanded"] .sidebar-collection [data-sidebar="menu-button"] {
+    height: 2.25rem;
+    padding-inline-end: 2rem;
+  }
+  .sidebar[data-state="expanded"] .sidebar-collection [data-sidebar="menu-button"] > svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0.25rem;
+    border-radius: 0.45rem;
+    color: var(--context-accent);
+    background: color-mix(in oklab, currentColor 12%, transparent);
+  }
+  .sidebar-collection-marker,
+  .sidebar-collection [data-sidebar="menu-action"] {
+    position: absolute;
+    right: 0.375rem;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .sidebar-collection [data-sidebar="menu-action"].collection-icon-trigger {
+    right: 1.9rem;
+  }
+  .sidebar[data-state="expanded"]
+    .sidebar-collection
+    li:has(.collection-icon-trigger)
+    [data-sidebar="menu-button"] {
+    padding-inline-end: 3.5rem;
+  }
+  .sidebar-collection-marker {
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    pointer-events: none;
+    color: var(--muted-foreground);
+  }
+  .sidebar-collection [data-placement="pinned"] .sidebar-collection-marker {
+    color: var(--context-accent);
+  }
+  .sidebar-collection
+    li:not(:hover)
+    [data-sidebar="menu-action"]:not(:focus-visible, [aria-expanded="true"]) {
+    opacity: 0;
+  }
+  .sidebar-collection li:hover:has([data-sidebar="menu-action"]) .sidebar-collection-marker,
+  .sidebar-collection
+    li:has([data-sidebar="menu-action"]:is(:focus-visible, [aria-expanded="true"]))
+    .sidebar-collection-marker {
+    visibility: hidden;
+  }
+  .sidebar-collection [hidden],
+  .sidebar[data-state="collapsed"] .sidebar-collection-toggle,
+  .sidebar[data-state="collapsed"] .sidebar-collection-marker {
+    display: none;
+  }
+}
+
+/* The rail is part of the canvas. Only the collapsed switcher floats. */
+html.mac-glass .workspace-rail-container > .workspace-rail {
+  background: var(--workspace-rail-background);
+  scrollbar-width: none;
+}
+.mac-glass .workspace-rail__settings {
+  align-items: center;
+}
+.mac-glass .workspace-rail :is(.navigation-highlight, .workspace-rail__link, .mac-account) {
+  border-radius: 50%;
+}
+.mac-glass .workspace-rail .workspace-rail__link svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.mac-glass .mac-account {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--foreground);
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.mac-glass .app-shell .agent-chat-toolbar {
+  padding-inline: 0.875rem 0.5rem;
+  height: 3.5rem;
+}
+@media (min-width: 901px) {
+  html.mac-glass .app-shell {
+    --workspace-inline-padding: 1.125rem;
+  }
+  .mac-glass .app-shell[data-sidebar-state="expanded"]:not([data-workspace="settings"]) {
+    --sidebar-expanded-width: min(clamp(13rem, 19vw, 16rem), max(256px, 24vw));
+  }
+  .mac-glass .app-shell[data-rail-collapsed="true"] .workspace > .sidebar {
+    background: transparent;
+    padding-top: 4rem;
+  }
+  .mac-glass .sidebar [data-slot="sidebar-group"] {
+    padding-block: 0.25rem;
+  }
+  .mac-glass .sidebar [data-sidebar="menu-button"][data-active="true"] {
+    font-weight: 600;
+  }
+  .sidebar-cards:has([data-sidebar="menu-item"]) {
+    flex: none;
+    padding: 0.625rem 0.5rem 0.25rem;
+  }
+  .sidebar-cards:not(:has([data-sidebar="menu-item"])) {
+    display: none;
+  }
+  .sidebar[data-state="collapsed"] .sidebar-cards {
+    padding: 0.25rem 0 0;
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards {
+    --card-ink: color-mix(in oklab, var(--context-accent) 72%, var(--foreground));
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards li:first-child {
+    grid-column: 1 / -1;
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards [data-sidebar="menu-button"] {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 0.625rem;
+    gap: 0.375rem;
+    height: 3.875rem;
+    border-radius: 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    background: color-mix(in oklab, var(--context-accent) 7%, var(--sidebar));
+    color: var(--foreground);
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--context-accent);
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards li:first-child [data-sidebar="menu-button"] {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    padding-inline: 0.875rem;
+    gap: 0.625rem;
+    height: 3.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    background: color-mix(in oklab, var(--context-accent) 16%, var(--sidebar));
+    color: var(--card-ink);
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards li:first-child svg {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards .sidebar-item-meta {
+    inset: 0.5625rem 0.375rem auto auto;
+    max-width: 3.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--card-ink);
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards li:first-child .sidebar-item-meta {
+    inset: 50% 0.625rem auto auto;
+    transform: translateY(-50%);
+    font-size: 1.125rem;
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards li [data-sidebar="menu-button"]:hover {
+    background: color-mix(in oklab, var(--context-accent) 23%, var(--sidebar));
+  }
+  .sidebar[data-state="expanded"]
+    .sidebar-cards
+    li
+    [data-sidebar="menu-button"][data-active="true"] {
+    background: var(--card-ink);
+    color: var(--background);
+  }
+  .sidebar[data-state="expanded"] .sidebar-cards [data-active="true"] svg,
+  .sidebar[data-state="expanded"] .sidebar-cards [data-active="true"] ~ .sidebar-item-meta {
+    color: var(--background);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar[data-state="expanded"] .sidebar-cards [data-sidebar="menu-button"] {
+      transition:
+        background-color 140ms ease,
+        color 140ms ease;
+    }
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] {
+    padding-inline: var(--workspace-inline-padding);
+    padding-block: 0.375rem;
+  }
+  .mac-glass .workspace-switcher-floating {
+    height: 3.25rem;
+  }
+  .mac-glass .workspace-switcher-floating .sidebar__workspace-trigger[data-compact="true"] {
+    flex-basis: 2.125rem;
+    width: 2.125rem;
+    height: 2.125rem;
+    min-height: 2.125rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .mac-glass .workspace-switcher-floating .sidebar__workspace-trigger svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .mac-glass
+    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .workspace-app-bar[data-header-layout] {
+    padding-inline-start: 3.25rem;
+  }
+  .mac-glass .workspace-chrome {
+    container: mac-header / inline-size;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout="sentence"] {
+    --header-control-size: 2.125rem;
+  }
+  .mac-glass
+    .workspace-chrome
+    .workspace-app-bar[data-header-layout]:has(> .workspace-app-bar__identity:empty) {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 3.25rem;
+    min-height: 3.25rem;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-title {
+    flex: 0 1 auto;
+    max-width: 42%;
+    padding-inline-end: 0;
+    align-self: center;
+  }
+  .mac-glass .workspace-chrome .workspace-app-bar__context:has(.page-finder) {
+    align-self: center;
+    padding-inline-start: 0;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__context {
+    flex: 1 1 6rem;
+  }
+  .mac-glass
+    .app-shell[data-rail-collapsed="true"]
+    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
+    > .workspace-app-bar__context {
+    margin-inline-start: 0;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-actions {
+    flex: 0 1 auto;
+  }
+  .mac-glass
+    .workspace-app-bar__page-actions:not(:has(.workspace-header-controls-slot:not(:empty))) {
+    display: none;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__actions {
+    margin-inline-start: auto;
+    flex: none;
+  }
+  @container mac-header (width < 48rem) {
+    .mac-glass [data-slot="workspace-title-sentence"] .calendar-app-bar__title-full {
+      display: none;
+    }
+    .mac-glass [data-slot="workspace-title-sentence"] .calendar-app-bar__title-compact {
+      display: inline;
+    }
+  }
+  @container mac-header (width < 26rem) {
+    .mac-glass
+      .workspace-chrome
+      .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]):has(
+        > .workspace-app-bar__identity:empty
+      ) {
+      display: grid;
+      grid-template-areas: "title title actions" "context page-actions page-actions";
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-rows: 2.75rem 2.375rem;
+      height: 6.875rem;
+    }
+    .mac-glass .workspace-app-bar[data-header-layout] > .workspace-app-bar__page-title {
+      max-width: 100%;
+    }
+  }
+  .mac-glass .workspace-app-bar .workspace-app-bar__actions [data-size^="icon"] {
+    border-radius: 50%;
+  }
+  .mac-glass .workspace-app-bar .workspace-finder {
+    container: mac-search / inline-size;
+  }
+  @container mac-search (width < 7.25rem) {
+    .mac-glass .workspace-app-bar .workspace-finder-input input:placeholder-shown::placeholder {
+      opacity: 0;
+    }
+  }
+  .mac-glass .workspace-finder-results {
+    width: max(18rem, var(--anchor-width));
+    max-width: min(40rem, var(--available-width));
+  }
+  .mac-glass .settings-page {
+    padding-block-start: 1rem;
+  }
+  .mac-glass .app-shell #agent-chat-pane:not([data-floating]) .agent-chat-toolbar {
+    height: 4rem;
+    font-size: 1rem;
+  }
+  .mac-glass .agent-chat-preview {
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+  .mac-glass .agent-chat-preview .chat-scroll > [data-slot="empty"] {
+    padding: 1rem 0.25rem;
+  }
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-stage,
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-route {
+    height: 100%;
+  }
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-route {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+/* Reading space depends on the actual pane after rail, sidebar, and chat.
+   A narrow Mail pane uses the existing reader and Back action. */
+.mac-glass .mail-page {
+  container: mac-mail / inline-size;
+}
+.mac-glass .mail-thread-row:focus-visible {
+  background: var(--accent);
+}
+.mac-glass .mail-secondary-nav button:focus-visible,
+.mac-glass .week-day-timeline .calendar-timeline-event:focus-visible {
+  background-color: var(--accent);
+}
+/* Use the actual space left after clipping an ongoing event to now. */
+.mac-glass .calendar-timeline-event {
+  container: appointment / size;
+  padding-block: clamp(1px, calc((var(--calendar-event-height) - 16px) / 2), 5px);
+}
+.mac-glass .calendar-timeline-event > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.mac-glass .calendar-timeline-event > :is(span:not([aria-hidden]), small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+@container appointment (height < 48px) {
+  .mac-glass .calendar-timeline-event > small {
+    display: none;
+  }
+}
+@container appointment (height < 36px) {
+  .mac-glass .calendar-timeline-event > strong {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: min(1.2em, 100cqh);
+  }
+}
+@container appointment (height < 24px) {
+  .mac-glass .calendar-timeline-event > span:not([aria-hidden]) {
+    display: none;
+  }
+}
+@container (width < 4rem) {
+  .mac-glass .calendar-timeline-event--compact > strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mac-glass .calendar-timeline-event--compact > :is(span:not([aria-hidden]), small) {
+    display: none;
+  }
+}
+@container mac-mail (width < 641px) {
+  .mac-glass .mail-workspace [data-slot="resizable-panel"] {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  .mac-glass .mail-workspace [data-slot="resizable-handle"],
+  .mac-glass .mail-workspace--list #mail-reader,
+  .mac-glass .mail-workspace--reader #mail-list {
+    /* biome-ignore lint/complexity/noImportantStyles: react-resizable-panels writes display inline. */
+    display: none !important;
+  }
+}
+.mac-glass .key-metrics-grid:has(> :nth-child(3):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+.mac-glass :is(.chat-composer, .workspace-finder-trigger) {
+  border-color: transparent;
+  border-radius: 24px;
+}
+.mac-glass .chat-composer {
+  padding-inline-start: 0.625rem;
+}
+.mac-glass .chat-composer > [data-align="block-start"] {
+  grid-column: 1 / -1;
+}
+.mac-glass .workspace-chrome .segmented-control {
+  border-radius: 999px;
+}
+/* Keyboard focus uses ink and fill. Leave validation and forced colors intact. */
+@media (forced-colors: none) {
+  html.mac-glass :focus-visible,
+  html.mac-glass .search-data-controls .search-data-control:focus-visible {
+    outline: none;
+    --tw-ring-shadow: 0 0 transparent;
+    --tw-ring-offset-shadow: 0 0 transparent;
+  }
+  html.mac-glass :is(button, a, [role="button"], [role="tab"]):focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  html.mac-glass :is(button, a, [role="button"], [role="tab"]):focus-visible svg {
+    stroke-width: 2.5;
+    scale: 1.12;
+  }
+  html.mac-glass
+    :is(input, textarea, select, [data-slot="button"]):focus-visible:not([aria-invalid="true"]),
+  html.mac-glass [data-slot="input-group"]:focus-within:not(:has([aria-invalid="true"])) {
+    border-color: transparent;
+  }
+}
+
+/* Keep the original hit rectangle and accessible name. The native bezel
+   supplies all visible ink only while it covers an enabled, unobscured action. */
+.mac-glass .floating-actions:has([data-mac-action]) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  gap: 0.5rem;
+}
+.mac-glass .floating-actions .floating-actions__button[data-mac-action] {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  padding: 0;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--floating-workspace-accent, var(--primary)) 27%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, white 35%, transparent),
+    0 3px 12px #0002;
+  font-weight: 600;
+}
+.mac-glass .floating-actions:has([data-mac-action]) button:not([data-mac-action]) {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.mac-glass
+  :is([data-slot="dialog-footer"], [data-responsive-slot="footer"])
+  button[data-size="default"] {
+  min-height: 2.25rem;
+}
+html.mac-glass
+  :is(.floating-actions, [data-slot="dialog-footer"], [data-responsive-slot="footer"])
+  button[data-slot="button"][data-mac-covered] {
+  color: transparent;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transition: none;
+}
+
+.mac-glass .workspace-rail__settings {
+  margin-top: auto;
+  padding-bottom: 4px;
+}
+.mac-glass .workspace-rail .workspace-rail__link:hover {
+  background: var(--control-hover-background);
+}
+.mac-glass .workspace-rail__destinations {
+  gap: 0;
+}
+.mac-glass .workspace-rail__link {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.mac-glass .mac-account {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+}
+.mac-glass .mac-account:hover {
+  background-color: color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+.mac-glass .mac-profile-slot {
+  order: 1;
+  flex-shrink: 0;
+  width: 2.125rem;
+  overflow: clip;
+  border-radius: 50%;
+}
+.mac-glass .mac-profile-slot[inert] {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.65);
+}
+.mac-glass .mac-profile-slot:focus-within {
+  overflow: visible;
+}
+.mac-glass .sidebar__workspace-trigger[aria-expanded="true"] {
+  transform: scale(1.08);
+}
+.mac-glass [data-slot="dropdown-menu-content"],
+.mac-glass [data-slot="dropdown-menu-sub-content"],
+.mac-glass [data-slot="select-content"] {
+  background-color: color-mix(in srgb, var(--popover) 76%, transparent);
+  backdrop-filter: saturate(155%) blur(28px);
+  -webkit-backdrop-filter: saturate(155%) blur(28px);
+  border-radius: 1.25rem;
+  padding: 0.375rem;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent),
+    0 8px 24px #0002;
+}
+.mac-glass :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]) {
+  border-radius: 1rem;
+  min-height: 2rem;
+}
+.mac-glass .mac-profile-menu {
+  width: 17.25rem;
+}
+.mac-glass .mac-profile-menu [role="menuitem"] {
+  min-height: 2.625rem;
+  gap: 0.75rem;
+  padding-inline: 0.875rem;
+}
+.mac-glass .floating-actions__button[data-mac-action] svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.mac-glass .floating-actions__button[data-mac-covered] svg {
+  visibility: hidden;
+}
+.mac-glass .agent-chat-preview {
+  overflow: clip;
+}
+.mac-glass .agent-chat-preview > .agent-chat-resize {
+  width: 5px;
+}
+.mac-glass .agent-chat-body {
+  min-width: 240px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass .agent-chat-preview:not([data-resizing]) {
+    transition: width var(--motion-duration-fast) var(--motion-ease-spatial);
+  }
+  .mac-glass .mac-profile-slot {
+    transition:
+      width var(--motion-duration-fast) var(--motion-ease-spatial),
+      transform var(--motion-duration-fast) var(--motion-ease-spatial),
+      opacity var(--motion-duration-fast),
+      visibility var(--motion-duration-fast);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .mac-glass
+    :is(
+      [data-slot="dropdown-menu-content"],
+      [data-slot="dropdown-menu-sub-content"],
+      [data-slot="select-content"]
+    ) {
+    background-color: var(--popover);
+    backdrop-filter: none;
+  }
+}
+
+.mac-glass .workspace-rail .mac-account {
+  width: 3rem;
+  height: 3rem;
+  background: var(--background);
+}
+.mac-glass .workspace-rail .mac-account svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.mac-glass .workspace-app-bar__actions:has(> .mac-profile-slot[inert]) {
+  gap: 0;
+}
+.mac-glass
+  .workspace-app-bar__actions:has(> .mac-profile-slot[inert]):not(
+    :has(> :not(.mac-profile-slot) button, > button)
+  ) {
+  display: none;
+}
+.mac-glass .workspace-app-bar__actions .chat-panel-toggle {
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: 0;
+}
+/* Keep the accessible web controls until the window acknowledges its title bar. */
+.mac-titlebar .workspace-app-bar__actions > button[aria-controls="app-sidebar"],
+.mac-titlebar .app-shell:has(> #agent-chat-pane) .workspace-app-bar__actions .chat-panel-toggle {
+  display: none;
+}
+.mac-titlebar
+  .workspace-app-bar__actions:has(> .mac-profile-slot[inert]):not(
+    :has(
+      > button:not(
+          .chat-panel-toggle,
+          [data-nohmi-search],
+          [data-workspace-automations],
+          [aria-controls="app-sidebar"]
+        )
+    )
+  ) {
+  display: none;
+}
+.mac-glass .floating-actions:has([data-mac-action]) {
+  padding: 0;
+}
+.mac-glass .floating-actions .floating-actions__button[data-mac-action="Choose date"] {
+  background: color-mix(in srgb, var(--background) 68%, transparent);
+  color: var(--foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 3px 10px #0001;
+}
+.mac-glass #agent-chat-pane[data-floating][data-action-clearance] {
+  --pip-inset: 72px;
+}
+.mac-glass #agent-chat-pane[data-floating] {
+  position: fixed;
+  /* Above the sticky sidebar and its handles, below menus and dialogs. */
+  z-index: 48;
+  margin: 0;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 16px - var(--pip-inset, 16px));
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  box-shadow:
+    0 12px 52px #0002,
+    0 2px 8px #0001;
+  background: var(--background);
+}
+/* WebKit owns the page under the floating pane. Blur that content as well
+   as exposing the AppKit material where the canvas is transparent. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .mac-glass #agent-chat-pane[data-floating] {
+    background: color-mix(in srgb, var(--background) 68%, transparent);
+    -webkit-backdrop-filter: blur(28px) saturate(155%);
+    backdrop-filter: blur(28px) saturate(155%);
+    box-shadow:
+      inset 0 1px 0 #fff4,
+      0 12px 48px #0002;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mac-glass #agent-chat-pane[data-floating] {
+    background: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.mac-glass #agent-chat-pane[data-floating][inert] {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4rem) scale(0.1);
+}
+.mac-glass .agent-chat-toolbar [data-slot="button"] {
+  border-radius: 50%;
+}
+.mac-glass .chat-dock [data-slot="card"] {
+  --card-spacing: 0.75rem;
+}
+.mac-glass .chat-reviews [data-responsive-slot="footer"] {
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass #agent-chat-pane[data-floating] {
+    transition:
+      transform 0.24s var(--motion-ease-spatial),
+      opacity 0.2s;
+  }
+}
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  html.mac-glass,
+  html.mac-glass .app-shell {
+    scrollbar-color: transparent transparent;
+  }
+  html.mac-glass[data-scrolling],
+  .mac-glass .app-shell [data-scrolling] {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  @supports not (scrollbar-color: auto) {
+    .mac-glass ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .mac-glass ::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: 1rem;
+    }
+    .mac-glass [data-scrolling]::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+    }
+  }
+}
+
+.mac-glass .schedule-card .today-section-card {
+  overflow: visible;
+  border-radius: 0;
+}
+.mac-glass .today-weather .weather-popover__sky {
+  border-radius: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass [data-slot="collapsible-content"]:not(.today-schedule *) {
+    overflow: clip;
+    animation: mac-expand var(--motion-duration-fast) var(--motion-ease-spatial);
+  }
+  .mac-glass [data-slot="collapsible-content"][data-state="closed"]:not(.today-schedule *) {
+    animation-name: mac-contract;
+  }
+}
+@keyframes mac-expand {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+@keyframes mac-contract {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+.mac-glass .floating-actions__button[data-mac-covered] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .mac-glass .floating-actions .floating-actions__button[data-mac-action]:not([data-mac-covered]) {
+    background: var(--background);
+    outline: 1px solid var(--foreground);
+  }
+}
+.pip-move,
+.pip-resize {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pip-move {
+  cursor: grab;
+  text-align: left;
+  flex: 1;
+  min-height: 2.25rem;
+}
+.pip-move:active {
+  cursor: grabbing;
+}
+.pip-resize {
+  position: absolute;
+  width: 1.375rem;
+  height: 1.375rem;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+  border-radius: 50%;
+}
+.pip-resize::after {
+  content: "";
+  position: absolute;
+  inset: 6px 3px 3px 6px;
+  border-top: 2px solid var(--muted-foreground);
+  border-left: 2px solid var(--muted-foreground);
+  border-top-left-radius: 100%;
+}
+[data-corner^="top"] .pip-resize {
+  top: auto;
+  bottom: 0;
+  scale: 1 -1;
+  cursor: nesw-resize;
+}
+[data-corner$="left"] .pip-resize {
+  left: auto;
+  right: 0;
+  scale: -1 1;
+  cursor: nesw-resize;
+}
+[data-corner="top-left"] .pip-resize {
+  scale: -1 -1;
+  cursor: nwse-resize;
+}
+.mac-glass #agent-chat-pane[data-dragging] {
+  transition: none;
+}
+.board-summary h2 {
+  font-weight: 600;
+  padding-right: 2rem;
+  margin-bottom: 0.5rem;
+}
+.mac-glass #agent-chat-pane .agent-chat-toolbar h2 {
+  white-space: nowrap;
+}
+.mac-glass #agent-chat-pane .agent-chat-toolbar h2 > svg {
+  flex-shrink: 0;
+}
+.mac-glass .agent-chat-body {
+  min-width: min(240px, 100%);
+}
+.mac-glass
+  .chat-pane-content
+  :is(section[aria-label="Mail chat"], section[aria-label="Finance chat"], .demo-conversation) {
+  gap: 0;
+}
+.mac-glass .chat-pane-content .chat-scroll {
+  padding: 0.5rem 0.375rem 0.875rem;
+}
+
+.chat-dock-frame {
+  display: contents;
+}
+.mac-glass .chat-dock-frame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  margin-bottom: 0.75rem;
+}
+.mac-glass .chat-dock {
+  --dock-radius: var(--radius-xl);
+  flex: none;
+  max-height: none;
+  min-width: 0;
+  position: relative;
+  border-radius: var(--dock-radius);
+}
+.mac-glass .chat-dock:has(.chat-decision-toggle) {
+  background: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  outline: none;
+}
+.mac-glass #agent-chat-pane .chat-dock .chat-composer:focus-within {
+  background: color-mix(in oklab, var(--foreground) 6%, var(--surface));
+}
+.mac-glass #agent-chat-pane .chat-dock .chat-composer {
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: var(--dock-radius);
+}
+.mac-glass .chat-tab-row {
+  display: flex;
+  align-items: center;
+  padding-right: 0.375rem;
+}
+.mac-glass .chat-dock .chat-decision-toggle {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--dock-radius);
+  color: var(--foreground);
+  background: transparent;
+  min-height: 2.125rem;
+  height: 2.125rem;
+}
+.mac-glass .chat-dock .chat-decision-toggle svg:first-child {
+  color: var(--content-secondary);
+}
+.mac-glass .chat-dock :is(.chat-reviews, [data-chat-decisions]) {
+  padding: 0 0.625rem 0.5rem;
+  overflow: clip;
+}
+.mac-glass .chat-dock [data-chat-decisions] :is(section, section > div) {
+  gap: 0;
+}
+.mac-glass .chat-dock [data-chat-decisions] fieldset {
+  position: absolute;
+  right: 2.375rem;
+  top: 0.125rem;
+}
+.mac-glass .chat-dock [data-chat-decisions] fieldset button {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.75rem;
+  height: 1.875rem;
+}
+.mac-glass .chat-dock .decision-card {
+  background: transparent;
+  padding: 0;
+  gap: 0.5rem;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.mac-glass .chat-dock .decision-card [data-slot="card-header"] {
+  padding: 0 0.125rem;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.mac-glass .chat-dock .decision-card [data-slot="card-title"] {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.mac-glass .chat-dock .decision-card h3 {
+  align-items: center;
+  min-width: 0;
+}
+.mac-glass .chat-dock .decision-card h3 .workspace-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  border-radius: var(--radius-md);
+}
+.mac-glass .chat-dock .decision-card :is([data-slot="card-description"], .decision-title) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mac-glass .chat-dock .decision-card [data-slot="card-description"] {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+.mac-glass .chat-dock .decision-card [data-slot="card-footer"] {
+  padding: 0;
+  gap: 0.375rem;
+}
+.mac-glass .chat-dock .decision-choice {
+  min-width: 0;
+  min-height: 2rem;
+  height: 2rem;
+  border-radius: var(--dock-radius);
+  font-size: 0.8125rem;
+  gap: 0.25rem;
+  padding-inline: 0.25rem;
+}
+.mac-glass .chat-dock .decision-card > div:has(> :is(.chat-transaction, .chat-decision-context)) {
+  padding: 0 0.125rem;
+}
+.mac-glass .chat-dock .decision-card:has(.chat-transaction) {
+  gap: 0.25rem;
+}
+.mac-glass .chat-dock .chat-transaction {
+  line-height: 1rem;
+}
+.mac-glass .chat-dock .decision-card .chat-transaction button {
+  height: 1.25rem;
+}
+.mac-glass .agent-chat-preview:has(.chat-decision-toggle[aria-expanded="true"]) .chat-scroll {
+  padding-block: 0;
+  min-height: 0;
+}
+.mac-glass .agent-chat-preview .chat-pane-content {
+  container-type: size;
+}
+@container (height < 270px) {
+  .mac-glass .chat-pane-content .demo-conversation > p {
+    display: none;
+  }
+  .mac-glass .chat-dock .decision-card :is([data-slot="card-description"], .decision-title) {
+    -webkit-line-clamp: 1;
+  }
+  .mac-glass .chat-dock-frame {
+    margin-bottom: 0.375rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass .chat-dock {
+    transition:
+      background 0.18s,
+      box-shadow 0.18s;
+  }
+  .mac-glass .chat-dock .decision-card {
+    animation: chat-review-appear 0.18s ease-out;
+  }
+}
+
+.mac-board {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  container-type: inline-size;
+}
+.board-hero {
+  padding: 1rem 1.25rem 1.375rem;
+  display: grid;
+  gap: 0.375rem;
+  border-radius: var(--radius-2xl);
+}
+.board-hero time {
+  font-size: 0.8125rem;
+}
+.board-hero h1 {
+  font-size: clamp(1.75rem, 5cqi, 2.125rem);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.032em;
+}
+.board-hero p {
+  font-size: 0.8125rem;
+}
+.board-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@container (width >= 44rem) {
+  .board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .board-grid[data-default]:has([data-card="tasks"]):has([data-card="weather"])
+    [data-card="schedule"]:first-child {
+    grid-row: span 2;
+  }
+}
+.board-tile {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius-2xl);
+}
+.board-tile[data-target] {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+.board-tile[data-editing] {
+  cursor: grab;
+  outline: 1px dashed var(--muted-foreground);
+  outline-offset: 4px;
+}
+.board-tile[data-editing]:active {
+  cursor: grabbing;
+}
+.board-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  gap: 0.25rem;
+  margin-bottom: 0.375rem;
+}
+.mac-board .board-card-header h2,
+.board-tile .board-card-header .section-title-sentence {
+  min-height: 0;
+  padding: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  margin: 0;
+  color: var(--foreground);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.mac-glass .board-tile .board-card-header .section-title-sentence button {
+  min-height: 2rem;
+}
+.board-tile .schedule-card .today-section-label {
+  flex: 1 1 auto;
+  min-height: 2rem;
+  margin: 0;
+}
+.board-tile .schedule-card,
+.board-tile .today-queue {
+  padding: 0;
+  background: transparent;
+  gap: 0;
+  margin: 0;
+}
+.mac-glass .board-tile .schedule-card .today-section-card,
+.board-tile .today-commitments,
+.board-summary {
+  background: var(--surface);
+  border-radius: var(--radius-2xl);
+  padding: 1rem;
+  max-width: 100%;
+}
+.board-summary p {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.board-tile .today-weather {
+  padding: 0;
+  gap: 0;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.board-weather {
+  border-radius: inherit;
+  display: grid;
+  gap: 0.5rem;
+  padding: 1.125rem 1.25rem;
+  font-size: 0.8125rem;
+}
+.board-weather p:first-child {
+  padding-right: 2rem;
+}
+.board-tile .board-weather strong {
+  font-size: 3rem;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+.board-tile .today-conditions {
+  padding-right: 3rem;
+}
+
+.mac-glass .chat-dock:has([data-chat-decisions] fieldset) .chat-decision-toggle span {
+  max-width: calc(100% - 6rem);
+}
+.mac-glass .chat-dock .chat-composer textarea {
+  max-height: clamp(6rem, 30cqh, 12rem);
+}
+@container (height < 300px) {
+  .mac-glass .chat-dock:has(.chat-decision-toggle[aria-expanded="true"]) .chat-composer textarea {
+    max-height: max(2.25rem, calc(100cqh - 9rem));
+  }
+  .mac-glass
+    .chat-dock:has(.chat-decision-toggle[aria-expanded="true"]):has([data-align="block-start"])
+    .chat-composer
+    textarea {
+    max-height: max(2.25rem, calc(100cqh - 11.5rem));
+  }
+}
+.mac-glass .chat-dock .chat-reviews {
+  animation: none;
+}
+
+@container (height < 390px) {
+  .mac-glass
+    .chat-pane-content:has(.chat-decision-toggle[aria-expanded="true"])
+    div:has(> section[aria-label="Messages locked"]) {
+    padding-block: 0;
+  }
+  .mac-glass
+    .chat-pane-content:has(.chat-decision-toggle[aria-expanded="true"])
+    section[aria-label="Messages locked"] {
+    border: 0;
+    background: none;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    justify-content: center;
+  }
+  .mac-glass
+    .chat-pane-content:has(.chat-decision-toggle[aria-expanded="true"])
+    section[aria-label="Messages locked"]
+    :is(h3, p) {
+    display: none;
+  }
+  .mac-glass
+    .chat-pane-content:has(.chat-decision-toggle[aria-expanded="true"])
+    section[aria-label="Messages locked"]
+    > svg {
+    margin: 0;
+    width: 0.875rem;
+  }
+  .mac-glass
+    .chat-pane-content:has(.chat-decision-toggle[aria-expanded="true"])
+    section[aria-label="Messages locked"]
+    a {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    height: 1.75rem;
+  }
+}
+
+.chat-decision-text {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  max-height: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+@container (height < 270px) {
+  .chat-decision-text {
+    max-height: 1lh;
+  }
+}
+
+.mac-titlebar [data-workspace-automations],
+.mac-titlebar [data-nohmi-search] {
+  display: none;
+}
+.mac-glass .nohmi-search > [data-slot="dialog-close"] {
+  top: 0.75rem;
+  right: 0.75rem;
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .mac-glass .nohmi-search {
+    background: color-mix(in srgb, var(--popover) 85%, transparent);
+    backdrop-filter: blur(28px) saturate(1.3);
+    border-color: var(--border);
+  }
+}
+
+/* The button and the field use the same leading edge. Keep the popup outside the clip. */
+.mac-glass .workspace-app-bar[data-header-layout] .workspace-header-controls:has(.page-finder) {
+  justify-content: flex-start;
+  flex: 1 1 auto;
+}
+.mac-glass .page-finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 2.25rem;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+.mac-glass .page-finder[data-expanded="true"] {
+  width: 22rem;
+}
+.mac-glass .page-finder > * {
+  grid-area: 1 / 1;
+}
+.mac-glass .page-finder__field {
+  position: relative;
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+}
+.mac-glass .page-finder[data-expanded="true"] > [data-slot="button"],
+.mac-glass .page-finder[data-expanded="false"] .page-finder__field {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.mac-glass .page-finder__field > [data-slot="button"] {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 0;
+}
+.mac-glass .page-finder .page-search {
+  padding-right: 2rem;
+  width: 100%;
+}
+.mac-glass .page-finder .page-search input {
+  width: 0;
+  flex: 1;
+}
+.mac-glass .page-finder__field[inert] {
+  overflow: hidden;
+  border-radius: 999px;
+}
+.mac-glass .workspace-app-bar .mail-sync-control__action {
+  border-color: transparent;
+}
+.mac-glass .filter-bubbles .filter-bubble .filter-entity {
+  height: 0.875rem;
+  width: 0.875rem;
+  transform: none;
+}
+.mac-glass .filter-options {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.mac-glass .filter-options [role="listbox"] {
+  max-height: min(14rem, 38vh);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mac-glass .filter-options [role="option"] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  text-align: left;
+  border-radius: var(--radius-md);
+}
+.mac-glass .filter-options [role="option"] > :where(span) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.mac-glass .filter-options [role="option"] svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.mac-glass .filter-options [data-current="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass .page-finder {
+    transition: width 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+  .mac-glass .page-finder__field,
+  .mac-glass .page-finder > [data-slot="button"] {
+    transition:
+      opacity 140ms ease,
+      visibility 0s;
+  }
+  .mac-glass .page-finder[data-expanded="true"] > [data-slot="button"],
+  .mac-glass .page-finder[data-expanded="false"] .page-finder__field {
+    transition-delay: 0s, 140ms;
+  }
+}
+
+/* The global 0.01ms reduced-motion duration still delays visibility by a frame.
+   Focus must work in the same commit that reveals the input or trigger. */
+@media (prefers-reduced-motion: reduce) {
+  .mac-glass .page-finder,
+  .mac-glass .page-finder * {
+    transition: none;
+  }
+}

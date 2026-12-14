@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { Link, useInRouterContext, useLocation } from "react-router-dom";
+import { usesDesktopTitles } from "@/navigation/desktop-title";
 import { workspaceDefinitions } from "../navigation/manifest";
 import { activeWorkspaceSection, workspaceSectionPages } from "../navigation/workspace-sections";
 import {
@@ -18,6 +19,7 @@ export function PageBreadcrumbs({
   items: { label: string; to: string }[];
   label?: string;
 }) {
+  if (usesDesktopTitles()) return null;
   return (
     <Breadcrumb aria-label={label} className="workspace-page-breadcrumbs">
       <BreadcrumbList>

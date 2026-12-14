@@ -155,7 +155,7 @@ it("keeps Finance history in its settled location as current work loads", async 
       summary: { byDomain: { finances: 0 } },
     });
   });
-  expect(await screen.findByText("You’re caught up")).toBeVisible();
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
   expect(screen.getByRole("button", { name: "Finance review history" })).toBeVisible();
 });
 
@@ -263,7 +263,7 @@ it("counts both exact decisions only after their disappearance is confirmed", as
     await waitFor(() => expect(resolve).toBeEnabled());
     await userEvent.click(resolve);
   }
-  expect(await screen.findByText("You’re caught up")).toBeVisible();
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
   expect(screen.getByText("2 completed · 0 left · 2 total")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Review remaining" })).not.toBeInTheDocument();
   expect(mocks.updateAttentionItem).toHaveBeenCalledWith("calendar", "two", {
@@ -274,7 +274,7 @@ it("counts both exact decisions only after their disappearance is confirmed", as
 it("shows a verified empty session without inventing completed decisions", async () => {
   pending = [];
   setup();
-  expect(await screen.findByText("You’re caught up")).toBeVisible();
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
   expect(screen.getByText("0 completed · 0 left · 0 total")).toBeVisible();
   expect(screen.getByText("0 decisions completed.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark resolved" })).not.toBeInTheDocument();
@@ -289,7 +289,7 @@ it("distinguishes an unavailable empty session from verified completion", async 
   expect(await screen.findByText("Available reviews complete")).toBeVisible();
   expect(screen.getByText(/Some review sources couldn’t be checked/)).toBeVisible();
   expect(screen.getByText("0 completed · 0 left · 0 total (available items)")).toBeVisible();
-  expect(screen.queryByText("You’re caught up")).not.toBeInTheDocument();
+  expect(screen.queryByText("Nothing needs you")).not.toBeInTheDocument();
 });
 
 it("loads all review pages and preserves a later unavailable source", async () => {
@@ -363,7 +363,7 @@ it.each([
   const resolve = await screen.findByRole("button", { name: "Mark resolved" });
   await waitFor(() => expect(resolve).toBeEnabled());
   await userEvent.click(resolve);
-  await screen.findByText("You’re caught up");
+  await screen.findByText("Nothing needs you");
   await waitFor(() => expect(client.getQueryState([keys[workspace]])?.isInvalidated).toBe(true));
   for (const other of ["calendar", "mail", "tasks", "finances"] as const) {
     if (other !== workspace) expect(client.getQueryState([keys[other]])?.isInvalidated).toBe(false);

@@ -671,22 +671,27 @@ export function createFinanceStatusService({ db, now }: Options) {
         };
         // A legacy Plaid account with a current replacement is a duplicate to resolve, not a
         // blocked source: one stale leftover must not stop upkeep for the whole workspace.
+        // Exactly one eligible keeper must match, the same keeper duplicate resolution accepts,
+        // so a name-only match among several look-alikes never hides a real blocker.
+        const isCurrentKeeper = (replacement: (typeof accounts)[number]) =>
+          replacement.provider === "plaid" &&
+          replacement.status === "connected" &&
+          replacement.syncState === "current" &&
+          replacement.providerItemRecordId !== null &&
+          providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
+            "current";
         const supersededAccountIds = new Set(
           accounts
             .filter(
               (legacy) =>
                 legacy.provider === "plaid" &&
                 legacy.providerItemRecordId === null &&
-                accounts.some(
+                accounts.filter(
                   (replacement) =>
                     replacement.id !== legacy.id &&
-                    replacement.provider === "plaid" &&
-                    replacement.status === "connected" &&
-                    replacement.providerItemRecordId !== null &&
-                    providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
-                      "current" &&
+                    isCurrentKeeper(replacement) &&
                     financeAccountDuplicateEvidence(legacy, replacement) !== null,
-                ),
+                ).length === 1,
             )
             .map((account) => account.id),
         );

@@ -1597,6 +1597,18 @@ describe.sequential("Finance status service", () => {
       .update(financeAccounts)
       .set({ providerAccountMask: null })
       .where(eq(financeAccounts.id, legacy.id));
+    // A name-only match is not enough when two current accounts look alike.
+    const lookAlike = await account(userId, "current", "plaid");
+    await database.db
+      .update(financeAccounts)
+      .set({ ...identity, providerAccountMask: "4242", providerItemRecordId: item.id })
+      .where(eq(financeAccounts.id, lookAlike.id));
+    const ambiguous = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(ambiguous.details.accounts.items.find((row) => row.id === legacy.id)).toMatchObject({
+      synchronization: { failureCode: "finance_provider_item_migration_required" },
+    });
+    await database.db.delete(financeAccounts).where(eq(financeAccounts.id, lookAlike.id));
+
     await database.db
       .update(financeProviderItems)
       .set({
@@ -1614,6 +1626,9 @@ describe.sequential("Finance status service", () => {
         expect.objectContaining({ code: "finance_provider_item_migration_required" }),
       ]),
     );
+    expect(notCurrent.details.accounts.items.find((row) => row.id === legacy.id)).toMatchObject({
+      synchronization: { failureCode: "finance_provider_item_migration_required" },
+    });
   });
 
   it("rejects a foreign Provider Item link without exposing its synchronization evidence", async () => {

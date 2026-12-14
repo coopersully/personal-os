@@ -691,7 +691,10 @@ Keep the accessible action name and tooltip, and retain
 the web glyph when keyboard focus, accessibility or an unavailable native
 renderer requires it. Keep the Calendar date control beside creation.
 Group neighboring creation and date controls in one AppKit glass container.
-Restore minimized chat from the trailing window title bar button. The leading
+The trailing title bar group places Search nohmi beside the single chat
+toggle. Use the toggle to minimize or restore chat in its previous mode.
+The conversation header names the general agent Coordinator. Dedicated Mail
+and Finances channels use their workspace name in both modes. The leading
 group, beside the traffic lights, toggles the rail and any contextual sidebar.
 Mirror these commands in View. When native controls are unavailable, keep
 the corresponding in-app buttons accessible. Keep the profile at the foot of the rail or in the header
@@ -1501,7 +1504,15 @@ product subtype and safe masked account identifier when known. Unknown credit pr
 Debt accounts rather than confirmed cards. Institution branding does not establish exact physical
 card artwork; never manufacture a network, expiration, CVC or card-number claim.
 
-On desktop, shared page titles occupy the top header row and discovery/search follows below.
+In the Mac main window, Search nohmi opens a global dialog from the title
+bar, Edit menu or Command-F. Start on All each time, with one-click scopes
+for Calendar, Tasks, Mail, Finances and Settings. Results identify their
+source. Match synced records, decisions, dates, settings and destinations.
+Respect the signed-in person's available settings and archive preferences.
+Keep available results usable when a source fails. Selecting a shortcut
+opens its existing editor. Only Mail and Tasks retain local, content-only
+fields in the main header. In other desktop browsers, shared page titles
+occupy the top header row and discovery follows below.
 The Reviews entry stays collapsed at every width, retaining its exact accessible count and tooltip.
 Its compact count badge grows horizontally for values such as `1.3k` and `12k`, including a collapsed sidebar.
 

@@ -116,7 +116,9 @@ function FinderInput({
   const [query, setQuery] = useState("");
   const [settled, setSettled] = useState("");
   const [offset, setOffset] = useState(0);
-  const [filter, setFilter] = useState("all");
+  const local = hasGlass() && (workspace === "tasks" || workspace === "mail");
+  const [selectedFilter, setFilter] = useState("all");
+  const filter = local ? "content" : selectedFilter;
   const [choosingType, setChoosingType] = useState(false);
   const needsRecords = ["all", "content", "reviews"].includes(filter);
   const recordKind = filter === "content" ? "content" : filter === "reviews" ? "reviews" : "all";
@@ -148,13 +150,15 @@ function FinderInput({
     enabled: open && settled.length > 0 && needsRecords,
   });
   const current = query.trim() === settled;
-  const shortcuts = workspaceCatalog(workspace, query).filter(
-    (option) =>
-      filter === "all" ||
-      (filter === "settings" && option.kind === "Settings") ||
-      (filter === "actions" && ["Navigation", "Action"].includes(option.kind)) ||
-      (filter === "reviews" && option.kind === "Review"),
-  );
+  const shortcuts = local
+    ? []
+    : workspaceCatalog(workspace, query).filter(
+        (option) =>
+          filter === "all" ||
+          (filter === "settings" && option.kind === "Settings") ||
+          (filter === "actions" && ["Navigation", "Action"].includes(option.kind)) ||
+          (filter === "reviews" && option.kind === "Review"),
+      );
   const date = workspace === "calendar" ? parseCalendarDateQuery(query, timeZone) : undefined;
   const options: SearchOption[] = [
     ...(date && ["all", "content"].includes(filter)
@@ -188,38 +192,42 @@ function FinderInput({
   };
   const results = (
     <>
-      <div className="workspace-finder-toolbar">
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label="Search result type"
-          aria-expanded={choosingType}
-          onClick={() => setChoosingType(!choosingType)}
-        >
-          <FilterIcon aria-hidden="true" />
-          {
-            {
-              all: "All results",
-              content: "Content",
-              settings: "Settings",
-              actions: "Navigation and actions",
-              reviews: "Reviews",
-            }[filter as "all"]
-          }
-        </Button>
-        <FilterTrigger
-          compact
-          label="Include archive"
-          aria-label="Include archive"
-          active={includeArchived}
-          count={includeArchived ? 1 : 0}
-          aria-pressed={includeArchived}
-          onClick={() => {
-            setArchiveOverride(!includeArchived);
-            setOffset(0);
-          }}
-        />
-      </div>
+      {(!local || query.trim()) && (
+        <div className="workspace-finder-toolbar">
+          {!local && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Search result type"
+              aria-expanded={choosingType}
+              onClick={() => setChoosingType(!choosingType)}
+            >
+              <FilterIcon aria-hidden="true" />
+              {
+                {
+                  all: "All results",
+                  content: "Content",
+                  settings: "Settings",
+                  actions: "Navigation and actions",
+                  reviews: "Reviews",
+                }[filter as "all"]
+              }
+            </Button>
+          )}
+          <FilterTrigger
+            compact
+            label="Include archive"
+            aria-label="Include archive"
+            active={includeArchived}
+            count={includeArchived ? 1 : 0}
+            aria-pressed={includeArchived}
+            onClick={() => {
+              setArchiveOverride(!includeArchived);
+              setOffset(0);
+            }}
+          />
+        </div>
+      )}
       {choosingType ? (
         <fieldset className="workspace-finder-types" aria-label="Result type">
           {[
@@ -247,15 +255,21 @@ function FinderInput({
         </fieldset>
       ) : null}
       <div role="status" className="px-2 text-xs text-muted-foreground">
-        {query.trim() && needsRecords && (!current || records.isPending)
-          ? "Searching…"
-          : needsRecords && records.isError
-            ? "Content search is unavailable. Settings and shortcuts still work."
-            : needsRecords && records.data?.unavailable?.length
-              ? "Some review results are unavailable."
-              : query.trim() && !options.length
-                ? "No matches found."
-                : ""}
+        {local && !query.trim()
+          ? workspace === "tasks"
+            ? "Search tasks and reminders"
+            : "Search mail"
+          : query.trim() && needsRecords && (!current || records.isPending)
+            ? "Searching…"
+            : needsRecords && records.isError
+              ? local
+                ? "Search is unavailable."
+                : "Content search is unavailable. Settings and shortcuts still work."
+              : needsRecords && records.data?.unavailable?.length
+                ? "Some review results are unavailable."
+                : query.trim() && !options.length
+                  ? "No matches found."
+                  : ""}
       </div>
       {needsRecords && records.isError ? (
         <Button variant="ghost" size="sm" onClick={() => void records.refetch()}>
@@ -337,7 +351,7 @@ function FinderInput({
     <ComboboxInput
       ref={registerInput}
       aria-label={label}
-      placeholder={hasGlass() ? "Search" : ""}
+      placeholder={local ? label : hasGlass() ? "Search" : ""}
       showTrigger={false}
       className="workspace-finder-input w-full rounded-full"
       onClick={() => setOpen(true)}

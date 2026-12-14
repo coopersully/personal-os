@@ -16,7 +16,6 @@ import {
   CommentIcon,
   DockChatIcon,
   FloatChatIcon,
-  MinusIcon,
   PanelLeftIcon,
   SparklesIcon,
 } from "@/components/icons";
@@ -67,6 +66,8 @@ export function AgentChatPane({
   const compact = useMediaQuery("(max-width: 900px)");
   const [open, setOpen] = useState(false);
   const glass = hasGlass();
+  const title =
+    workspace === "finances" ? "Finances" : workspace === "mail" ? "Mail" : "Coordinator";
   const scope = !glass && workspace === "finances" ? "finance" : "agent";
   const preferenceKey = `${scope}-chat-hidden`;
   const saved = useMemo(() => readPanePreference(preferenceKey), [preferenceKey]);
@@ -201,14 +202,14 @@ export function AgentChatPane({
         {triggerTarget &&
           createPortal(<SheetTrigger asChild>{trigger}</SheetTrigger>, triggerTarget)}
         <SheetContent className="gap-0 pt-12" aria-describedby={undefined}>
-          <SheetTitle className="sr-only">Agent chat</SheetTitle>
+          <SheetTitle className="sr-only">{title}</SheetTitle>
           {conversation}
         </SheetContent>
       </Sheet>
     );
   return (
     <>
-      {triggerTarget && (!floating || collapsed) && createPortal(trigger, triggerTarget)}
+      {triggerTarget && createPortal(trigger, triggerTarget)}
       {/* Mac routes can collapse the same conversation when changing workspace.
           Suspend its effects and preserve the draft until the pane is reopened. */}
       {(!collapsed || glass) && (
@@ -255,7 +256,10 @@ export function AgentChatPane({
           <Activity mode={collapsed && suspended ? "hidden" : "visible"}>
             <div className="agent-chat-body flex min-h-0 flex-1 flex-col">
               <div className="agent-chat-toolbar gap-1">
-                <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
+                <h2
+                  aria-label={title === "Coordinator" ? title : `${title} chat`}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold"
+                >
                   <SparklesIcon aria-hidden className="size-4" />
                   {floating ? (
                     <button
@@ -265,38 +269,27 @@ export function AgentChatPane({
                       title="Drag to a corner or use arrow keys"
                       {...pip.move}
                     >
-                      Agent chat
+                      {title}
                     </button>
                   ) : (
-                    "Agent chat"
+                    title
                   )}
                 </h2>
                 <div ref={setInfoSlot}>{(demo || content) && <ChatInfo />}</div>
                 {glass && (
-                  <>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={floating ? "Dock agent chat" : "Float agent chat"}
-                      title={floating ? "Return chat to the sidebar" : "Open picture-in-picture"}
-                      onClick={() => {
-                        priorPosition.current = pane.current?.getBoundingClientRect();
-                        setDetached(!floating);
-                        savePanePreference("agent-chat-floating", String(!floating));
-                      }}
-                    >
-                      {floating ? <DockChatIcon aria-hidden /> : <FloatChatIcon aria-hidden />}
-                    </Button>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="Minimize agent chat"
-                      title="Minimize agent chat"
-                      onClick={toggle}
-                    >
-                      <MinusIcon aria-hidden />
-                    </Button>
-                  </>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={floating ? "Dock agent chat" : "Float agent chat"}
+                    title={floating ? "Return chat to the sidebar" : "Open picture-in-picture"}
+                    onClick={() => {
+                      priorPosition.current = pane.current?.getBoundingClientRect();
+                      setDetached(!floating);
+                      savePanePreference("agent-chat-floating", String(!floating));
+                    }}
+                  >
+                    {floating ? <DockChatIcon aria-hidden /> : <FloatChatIcon aria-hidden />}
+                  </Button>
                 )}
               </div>
               <ComposerReviews.Provider value={reviews}>

@@ -229,7 +229,7 @@ it("opens compact Mac search with Command-F and returns to its visible trigger o
     const user = userEvent.setup();
     renderSearch("tasks");
     const trigger = screen.getByRole("button", { name: "Search Tasks" });
-    await screen.findByRole("option", { name: /New task/ });
+    await screen.findByText("Search tasks and reminders");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
     vi.spyOn(trigger, "getClientRects").mockReturnValue([

@@ -1,4 +1,5 @@
 import "./glass.css";
+import { focusManager } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 type Handler = { postMessage(message: unknown): Promise<number | boolean> };
@@ -139,6 +140,11 @@ function focusSearch(event: KeyboardEvent) {
 }
 
 function findInWorkspace() {
+  const global = document.querySelector<HTMLButtonElement>(".app-shell [data-nohmi-search]");
+  if (global && !global.closest(unavailable)) {
+    global.click();
+    return true;
+  }
   const finder = document.querySelector<HTMLElement>(".workspace-app-bar .workspace-finder");
   // The compact combobox keeps a hidden form input beside its visible trigger.
   const target = finder?.querySelector<HTMLInputElement | HTMLButtonElement>(
@@ -191,7 +197,7 @@ export function installGlass() {
       sidebarOpen: shell?.dataset.sidebarState === "expanded",
       chat: !!pane,
       chatOpen: !!pane && !pane.hasAttribute("inert"),
-      find: !!shell?.querySelector(".workspace-app-bar .workspace-finder"),
+      find: !!shell?.querySelector("[data-nohmi-search], .workspace-app-bar .workspace-finder"),
       compose: !!shell?.querySelector(compose),
     };
     const key = JSON.stringify(controls);
@@ -322,7 +328,29 @@ export function installGlass() {
     if (request.accepted) cover(request.buttons);
     else current = undefined;
   }
-  const mutations = new MutationObserver(schedule);
+  const mutations = new MutationObserver(() => {
+    // Commands must still follow route changes when frame callbacks are paused.
+    if (document.hidden || !document.hasFocus()) {
+      syncCommands(document.querySelector(".app-shell[data-workspace]"));
+    }
+    schedule();
+  });
+  let lastResume = -Infinity;
+  const resume = () => {
+    if (document.hidden) return;
+    cancelAnimationFrame(pending);
+    // Invalidate both acknowledgements, even if the window has the same size.
+    current = undefined;
+    lastFlags = "";
+    void sync();
+    schedule();
+    const now = performance.now();
+    if (now - lastResume < 250) return;
+    lastResume = now;
+    // Resize subscribers include virtual rows and the bottom-following transcript.
+    window.dispatchEvent(new Event("resize"));
+    focusManager.onFocus();
+  };
   mutations.observe(root, {
     subtree: true,
     childList: true,
@@ -361,6 +389,9 @@ export function installGlass() {
     "focusout",
   ];
   for (const event of events) window.addEventListener(event, schedule, true);
+  const returns = ["focus", "pageshow", "nohmi-window-visible"];
+  for (const event of returns) window.addEventListener(event, resume);
+  document.addEventListener("visibilitychange", resume);
   window.addEventListener("keydown", focusSearch);
   schedule();
   return () => {
@@ -368,6 +399,8 @@ export function installGlass() {
     mutations.disconnect();
     sizes.disconnect();
     for (const event of events) window.removeEventListener(event, schedule, true);
+    for (const event of returns) window.removeEventListener(event, resume);
+    document.removeEventListener("visibilitychange", resume);
     window.removeEventListener("keydown", focusSearch);
     current = undefined;
     lastFlags = "";

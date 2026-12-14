@@ -35,9 +35,12 @@ mobile workspace icons, manifest order, current checkmark and Show workspace
 rail. The profile menu owns Messages and Settings in both rail states.
 Dismissing either menu leaves the route alone. Reserve room for the compact
 switcher beside the title. On Mac the window title bar owns the leading
-rail and sidebar toggles and the trailing chat toggle. Omit the contextual
+rail and sidebar toggles and the trailing Search nohmi and chat buttons. Omit the contextual
 toggle without a sidebar. Preserve drag handles and keyboard equivalents.
 Use the native View menu for pane commands and Go for workspace navigation.
+Returning to a Mac window restores pane state, recomputes native positions
+and checks stale data without a reload. A drag interrupted by deactivation
+returns to the last committed corner and size.
 
 The Mac agent pane follows the sidebar motion and reduced-motion preference.
 Dragging past half the minimum open width or pressing Home collapses it.

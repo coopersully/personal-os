@@ -77,11 +77,7 @@ export type SettingsSearchGroup = {
   items: Array<{ id: keyof typeof settingsDescriptions; label: string; icon: Icon }>;
 };
 
-export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLElement>(null);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+export function matchingSettings(groups: SettingsSearchGroup[], query: string) {
   const words = query.toLocaleLowerCase().trim().split(/\s+/);
   const results = groups
     .map((group) => ({
@@ -108,6 +104,15 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
         })
         .sort((a, b) => b.score - a.score || a.field.label.localeCompare(b.field.label))
     : [];
+  return { results, fieldResults };
+}
+
+export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { results, fieldResults } = matchingSettings(groups, query);
   return (
     // Popup dismissal can be a temporary focus interruption (for example, a ritual).
     // Only choosing a destination below clears the person's search draft.

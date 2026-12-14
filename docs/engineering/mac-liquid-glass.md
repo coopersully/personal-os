@@ -17,8 +17,10 @@ covers both rail states.
   Drag across plain rail icons and release to switch. Check native pointer
   feedback, keyboard focus and the selected workspace highlight.
 - In Go, use Command-1 through Command-6 for Today, Calendar, Tasks, Mail,
-  Finances and Messages. In Edit, Find in Workspace focuses the current
-  search. File offers task, event and reminder editors and a message draft
+  Finances and Messages. Use Search nohmi beside chat, Edit or Command-F.
+  Check that the modal opens on All, scope it to the current workspace,
+  and reopen on All. Only Tasks and Mail retain local record search.
+  File offers task, event and reminder editors and a message draft
   where Mail exposes Compose. Opening an editor never submits anything.
   The [Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars)
   informs the leading and trailing groups and their menu equivalents.
@@ -26,7 +28,12 @@ covers both rail states.
   contextual workspace settings, Agent settings and Log out. Dismiss the menu.
   Minimize the rail and check the avatar in the trailing toolbar. The compact
   picker at the leading edge uses a native pop-up and the mobile icon set.
-- Drag chat fully right and use the trailing window button to restore it.
+- Switch away and return, including after hiding the window. Without
+  another click, compare the title bar, visible rows and actions to the
+  active workspace. Check a draft and a partially scrolled transcript.
+- Check Coordinator in general chat and the channel title in Mail and
+  Finances. Use the single title bar toggle to hide and restore chat.
+  Drag chat fully right and use the trailing window button to restore it.
   Check that picture-in-picture clears visible bottom controls and returns
   to its normal inset where none share the corner.
   Check draft preservation with local fixtures. Creation in Calendar, Tasks and Mail

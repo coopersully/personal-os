@@ -2,6 +2,10 @@ import AppKit
 import WebKit
 
 #if compiler(>=6.2)
+  private final class PaneButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  }
+
   // The web view owns the route and pane preferences. Only availability and
   // presentation flags cross into AppKit, never the selected record or draft.
   @available(macOS 26, *)
@@ -17,6 +21,7 @@ import WebKit
       guard let window = web.window, let menu = NSApp.mainMenu,
         let grid = glassIcon("Grid", directory: "actions", size: 17),
         let panel = glassIcon("PanelLeft", directory: "actions", size: 17),
+        let search = glassIcon("Search", directory: "actions", size: 17),
         let chat = glassIcon("ChatRound", directory: "actions", size: 17)
       else { return nil }
       self.web = web
@@ -30,14 +35,34 @@ import WebKit
       }
       addButton("rail", image: grid, to: leading, x: 0)
       addButton("sidebar", image: panel, to: leading, x: 32)
-      addButton("chat", image: chat, to: trailing, x: 0)
+      addButton("find", image: search, to: trailing, x: 0)
+      buttons["find"]?.toolTip = "Search nohmi (⌘F)"
+      buttons["find"]?.setAccessibilityLabel("Search nohmi")
+      addButton("chat", image: chat, to: trailing, x: 32)
       installMenuItems(menu)
+      for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification]
+      {
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(resumeWindow), name: name, object: window)
+      }
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(resumeWindow), name: NSApplication.didBecomeActiveNotification,
+        object: NSApp)
+    }
+
+    // WebKit can suspend requestAnimationFrame without changing document.visibilityState.
+    @objc private func resumeWindow() {
+      guard let web, let window = web.window, window.occlusionState.contains(.visible),
+        let url = web.url, GlassOrigin.allows(url)
+      else { return }
+      web.needsDisplay = true
+      web.evaluateJavaScript("window.dispatchEvent(new Event('nohmi-window-visible'))")
     }
 
     private func addButton(
       _ command: String, image: NSImage, to accessory: NSTitlebarAccessoryViewController, x: CGFloat
     ) {
-      let button = NSButton(image: image, target: self, action: #selector(performCommand))
+      let button = PaneButton(image: image, target: self, action: #selector(performCommand))
       button.identifier = NSUserInterfaceItemIdentifier(command)
       button.isBordered = false
       button.bezelStyle = .accessoryBarAction
@@ -77,7 +102,7 @@ import WebKit
       add("compose", "New Mail Message…", to: file, key: "n", modifiers: [.command, .shift], at: 3)
       let edit = menu("Edit", after: "File")
       if !edit.items.isEmpty { edit.addItem(.separator()) }
-      add("find", "Find in Workspace…", to: edit, key: "f")
+      add("find", "Search nohmi…", to: edit, key: "f")
       let view = menu("View", after: "Edit")
       if !view.items.isEmpty { view.insertItem(.separator(), at: 0) }
       add("rail", "Workspace Rail", to: view, key: "s", modifiers: [.command, .option], at: 0)
@@ -96,7 +121,10 @@ import WebKit
       let sidebar = flags["sidebar"] == true
       leading.view.setFrameSize(NSSize(width: sidebar ? 68 : 36, height: leading.view.frame.height))
       leading.isHidden = flags["rail"] != true
-      trailing.isHidden = flags["chat"] != true
+      let chat = flags["chat"] == true
+      trailing.view.setFrameSize(NSSize(width: chat ? 68 : 36, height: trailing.view.frame.height))
+      trailing.isHidden = !chat && flags["find"] != true
+      buttons["chat"]?.isHidden = !chat
       buttons["sidebar"]?.isHidden = !sidebar
       for (command, noun) in [
         ("rail", "Workspace Rail"), ("sidebar", "Sidebar"), ("chat", "Agent Chat"),
@@ -128,9 +156,22 @@ import WebKit
       guard
         let command = (sender as? NSMenuItem)?.identifier?.rawValue
           ?? (sender as? NSButton)?.identifier?.rawValue,
-        enabled(command), let web, web.window?.isKeyWindow == true, let url = web.url,
+        enabled(command), let web, let window = web.window, let url = web.url,
         GlassOrigin.allows(url)
       else { return }
+      // An accessory click can arrive before the receiving window becomes key.
+      // Only a button installed on this window may activate it.
+      if let button = sender as? PaneButton {
+        guard button === buttons[command], button.window === window,
+          window.attachedSheet == nil
+        else { return }
+        if !window.isKeyWindow {
+          NSApp.activate()
+          window.makeKeyAndOrderFront(button)
+        }
+      } else if !window.isKeyWindow {
+        return
+      }
       web.callAsyncJavaScript(
         "window.dispatchEvent(new CustomEvent('nohmi-command', {detail: command}))",
         arguments: ["command": command], in: nil, in: .page, completionHandler: nil)

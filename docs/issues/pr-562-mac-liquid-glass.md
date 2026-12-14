@@ -554,3 +554,53 @@ and the [design system](../design/system.md).
 - [ ] Repeat prolonged Keychain interaction and background-to-foreground
   rendering on the signed release candidate. Check VoiceOver and the older
   macOS fallback. Full candidate checks and independent review remain open.
+
+### Foreground recovery and global search
+
+Source is the follow-up on the packaged background rendering issue and Mac search design.
+See [Mac walkthrough](../engineering/mac-liquid-glass.md) and
+[design system](../design/system.md) for the return and search contracts.
+
+- [x] Restore controls, decoration and layout after switching back. WebKit
+  could pause frame callbacks with a workspace change pending. AppKit now
+  signals window availability, and the page immediately sends fresh controls
+  and geometry, remeasures rows and asks active queries to check stale data.
+  Cancel an interrupted drag and keep the last saved layout. No forced reload.
+- [x] Show Coordinator for general chat and Mail or Finances for dedicated
+  channels. Keep dock and float in the pane. Hide or restore with the title
+  bar, with an in-app fallback when the native controls are absent.
+- [x] Open Search nohmi beside chat or with Command-F. Start on All with
+  the current scope first after All. Keep the field stationary as results
+  change. Reuse record, date, settings, review and navigation lookups.
+  Cancel stale requests, preserve available results on partial failures
+  and support keyboard selection, scoped paging and retry.
+- [x] Keep only content search in the local Tasks and Mail headers on Mac.
+  Calendar, Finances and Settings use the global dialog. The four record
+  sources honor their own archive preferences. Today and Messages are
+  destinations. Coordinator finds Messages. The existing APIs do not
+  provide full-text chat or SMS history search.
+- [ ] Recheck [Node quality on the prior head](https://github.com/coopersully/personal-os/actions/runs/49181916350/job/151299177388).
+  Global branch coverage was 93.89% against 94%. Focused checks cannot
+  establish aggregate coverage. Preserve the threshold.
+
+#### Focused evidence
+
+- [x] Six web suites passed 54 tests. Three targeted application keyboard
+  tests and four Swift glass tests passed. Web and E2E TypeScript, Swift
+  formatting, repository lint and the PR Work map check passed.
+- [x] Four desktop Chromium checks passed with one worker in 51.8 seconds.
+  They cover title bar commands, local fields, floating chat with an unsent
+  draft and a crowded Calendar. The search field now stays in place as
+  results shorten the dialog. The earlier centered version moved 84 points.
+- [x] Built the 69.02 MiB Mac debug app and reopened it signed in. Keychain
+  access delayed startup while AppKit kept processing events. An earlier
+  build showed restored Tasks rows and sidebar after hiding and raising
+  the window. In the final build the first native search action opened the
+  dialog. Switched to a separate test app and back. Visually confirmed the
+  query, selected task result, scope and field position persisted. Command-F
+  from Mail reopened on All. Checked the Coordinator, Mail and Finances
+  headers, Mail field and absence of a Finances header finder. No messages
+  or decisions were submitted.
+- [ ] Repeat on a signed build with VoiceOver and an older macOS fallback.
+  A real cross-device data change during suspension was not exercised.
+  Vite and updater warnings remain. Full verification and review are pending.

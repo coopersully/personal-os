@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -69,7 +70,7 @@ export function useFloatingChat(pane: RefObject<HTMLElement | null>) {
       height: clamp(rect.height + (bottom ? -y : y), 280, Math.min(840, innerHeight - 32)),
     };
   }
-  function release() {
+  const release = useCallback(() => {
     gesture.current = null;
     const el = pane.current;
     if (!el) return;
@@ -77,7 +78,19 @@ export function useFloatingChat(pane: RefObject<HTMLElement | null>) {
     el.style.removeProperty("translate");
     el.style.removeProperty("--pip-width");
     el.style.removeProperty("--pip-height");
-  }
+  }, [pane]);
+  useLayoutEffect(() => {
+    // A window switch can interrupt the drag before WebKit sends pointerup.
+    const cancel = () => {
+      if (gesture.current) release();
+    };
+    window.addEventListener("blur", cancel);
+    window.addEventListener("nohmi-window-visible", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("nohmi-window-visible", cancel);
+    };
+  }, [release]);
   function handle(kind: Gesture["kind"]) {
     return {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {

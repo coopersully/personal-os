@@ -355,3 +355,137 @@ it("uses glass for the switcher and floating pane without coating the rail, tool
     dispose?.();
   }
 });
+
+it("resumes a suspended frame immediately with current panes, including after occlusion with identical geometry", async () => {
+  const { focusManager } = await import("@tanstack/react-query");
+  const refocus = vi.spyOn(focusManager, "onFocus");
+  const frame = vi.fn().mockReturnValue(77);
+  const cancel = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", frame);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  const postMessage = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  document.body.innerHTML =
+    '<main class="app-shell" data-workspace="today"><nav class="workspace-rail-container"></nav><button data-nohmi-search></button><aside id="agent-chat-pane" inert></aside><textarea>Unsent</textarea></main>';
+  const dispose = installGlass();
+  const shell = document.querySelector("main") as HTMLElement;
+  const search = vi.fn();
+  shell.querySelector("button")?.addEventListener("click", search);
+  try {
+    await frame.mock.lastCall?.[0]();
+    expect(document.documentElement).toHaveClass("mac-titlebar");
+    shell.dataset.sidebarState = "expanded";
+    shell.dataset.railCollapsed = "true";
+    shell.querySelector("aside")?.removeAttribute("inert");
+    window.dispatchEvent(new Event("nohmi-window-visible"));
+    expect(cancel).toHaveBeenCalledWith(77);
+    expect(postMessage).toHaveBeenCalledWith({
+      controls: {
+        ready: true,
+        sidebar: true,
+        sidebarOpen: true,
+        rail: true,
+        railOpen: false,
+        chat: true,
+        chatOpen: true,
+        find: true,
+        compose: false,
+      },
+    });
+    expect(refocus).toHaveBeenCalledOnce();
+    expect(JSON.stringify(postMessage.mock.calls)).not.toContain("Unsent");
+    expect(shell.querySelector("textarea")?.value).toBe("Unsent");
+    window.dispatchEvent(new CustomEvent("nohmi-command", { detail: "find" }));
+    expect(search).toHaveBeenCalledOnce();
+    postMessage.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ frames: [] }));
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    window.dispatchEvent(new CustomEvent("nohmi-command", { detail: "find" }));
+    expect(search).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("pageshow"));
+    expect(postMessage).toHaveBeenCalledWith({
+      controls: expect.objectContaining({ ready: false }),
+    });
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    postMessage.mockClear();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(postMessage).not.toHaveBeenCalled();
+  } finally {
+    dispose?.();
+    vi.restoreAllMocks();
+  }
+  postMessage.mockClear();
+  window.dispatchEvent(new Event("nohmi-window-visible"));
+  expect(postMessage).not.toHaveBeenCalled();
+});
+
+it("keeps the title bar usable while rendering is paused and restores the web fallback on rejection", async () => {
+  const frame = vi.fn().mockReturnValue(55);
+  vi.stubGlobal("requestAnimationFrame", frame);
+  const postMessage = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const dispose = installGlass();
+  try {
+    document.body.innerHTML =
+      '<main class="app-shell" data-workspace="mail"><button data-mac-action="Compose"></button></main>';
+    const compose = vi.fn();
+    document.querySelector("button")?.addEventListener("click", compose);
+    await vi.waitFor(() => expect(document.documentElement).toHaveClass("mac-titlebar"));
+    window.dispatchEvent(new CustomEvent("nohmi-command", { detail: "compose" }));
+    expect(compose).toHaveBeenCalledOnce();
+    postMessage.mockRejectedValueOnce(new Error("unloaded"));
+    document.body.replaceChildren();
+    await vi.waitFor(() => expect(document.documentElement).not.toHaveClass("mac-titlebar"));
+    expect(postMessage).toHaveBeenLastCalledWith({
+      controls: expect.objectContaining({ ready: false, chat: false, sidebar: false }),
+    });
+  } finally {
+    dispose?.();
+    vi.restoreAllMocks();
+  }
+});
+
+it("re-measures floating action clearance on return without moving a chat being dragged", async () => {
+  vi.stubGlobal("webkit", {
+    messageHandlers: { nohmiGlass: { postMessage: vi.fn().mockResolvedValue(true) } },
+  });
+  vi.stubGlobal("requestAnimationFrame", vi.fn().mockReturnValue(44));
+  document.body.innerHTML =
+    '<aside id="agent-chat-pane" data-floating></aside><div><button class="floating-actions__button" data-mac-action="Create"></button></div>';
+  const pane = document.querySelector("aside") as HTMLElement;
+  const action = document.querySelector("button") as HTMLButtonElement;
+  pane.checkVisibility = () => true;
+  pane.getBoundingClientRect = () => new DOMRect(600, 60, 320, 420);
+  action.checkVisibility = () => true;
+  const original = document.elementFromPoint;
+  document.elementFromPoint = () => action;
+  const dispose = installGlass();
+  function check(x: number, y: number, size: number, expected: boolean) {
+    action.getBoundingClientRect = () => new DOMRect(x, y, size, size);
+    window.dispatchEvent(new Event("nohmi-window-visible"));
+    expect(pane.hasAttribute("data-action-clearance")).toBe(expected);
+  }
+  try {
+    check(822, innerHeight - 54, 44, true);
+    pane.dataset.dragging = "resize";
+    check(5, 5, 44, true);
+    delete pane.dataset.dragging;
+    check(5, 5, 44, false);
+    check(822, innerHeight - 54, 0, false);
+    check(822, innerHeight + 1, 44, false);
+    check(930, innerHeight - 54, 44, false);
+    check(420, innerHeight - 54, 44, false);
+    check(822, innerHeight - 54, 44, true);
+    action.hidden = true;
+    check(822, innerHeight - 54, 44, false);
+    action.hidden = false;
+    action.checkVisibility = () => false;
+    check(822, innerHeight - 54, 44, false);
+  } finally {
+    dispose?.();
+    document.elementFromPoint = original;
+  }
+});

@@ -119,11 +119,31 @@ for (const width of [390, 1100, 1440]) {
           await command("sidebar");
           await expect(shell).toHaveAttribute("data-sidebar-state", "expanded");
           await command("find");
-          await expect(page.getByRole("combobox", { name: "Search Tasks" })).toBeFocused();
+          const dialog = page.getByRole("dialog", { name: "Search nohmi" });
+          await expect(dialog.getByRole("combobox")).toBeFocused();
+          await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
+          const fieldTop = async () =>
+            dialog.getByRole("combobox").evaluate((el) => el.getBoundingClientRect().top);
+          const top = await fieldTop();
+          await dialog.getByRole("button", { name: "Tasks", exact: true }).click();
+          await dialog.getByRole("combobox").fill("inbox");
+          await expect(dialog.getByRole("option", { name: /Inbox Tasks/ }).first()).toBeVisible();
+          await expect.poll(fieldTop).toBeCloseTo(top, 0);
+          await page.keyboard.press("Escape");
+          await expect(dialog).toHaveCount(0);
+          await page.keyboard.press("Meta+f");
+          await expect(dialog.getByRole("button", { name: "All", exact: true })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
           await page.keyboard.press("Escape");
           const field = page.locator("#agent-chat-pane .chat-composer textarea");
           await field.fill("Local unsent draft");
-          await page.getByRole("button", { name: "Minimize agent chat" }).click();
+          await expect(page.getByRole("button", { name: "Minimize agent chat" })).toHaveCount(0);
+          await command("chat");
           await expect(page.locator("#agent-chat-pane")).toHaveAttribute("inert", "");
           await expect(page.getByRole("button", { name: "Open agent chat" })).toHaveCount(0);
           await command("chat");
@@ -166,7 +186,8 @@ for (const width of [390, 1100, 1440]) {
             const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
             await expect(bar).toBeVisible();
             const finder = bar.locator(".workspace-finder-input");
-            if (route !== "today") await expect(finder).toBeVisible();
+            if (route === "mail" || route === "tasks") await expect(finder).toBeVisible();
+            else await expect(finder).toHaveCount(0);
             for (const size of [1100, 1440, 950]) {
               await page.setViewportSize({ width: size, height: 820 });
               await expect(picker).toHaveCount(1);
@@ -698,7 +719,7 @@ for (const width of [390, 1100, 1440]) {
           await expect(floating.locator(".chat-reply span")).toHaveText(
             "Which event is coming up?",
           );
-          await page.getByRole("button", { name: "Minimize agent chat" }).click();
+          await page.getByRole("button", { name: "Hide agent chat" }).click();
           const chat = page.getByRole("button", { name: "Open agent chat" });
           await expect(chat).toBeFocused();
           await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
@@ -896,7 +917,7 @@ for (const width of [390, 1100, 1440]) {
           await page.keyboard.press("Tab");
           await expect(page.getByRole("button", { name: /Roadmap check-in/ })).toBeFocused();
           await page.keyboard.press("Meta+f");
-          await expect(page.getByRole("combobox", { name: "Search Calendar" })).toBeFocused();
+          await expect(page.getByRole("combobox", { name: "Search nohmi" })).toBeFocused();
         });
       });
     }

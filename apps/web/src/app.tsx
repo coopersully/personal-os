@@ -437,6 +437,7 @@ import {
 } from "./features/today/commitment-scope";
 import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
+import { GlobalSearch } from "./features/workspace-search/global-search.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
 import { WorkspacePreferencesSection } from "./features/workspace-settings/section";
@@ -1693,7 +1694,10 @@ function AuthenticatedApp({ user }: { user: User }) {
                     </WorkspaceTitleSentence>
                   }
                   context={
-                    activeWorkspace && activeWorkspace.id !== "today" ? (
+                    hasGlass() &&
+                    sectionOwner !== "tasks" &&
+                    sectionOwner !== "mail" ? null : activeWorkspace &&
+                      activeWorkspace.id !== "today" ? (
                       <WorkspaceFinder
                         workspace={activeWorkspace.id}
                         timeZone={user.planningTimezone}
@@ -1832,6 +1836,19 @@ function AuthenticatedApp({ user }: { user: User }) {
             </main>
           </WorkspaceLayout>
         </ReviewsInChat.Provider>
+        {hasGlass() &&
+          chatTriggerTarget &&
+          createPortal(
+            <GlobalSearch
+              key={user.id}
+              owner={user.id}
+              current={sectionOwner}
+              timeZone={user.planningTimezone}
+              settings={searchableSettingsNavigation(user.canManageInvitations === true)}
+              onAction={handleWorkspaceSearchAction}
+            />,
+            chatTriggerTarget,
+          )}
         {hasGlass() &&
           chatTriggerTarget &&
           createPortal(
@@ -2316,11 +2333,13 @@ function WorkspaceAppBarForRoute({
       <div className="calendar-header-context">
         <CalendarAppBarControls
           search={
-            <WorkspaceFinder
-              workspace="calendar"
-              timeZone={user.planningTimezone}
-              onAction={handleSearchAction}
-            />
+            !hasGlass() && (
+              <WorkspaceFinder
+                workspace="calendar"
+                timeZone={user.planningTimezone}
+                onAction={handleSearchAction}
+              />
+            )
           }
           accounts={<CalendarAccountsControl />}
           onToday={onCalendarToday}
@@ -2342,7 +2361,7 @@ function WorkspaceAppBarForRoute({
         sync={<MailSyncButton />}
         search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
       />
-    ) : workspace === "finances" ? (
+    ) : workspace === "finances" && !hasGlass() ? (
       <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
     ) : null;
 
@@ -6721,7 +6740,11 @@ function SettingsPageContent({
       title={settingsSectionLabel(section)}
       description={settingsDescriptions[section]}
       search={
-        <SettingsSearch groups={searchableSettingsNavigation(user.canManageInvitations === true)} />
+        !hasGlass() && (
+          <SettingsSearch
+            groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+          />
+        )
       }
     >
       <FinanceRecoveryReturn />

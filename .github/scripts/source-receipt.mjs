@@ -17,6 +17,7 @@ export function selectedJobNames(scope) {
     repository: ["Repository contracts"],
     "lint-and-format": ["Lint and format"],
     quality: ["Node quality"],
+    focused: ["Feature tests and types"],
     browser: ["desktop-chromium", "mobile-chromium"].flatMap((project) =>
       [1, 2, 3, 4, 5, 6].map((shard) => `Browser acceptance (${project}, ${shard}/6)`),
     ),

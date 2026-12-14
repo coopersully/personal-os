@@ -2,7 +2,7 @@
 
 Create `.context/ship-it/state.json` from freshly re-read, sanitized evidence. All `headSha` fields
 must equal `pr.headSha`; never copy a prior decision forward after a push or base change.
-Use the collector bundle plus live feedback/Linear and recorded local verification. The evaluator
+Use the collector bundle plus live feedback and PR body and recorded local verification. The evaluator
 requires source references but does not authenticate their contents; inspect each referenced record.
 
 ```json
@@ -58,17 +58,11 @@ requires source references but does not authenticate their contents; inspect eac
     "complete": true,
     "newVerifiedFindings": 0
   },
-  "linear": {
+  "metadata": {
     "headSha": "<PR head SHA>",
-    "verified": true,
-    "paginationComplete": true,
-    "project": "Nohmi",
-    "directIssueKeys": ["NOH-123"],
-    "workMapIssueKeys": ["NOH-123"],
-    "structuredBacklinksComplete": true,
-    "statusesCompatible": true
+    "consistent": true,
+    "body": "<exact current PR description including Work map>"
   },
-  "metadata": { "headSha": "<PR head SHA>", "consistent": true },
   "merge": {
     "capabilitiesVerified": true,
     "normalMergeAllowed": true,
@@ -81,7 +75,6 @@ requires source references but does not authenticate their contents; inspect eac
     "ci": ["github.json#sources/checks", "github.json#sources/rules", "selected-scope.json"],
     "feedback": ["feedback.json", "feedback-ledger.json"],
     "selfReview": ["independent-review.json"],
-    "linear": ["linear-audit.json"],
     "metadata": ["metadata-audit.json"],
     "merge": ["github.json#sources/repository", "server-gates.json"]
   }
@@ -98,13 +91,23 @@ remains unresolved and blocks readiness. Advisory findings and threads
 remain in the complete feedback ledger. Optional `NEUTRAL` or `SKIPPED`
 checks may be marked `required: false`; a required check satisfies the gate only with `SUCCESS`.
 
+For unselected background checks only, provide `required: false` and a nonempty
+`backgroundEvidence` reference to the inspected workflow, provider and classification.
+Examples include coverage equivalence and nonrequired security scans. Preserve their actual
+outcomes. Investigate failures and route findings to the responsible owner. A confirmed
+blocking finding remains actionable feedback. Only these evidenced background checks can
+explain UNSTABLE when all selected checks passed and normal merge is otherwise available.
+Never use this classification for an input to a selected job or a live-required context.
+
 CodeRabbit is optional advisory review. Its absence, rate limit or skipped coverage does not block
 readiness. Collect and adjudicate actual bot feedback alongside all other review surfaces; unresolved
 threads and verified actionable findings still block. Preserve any check required by live GitHub rules.
 Independent deep-review acceptance below is mandatory regardless of bot status.
 
-Set `serverGatesVerified` only from live enforcement of up-to-date required checks, required
-approvals, and resolved conversations, for the normal protected merge path; never infer permission to bypass them. Set
+Set `serverGatesVerified` only from live enforcement of GitHub Actions CI required and resolved
+conversations for the normal protected PR path, including administrators. Honor any required
+approvals. Zero approvals and strict=false are expected. Verify the latest head and base under
+the merge claim. A changed base invalidates integration evidence. Set
 `normalMergeAllowed` only from live actor authority and the normal protected merge path.
 Administrator and deferred auto-merge fields are not supported; they never grant readiness.
 
@@ -128,7 +131,8 @@ identity from timestamps or blindly join all checks to the newest workflow run.
 Evidence references identify saved sanitized records or exact source URLs. Every listed record
 must exist and support the assertion. Verification records include candidate, base, verifier inputs,
 command, exit status, and time; reviews include exact candidate, reviewer, findings and dispositions;
-Linear records include live Project ID, issue IDs, current eligibility and acceptance revision.
+Metadata evidence includes the actual PR body and verified task scope. Refresh after any edit.
+Linear is optional. The evaluator validates the Work map offline, just like CI.
 All counts are actual collected counts, including outdated unresolved threads. Zero actionable
 findings does not imply zero unresolved threads. Missing approvals return WAIT. Required approval
 policy comes from live rules; when no approval is required, explicitly record that evidence.
@@ -163,7 +167,12 @@ issue-specific requirements pass. Record each attempted local failure in `localF
 workflow revision, configuration comparison, workflow-run PR/head/base association, and failure diagnosis records; do not invent them.
 
 
-## Git-verified prose mode
+## Git-verified prose and feature modes
+
+For `repo: true` plus `node: true` use `verification.mode: "feature"` with the exact
+Git-derived scope and source run below. Additionally select `Lint and format` and
+`Feature tests and types` in that same attempt. Both scoped modes require a matching
+receipt with forceFull false. Unselected matrices and scheduled runs do not block a PR.
 
 For the canonical prose-only exception set `verification.mode: "prose"`, `focused: "SUCCESS"`,
 current `headSha` and `baseSha`, and `scope` to the complete JSON from

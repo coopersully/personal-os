@@ -11,15 +11,14 @@ public func personalOsNativeSetCallback(
 ) { hostCallback = callback }
 @_cdecl("personal_os_native_dispatch")
 public func personalOsNativeDispatch(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
-  guard Thread.isMainThread else {
-    return strdup("{\"ok\":false,\"error\":\"Native dispatch requires the main thread\"}")
-  }
   do {
     let data = Data(String(cString: request).utf8)
     guard data.count <= 1024 * 1024,
       let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { throw NativeError.message("Invalid native request") }
-    let result = try NativeCompanion.shared.dispatch(object)
+    let result = try Thread.isMainThread
+      ? NativeCompanion.shared.dispatch(object)
+      : dispatchPrivateStorage(object)
     return strdup(
       String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
   } catch {
@@ -30,6 +29,53 @@ public func personalOsNativeDispatch(_ request: UnsafePointer<CChar>) -> UnsafeM
           ?? Data("{\"ok\":false}".utf8), as: UTF8.self))
   }
 }
+
+// Only the serialized storage worker may enter this path. Keep AppKit and
+// NativeCompanion initialization on the main thread even on invalid requests.
+private func dispatchPrivateStorage(_ object: [String: Any]) throws -> [String: Any] {
+  func string(_ key: String) throws -> String {
+    guard let value = object[key] as? String else { throw NativeError.message("Missing \(key)") }
+    return value
+  }
+  switch object["op"] as? String {
+  case "ritual_bind_account":
+    let server = try string("serverUrl")
+    guard let token = try SessionKeychain.get(server) else {
+      throw NativeError.message("Sign in to use rituals.")
+    }
+    try RitualStore.write(
+      "session|\(server)", ritualSessionBinding(account: string("accountId"), token: token))
+    return ["ok": true]
+  case "ritual_restore_account":
+    let server = try string("serverUrl")
+    let account = try ritualBoundAccount(
+      RitualStore.read("session|\(server)"), token: SessionKeychain.get(server))
+    return ["ok": true, "accountId": account as Any? ?? NSNull()]
+  case "ritual_store_delete":
+    try RitualStore.delete(string("identity"))
+    return ["ok": true]
+  case "ritual_store_read": return ["ok": true, "value": try RitualStore.read(string("identity"))]
+  case "ritual_store_write":
+    guard let value = object["value"] as? [String: Any] else {
+      throw NativeError.message("Missing ritual storage")
+    }
+    try RitualStore.write(string("identity"), value)
+    return ["ok": true]
+  case "keychain_get":
+    return [
+      "ok": true, "value": try SessionKeychain.get(string("serverUrl")) as Any? ?? NSNull(),
+    ]
+  case "keychain_set":
+    try SessionKeychain.set(string("serverUrl"), value: string("value"))
+    return ["ok": true]
+  case "keychain_delete":
+    try SessionKeychain.delete(string("serverUrl"))
+    try RitualStore.delete("session|\(string("serverUrl"))")
+    return ["ok": true]
+  default: throw NativeError.message("Not a private storage operation")
+  }
+}
+
 final class NativeCompanion {
   static let shared = NativeCompanion()
   private let notifications: NotificationController
@@ -43,6 +89,9 @@ final class NativeCompanion {
     NSAppleEventManager.shared().currentAppleEvent?
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
+  private var lastFocusRefresh = Date.distantPast
+  private var menuDeadline: Timer?
+  private var todayMenuSequence: UInt64 = 0
   init() {
     NativePreference.migrate(in: .standard)
     notifications = NotificationController()
@@ -51,10 +100,47 @@ final class NativeCompanion {
     for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
       wakeObservers.append(
         NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main)
-        { _ in
+        { [weak self] _ in
+          self?.publishTodayMenu()
           Self.emit(["action": "refresh"])
         })
     }
+    // Bringing nohmi forward refreshes the briefing, at most every 30 seconds.
+    wakeObservers.append(
+      NotificationCenter.default.addObserver(
+        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self, Date().timeIntervalSince(self.lastFocusRefresh) > 30 else { return }
+        self.lastFocusRefresh = Date()
+        Self.emit(["action": "refresh"])
+      })
+  }
+  /// The host renders this into the menu bar item: count, briefing rows and coverage.
+  private func publishTodayMenu() {
+    // The same gate as the widget snapshot's `financesVisible`, so the two never disagree.
+    let financesVisible =
+      settings.map { NativeSnapshot.financesVisible(in: $0.ambientWorkspaces) } ?? false
+    menuDeadline?.invalidate()
+    menuDeadline = nil
+    let now = Date()
+    var glance = snapshot?.briefing(at: now)
+    if !financesVisible { glance = glance?.hidingFinances() }
+    if settings?.ambientWorkspaces.contains("calendar") != true { glance?.nextEvent = nil }
+    if let deadline = glance?.nextUpdate(after: now) {
+      let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+        self?.publishTodayMenu()
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      menuDeadline = timer
+    }
+    let model = TodayMenuModel.make(
+      glance: glance, hostStale: snapshot?.glanceStale ?? true, now: now)
+    // Updates reach the host as separate tasks; the sequence lets it drop one that lands late.
+    todayMenuSequence += 1
+    var menu = model.json
+    menu["serverUrl"] = snapshot?.serverUrl
+    menu["accountId"] = snapshot?.accountId
+    Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": menu])
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),
@@ -103,6 +189,7 @@ final class NativeCompanion {
     SharedSnapshotStore.clear()
     UserDefaults.standard.removeObject(forKey: NativePreference.identityFingerprint.key)
     if let settings { pet.configure(settings) }
+    publishTodayMenu()
   }
   func dispatch(_ object: [String: Any]) throws -> [String: Any] {
     guard let op = object["op"] as? String else {
@@ -115,20 +202,6 @@ final class NativeCompanion {
     switch op {
     case "startup_launch_mode":
       return ["ok": true, "launchedAtLogin": launchedAtLogin]
-    case "ritual_bind_account":
-      let server = try string("serverUrl")
-      guard let token = try SessionKeychain.get(server) else { throw NativeError.message("Sign in to use rituals.") }
-      try RitualStore.write("session|\(server)", ritualSessionBinding(account: string("accountId"), token: token))
-      return ["ok": true]
-    case "ritual_restore_account":
-      let server = try string("serverUrl")
-      let account = try ritualBoundAccount(RitualStore.read("session|\(server)"), token: SessionKeychain.get(server))
-      return ["ok": true, "accountId": account as Any? ?? NSNull()]
-    case "ritual_store_delete": try RitualStore.delete(string("identity")); return ["ok":true]
-    case "ritual_store_read": return ["ok":true,"value":try RitualStore.read(string("identity"))]
-    case "ritual_store_write":
-      guard let value=object["value"] as? [String:Any] else {throw NativeError.message("Missing ritual storage")}
-      try RitualStore.write(string("identity"),value);return ["ok":true]
     case "ritual_style_checklist":
       let prepared = RitualBackdrop.shared.styleChecklist(windowAddress: (object["windowAddress"] as? NSNumber)?.uint64Value, prepare: object["prepare"] as? Bool == true, animate: object["animate"] as? Bool == true, kind: object["kind"] as? String ?? "morning", expand: object["expanded"] as? Bool); return ["ok":true,"prepared":prepared,"expanded":RitualBackdrop.shared.expanded]
     case "ritual_fade_out":
@@ -323,26 +396,18 @@ final class NativeCompanion {
         id: string("id"), title: string("title"), path: path, accountID: string("accountId"),
         userID: string("userId"), server: canonicalOrigin(string("serverUrl")))
       return ["ok": true]
-    case "keychain_get":
-      return [
-        "ok": true, "value": try SessionKeychain.get(string("serverUrl")) as Any? ?? NSNull(),
-      ]
-    case "keychain_set":
-      try SessionKeychain.set(string("serverUrl"), value: string("value"))
-      return ["ok": true]
-    case "keychain_delete":
-      try SessionKeychain.delete(string("serverUrl"))
-      try RitualStore.delete("session|\(string("serverUrl"))")
-      return ["ok": true]
     default: throw NativeError.message("Unknown native operation")
     }
   }
   private func publish(_ s: NativeSnapshot) {
     guard let settings else { return }
+    // The menu bar is not a lock-screen surface: it shows titles from every workspace except
+    // Finances, which follows financesVisible.
+    publishTodayMenu()
     notifications.reconcile(s, preferences: settings.notifications)
     do {
       try SharedSnapshotStore.write(
-        s, workspaces: settings.widgetWorkspaces ?? ["tasks", "reminders", "calendar"])
+        s, workspaces: settings.ambientWorkspaces)
       widgetError = nil
     } catch { widgetError = error.localizedDescription }
   }

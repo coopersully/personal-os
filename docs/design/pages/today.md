@@ -9,6 +9,21 @@ Today is not a dashboard and does not compete with Calendar, Tasks, Mail, or
 Finances. It is an ordered operating surface that links to those domains when a
 deeper decision is needed.
 
+## Shared cards (December 13, 2026)
+
+On Mac and iPhone, people can arrange the cards under the briefing. Keep the
+verdict, due ritual and decision entry independent of card placement. Use
+the planning date and sky for the header and show the place, temperature
+and condition when available. Weather is a single card with the same sky
+palette and alerts. The default Mac arrangement puts it above tasks.
+
+Both clients read the same dated board. Moving a card docks it by pinning
+its new position. A hidden pin still reserves its position. Offer a menu
+alternative to dragging and let the person unpin to restore automatic
+placement. Use the current board revision for every edit. On a conflict,
+load the latest layout so the person can decide what to change. Keep local
+weather, device permissions and chat content out of layout preferences.
+
 ## Briefing decisions (December 7, 2026)
 
 Target scope, decided by Cooper on December 7, 2026. It supersedes the schedule-first web

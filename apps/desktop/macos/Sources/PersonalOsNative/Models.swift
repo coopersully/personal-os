@@ -90,6 +90,9 @@ struct NativeSettings: Codable {
   var petWorkspaces: [String]
   var widgetWorkspaces: [String]?
   var notifications: NotificationPreferences
+  /// The workspaces the widgets may show. The menu bar shows titles from every workspace except
+  /// Finances, which follows financesVisible over these workspaces.
+  var ambientWorkspaces: [String] { widgetWorkspaces ?? ["tasks", "reminders", "calendar"] }
 }
 struct WorkItem: Codable, Identifiable {
   var id: String
@@ -126,12 +129,62 @@ struct NativeSnapshot: Codable {
   var events: [CalendarItem]
   var financeSummary: String?
   var stale: Bool
+  /// The Today glance from `/v1/today/glance`, absent for servers that do not serve it yet.
+  var todayGlance: LenientTodayGlance? = nil
+  /// Set when the host reused an earlier glance because the latest read failed. Only the glance is
+  /// behind; the rest of this snapshot is fresh, so `stale` stays false for tasks and reminders.
+  var todayGlanceStale: Bool? = nil
+  var glance: TodayGlance? { todayGlance?.value }
+  /// Never trust the general glance's event, including in files from earlier hosts.
+  /// Calendar already picked and redacted eligible occurrences. Its ID is eventID|start.
+  func briefing(at now: Date) -> TodayGlance? {
+    guard var result = glance else { return nil }
+    result.needsYou.removeAll { $0.kind == "event" }
+    result.nextEvent = nil
+    if let event = calendarToday?.at(now).next, let end = event.end, end > now,
+      let separator = event.id.lastIndex(of: "|"),
+      separator != event.id.startIndex
+    {
+      let id = String(event.id[..<separator])
+      var route = URLComponents()
+      route.path = "/calendar"
+      route.queryItems = [URLQueryItem(name: "event", value: id)]
+      result.nextEvent = TodayGlanceNextEvent(
+        recordId: id, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt,
+        location: nil, leaveBy: nil, path: route.string ?? "/calendar")
+    }
+    return result
+  }
+
+  /// Reserve space for the verdict deadline even on a day with many Calendar boundaries.
+  func widgetDates(from now: Date) -> [Date] {
+    var dates = [now, now.addingTimeInterval(TodayGlance.freshFor)]
+    if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
+      dates.append(midnight)
+    }
+    if let expiry = glance?.expiresAt, expiry > now { dates.append(expiry) }
+    if let calendarToday { dates += calendarToday.boundaries(after: now).prefix(20) }
+    return Array(Set(dates)).sorted()
+  }
+
+  func widgetSnapshot(workspaces: [String]) -> NativeSnapshot {
+    var copy = filtered(workspaces: workspaces)
+    // Notifications still need the full daily brief. WidgetKit only uses Calendar now.
+    copy.events = []
+    return copy
+  }
+
+  /// Whether the glance must read as stale: the whole snapshot is, or the glance was reused.
+  var glanceStale: Bool { stale || todayGlanceStale == true }
   /// The calendar today answer for the Calendar now widget; nil when it could not be read.
   var calendarToday: CalendarNow? = nil
   /// Whether the workspace filter that produced this copy includes Finances. The host sets it
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// The one Finances privacy gate for ambient surfaces: Finance widgets, the Today glance widget
+  /// and the menu bar all show money only when Finances is among the ambient workspaces.
+  static func financesVisible(in workspaces: [String]) -> Bool { workspaces.contains("finances") }
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -166,7 +219,7 @@ struct NativeSnapshot: Codable {
       copy.calendarToday = nil
     }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
-    copy.financesVisible = workspaces.contains("finances")
+    copy.financesVisible = Self.financesVisible(in: workspaces)
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let today = calendar.startOfDay(for: now)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
@@ -201,6 +254,7 @@ struct NativeSnapshot: Codable {
       return x
     }
     copy.financeSummary = copy.financeSummary.map { String($0.prefix(240)) }
+    copy.todayGlance = glance.map { LenientTodayGlance($0.filtered(workspaces: workspaces)) }
     return copy
   }
 }

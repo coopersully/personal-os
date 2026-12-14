@@ -295,7 +295,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     <div className="settings-stack">
       <SettingsSection title="Saved memory">
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:max-w-full [&>button]:whitespace-normal">
             <Button
               ref={addButton}
               disabled={actions.busy}
@@ -332,7 +332,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           >
             <TabsList
               aria-label="Memory views"
-              className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto [&>[role=tab]]:h-auto"
+              className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto [&>[role=tab]]:h-auto [&>[role=tab]]:min-w-0 [&>[role=tab]]:basis-auto [&>[role=tab]]:whitespace-normal [&>[role=tab]]:wrap-anywhere"
             >
               <TabsTrigger value="all">All</TabsTrigger>
               <TabsTrigger value="conflicts">Conflicts</TabsTrigger>

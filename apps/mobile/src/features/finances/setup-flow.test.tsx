@@ -588,7 +588,7 @@ it("starts by connecting accounts, saying nohmi never sees the login or moves mo
   press("Connect accounts");
   expect(h.link).toHaveBeenCalled();
   fireEvent.click(screen.getByRole("link", { name: "How nohmi handles your money" }));
-  expect(h.openURL).toHaveBeenCalledWith("https://nohmi.coopersully.me/docs/finances/");
+  expect(h.openURL).toHaveBeenCalledWith("https://nohmi.coopersully.me/docs/guide/#finances");
   press("Later");
   expect(h.back).toHaveBeenCalled();
 });

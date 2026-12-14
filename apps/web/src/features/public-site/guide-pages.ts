@@ -1,7 +1,5 @@
 /** Former per-workspace guide pages. Each now redirects to its chapter of the one guide. */
 export const legacyGuideChapters = ["today", "mail", "tasks", "calendar", "finances", "agents"];
-export const legacyGuideSlugs = legacyGuideChapters.map((chapter) => `docs/${chapter}`);
-export const guideSlugs = ["docs", ...legacyGuideSlugs];
 
 export type GuideChapter = { id: string; label: string; html: string };
 

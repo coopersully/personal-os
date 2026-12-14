@@ -661,7 +661,18 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
       pathname: "/task-editor",
       params: { kind: "reminder" },
     });
-    // Search and compose stay with AppKit's fallbacks until the frame owns them.
+    // Without the app bar's field, Find has no owner.
+    expect(send("find")).toBe(false);
+    const field = document.createElement("input");
+    field.id = "nohmi-search";
+    field.value = "draft";
+    document.body.append(field);
+    expect(send("find")).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(5);
+    field.remove();
+    // Compose stays with AppKit's fallback until Mail owns it in the frame.
     expect(send("compose")).toBe(false);
     expect(send("unknown")).toBe(false);
   } finally {

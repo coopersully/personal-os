@@ -252,6 +252,15 @@ export const macCaptureRoutes: Record<string, Href> = {
   event: { pathname: "/calendar-event-edit" },
 };
 
+/** Focuses and selects the app bar's search field, as Command-F does in the Vite renderer. */
+function focusSearch() {
+  const field = document.getElementById("nohmi-search");
+  if (!(field instanceof HTMLInputElement)) return false;
+  field.focus();
+  field.select();
+  return true;
+}
+
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
@@ -273,7 +282,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
     chat,
     chatOpen: chat && !pane?.hidden,
     automations: false,
-    find: false,
+    find: true,
     compose: false,
   };
   useMacWindowControls(controls);
@@ -281,6 +290,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
     if (command === "rail" && controls.rail) toggleRail();
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
     else if (command === "chat" && controls.chat) pane?.toggle();
+    else if (command === "find") return focusSearch();
     else if (command in macCaptureRoutes) router.push(macCaptureRoutes[command] as Href);
     else if (command in macDestinations)
       shellNavigate(macDestinations[command as keyof typeof macDestinations]);

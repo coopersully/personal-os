@@ -786,9 +786,9 @@ titles and no sidebar heading.
   and show the Today scope as an applied filter including overdue and reserved work.
 - [x] Expand local search from a title icon, including Calendar. Preserve global
   Command-F. Use an unoutlined Mail refresh action and place Group before Sort.
-- [ ] Verify filter search, autofocus, keyboard selection, entity icons,
+- [x] Verify filter search, autofocus, keyboard selection, entity icons,
   multiple values, pagination, focus return and motion in both browser engines.
-- [ ] Recheck the debug application and publish on
+- [x] Recheck the debug application and prepare the update on
   [PR #562 — Mac Liquid Glass](https://github.com/coopersully/personal-os/pull/562).
   The [previous Node quality run](https://github.com/coopersully/personal-os/actions/runs/49207322897/job/151380835949)
   reported 93.93% branch coverage against 94%.
@@ -827,5 +827,22 @@ titles and no sidebar heading.
   local search focus and Escape, Date set to Today, Group before Sort and
   immediate keyboard filtering of Priority to High. Closed the picker with
   no change. The Vite and updater warnings remain.
-- [ ] Reconcile the latest main changes through 9ba68bc8, including system
-  appearance and the native widget routes. Recheck integration and delivery.
+- [x] Integrated main through 9ba68bc8. Kept the system appearance change
+  and the Mac navigation icons. Preserved identity checking for briefing
+  links alongside serialized Keychain and ritual storage off the UI thread.
+- [x] Web type checking and repository lint passed before integration with
+  513 lint warnings. The merged header, Reviews and E2E files passed Biome
+  with 30 warnings and three suggestions.
+- [ ] Rerun the six-page sidebar case when Docker can start the test database.
+  A fresh fixture also stopped before startup with HTTP 409. Neither retry ran
+  browser assertions. No shared Docker resources were changed.
+- [x] On the integrated tree, web and Playwright type checks passed, as
+  did three focused shell tests for retired Appearance links, system
+  appearance and keyboard access to the Mac sidebar. All 15 tests for
+  Reviews and Settings search passed. The 70.01 MiB debug bundle built.
+- [ ] Verify the integrated app after macOS grants Keychain access.
+  It opened and displayed the loading screen. A native sample showed a
+  pending Keychain session read. The earlier signed-in check covers the
+  same search and filter changes before the main integration.
+- [ ] Confirm fresh CI results, full verification and independent review
+  before merge. VoiceOver and delivery checks remain as documented above.

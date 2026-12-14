@@ -159,7 +159,6 @@ function ShellRenderer({ children }: PropsWithChildren) {
  * between an Expo route and a web page keeps them.
  */
 function ShellAccount({
-  user,
   mode,
   blocked,
   retry,
@@ -176,7 +175,7 @@ function ShellAccount({
   cache: RefObject<WebCache | null>;
   signedOut: () => void;
 }>) {
-  useDocumentTheme(user.theme);
+  useDocumentTheme();
   useEffect(() => {
     // An entry link that could not open recovers first; say so once the account is shown.
     const pending = notice();
@@ -201,7 +200,7 @@ function ShellAccount({
 }
 
 function SignedOutTheme() {
-  useDocumentTheme("system");
+  useDocumentTheme();
   return null;
 }
 

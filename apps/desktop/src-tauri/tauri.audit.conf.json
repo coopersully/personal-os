@@ -1,0 +1,5 @@
+{
+  "productName": "nohmi audit",
+  "identifier": "app.personal-os.desktop.audit",
+  "plugins": { "deep-link": { "desktop": { "schemes": ["personal-os-audit"] } } }
+}

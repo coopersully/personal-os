@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from evaluate_readiness import evaluate, FULL_COVERAGE, FULL_SOURCE_JOBS
+from evaluate_readiness import evaluate, FULL_COVERAGE, FULL_SOURCE_JOBS, MERGE_SOURCE_JOBS
 from acceptance_test import acceptance_record, detailed_state
 
 HEAD = "a" * 40
@@ -120,7 +120,7 @@ def ready_state(**overrides):
                      workflowRef="owner/repo/.github/workflows/ci.yml@refs/pull/42/merge",
                      workflowSha256="e" * 64, classifierSha256="f" * 64),
         artifact=dict(id=1, digest="sha256:" + "e" * 64),
-        jobs=[dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(FULL_SOURCE_JOBS)])
+        jobs=[dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(MERGE_SOURCE_JOBS)])
     value["acceptance"] = acceptance_record()
     value["reviewedProductionPlan"] = acceptance_record()["productionPlan"]
     value["evidence"] = {name: [f"bundle.json#{name}"] for name in
@@ -135,6 +135,23 @@ def ready_state(**overrides):
 
 
 class EvaluateReadinessTest(unittest.TestCase):
+    def test_source_observation_jobs_follow_the_lane(self):
+        state = ready_state()
+        self.assertEqual(evaluate(state)["decision"], "MERGE")
+        observation = state["ci"]["sourceObservation"]
+        # A merge-lane run cannot be read as one that ran the acceptance matrices.
+        for force_full in (True,):
+            changed = copy.deepcopy(state)
+            changed["ci"]["sourceObservation"]["forceFull"] = force_full
+            changed["ci"]["sourceObservation"]["receipt"]["forceFull"] = force_full
+            self.assertNotEqual(evaluate(changed)["decision"], "MERGE")
+            changed["ci"]["sourceObservation"]["jobs"] = [
+                dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(FULL_SOURCE_JOBS)]
+            self.assertEqual(evaluate(changed)["decision"], "MERGE")
+        observation["jobs"] = [dict(id=i + 1, name=name, conclusion="success")
+                               for i, name in enumerate(FULL_SOURCE_JOBS)]
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+
     def test_regenerated_synthetic_identity_requires_complete_provider_commit_evidence(self):
         state = ready_state()
         observation = state["ci"]["sourceObservation"]

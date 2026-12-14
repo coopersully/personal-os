@@ -45,7 +45,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
-import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
+import { repairableAllDayProviders, repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
 import { invalidateCalendarProfileSources } from "./calendar-profile.js";
 import { buildCalendarCommitmentProposal } from "./calendar-proposal.js";
 import {
@@ -558,7 +558,13 @@ export function createCalendarService({
     if (!record) {
       throw new AppError("not_found", "The calendar event was not found.");
     }
-    return { ...record, ...repairCalendarAllDayRange(record) };
+    // Display and provider writes use the repaired DATE range; identity lookups keep matching the
+    // stored timestamps, so a legacy row still finds itself and its mirrors.
+    return {
+      ...record,
+      ...repairCalendarAllDayRange(record),
+      stored: { startsAt: record.startsAt, endsAt: record.endsAt },
+    };
   }
 
   async function findActiveBlocks(userId: string, sourceEventId: string) {
@@ -576,17 +582,18 @@ export function createCalendarService({
   }
 
   async function findMirrorEvents(
-    source: CalendarEventRecord,
+    source: CalendarEventRecord & { stored?: Pick<CalendarEventRecord, "startsAt" | "endsAt"> },
     executor: Pick<Database, "select"> = db,
   ): Promise<CalendarEventRecord[]> {
+    const range = source.stored ?? source;
     const candidates = await executor
       .select()
       .from(calendarEvents)
       .where(
         and(
           eq(calendarEvents.userId, source.userId),
-          eq(calendarEvents.startsAt, source.startsAt),
-          eq(calendarEvents.endsAt, source.endsAt),
+          eq(calendarEvents.startsAt, range.startsAt),
+          eq(calendarEvents.endsAt, range.endsAt),
           eq(calendarEvents.allDay, source.allDay),
           isNull(calendarEvents.blockSourceEventId),
           isNull(calendarEvents.deletedAt),
@@ -1436,12 +1443,12 @@ export function createCalendarService({
             sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
           )
         : gt(calendarEvents.endsAt, from);
-      // Only Google DATE mirrors need a margin before read repair. Preserve the normal
+      // Only provider DATE mirrors need a margin before read repair. Preserve the normal
       // window for timed rows and the expansion caller's older repeating roots.
       const candidates = or(
         and(lt(calendarEvents.startsAt, to), endsAfterFrom),
         and(
-          eq(calendarEvents.provider, "google"),
+          inArray(calendarEvents.provider, [...repairableAllDayProviders]),
           eq(calendarEvents.allDay, true),
           lt(calendarEvents.startsAt, new Date(to.getTime() + 86400000)),
           gt(calendarEvents.endsAt, new Date(from.getTime() - 86400000)),

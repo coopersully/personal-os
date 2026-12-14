@@ -371,6 +371,39 @@ describe.sequential("Calendar commitment proposals", () => {
     ).toBe(false);
   });
 
+  it("blocks a legacy Google all-day event once and recognizes the block on retry", async () => {
+    const [row] = await database.db
+      .insert(calendarEvents)
+      .values({
+        userId,
+        calendarId: remoteCalendarId,
+        provider: "google",
+        remoteEventId: "legacy-block-holiday",
+        title: "Holiday",
+        allDay: true,
+        timezone: "America/New_York",
+        startsAt: new Date("2026-11-12T05:00:00Z"),
+        endsAt: new Date("2026-11-13T05:00:00Z"),
+        raw: { start: { date: "2026-11-12" }, end: { date: "2026-11-13" } },
+      })
+      .returning();
+    if (!row) throw new Error("Missing calendar fixture");
+    const first = await service.createEventBlock(
+      row.id,
+      { calendarId: localCalendarId, mode: "busy" },
+      context(),
+    );
+    expect(first.blocks).toEqual([
+      expect.objectContaining({ calendarId: localCalendarId, sourceEventId: row.id }),
+    ]);
+    const retry = await service.createEventBlock(
+      row.id,
+      { calendarId: localCalendarId, mode: "busy" },
+      context(),
+    );
+    expect(retry.blocks).toEqual(first.blocks);
+  });
+
   it("keeps old repeating roots only for expansion after date repair", async () => {
     const [row] = await database.db
       .insert(calendarEvents)

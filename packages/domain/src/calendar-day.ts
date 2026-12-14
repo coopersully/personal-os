@@ -32,6 +32,20 @@ export function providerAllDayDate(value: string, timezone: string) {
   return localDateToIso(localDateAt(instant, timezone));
 }
 
+/**
+ * The exclusive provider DATE end for an all-day range. A provider end is already exclusive at
+ * midnight; a local all-day event can instead end inside its last day (for example 23:59), so
+ * that end moves to the following date and the range keeps its last day.
+ */
+export function providerAllDayEndDate(value: string, timezone: string) {
+  const instant = new Date(value);
+  const iso = instant.toISOString();
+  if (iso.endsWith("T00:00:00.000Z")) return iso.slice(0, 10);
+  const day = localDateAt(instant, timezone);
+  const midnight = Date.parse(localDateRange(day, addLocalDays(day, 1), timezone).from);
+  return localDateToIso(instant.getTime() === midnight ? day : addLocalDays(day, 1));
+}
+
 export function calendarDayFilter(day: LocalDate, planningTimezone: string) {
   const date = localDateToIso(day);
   const range = localDateRange(day, addLocalDays(day, 1), planningTimezone);

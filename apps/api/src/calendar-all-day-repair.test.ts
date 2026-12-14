@@ -31,4 +31,29 @@ describe("legacy calendar date repair", () => {
       endsAt: value.endsAt,
     });
   });
+
+  it("repairs a legacy iCloud row from the DATE values in its stored document", () => {
+    const data = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "DTSTART;VALUE=DATE:20260716",
+      "DTEND;VALUE=DATE:20260717",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const legacy = {
+      allDay: true,
+      provider: "icloud",
+      startsAt: new Date("2026-07-15T15:00:00Z"),
+      endsAt: new Date("2026-07-16T15:00:00Z"),
+      raw: { data, url: "https://caldav.example/event.ics" },
+    };
+    expect(repairCalendarAllDayRange(legacy)).toEqual({
+      startsAt: new Date("2026-07-16T00:00:00Z"),
+      endsAt: new Date("2026-07-17T00:00:00Z"),
+    });
+    expect(
+      repairCalendarAllDayRange({ ...legacy, raw: { data: "DTSTART:20260716T090000Z" } }),
+    ).toEqual({ startsAt: legacy.startsAt, endsAt: legacy.endsAt });
+  });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type CreateEventInput,
   providerAllDayDate,
+  providerAllDayEndDate,
   type UpdateEventInput,
 } from "@personal-os/domain";
 import nodemailer from "nodemailer";
@@ -1549,7 +1550,7 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: providerAllDayDate(input.endsAt, input.timezone ?? "UTC") }
+      ? { date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
       : { dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;

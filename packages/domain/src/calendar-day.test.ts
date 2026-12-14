@@ -1,4 +1,8 @@
-import { calendarDayFilter, normalizeProviderAllDayRange } from "./calendar-day.js";
+import {
+  calendarDayFilter,
+  normalizeProviderAllDayRange,
+  providerAllDayEndDate,
+} from "./calendar-day.js";
 
 describe("calendar dates", () => {
   it("keeps a date-only holiday on its source date in any viewing timezone", () => {
@@ -60,5 +64,11 @@ describe("calendar dates", () => {
     ["bad", "2026-10-13"],
   ])("rejects invalid date ranges %s %s", (start, end) => {
     expect(() => normalizeProviderAllDayRange(start, end)).toThrow();
+  });
+
+  it("keeps the occupied last day when a local all-day event ends inside it", () => {
+    expect(providerAllDayEndDate("2026-10-13T03:59:00Z", "America/New_York")).toBe("2026-10-13");
+    expect(providerAllDayEndDate("2026-10-13T04:00:00Z", "America/New_York")).toBe("2026-10-13");
+    expect(providerAllDayEndDate("2026-10-13T00:00:00Z", "America/New_York")).toBe("2026-10-13");
   });
 });

@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { ConnectorError } from "./failures.js";
-import { createICloudConnector, createICloudSmtpTransport } from "./icloud.js";
+import { caldavTimezoneId, createICloudConnector, createICloudSmtpTransport } from "./icloud.js";
 import {
   calendarAttachmentProjectionOverflow,
   MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE,
@@ -86,6 +86,21 @@ function connector(client = davClient(), imap?: Record<string, unknown>) {
 }
 
 describe("iCloud connector", () => {
+  it("reads the IANA zone from CalDAV calendar-timezone metadata", () => {
+    const vtimezone = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VTIMEZONE",
+      "TZID:Asia/Tokyo",
+      "END:VTIMEZONE",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    expect(caldavTimezoneId(vtimezone)).toBe("Asia/Tokyo");
+    expect(caldavTimezoneId("Europe/Paris")).toBe("Europe/Paris");
+    expect(caldavTimezoneId("")).toBeUndefined();
+    expect(caldavTimezoneId(undefined)).toBeUndefined();
+    expect(caldavTimezoneId("TZID:Not/AZone")).toBeUndefined();
+  });
+
   it("submits a plain-text message once and closes the SMTP transport", async () => {
     const close = vi.fn();
     const sendMail = vi.fn(async () => ({ accepted: ["person@example.com"] }));

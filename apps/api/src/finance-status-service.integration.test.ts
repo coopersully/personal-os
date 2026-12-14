@@ -1599,7 +1599,14 @@ describe.sequential("Finance status service", () => {
       .where(eq(financeAccounts.id, legacy.id));
     await database.db
       .update(financeProviderItems)
-      .set({ syncState: "blocked", syncRecovery: "reconnect", syncFailureCount: 1 })
+      .set({
+        syncError: "Reconnect the institution.",
+        syncErrorCategory: "authorization",
+        syncErrorCode: "ITEM_LOGIN_REQUIRED",
+        syncFailureCount: 1,
+        syncRecovery: "reconnect",
+        syncState: "blocked",
+      })
       .where(eq(financeProviderItems.id, item.id));
     const notCurrent = await service().getFinanceStatus(userId, { type: "all_outstanding" });
     expect(notCurrent.freshness.blockers).toEqual(

@@ -2694,6 +2694,9 @@ export function createConnectorService({
           userId: account.userId,
         });
       }
+      // A sync that brought no thread changes is routine and stays out of the activity log;
+      // connector health and the account's sync timestamps still record that it ran.
+      if (value.threads.length === 0 && value.deletedThreadIds.length === 0) return;
       await transaction.insert(auditEvents).values(
         auditValues({
           action: "mail.synced",

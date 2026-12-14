@@ -2,6 +2,7 @@ import { createFinanceBudgetVersionInputSchema } from "./budget.js";
 import {
   financeSetupPlanningSchema,
   nextFinancePlanningQuestion,
+  qualifyFinancePlanning,
   summarizeFinancePlanning,
 } from "./setup-planning.js";
 
@@ -195,4 +196,97 @@ it("allows unknown first-plan resources without making an empty proposal approva
   expect(
     createFinanceBudgetVersionInputSchema.safeParse({ ...draft, status: "proposed" }).success,
   ).toBe(false);
+});
+
+describe("first-plan qualification", () => {
+  const fact = {
+    cents: 100000,
+    currency: "USD" as const,
+    quality: "verified" as const,
+    reasons: [],
+    sources: [],
+  };
+  const position = {
+    revision: "position-1",
+    asOf: "2026-10-01T12:00:00Z",
+    scope: { accountIds: [], from: "2026-10-01", through: "2026-10-31" },
+    cash: fact,
+    postedSpend: fact,
+    pendingExposure: fact,
+    committed: fact,
+    protected: fact,
+    spendable: fact,
+    debt: fact,
+    investments: fact,
+    netWorth: fact,
+  };
+  const qualify = (overrides = {}) =>
+    qualifyFinancePlanning({
+      planning: complete(),
+      position,
+      period: "2026-10",
+      profileRevision: { id: id(1), revision: "1" },
+      allocatedCents: 100001,
+      ...overrides,
+    });
+
+  it("qualifies an exactly assigned dependable plan without claiming income is cash", () => {
+    expect(qualify()).toMatchObject({
+      canActivate: true,
+      declaredResourceCents: 100001,
+      allocatedCents: 100001,
+      missingInputs: [],
+      resourceClassification: "dependable_recurring_income",
+    });
+  });
+  it("unknown ownership, missing balances, unsupported currency and stale evidence block qualification", () => {
+    for (const reason of [
+      "incomplete_evidence",
+      "source_unavailable",
+      "unsupported_account_type",
+      "stale_evidence",
+    ] as const) {
+      const result = qualify({
+        position: { ...position, cash: { ...fact, quality: "qualified", reasons: [reason] } },
+      });
+      expect(result.canActivate).toBe(false);
+      expect(result.missingInputs).toContain(
+        reason === "incomplete_evidence" ? "account_ownership" : reason,
+      );
+    }
+    expect(
+      qualify({ position: { ...position, cash: { ...fact, cents: null, quality: "unavailable" } } })
+        .canActivate,
+    ).toBe(false);
+  });
+  it("keeps unknown and skipped answers distinct from explicit zero and none", () => {
+    const planning = complete();
+    if (!planning.recurringIncome) throw new Error("Missing fixture income");
+    planning.recurringIncome.amountCents = 0;
+    expect(qualify({ planning, allocatedCents: 0 }).canActivate).toBe(true);
+    planning.obligations = null;
+    expect(qualify({ planning, allocatedCents: 0 })).toMatchObject({
+      canActivate: false,
+      missingInputs: ["obligations"],
+    });
+  });
+  it("preserves deficits and does not count uncertain income as resources", () => {
+    const planning = complete();
+    planning.uncertainIncome = [
+      {
+        id: id(3),
+        name: "Maybe",
+        amountCents: 999999,
+        expectedDate: "2026-10-01",
+        provenance: source,
+      },
+    ];
+    expect(qualify({ planning, allocatedCents: 100002 })).toMatchObject({
+      canActivate: false,
+      deficitCents: 1,
+      declaredResourceCents: 100001,
+      missingInputs: ["allocation_balance"],
+    });
+    expect(qualify({ profileRevision: null }).canActivate).toBe(false);
+  });
 });

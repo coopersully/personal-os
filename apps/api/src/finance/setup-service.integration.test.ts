@@ -67,6 +67,92 @@ describe.sequential("guided Finance setup", () => {
     await container.stop();
   });
 
+  it("qualified_position_produces_a_funded_plan_but_unknown_is_not_zero", async () => {
+    const now = () => new Date("2026-10-06T12:00:00Z");
+    for (const ownershipType of ["individual", "unknown"] as const) {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          displayName: "Qualified first plan",
+          email: `qualified-${ownershipType}@example.com`,
+          passwordHash: "unused",
+        })
+        .returning();
+      if (!owner) throw new Error("Missing owner");
+      await database.db.insert(financeAccounts).values({
+        userId: owner.id,
+        provider: "manual",
+        institution: "Synthetic",
+        name: "Cash",
+        balance: 100000,
+        currencyCode: "USD",
+        ownershipType,
+        ownershipShareBps: ownershipType === "individual" ? 10000 : null,
+      });
+      const context = await loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: owner.id,
+          actorType: "user",
+          userId: owner.id,
+          scopes: new Set(["finances:write"]),
+        },
+        requestId: `qualified-${ownershipType}`,
+      });
+      const planning = createProfileBudgetService({ db: database.db, now });
+      const provenance = {
+        actorId: owner.id,
+        actorType: "user" as const,
+        confidence: 1,
+        evidence: {},
+        maintenanceRunId: null,
+        observedAt: now().toISOString(),
+        requestId: context.requestId,
+        sourceId: null,
+      };
+      await planning.updateFinancialProfile(
+        {
+          expectedVersion: 0,
+          idempotencyKey: "qualified-profile",
+          changes: {
+            planning: {
+              recurringIncome: { amountCents: 100000, nextDate: "2026-10-15", provenance },
+              uncertainIncome: [],
+              exceptionalResources: [],
+              obligations: [],
+              contributions: [],
+              priorities: [
+                {
+                  id: crypto.randomUUID(),
+                  name: "Monthly needs",
+                  amountCents: 100000,
+                  dueDay: 1,
+                  provenance,
+                  categoryId: null,
+                  protected: false,
+                },
+              ],
+            },
+          },
+        },
+        context,
+      );
+      const service = createSetupService({ db: database.db, now, planning });
+      const result = await service.setupFinances({ operation: "prepare_budget" }, context);
+      expect(result.data.position?.state).toBe("available");
+      expect(result.data.planningEvidence).toMatchObject({
+        canActivate: ownershipType === "individual",
+        declaredResourceCents: 100000,
+        allocatedCents: 100000,
+      });
+      if (ownershipType === "unknown")
+        expect(result.data.planningEvidence?.missingInputs).toContain("account_ownership");
+      expect((await planning.getFinanceBudget(owner.id)).data?.status).toBe(
+        ownershipType === "individual" ? "proposed" : "incomplete",
+      );
+    }
+  });
+
   it("prepares an incomplete budget explicitly without requiring sequential answers", async () => {
     const [owner] = await database.db
       .insert(users)

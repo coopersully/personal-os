@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
 import { financeProvenanceSchema } from "./common.js";
+import { financePositionEvidenceSchema, financeRevisionRefSchema } from "./workflow-contracts.js";
 
 const centsSchema = z.number().int().min(0).max(10_000_000_000);
 const statedNeedSchema = z
@@ -192,4 +193,69 @@ export function summarizeFinancePlanning(input: FinanceSetupPlanning) {
     unknownFields: unknown,
     requiresPositionEvidence: true as const,
   };
+}
+
+/** Qualification for a stated monthly plan, never a claim that future income is cash. */
+export const financeFirstPlanEvidenceSchema = z
+  .object({
+    period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    positionRevision: z.string().min(1).max(200),
+    profileRevision: financeRevisionRefSchema.nullable(),
+    cutoff: z.iso.datetime({ offset: true }),
+    resourceClassification: z.enum(["dependable_recurring_income", "unknown"]),
+    declaredResourceCents: centsSchema.nullable(),
+    allocatedCents: z.number().int().safe().nonnegative(),
+    deficitCents: z.number().int().safe().nonnegative().nullable(),
+    missingInputs: z.array(z.string().min(1).max(100)).max(30),
+    canActivate: z.boolean(),
+  })
+  .strict();
+export type FinanceFirstPlanEvidence = z.infer<typeof financeFirstPlanEvidenceSchema>;
+
+export function qualifyFinancePlanning(input: {
+  planning: FinanceSetupPlanning;
+  position: z.infer<typeof financePositionEvidenceSchema>;
+  period: string;
+  profileRevision: z.infer<typeof financeRevisionRefSchema> | null;
+  allocatedCents: number;
+}): FinanceFirstPlanEvidence {
+  const planning = financeSetupPlanningSchema.parse(input.planning);
+  const position = financePositionEvidenceSchema.parse(input.position);
+  const summary = summarizeFinancePlanning(planning);
+  const missingInputs: string[] = [...summary.unknownFields];
+  if (!input.profileRevision) missingInputs.push("profile_revision");
+  // Cash ownership/currency/freshness qualify the source. Recurring income remains a
+  // stated future resource, independent of spendable cash and goal funding.
+  if (position.cash.cents === null || position.cash.quality !== "verified") {
+    missingInputs.push(
+      ...position.cash.reasons.map((reason) =>
+        reason === "incomplete_evidence" ? "account_ownership" : reason,
+      ),
+    );
+    if (position.cash.cents === null || position.cash.reasons.length === 0)
+      missingInputs.push("cash_balance");
+  }
+  if (
+    position.scope.from.slice(0, 7) !== input.period ||
+    position.scope.through.slice(0, 7) !== input.period
+  )
+    missingInputs.push("position_period");
+  if (summary.recurringFloorCents === null || summary.recurringFloorCents !== input.allocatedCents)
+    missingInputs.push("allocation_balance");
+  return financeFirstPlanEvidenceSchema.parse({
+    period: input.period,
+    positionRevision: position.revision,
+    profileRevision: input.profileRevision,
+    cutoff: position.asOf,
+    resourceClassification:
+      summary.recurringFloorCents === null ? "unknown" : "dependable_recurring_income",
+    declaredResourceCents: summary.recurringFloorCents,
+    allocatedCents: input.allocatedCents,
+    deficitCents:
+      summary.recurringFloorCents === null
+        ? null
+        : Math.max(0, input.allocatedCents - summary.recurringFloorCents),
+    missingInputs: [...new Set(missingInputs)],
+    canActivate: missingInputs.length === 0,
+  });
 }

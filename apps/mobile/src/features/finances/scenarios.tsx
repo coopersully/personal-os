@@ -3,7 +3,7 @@ import { randomUUID } from "expo-crypto";
 import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, PaddedSurfaceRows, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
@@ -290,16 +290,16 @@ export function FinanceScenarios() {
     if (lock.current || !("input" in prepared)) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Comparing scenarios…");
+    const id = actionToast("Comparing scenarios…").loading();
     const sent = signature;
     try {
       const result = await api.compareFinanceScenarios(prepared.input);
-      if (!active.current || currentOwner.current !== owner) return void toast.dismiss(id);
+      if (!active.current || currentOwner.current !== owner) return void dismissToast(id);
       setCompared({ signature: sent, horizon: prepared.input.horizonMonths, result });
-      toast.success("Comparison ready", { id });
+      actionToast("Comparison ready").success({ id });
     } catch {
-      if (!active.current || currentOwner.current !== owner) return void toast.dismiss(id);
-      toast.error("Couldn’t compare these scenarios. Your entries are still here.", { id });
+      if (!active.current || currentOwner.current !== owner) return void dismissToast(id);
+      actionToast("Couldn’t compare these scenarios. Your entries are still here.").error({ id });
     } finally {
       lock.current = false;
       if (active.current) setPending(false);

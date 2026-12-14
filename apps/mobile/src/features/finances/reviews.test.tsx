@@ -1749,20 +1749,25 @@ it.each([
   [
     "a 409 reimbursement guard",
     new ApiClientError({ code: "conflict", message: reimbursementGuard, status: 409 }),
-    `Couldn’t save the category. Nothing was changed. ${reimbursementGuard}`,
+    `Nothing was changed. ${reimbursementGuard}`,
   ],
   [
     "404",
     rejection(404),
     "This review was already resolved or is no longer open. Nothing was changed.",
   ],
-  ["422", rejection(422), "Couldn’t save the category. Nothing was changed. no"],
+  ["422", rejection(422), "Nothing was changed. no"],
 ])("reports a review decision refused with %s by what it proves", async (_, error, message) => {
   h.api.resolveFinanceReview.mockRejectedValue(error);
   await openReview();
   const reads = h.api.getFinanceTransaction.mock.calls.length;
   press("Approve category");
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith(message, { id: "feedback" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
+      id: "feedback",
+      description: message,
+    }),
+  );
   expect(h.success).not.toHaveBeenCalled();
   // The durable record is read again, so the next decision is made against it.
   await waitFor(() => expect(h.api.getFinanceTransaction.mock.calls.length).toBeGreaterThan(reads));
@@ -1797,10 +1802,11 @@ it("holds an unconfirmed review decision until the transaction is read again", a
   h.api.getFinanceReviewQueue.mockReturnValue(new Promise((resolve) => (rereadQueue = resolve)));
   press("Approve category");
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
-      { id: "feedback" },
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
+      id: "feedback",
+      description:
+        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+    }),
   );
   // While the outcome is unknown the decision is locked, so a second tap sends nothing.
   expect(button("Approve category").disabled).toBe(true);

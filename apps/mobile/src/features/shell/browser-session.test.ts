@@ -125,6 +125,37 @@ describe("createBrowserSession", () => {
     expect(states.filter((state) => state.status === "signedOut")).toHaveLength(1);
   });
 
+  it("invalidates saved Undo clients when a cookie changes owner or a new login replaces it", async () => {
+    let current = account;
+    const { session, fetch } = harness({
+      "/v1/me": () => json(200, { user: current }),
+      "/v1/auth/login": () => json(200, { user: current, sessionToken: "cookie-only" }),
+    });
+    await session.restore();
+    const first = session.api();
+    const epoch = session.epoch();
+    await session.revalidate();
+    expect(session.epoch()).toBe(epoch);
+    current = { ...account, id: "other" };
+    await session.revalidate();
+    expect(session.epoch()).toBeGreaterThan(epoch);
+    expect(session.acceptUserUpdate(account, session.epoch())).toBe(false);
+    const second = session.api();
+    const next = session.epoch();
+    await session.login({ email: "other@example.test", password: "test" });
+    expect(session.epoch()).toBeGreaterThan(next);
+    const calls = fetch.mock.calls.length;
+    for (const stale of [first, second]) {
+      await expect(
+        stale.updateFinanceTransaction("transaction", {
+          notes: null,
+          expectedTransactionUpdatedAt: "2026-12-12T10:00:00.000Z",
+        }),
+      ).rejects.toThrow("session changed");
+    }
+    expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
   it("runs one session operation at a time", async () => {
     let release = () => {};
     const { session } = harness({

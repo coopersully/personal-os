@@ -21,7 +21,7 @@ import { actWithUndo, type ItemAction, useTaskAction, useTaskApi, useTaskResourc
 import { DateField } from "./date-field";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
-import { loadTrashedRecord } from "./logic";
+import { itemActionTitle, loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
@@ -200,8 +200,8 @@ function TaskEditor({
   const finish = close ?? (() => router.back());
   const save = () =>
     void action.run(
-      "Saving…",
-      async () => {
+      { title: kind === "task" ? "Save task" : "Save reminder", pending: "Saving…" },
+      async (): Promise<Task | Reminder | null> => {
         if (!timezone)
           throw new Error("Your account time zone is unavailable. Reopen nohmi to refresh it.");
         if (kind === "reminder") {
@@ -246,11 +246,54 @@ function TaskEditor({
         if (result) finish();
       },
       handleError,
-      (result) => ({ message: result ? "Saved" : "Review the move before saving" }),
+      (result) => ({
+        message: result ? "Saved" : "Review the move before saving",
+        canUndo: !!result,
+      }),
+      async (saved) => {
+        if (!saved) return;
+        if ("revision" in saved) {
+          const version = { expectedRevision: saved.revision };
+          if (!task) return api.trashTask(saved.id, version);
+          const {
+            title,
+            notes,
+            priority,
+            dueAt,
+            scheduledAt,
+            timezone,
+            why,
+            estimateMinutes,
+            tags,
+          } = task;
+          return api.updateTask(saved.id, {
+            title,
+            notes,
+            priority,
+            dueAt,
+            scheduledAt,
+            timezone,
+            why,
+            estimateMinutes,
+            tags,
+            ...version,
+          });
+        }
+        if (!persisted) return api.trashReminder(saved.id, saved.updatedAt);
+        const { title, notes, priority, dueAt, timezone } = persisted;
+        return api.updateReminder(saved.id, {
+          title,
+          notes,
+          priority,
+          dueAt,
+          timezone,
+          expectedUpdatedAt: saved.updatedAt,
+        });
+      },
     );
   const commitMove = () =>
     void action.run(
-      "Moving task…",
+      { title: "Move task", pending: "Moving task…" },
       async () => {
         if (!task || !move) throw new Error("Refresh the move preview.");
         const moved = await api.moveTask(task.id, {
@@ -286,7 +329,7 @@ function TaskEditor({
     } as TaskWorkspaceItem;
     const run = () =>
       void action.run(
-        "Updating…",
+        { title: itemActionTitle[operation], pending: "Updating…" },
         () => actWithUndo(api, item, operation),
         finish,
         handleError,

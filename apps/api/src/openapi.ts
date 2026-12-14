@@ -891,7 +891,19 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { responses: { 204: { description: "Password reset" } } },
       },
       "/v1/auth/email-verification": {
-        post: { security, responses: { 204: { description: "Confirmation email requested" } } },
+        get: {
+          security,
+          responses: {
+            200: { description: "Seconds until the next verification email can be requested" },
+          },
+        },
+        post: {
+          security,
+          responses: {
+            204: { description: "Confirmation email requested" },
+            429: { description: "Wait the Retry-After interval before requesting another email" },
+          },
+        },
       },
       "/v1/auth/email-verification/confirm": {
         post: { responses: { 200: { description: "Email confirmed" } } },

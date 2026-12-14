@@ -549,6 +549,7 @@ describe("database schema contracts", () => {
       "0153_today_morning_hour",
       "0154_today_weekly_preference",
       "0155_today_dashboard_notices",
+      "0156_phone_free_conversations",
     ]);
   });
 

@@ -84,6 +84,7 @@ vi.mock("../../components/screen", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "web" },
   AppState: { addEventListener: () => ({ remove: vi.fn() }) },
   Linking: { openURL: vi.fn() },
   ScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -115,6 +116,7 @@ vi.mock("../../theme", () => ({
   // Security's actions are the shared settings action rows, which read the workspace accent.
   workspaceColor: () => "#202024",
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: h.error, success: h.success } }));
 vi.mock("expo-constants", () => ({
   default: { nativeAppVersion: "2.4.1", nativeBuildVersion: "81" },

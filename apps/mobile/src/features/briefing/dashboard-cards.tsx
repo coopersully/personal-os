@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { CardHeaderActionsContext } from "../../components/card-header-actions";
 import { AgentNote, CardOptions, CardsMenu } from "../../components/dashboard-ui";
 import { ToggleRow } from "../../components/forms/form-rows";
@@ -64,6 +64,9 @@ export function TodayCards({
   busy,
   children,
   status,
+  badges,
+  refreshAction,
+  systemCard,
   emptyCards = {},
 }: {
   board: TodayDashboard | undefined;
@@ -73,6 +76,9 @@ export function TodayCards({
   saveMorningHour: (hour: number) => void;
   save: (card: TodayCard, action: TodayPreference["action"], slot?: number) => void | Promise<void>;
   status?: ReactNode;
+  badges?: ReactNode;
+  refreshAction?: ReactNode;
+  systemCard?: ReactNode;
   emptyCards?: Partial<Record<TodayCard, boolean>>;
   children: Record<TodayCard, ReactNode>;
 }) {
@@ -235,15 +241,13 @@ export function TodayCards({
 
   return (
     <>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: spacing.sm,
-        }}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ alignItems: "center", gap: spacing.sm }}
       >
-        {status}
+        {badges}
         <CardsMenu
           hour={board?.morningHour ?? 8}
           timezone={timezone}
@@ -434,7 +438,10 @@ export function TodayCards({
             })}
           </View>
         </CardsMenu>
-      </View>
+        {refreshAction}
+      </ScrollView>
+      {status}
+      {systemCard}
       {slots.includes("note") && (
         <View
           style={{

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
@@ -15,12 +15,14 @@ import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
 import { categoryIcon, categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { appliedTransaction, confirmedRejection } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
 import { TransactionSplitForm } from "./transaction-splits";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+const notice = actionToast("Edit transaction");
 
 function TransactionForm({
   record,
@@ -35,6 +37,7 @@ function TransactionForm({
   /** The read that says which kind of account this is; until it answers, the date is unknown. */
   accounts: ComponentProps<typeof ReadState>["query"];
 }) {
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -76,13 +79,13 @@ function TransactionForm({
     const changedNotes = noteValue !== snapshot.notes;
     const changedDate = manualAccount && date !== null && date !== snapshot.date;
     if (!changedCategory && !changedNotes && !changedDate) {
-      toast.info("No changes to save");
+      notice.info("No changes to save");
       router.back();
       return;
     }
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving transaction…");
+    const id = notice.loading("Saving transaction…");
     try {
       const result = await api.updateFinanceTransaction(snapshot.id, {
         ...(changedCategory ? { category } : {}),
@@ -91,13 +94,13 @@ function TransactionForm({
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      const saved = appliedTransaction(result);
+      const saved = appliedTransaction<FinanceTransaction>(result);
       if (!saved) {
         setSubmitted(true);
-        toast.info(
+        notice.info(
           result && "status" in result && result.status === "needs_input"
             ? "More input is needed. Your changes have not been applied."
             : "Submitted for review. Your changes have not been applied.",
@@ -107,17 +110,28 @@ function TransactionForm({
       }
       await client.invalidateQueries({ queryKey: ["finances", owner] });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      toast.success("Transaction updated", { id });
+      notice.success("Transaction updated", {
+        id,
+        ...undo(async () => {
+          const restored = await api.updateFinanceTransaction(snapshot.id, {
+            ...(changedCategory && { category: snapshot.category }),
+            ...(changedDate && { date: snapshot.date }),
+            ...(changedNotes && { notes: snapshot.notes }),
+            expectedTransactionUpdatedAt: saved.updatedAt,
+          });
+          if (!appliedTransaction(restored)) throw new Error("Undo requires review");
+        }),
+      });
       router.back();
     } catch (error) {
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      toast.error(
+      notice.error(
         error instanceof ApiClientError && error.status === 409
           ? "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)

@@ -16,8 +16,9 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { undoToastOptions } from "../../components/undo-feedback";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
@@ -232,15 +233,19 @@ export function useCalendarSelection() {
   const action = useSettingsAction();
   const cache = useQueryClient();
   const select = (calendar: Calendar, selected: boolean) =>
-    action.run(async (api) => {
-      const accepted = await api.setCalendarSelected(calendar.id, selected);
-      const queryKey = ["settings", owner, epoch, "calendar-sources"];
-      await cache.cancelQueries({ queryKey, exact: true });
-      cache.setQueryData<Calendar[]>(queryKey, (records) =>
-        records?.map((current) => (current.id === accepted.id ? accepted : current)),
-      );
-      await cache.invalidateQueries({ queryKey: ["calendar"] });
-    });
+    action.run(
+      async (api) => {
+        const accepted = await api.setCalendarSelected(calendar.id, selected);
+        const queryKey = ["settings", owner, epoch, "calendar-sources"];
+        await cache.cancelQueries({ queryKey, exact: true });
+        cache.setQueryData<Calendar[]>(queryKey, (records) =>
+          records?.map((current) => (current.id === accepted.id ? accepted : current)),
+        );
+        await cache.invalidateQueries({ queryKey: ["calendar"] });
+      },
+      undefined,
+      { title: "Select calendar" },
+    );
   return { pending: action.pending, select };
 }
 
@@ -295,6 +300,7 @@ class NothingSent extends Error {}
 const unreadable = "Couldn’t check your calendar, so nothing was sent. Try again in a moment.";
 
 type WriteCopy = {
+  title: string;
   pending: string;
   done: string;
   unconfirmed: string;
@@ -361,11 +367,13 @@ export function useEventWrites() {
     settle: (value: T, captured: Scope) => string,
     {
       undo,
+      canUndo,
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
+      canUndo?: (value: T) => boolean;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
@@ -376,43 +384,41 @@ export function useEventWrites() {
       return { ok: false, reason: "rejected" };
     busy.current = true;
     setPending(true);
-    const id = toast.loading(copy.pending);
+    const notice = actionToast(copy.title);
+    const id = notice.loading(copy.pending);
     try {
       const value = await send(session.api());
       if (!current(captured)) {
-        toast.dismiss(id);
+        dismissToast(id);
         return { ok: false, reason: "rejected" };
       }
       refresh(captured, settle(value, captured));
       let used = false;
-      toast.success(copy.done, {
+      notice.success(copy.done, {
         id,
-        ...(undo && {
-          duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (used) return;
+        ...(undo &&
+          (canUndo?.(value) ?? true) && {
+            ...undoToastOptions(() => {
+              if (used || busy.current || !current(captured)) return;
               used = true;
               void undo(value, captured);
-            },
-          },
-        }),
+            }),
+          }),
       });
       return { ok: true, value };
     } catch (error) {
       if (!current(captured)) {
-        toast.dismiss(id);
+        dismissToast(id);
         return { ok: false, reason: "rejected" };
       }
       if (error instanceof NothingSent) {
-        toast.error(error.message, { id });
+        notice.error(error.message, { id });
         return { ok: false, reason: "unchecked" };
       }
       const reason = eventWriteFailure(error);
       if (reason !== "rejected") refresh(captured);
       if (createdAtProvider(error)) {
-        toast.error(
+        notice.error(
           copy.landed ??
             "Your calendar provider has this event, but nohmi couldn’t record it yet. It will appear after the next sync.",
           { id },
@@ -424,14 +430,14 @@ export function useEventWrites() {
         reason === "uncertain"
           ? copy.unconfirmed
           : (reason === "conflict" && copy.conflict) || errorMessage(error);
-      toast.error(message, {
+      notice.error(message, {
         id,
         ...(retry &&
           reason === "rejected" && {
             action: {
               label: "Try again",
               onClick: () => {
-                if (used) return;
+                if (used || busy.current || !current(captured)) return;
                 used = true;
                 void retry(captured);
               },
@@ -455,6 +461,7 @@ export function useEventWrites() {
   ): Promise<unknown> =>
     run(
       {
+        title: "Restore event",
         pending: "Restoring event…",
         done: "Event restored",
         unconfirmed: "Couldn’t confirm the event was restored. Check your calendar.",
@@ -508,20 +515,35 @@ export function useEventWrites() {
   const changedElsewhere =
     "This event or its blocks changed elsewhere, so nothing was sent. The latest is shown now.";
   const createCopy = {
+    title: "Create event",
     pending: "Creating event…",
     done: "Event created",
     unconfirmed: "Couldn’t confirm the event was created. Check your calendar before trying again.",
   };
+  const undoCreate = (saved: CalendarEvent, captured: Scope) =>
+    run(
+      {
+        title: "Undo event creation",
+        pending: "Removing created event…",
+        done: "Event removed",
+        unconfirmed: "Couldn’t confirm the event was removed. Check your calendar.",
+      },
+      (api) => api.trashEvent(saved.id, eventRevision(saved)),
+      () => saved.id,
+      { captured },
+    );
   return {
     pending,
-    create: (input: CreateEventInput) => run(createCopy, (api) => api.createEvent(input), keep),
+    create: (input: CreateEventInput) =>
+      run(createCopy, (api) => api.createEvent(input), keep, { undo: undoCreate }),
     /**
      * A second attempt after an unconfirmed create. The calendar is read first: if the event is
      * already there the first attempt worked and nothing more is sent, and if the calendar
      * cannot be read nothing is sent either.
      */
-    createAfterCheck: (input: CreateEventInput, isSame: (event: CalendarEvent) => boolean) =>
-      run(
+    createAfterCheck: (input: CreateEventInput, isSame: (event: CalendarEvent) => boolean) => {
+      let created = false;
+      return run(
         createCopy,
         async (api) => {
           const day = 86_400_000;
@@ -535,10 +557,16 @@ export function useEventWrites() {
             .catch(() => {
               throw new NothingSent(unreadable);
             });
-          return existing.find(isSame) ?? api.createEvent(input);
+          const match = existing.find(isSame);
+          if (match) return match;
+          const saved = await api.createEvent(input);
+          created = true;
+          return saved;
         },
         keep,
-      ),
+        { undo: undoCreate, canUndo: () => created },
+      );
+    },
     /**
      * Blocks the event's time on another calendar. After an attempt that was never confirmed,
      * the event and that calendar are read first: nothing is sent when the block is already
@@ -551,6 +579,7 @@ export function useEventWrites() {
       const name = calendar.name;
       const result = await run(
         {
+          title: "Block time",
           pending: "Blocking time…",
           done: `Time blocked on ${name}`,
           unconfirmed:
@@ -648,6 +677,7 @@ export function useEventWrites() {
     setBlockMode: (event: CalendarEvent, { calendar, blocks }: BlockTarget, mode: EventBlockMode) =>
       run(
         {
+          title: "Edit block",
           pending: "Changing block…",
           done: `${calendar.name} now shows ${blockModeLabels[mode]}`,
           unconfirmed: `Couldn’t confirm the change on ${calendar.name}. Check the block before trying again.`,
@@ -664,10 +694,36 @@ export function useEventWrites() {
               }),
           ),
         keepAndReread,
+        {
+          canUndo: (saved) =>
+            blocks.length === 1 &&
+            saved.blocks.some((block) => block.eventId === blocks[0]?.eventId),
+          undo: (saved, captured) =>
+            run(
+              {
+                title: "Restore block",
+                pending: "Restoring block…",
+                done: "Block display restored",
+                unconfirmed: "Couldn’t confirm the previous block display. Check your calendar.",
+              },
+              (api) => {
+                const previous = blocks[0];
+                const updated = saved.blocks.find((block) => block.eventId === previous?.eventId);
+                if (!previous || !updated) throw new Error("Block unavailable");
+                return api.updateEventBlock(saved.id, updated.eventId, {
+                  mode: previous.mode,
+                  ...blockRevision(saved, saved.id, updated),
+                });
+              },
+              keepAndReread,
+              { captured },
+            ),
+        },
       ),
     unblock: (event: CalendarEvent, { calendar, blocks }: BlockTarget) =>
       run(
         {
+          title: "Remove block",
           pending: "Removing block…",
           done: `Block removed from ${calendar.name}`,
           unconfirmed: `Couldn’t confirm the block was removed from ${calendar.name}. Check the block before trying again.`,
@@ -682,12 +738,35 @@ export function useEventWrites() {
     update: (event: CalendarEvent, input: UpdateEventInput) =>
       run(
         {
+          title: "Save event",
           pending: "Saving event…",
           done: "Event saved",
           unconfirmed: "Couldn’t confirm the event was saved. Check your calendar.",
         },
         (api) => api.updateEvent(event.id, input),
         keep,
+        {
+          undo: (saved, captured) =>
+            run(
+              {
+                title: "Restore event",
+                pending: "Restoring event details…",
+                done: "Event changes undone",
+                unconfirmed: "Couldn’t confirm the event changes were undone. Check your calendar.",
+              },
+              (api) =>
+                api.updateEvent(event.id, {
+                  ...Object.fromEntries(
+                    Object.keys(input)
+                      .filter((key) => key in event)
+                      .map((key) => [key, event[key as keyof CalendarEvent]]),
+                  ),
+                  ...eventRevision(saved),
+                }),
+              keep,
+              { captured },
+            ),
+        },
       ),
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,
@@ -696,6 +775,7 @@ export function useEventWrites() {
     remove: (event: CalendarEvent) =>
       run(
         {
+          title: "Delete event",
           pending: "Deleting event…",
           done: "Event deleted",
           unconfirmed: "Couldn’t confirm the event was deleted. Check your calendar.",

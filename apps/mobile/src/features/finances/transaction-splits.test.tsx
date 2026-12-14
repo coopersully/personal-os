@@ -132,6 +132,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
@@ -337,7 +338,14 @@ it("saves a new split against the revision it was opened from and returns", asyn
   fireEvent.click(screen.getAllByRole("button", { name: /^Treatment, Mine/ })[1] as HTMLElement);
   choose("Reimbursable");
   press("Save splits");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Splits saved", { id: "feedback" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Splits saved", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
   expect(h.loading).toHaveBeenCalledWith("Saving splits…");
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledTimes(1);
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledWith(transaction.id, {
@@ -403,7 +411,14 @@ it("opens saved parts in their saved order and changes them", async () => {
   expect(amount(3)).toBe("5.00");
   categorize(3, "Rent And Utilities");
   press("Save splits");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Splits saved", { id: "feedback" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Splits saved", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledWith(split.id, {
     allocations: [
       {
@@ -444,7 +459,12 @@ it("removes a part, and a lone remaining part saves the transaction as one categ
   expect(screen.getByText("Every cent is assigned.")).toBeTruthy();
   press("Save splits");
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Saved as one category", { id: "feedback" }),
+    expect(h.success).toHaveBeenCalledWith("Saved as one category", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledWith(
     split.id,

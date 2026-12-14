@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RecurringItem, RecurringKind } from "./cashflow-rules";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, localToday } from "./mutations";
@@ -80,6 +80,7 @@ export const until = <T extends { isPending: boolean; isError: boolean }>(
 });
 
 export interface WriteCopy<T = unknown> {
+  title: string;
   loading: string;
   /** The confirmed result, in words; a function when it depends on what the server answered. */
   done: string | ((data: T) => string);
@@ -142,9 +143,10 @@ export function useFinanceWrite() {
     setPending(true);
     const current = () => active.current && currentOwner.current === owner;
     const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
-    const id = toast.loading(copy.loading);
+    const notice = actionToast(copy.title);
+    const id = notice.loading(copy.loading);
     const gone = () => {
-      toast.dismiss(id);
+      dismissToast(id);
       return false;
     };
     const payload = JSON.stringify(input);
@@ -156,11 +158,11 @@ export function useFinanceWrite() {
       await refresh();
       if (!current()) return gone();
       if (result.outcome !== "completed") {
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") notice.error(result.communication.headline, { id });
+        else notice.info(result.communication.headline, { id });
         return false;
       }
-      toast.success(typeof copy.done === "string" ? copy.done : copy.done(result.data as T), {
+      notice.success(typeof copy.done === "string" ? copy.done : copy.done(result.data as T), {
         id,
       });
       return true;
@@ -171,7 +173,7 @@ export function useFinanceWrite() {
       // Rejected or unknown, what is on screen may be stale: re-read before the next attempt.
       await refresh();
       if (!current()) return gone();
-      toast.error(
+      notice.error(
         error instanceof ApiClientError && error.status === 409
           ? copy.conflict
           : rejected

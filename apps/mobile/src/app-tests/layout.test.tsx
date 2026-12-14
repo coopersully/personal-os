@@ -44,6 +44,7 @@ vi.mock("../features/tasks/data", async () => {
   };
 });
 vi.mock("../features/links/opener", () => ({ LinkOpener: () => <div data-testid="links" /> }));
+vi.mock("../components/action-toast", () => import("../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {

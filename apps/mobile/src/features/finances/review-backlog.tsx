@@ -3,10 +3,12 @@ import type { FinanceReviewBacklogGroup } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+const notice = actionToast("Load reviews");
 
 const openTransaction = (id: string) =>
   router.push({ pathname: "/finance-transaction", params: { id } });
@@ -29,7 +31,7 @@ function useLoadMore(
       if (!result.isError) return;
       if (restart && result.error instanceof ApiClientError && result.error.status === 409)
         restart();
-      else toast.error(failure);
+      else notice.error(failure);
     } finally {
       busy.current = false;
     }
@@ -131,7 +133,7 @@ function BacklogRecords({
   });
   const more = useLoadMore(query, "Couldn’t load more records.", () => {
     // Pages belong to one snapshot of the backlog; a changed backlog is read again whole.
-    toast.error("The backlog changed while you were reading it. Showing it again from the start.");
+    notice.error("The backlog changed while you were reading it. Showing it again from the start.");
     void client.resetQueries({ queryKey: ["finances", owner, "review-backlog"] });
     void client.resetQueries({ queryKey });
   });

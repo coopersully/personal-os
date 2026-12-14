@@ -27,6 +27,7 @@ vi.mock("react-native", () => ({
     ),
   Linking: { openURL: open },
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 vi.mock("../../theme", () => ({ useTheme: () => ({}) }));
 

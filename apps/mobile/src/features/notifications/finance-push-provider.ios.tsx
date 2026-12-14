@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { Section, ToggleRow } from "../tasks/ui";
 import { createFinancePush, financePushPayload } from "./finance-push";
@@ -92,9 +92,12 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const reportSyncFailure = () => {
       if (!current() || consent === false || reportedSyncFailure) return;
       reportedSyncFailure = true;
-      toast.error("Couldn’t sync Finance notifications. Open Notifications settings to retry.", {
-        id: "finance-push-sync",
-      });
+      actionToast("Sync alerts").error(
+        "Couldn’t sync Finance notifications. Open Notifications settings to retry.",
+        {
+          id: "finance-push-sync",
+        },
+      );
     };
     // API implementation is supplied by the shared typed client, never by an Expo push service.
     const api = session.api();
@@ -156,7 +159,8 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
             void Notifications.clearLastNotificationResponseAsync().catch(() => {});
         })
         .catch(() => {
-          if (current()) toast.error("Couldn’t open Finance. Open nohmi to review it.");
+          if (current())
+            actionToast("Open finances").error("Couldn’t open Finance. Open nohmi to review it.");
         });
     };
     const replayResponse = async () => {
@@ -192,28 +196,28 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
   function change(value: boolean) {
     if (!controller || pending) return;
     setPending(true);
-    const id = toast.loading(
+    const id = actionToast("Update alerts").loading(
       value ? "Enabling Finance notifications…" : "Disabling Finance notifications…",
     );
     void controller
       .change(value)
       .then(() => {
         if (session.epoch() === epoch)
-          toast.success(
+          actionToast("Update alerts").success(
             value
               ? "Finance notifications enabled. iOS controls delivery."
               : "Finance notifications disabled.",
             { id },
           );
-        else toast.dismiss(id);
+        else dismissToast(id);
       })
       .catch((error: unknown) => {
         if (session.epoch() === epoch)
-          toast.error(
+          actionToast("Update alerts").error(
             error instanceof Error ? error.message : "Couldn’t update Finance notifications.",
             { id },
           );
-        else toast.dismiss(id);
+        else dismissToast(id);
       })
       .finally(() => {
         if (session.epoch() === epoch) setPending(false);

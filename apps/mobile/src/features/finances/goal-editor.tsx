@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
@@ -13,13 +13,14 @@ import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-sav
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
 import { confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
+  const undo = useFinanceUndo();
   const { api, owner, timezone } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
@@ -74,8 +75,10 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     id: string | number,
   ) => {
     if (result.outcome === "completed") return true;
-    if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-    else toast.info(result.communication.headline, { id });
+    if (result.outcome === "failed")
+      actionToast(snapshot ? "Edit goal" : "Add goal").error(result.communication.headline, { id });
+    else
+      actionToast(snapshot ? "Edit goal" : "Add goal").info(result.communication.headline, { id });
     void refresh();
     return false;
   };
@@ -94,15 +97,18 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         );
       } catch {
         if (current())
-          toast.error("Couldn’t check whether the goal was added. Try again shortly.", { id });
-        else toast.dismiss(id);
+          actionToast("Add goal").error(
+            "Couldn’t check whether the goal was added. Try again shortly.",
+            { id },
+          );
+        else dismissToast(id);
         return;
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (recorded) {
         await refresh();
-        if (!current()) return void toast.dismiss(id);
-        toast.info(
+        if (!current()) return void dismissToast(id);
+        actionToast("Add goal").info(
           `Your earlier attempt already added “${earlier.name}”. Open that goal to change it.`,
           { id },
         );
@@ -118,16 +124,16 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         ...input,
         idempotencyKey: attempt.current.key,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       unconfirmed.current = null;
       if (!applied(result, id)) return;
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
       if (rejected) attempt.current = null;
       unconfirmed.current = rejected ? null : { payload, name: input.name };
-      toast.error(
+      actionToast("Add goal").error(
         rejected
           ? "Couldn’t add this goal. Your draft is still here."
           : "Couldn’t confirm the goal was added. Your draft is still here; saving again won’t add it twice.",
@@ -136,8 +142,8 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       return;
     }
     await refresh();
-    if (!current()) return void toast.dismiss(id);
-    toast.success("Goal added", { id });
+    if (!current()) return void dismissToast(id);
+    actionToast("Add goal").success("Goal added", { id });
     router.back();
   }
 
@@ -149,7 +155,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       ...(priority !== goal.priority ? { priority } : {}),
     };
     if (!Object.keys(changes).length) {
-      toast.info("No changes to save", { id });
+      actionToast("Edit goal").info("No changes to save", { id });
       router.back();
       return;
     }
@@ -162,17 +168,35 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         ...input,
         idempotencyKey: attempt.current.key,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       if (!applied(result, id)) return;
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Goal updated", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Edit goal").success("Goal updated", {
+        id,
+        ...(result.data?.version != null &&
+          undo(async () => {
+            const restored = await api.manageFinanceGoal({
+              operation: "update",
+              goalId: goal.id,
+              changes: {
+                name: goal.name,
+                targetAmount: goal.targetAmount,
+                deadline: goal.deadline,
+                priority: goal.priority,
+              },
+              expectedVersion: result.data.version,
+              idempotencyKey: randomUUID(),
+            });
+            if (restored.outcome !== "completed") throw new Error(restored.communication.headline);
+          })),
+      });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
-      toast.error(
+      actionToast("Edit goal").error(
         error instanceof ApiClientError && error.status === 409
           ? "This goal changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
@@ -189,7 +213,9 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     if (lock.current || !edited || invalid || amount === undefined) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(snapshot ? "Saving goal…" : "Adding goal…");
+    const id = actionToast(snapshot ? "Edit goal" : "Add goal").loading(
+      snapshot ? "Saving goal…" : "Adding goal…",
+    );
     try {
       await (snapshot ? update(snapshot, amount, id) : create(amount, id));
     } finally {

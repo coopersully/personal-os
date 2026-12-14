@@ -50,9 +50,9 @@ export function createDashboardNotices(options: {
   }
   const enqueue: DashboardNotifier = async (tx, userId, kind, date, revision) => {
     if (!enabled()) return;
-    const authority = await textingAgentAuthority(tx, userId, now(), true);
+    const authority = await textingAgentAuthority(tx, userId, now());
     if (
-      !authority.connection ||
+      authority.connection?.state !== "active" ||
       authority.readiness !== "ready" ||
       !(await preferences(tx, userId))?.enabled
     )
@@ -106,7 +106,7 @@ export function createDashboardNotices(options: {
             columns: { planningTimezone: true },
             where: eq(users.id, notice.userId),
           });
-          const authority = await textingAgentAuthority(tx, notice.userId, now(), true);
+          const authority = await textingAgentAuthority(tx, notice.userId, now());
           const pref = await preferences(tx, notice.userId);
           const zone = owner?.planningTimezone;
           const instant = now();

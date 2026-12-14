@@ -52,6 +52,15 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
         `/v1/texting/agent${input.beforeRun ? `?${toQuery(input)}` : ""}`,
         { cache: "no-store" },
       ),
+    listTextingAgentConnections: () =>
+      request<{ id: string; label: string }[]>("/v1/texting/agent/connections", {
+        cache: "no-store",
+      }),
+    registerTextingRoutine: (input: { connectionId: string; triggerId: string; token: string }) =>
+      request<{ id: string }>("/v1/texting/agent/routine", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
     configureTextingAgent: (input: TextingAgentSettingsInput) =>
       request<TextingAgentStatus>("/v1/texting/agent", {
         method: "PUT",

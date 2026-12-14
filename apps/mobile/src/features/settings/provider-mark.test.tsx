@@ -65,6 +65,8 @@ it("keeps Google full-color source unchanged across themes without native tintin
   expect(screen.getByRole("img")).toHaveAttribute("width", "28");
 });
 it.each([
+  ["claude", "Claude"],
+  ["chatgpt", "ChatGPT"],
   ["apple", "Apple"],
   ["icloud", "iCloud"],
   ["x", "X"],

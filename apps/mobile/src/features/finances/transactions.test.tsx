@@ -133,6 +133,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
@@ -683,7 +684,12 @@ it("corrects the date of a manual transaction against the revision it was opened
   type(dateLabel, "2026-11-02");
   press("Save changes");
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "feedback" }),
+    expect(h.success).toHaveBeenCalledWith("Transaction updated", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledExactlyOnceWith(transaction.id, {
     date: "2026-11-02",
@@ -1044,6 +1050,9 @@ it("categorizes the selected transactions against their displayed revisions", as
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("2 transactions categorized as Travel", {
       id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
   expect(h.api.applyFinanceCategorizations).toHaveBeenCalledWith({
@@ -1090,6 +1099,9 @@ it("reports a stale revision and a review-required record separately from applie
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("1 of 2 categorized as Travel: 1 changed elsewhere.", {
       id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
@@ -1104,6 +1116,9 @@ it("reports a stale revision and a review-required record separately from applie
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith("1 of 2 categorized as Travel: 1 sent to review.", {
       id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
   expect(h.error).not.toHaveBeenCalled();
@@ -1420,6 +1435,9 @@ it("raises one error when the automatic reload after a categorization fails", as
   // The categorization itself still reports its own confirmed result.
   expect(h.success).toHaveBeenCalledWith("2 transactions categorized as Travel", {
     id: "feedback",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
   });
 });
 

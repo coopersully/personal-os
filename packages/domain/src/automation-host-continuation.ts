@@ -2,6 +2,15 @@ import { z } from "zod";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
 
+export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
+
+export function isTextingRoutineScopeSet(scopes: readonly string[]) {
+  return (
+    scopes.length === textingAgentScopes.length &&
+    textingAgentScopes.every((scope) => scopes.includes(scope))
+  );
+}
+
 export const automationHostSurfaceSchema = z.enum(["codex_desktop", "claude_code_routine"]);
 export type AutomationHostSurface = z.infer<typeof automationHostSurfaceSchema>;
 
@@ -253,11 +262,18 @@ export const automationHostScheduleSchema = z
       .strict(),
   ])
   .superRefine((input, context) => {
-    if (!input.effectiveScopes.includes("finances:maintain")) {
+    if (
+      !input.effectiveScopes.includes("finances:maintain") &&
+      !(
+        input.hostSurface === "claude_code_routine" &&
+        input.trigger.type === "event" &&
+        isTextingRoutineScopeSet(input.effectiveScopes)
+      )
+    ) {
       context.addIssue({
         code: "custom",
         message:
-          "A stored Finance automation schedule requires effective finances:maintain authority.",
+          "Use Finance maintenance authority for a Finance schedule or texting permissions for an event-driven reply routine.",
         path: ["effectiveScopes"],
       });
     }

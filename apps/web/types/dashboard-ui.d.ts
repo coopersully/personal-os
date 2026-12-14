@@ -26,6 +26,7 @@ export declare function CardOptions(
 ): JSX.Element;
 
 export type CardActionsProps = {
+  disclosure?: boolean;
   label: string;
   actions: {
     id: string;

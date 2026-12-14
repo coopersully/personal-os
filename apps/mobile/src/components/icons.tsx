@@ -3,11 +3,16 @@ import type { ImageSourcePropType } from "react-native";
 import { IconImage } from "./icon-image";
 
 export const icons = {
+  agentChat: require("../../assets/navigation/AgentChat.png"),
   agent: require("../../assets/navigation/Agent.png"),
   notification: require("../../assets/navigation/Notification.png"),
   refresh: require("../../assets/navigation/Refresh.png"),
   reply: require("../../assets/navigation/Reply.png"),
   project: require("../../assets/navigation/Project.png"),
+  showPassword: require("../../assets/navigation/Eye.png"),
+  hidePassword: require("../../assets/navigation/EyeOff.png"),
+  copy: require("../../assets/navigation/Copy.png"),
+  externalLink: require("../../assets/navigation/ExternalLink.png"),
   search: require("../../assets/navigation/Search.png"),
   location: require("../../assets/navigation/MapPin.png"),
   send: require("../../assets/navigation/CircleArrowUp.png"),

@@ -184,6 +184,7 @@ export function FinanceOccurrenceScreen() {
 }
 
 const matchCopy = {
+  title: "Record match",
   loading: "Recording match…",
   done: "Transaction matched",
   conflict:
@@ -193,6 +194,7 @@ const matchCopy = {
     "Couldn’t confirm the match was recorded. Your entries are still here. Check the expected item before retrying.",
 };
 const reverseCopy = {
+  title: "Reverse match",
   loading: "Reversing match…",
   done: "Match reversed",
   conflict: "This match changed elsewhere and may already be reversed. Review the expected item.",

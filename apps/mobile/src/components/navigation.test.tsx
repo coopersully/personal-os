@@ -32,6 +32,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  chatReady: true,
   path: "/",
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
@@ -54,6 +55,10 @@ const h = vi.hoisted(() => ({
   animations: [] as { duration: number; direction: number; useNativeDriver: boolean }[],
   changeReduced: undefined as undefined | ((value: boolean) => void),
 }));
+vi.mock("../features/manager/chat-access", () => ({
+  useMobileChatAccess: () => ({ ready: h.chatReady, needsSetup: !h.chatReady }),
+  openAgentSetup: () => h.push("/guided-setup?agent=1"),
+}));
 vi.mock("expo-router", () => ({
   router: { navigate: h.navigate, push: h.push, setParams: h.setParams },
   usePathname: () => h.path,
@@ -65,6 +70,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
 }));
 vi.mock("expo-haptics", () => ({ selectionAsync: h.selection }));
+vi.mock("./action-toast", () => import("../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../features/auth/context", () => ({
   useOptionalAuth: () => null,
@@ -181,6 +187,7 @@ vi.mock("react-native", async () => {
   };
 });
 beforeEach(() => {
+  h.chatReady = true;
   vi.clearAllMocks();
   h.path = "/";
   h.params = {};
@@ -240,6 +247,8 @@ const gesture = (x = 20, y = 144, dx = 0) =>
 it("keeps search mounted while selecting a workspace and shows account/settings destinations", async () => {
   render(<Shell />);
   await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(h.push).toHaveBeenCalledWith("/agent-chat");
   const search = screen.getByLabelText("Search today");
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
   expect(screen.getByLabelText("Search today")).toBe(search);
@@ -247,15 +256,40 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   expect(h.navigate).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
+    ["Agent chat", "/agent-chat"],
     ["settings", "/settings"],
-    ["workspace settings", "/settings"],
+    ["today settings", "/settings"],
     ["agent settings", "/settings/agents"],
   ]) {
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
     expect(screen.getByText("Test Person")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Agent chat" }).querySelector('[data-icon="comment"]'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(h.navigate).toHaveBeenLastCalledWith(path);
   }
+});
+it.each([
+  "tasks",
+  "mail",
+  "calendar",
+  "finances",
+])("badges the settings cog for %s", (workspace) => {
+  h.path = `/${workspace}`;
+  render(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  const shortcut = screen.getByRole("button", { name: `${workspace} settings` });
+  const icons = (row: HTMLElement) =>
+    Array.from(row.querySelectorAll("[data-icon]"), (icon) => icon.getAttribute("data-icon"));
+  expect(icons(shortcut)).toEqual(["settings", workspace]);
+  expect(icons(screen.getByRole("button", { name: "agent settings" }))).toEqual([
+    "settings",
+    "target",
+  ]);
+  expect(icons(screen.getByRole("button", { name: "settings" }))).toEqual(["settings"]);
+  fireEvent.click(shortcut);
+  expect(h.navigate).toHaveBeenCalledWith(`/settings/${workspace}`);
 });
 it("keeps Tasks search in its live list without a results overlay", async () => {
   h.path = "/tasks";
@@ -787,4 +821,13 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
     </WorkspaceMotion>,
   );
   expect(h.animations).toHaveLength(count + 1);
+});
+
+it("hides the locked Today button and disables the chat menu item", () => {
+  h.chatReady = false;
+  render(<Shell />);
+  expect(screen.queryByRole("button", { name: "Set up your agent" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open agent chat" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(screen.getByRole("button", { name: "Agent chat" })).toBeDisabled();
 });

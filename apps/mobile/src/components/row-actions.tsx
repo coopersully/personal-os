@@ -3,11 +3,12 @@ import { Modal, Pressable, Text, View } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { Icon } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
-export function RowActions({ label, actions, placement }: RowActionsProps) {
+export function RowActions({ label, actions, placement, disclosure }: RowActionsProps) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!actions.length) return null;
-  if (actions.length === 1) return <RowActionButton action={actions[0]} placement={placement} />;
+  if (actions.length === 1 && !disclosure)
+    return <RowActionButton action={actions[0]} placement={placement} />;
   return (
     <>
       <Pressable
@@ -19,11 +20,17 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
           width: touchTarget,
           minHeight: touchTarget,
           alignSelf: "flex-start",
-          alignItems: placement === "header" ? "center" : "flex-end",
-          justifyContent: placement === "header" ? "center" : "flex-start",
+          alignItems: disclosure || placement === "header" ? "center" : "flex-end",
+          justifyContent: disclosure || placement === "header" ? "center" : "flex-start",
         }}
       >
-        <Text style={{ fontSize: 26, color: t.secondary }}>⋮</Text>
+        {disclosure ? (
+          <View style={{ transform: [{ rotate: "90deg" }] }}>
+            <Icon name="chevron" size={14} color={t.secondary} />
+          </View>
+        ) : (
+          <Text style={{ fontSize: 26, color: t.ink }}>⋮</Text>
+        )}
       </Pressable>
       <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable

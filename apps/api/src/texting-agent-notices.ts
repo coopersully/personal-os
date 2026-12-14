@@ -8,6 +8,7 @@ import {
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { textingHostBindingFingerprint } from "./texting-agent-authority.js";
+import { runChannel } from "./texting-agent-channel.js";
 import type { createTextingService } from "./texting-service.js";
 
 const DELAY_MS = 5 * 60_000;
@@ -45,7 +46,7 @@ export function createTextingAgentNotices(options: {
     const { db, now } = options;
     const scan = (after: string | null) =>
       db
-        .select({ id: textingAgentRuns.id, userId: textingAgentRuns.userId })
+        .select()
         .from(textingAgentRuns)
         .where(
           and(
@@ -73,6 +74,7 @@ export function createTextingAgentNotices(options: {
       if (!options.enabled() || !shouldContinue()) break;
       cursor = candidate.id;
       try {
+        if ((await runChannel(db, candidate)) !== "sms") continue;
         await options.texting.sendNotification(candidate.userId, async (tx, connection) => {
           if (!options.enabled() || !shouldContinue()) return null;
           const [run] = await tx

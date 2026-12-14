@@ -1,21 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import {
-  Fragment,
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-  useState,
-} from "react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DateField } from "../features/tasks/date-field.ios";
 import { OptionsMenu } from "../features/tasks/options-menu.ios";
 import { buildViewOptions } from "../features/tasks/view-options";
 import { workspaces } from "../theme";
+import { actionToast } from "./action-toast";
 import { AppToaster } from "./app-toaster";
 import { EditorClose } from "./editor-close";
 import { Icon } from "./icons";
 import { RowActions } from "./row-actions.ios";
+import { undoToastOptions } from "./undo-feedback";
 import { WorkspacePicker } from "./workspace-picker.ios";
 import { WorkspaceTabs } from "./workspace-tabs.ios";
 
@@ -33,6 +29,7 @@ const h = vi.hoisted(() => {
     reduced: false,
     assetsReady: true,
     sources: [] as unknown[][],
+    custom: vi.fn<(element: ReactElement, options: object) => string>(),
     toaster: {} as Record<string, unknown>,
     tabs: {} as Record<string, unknown>,
     change: vi.fn(),
@@ -55,15 +52,10 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 20 }),
 }));
 vi.mock("sonner-native", () => ({
+  toast: { custom: h.custom },
   Toaster: (props: Record<string, unknown>) => {
     h.toaster = props;
-    return (
-      <div data-testid="toaster">
-        {Object.entries(props.icons as Record<string, ReactNode>).map(([name, icon]) => (
-          <Fragment key={name}>{icon}</Fragment>
-        ))}
-      </div>
-    );
+    return <div data-testid="toaster" />;
   },
 }));
 vi.mock("expo-asset", () => ({
@@ -493,13 +485,59 @@ it("selects filled icons when available and keeps unsupported glyphs as outlines
   expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("Trash.png"));
   expect(screen.getByRole("img")).toHaveAttribute("data-tint", "red");
 });
+it("renders the trailing Undo arrow and label as one accessible action", () => {
+  const onPress = vi.fn();
+  actionToast("Move tasks").success(
+    "Three tasks moved to Weekend errands.",
+    undoToastOptions(onPress),
+  );
+  const [card, options] = h.custom.mock.calls[0];
+  expect(options).toMatchObject({ duration: 10_000 });
+  render(card);
+  expect(screen.getByRole("heading", { name: "Move tasks" })).toBeVisible();
+  expect(screen.getByText("Three tasks moved to Weekend errands.")).toBeVisible();
+  const button = screen.getByRole("button", { name: "Undo" });
+  expect(within(button).getByRole("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("Reply.png"),
+  );
+  expect(within(button).getByText("Undo")).toBeVisible();
+  fireEvent.click(button);
+  expect(onPress).toHaveBeenCalledOnce();
+});
+it("updates a pending toast with full-width failure details and a working retry", () => {
+  h.custom.mockClear();
+  h.custom.mockReturnValue("load-toast");
+  const notices = actionToast("Load mail");
+  const id = notices.loading("Checking your inbox…");
+  const pending = render(h.custom.mock.calls[0][0]);
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  const retry = vi.fn();
+  notices.error("Your inbox could not refresh. Check your connection.", {
+    id,
+    action: { label: "Retry", onClick: retry },
+  });
+  const [failed, options] = h.custom.mock.calls[1];
+  expect(options).toMatchObject({ id: "load-toast" });
+  pending.rerender(failed);
+  expect(screen.getByRole("heading", { name: "Load mail" })).toBeVisible();
+  expect(screen.getByText("Your inbox could not refresh. Check your connection.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledOnce();
+  notices.info("Your inbox is up to date.", { id });
+  pending.rerender(h.custom.mock.calls[2][0]);
+  expect(screen.getByText("Your inbox is up to date.")).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
+});
 it("hosts stacked high-contrast feedback only on the active screen layer", () => {
   const { rerender } = render(<AppToaster />);
   expect(h.toaster).toMatchObject({
     enableStacking: true,
     visibleToasts: 3,
     fullWindowOverlay: true,
-    closeButton: true,
+    closeButton: false,
+    duration: 3000,
+    swipeToDismissDirection: "up",
     theme: "dark",
   });
   h.path = "/task-editor";
@@ -507,7 +545,7 @@ it("hosts stacked high-contrast feedback only on the active screen layer", () =>
   expect(screen.queryByTestId("toaster")).not.toBeInTheDocument();
   h.dark = true;
   rerender(<AppToaster editor />);
-  expect(h.toaster).toMatchObject({ fullWindowOverlay: false, theme: "light" });
+  expect(h.toaster).toMatchObject({ fullWindowOverlay: false, theme: "dark" });
   expect(screen.getByTestId("toaster")).toBeVisible();
   h.path = "/finance-transaction-edit";
   rerender(<AppToaster />);

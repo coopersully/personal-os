@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking, Modal, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
@@ -19,6 +19,8 @@ import { AccountAvatar } from "./account-avatar";
 import { useSettingsAction, useSettingsRefresh, useSettingsResource } from "./data";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
+
+const notice = actionToast("Connect iCloud");
 export async function openAuthorization(url: string) {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password)
@@ -27,7 +29,13 @@ export async function openAuthorization(url: string) {
 }
 export function ConnectionsSettingsScreen() {
   const { state, session } = useAuth();
-  return state.user ? <Connections key={`${state.user.id}:${session.epoch()}`} /> : null;
+  const { provider } = useLocalSearchParams<{ provider?: string }>();
+  return state.user ? (
+    <Connections
+      key={`${state.user.id}:${session.epoch()}:${provider ?? ""}`}
+      initialProvider={provider}
+    />
+  ) : null;
 }
 export function ConnectionAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,7 +44,13 @@ export function ConnectionAccountScreen() {
     <Connections key={`${state.user.id}:${session.epoch()}:${id}`} detailId={id} />
   ) : null;
 }
-function Connections({ detailId }: { detailId?: string } = {}) {
+function Connections({
+  detailId,
+  initialProvider,
+}: {
+  detailId?: string;
+  initialProvider?: string;
+} = {}) {
   const t = useTheme();
   const action = useSettingsAction();
   const { state, session } = useAuth();
@@ -44,11 +58,15 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const accounts = useSettingsResource("connectors", (api) => api.listConnectors());
   const x = useSettingsResource("x-account", (api) => api.getXBookmarkAccount());
   const folders = useSettingsResource("x-folders", (api) => api.listXBookmarkFolders(), !!x.data);
-  const [googleSetup, setGoogleSetup] = useState(false);
-  const [icloud, setIcloud] = useState(false);
+  const [googleSetup, setGoogleSetup] = useState(initialProvider === "google");
+  const [icloud, setIcloud] = useState(initialProvider === "icloud");
   const [reconnectIcloud, setReconnectIcloud] = useState<CalendarAccount | null>(null);
-  const [mail, setMail] = useState(true);
-  const [calendar, setCalendar] = useState(true);
+  const [mail, setMail] = useState(
+    !initialProvider || !!state.user?.setup.selectedWorkspaces.includes("mail"),
+  );
+  const [calendar, setCalendar] = useState(
+    !initialProvider || !!state.user?.setup.selectedWorkspaces.includes("calendar"),
+  );
   useEffect(() => {
     const listener = AppState.addEventListener("change", (next) => {
       if (next === "active") {
@@ -64,20 +82,24 @@ function Connections({ detailId }: { detailId?: string } = {}) {
       "Continue in browser?",
       "Finish Google authorization in your browser, then return to nohmi and refresh. Opening the browser does not confirm a connection.",
       () =>
-        void action.run(async (api) => {
-          const services = account
-            ? [
-                ...(account.mailEnabled ? ["mail" as const] : []),
-                ...(account.calendarEnabled ? ["calendar" as const] : []),
-              ]
-            : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
-          const url = await api.getGoogleAuthorizationUrl({
-            ...(account ? { accountId: account.id } : {}),
-            returnTo: "/settings?section=connections",
-            services,
-          });
-          await openAuthorization(url);
-        }, "Browser opened. Finish authorization, then return to nohmi."),
+        void action.run(
+          async (api) => {
+            const services = account
+              ? [
+                  ...(account.mailEnabled ? ["mail" as const] : []),
+                  ...(account.calendarEnabled ? ["calendar" as const] : []),
+                ]
+              : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
+            const url = await api.getGoogleAuthorizationUrl({
+              ...(account ? { accountId: account.id } : {}),
+              returnTo: "/settings?section=connections",
+              services,
+            });
+            await openAuthorization(url);
+          },
+          "Browser opened. Finish authorization, then return to nohmi.",
+          { title: "Connect account" },
+        ),
     );
   const { refresh } = useSettingsRefresh(
     [
@@ -244,6 +266,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                         result.pending
                           ? "Sync requested. Check account status for completion."
                           : `Sync confirmed: ${result.changed} changes.`,
+                      { title: "Sync account" },
                     )
                   }
                 />
@@ -278,10 +301,14 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                       `Disconnect ${account.label}?`,
                       "This removes the account connection. Its mail and calendar will stop syncing.",
                       () =>
-                        void action.run(async (api) => {
-                          await api.deleteConnector(account.id);
-                          await accounts.refetch();
-                        }, "Account disconnected"),
+                        void action.run(
+                          async (api) => {
+                            await api.deleteConnector(account.id);
+                            await accounts.refetch();
+                          },
+                          "Account disconnected",
+                          { title: "Disconnect account" },
+                        ),
                       true,
                     )
                   }
@@ -342,10 +369,14 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   ]}
                   disabled={action.pending || folders.isError || folders.isPending}
                   onChange={(value) =>
-                    void action.run(async (api) => {
-                      await api.selectXBookmarkFolder(value);
-                      await x.refetch();
-                    }, "Bookmark folder selected")
+                    void action.run(
+                      async (api) => {
+                        await api.selectXBookmarkFolder(value);
+                        await x.refetch();
+                      },
+                      "Bookmark folder selected",
+                      { title: "Select folder" },
+                    )
                   }
                 />
                 {folders.isError && (
@@ -364,6 +395,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                         return changed;
                       },
                       (changed) => `Bookmark sync confirmed: ${changed} changes.`,
+                      { title: "Sync bookmarks" },
                     )
                   }
                 />
@@ -376,10 +408,14 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                       "Disconnect X?",
                       "Bookmark syncing will stop.",
                       () =>
-                        void action.run(async (api) => {
-                          await api.deleteXBookmarkAccount();
-                          await x.refetch();
-                        }, "X disconnected"),
+                        void action.run(
+                          async (api) => {
+                            await api.deleteXBookmarkAccount();
+                            await x.refetch();
+                          },
+                          "X disconnected",
+                          { title: "Disconnect X" },
+                        ),
                       true,
                     )
                   }
@@ -400,6 +436,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     void action.run(
                       async (api) => openAuthorization(await api.getXBookmarkAuthorizationUrl()),
                       "Browser opened. Return to nohmi to check the connection.",
+                      { title: "Connect X" },
                     ),
                 )
               }
@@ -566,11 +603,13 @@ function ICloudForm({
                   calendar: useCalendar,
                 });
                 if (!parsed.success) {
-                  toast.error(parsed.error.issues[0]?.message ?? "Check your iCloud credentials.");
+                  notice.error(parsed.error.issues[0]?.message ?? "Check your iCloud credentials.");
                   return;
                 }
                 void action
-                  .run((api) => api.connectICloud(parsed.data), "iCloud connection confirmed")
+                  .run((api) => api.connectICloud(parsed.data), "iCloud connection confirmed", {
+                    title: "Connect iCloud",
+                  })
                   .then((result) => {
                     if (result.ok) {
                       setPassword("");

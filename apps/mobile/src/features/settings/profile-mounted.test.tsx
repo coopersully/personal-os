@@ -45,6 +45,7 @@ vi.mock("../auth/context", () => {
     useOptionalAuth: () => null,
   };
 });
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));

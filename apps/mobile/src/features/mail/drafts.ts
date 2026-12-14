@@ -2,7 +2,7 @@ import type { ApiClientError } from "@personal-os/api-client";
 import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 import { draftStage, sameDraft, sendNotAccepted } from "./draft-logic";
@@ -162,6 +162,7 @@ export function useDraftWrites() {
 
   /** Runs one write at a time; a second tap while one is in flight does nothing. */
   async function run<T>(
+    title: string,
     loading: string,
     work: (report: {
       done: (message: string) => void;
@@ -174,16 +175,17 @@ export function useDraftWrites() {
     // The session that asked: an outcome that settles after sign-out reports to no one.
     const epoch = session.epoch();
     const current = () => session.epoch() === epoch;
-    const id = toast.loading(loading);
+    const notice = actionToast(title);
+    const id = notice.loading(loading);
     let reported = false;
     const report = (kind: "success" | "error") => (message: string) => {
       reported = true;
-      if (current()) toast[kind](message, { id });
+      if (current()) notice[kind](message, { id });
     };
     try {
       return await work({ done: report("success"), failed: report("error") });
     } finally {
-      if (!reported || !current()) toast.dismiss(id);
+      if (!reported || !current()) dismissToast(id);
       busy.current = false;
       setPending(false);
       if (current()) {
@@ -223,7 +225,7 @@ export function useDraftWrites() {
       draft: MailDraft | null,
       unconfirmed?: UnconfirmedSave,
     ): Promise<SaveResult | undefined> {
-      return run("Saving draft…", async ({ done, failed }): Promise<SaveResult> => {
+      return run("Save draft", "Saving draft…", async ({ done, failed }): Promise<SaveResult> => {
         let target = draft;
         let known = unconfirmed?.known ?? [];
         if (unconfirmed || !draft) {
@@ -306,7 +308,7 @@ export function useDraftWrites() {
      * ends any lock on it: a draft that does not exist cannot be sent again.
      */
     discard(draft: MailDraft) {
-      return run("Discarding draft…", async ({ done, failed }) => {
+      return run("Discard draft", "Discarding draft…", async ({ done, failed }) => {
         try {
           await api.deleteMailDraft(draft.id);
           unmark(draft);
@@ -329,119 +331,131 @@ export function useDraftWrites() {
      * never repeats on its own.
      */
     send(draft: MailDraft): Promise<SendResult | undefined> {
-      return run("Sending message…", async ({ done, failed }): Promise<SendResult> => {
-        // Marked and stored before the request leaves, so even an app that is closed mid-send
-        // comes back with this draft locked.
-        // Without the stored mark a restart could lift the lock, so nothing is sent.
-        if (owner) {
-          const key = sendKey(owner, draft.id);
-          const unprepared = () => {
-            failed("Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.");
-            return { state: "unsent" as const, draft };
-          };
-          if (!(await restoreMarks(owner))) return unprepared();
-          // An earlier send of this draft is still unconfirmed: only a check can lift that.
-          if (unconfirmedSends.has(key)) {
-            failed("Check whether this message was sent before sending it again.");
-            return { state: "unknown", draft };
+      return run(
+        "Send message",
+        "Sending message…",
+        async ({ done, failed }): Promise<SendResult> => {
+          // Marked and stored before the request leaves, so even an app that is closed mid-send
+          // comes back with this draft locked.
+          // Without the stored mark a restart could lift the lock, so nothing is sent.
+          if (owner) {
+            const key = sendKey(owner, draft.id);
+            const unprepared = () => {
+              failed(
+                "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+              );
+              return { state: "unsent" as const, draft };
+            };
+            if (!(await restoreMarks(owner))) return unprepared();
+            // An earlier send of this draft is still unconfirmed: only a check can lift that.
+            if (unconfirmedSends.has(key)) {
+              failed("Check whether this message was sent before sending it again.");
+              return { state: "unknown", draft };
+            }
+            unconfirmedSends.add(key);
+            if (!(await storeMarks(owner))) {
+              unconfirmedSends.delete(key);
+              return unprepared();
+            }
           }
-          unconfirmedSends.add(key);
-          if (!(await storeMarks(owner))) {
-            unconfirmedSends.delete(key);
-            return unprepared();
+          let fault: unknown;
+          try {
+            await api.sendMailDraft({ draftId: draft.id, confirmedUpdatedAt: draft.updatedAt });
+            done("Message sent");
+            delivered(draft);
+            return { state: "sent" };
+          } catch (error) {
+            fault = error;
           }
-        }
-        let fault: unknown;
-        try {
-          await api.sendMailDraft({ draftId: draft.id, confirmedUpdatedAt: draft.updatedAt });
-          done("Message sent");
-          delivered(draft);
-          return { state: "sent" };
-        } catch (error) {
-          fault = error;
-        }
-        let found: MailDraft | undefined;
-        try {
-          found = await find(draft.id);
-        } catch {
+          let found: MailDraft | undefined;
+          try {
+            found = await find(draft.id);
+          } catch {
+            failed(UNCONFIRMED_SEND);
+            return { state: "unknown" };
+          }
+          const stage = found ? draftStage(found) : "missing";
+          if (found && stage === "sent") {
+            done("Message sent");
+            delivered(draft);
+            return { state: "sent" };
+          }
+          // Only a refusal the API vouches for proves nothing left; an unsent record alone does
+          // not, because a request that timed out here may still be on its way to the provider.
+          const refused = mailWriteRejected(fault) || sendNotAccepted(fault);
+          if (found && stage === "editable" && refused) {
+            failed(
+              status(fault) === 409
+                ? "This draft changed after you reviewed it. Review it again before sending."
+                : "Couldn’t send the message. It was not sent, and your draft is saved.",
+            );
+            return { state: "unsent", draft: found };
+          }
           failed(UNCONFIRMED_SEND);
-          return { state: "unknown" };
-        }
-        const stage = found ? draftStage(found) : "missing";
-        if (found && stage === "sent") {
-          done("Message sent");
-          delivered(draft);
-          return { state: "sent" };
-        }
-        // Only a refusal the API vouches for proves nothing left; an unsent record alone does
-        // not, because a request that timed out here may still be on its way to the provider.
-        const refused = mailWriteRejected(fault) || sendNotAccepted(fault);
-        if (found && stage === "editable" && refused) {
-          failed(
-            status(fault) === 409
-              ? "This draft changed after you reviewed it. Review it again before sending."
-              : "Couldn’t send the message. It was not sent, and your draft is saved.",
-          );
-          return { state: "unsent", draft: found };
-        }
-        failed(UNCONFIRMED_SEND);
-        return { state: "unknown", ...(found ? { draft: found } : {}) };
-      }).then(track(draft));
+          return { state: "unknown", ...(found ? { draft: found } : {}) };
+        },
+      ).then(track(draft));
     },
 
     /** Reads the draft's recorded state again after an unconfirmed send. Sends nothing. */
     check(draft: MailDraft): Promise<SendResult | undefined> {
-      return run("Checking this message…", async ({ done, failed }): Promise<SendResult> => {
-        let found: MailDraft | undefined;
-        try {
-          found = await find(draft.id);
-        } catch {
-          failed("Couldn’t check this message. Try again.");
-          return { state: "unknown" };
-        }
-        if (!found) {
-          // Nothing is left to send again, so the lock ends with the draft.
-          failed("This draft is no longer available. Check Sent mail to see whether it was sent.");
-          return { state: "gone" };
-        }
-        const stage = draftStage(found);
-        if (stage === "sent") {
-          done("Message sent");
-          delivered(draft);
-          return { state: "sent" };
-        }
-        if (stage === "editable") {
-          // A request that timed out here may still arrive. Saving the draft again moves its
-          // revision on, so the API refuses that late send instead of sending after this.
+      return run(
+        "Check delivery",
+        "Checking this message…",
+        async ({ done, failed }): Promise<SendResult> => {
+          let found: MailDraft | undefined;
           try {
-            const retired = await api.updateMailDraft(found.id, {
-              accountId: found.accountId,
-              to: found.to,
-              cc: found.cc,
-              subject: found.subject,
-              body: found.body,
-              threadId: found.threadId,
-              expectedUpdatedAt: found.updatedAt,
-            });
-            done("This message is recorded as not sent. Review it before sending.");
-            return { state: "unsent", draft: retired };
+            found = await find(draft.id);
           } catch {
-            failed("Couldn’t confirm this message is safe to send again. Check again.");
-            return { state: "unknown", draft: found };
+            failed("Couldn’t check this message. Try again.");
+            return { state: "unknown" };
           }
-        }
-        failed(
-          stage === "sending"
-            ? "This message is still being sent. Check again in a moment."
-            : "Delivery is still unconfirmed. Check Sent mail, then record what happened.",
-        );
-        return { state: "unknown", draft: found };
-      }).then(track(draft));
+          if (!found) {
+            // Nothing is left to send again, so the lock ends with the draft.
+            failed(
+              "This draft is no longer available. Check Sent mail to see whether it was sent.",
+            );
+            return { state: "gone" };
+          }
+          const stage = draftStage(found);
+          if (stage === "sent") {
+            done("Message sent");
+            delivered(draft);
+            return { state: "sent" };
+          }
+          if (stage === "editable") {
+            // A request that timed out here may still arrive. Saving the draft again moves its
+            // revision on, so the API refuses that late send instead of sending after this.
+            try {
+              const retired = await api.updateMailDraft(found.id, {
+                accountId: found.accountId,
+                to: found.to,
+                cc: found.cc,
+                subject: found.subject,
+                body: found.body,
+                threadId: found.threadId,
+                expectedUpdatedAt: found.updatedAt,
+              });
+              done("This message is recorded as not sent. Review it before sending.");
+              return { state: "unsent", draft: retired };
+            } catch {
+              failed("Couldn’t confirm this message is safe to send again. Check again.");
+              return { state: "unknown", draft: found };
+            }
+          }
+          failed(
+            stage === "sending"
+              ? "This message is still being sent. Check again in a moment."
+              : "Delivery is still unconfirmed. Check Sent mail, then record what happened.",
+          );
+          return { state: "unknown", draft: found };
+        },
+      ).then(track(draft));
     },
 
     /** Records what the person found in Sent mail for a send the API could not confirm. */
     reconcile(draft: MailDraft, outcome: "sent" | "not_sent"): Promise<SendResult | undefined> {
-      return run("Recording…", async ({ done, failed }): Promise<SendResult> => {
+      return run("Record delivery", "Recording…", async ({ done, failed }): Promise<SendResult> => {
         try {
           const saved = await api.reconcileMailDraft(draft.id, { outcome });
           done(outcome === "sent" ? "Recorded as sent" : "Recorded as not sent");

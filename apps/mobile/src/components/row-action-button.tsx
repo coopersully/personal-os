@@ -10,6 +10,7 @@ export type RowAction = {
   destructive?: boolean;
 };
 export type RowActionsProps = {
+  disclosure?: boolean;
   placement?: "card" | "header";
   label: string;
   actions: readonly RowAction[];

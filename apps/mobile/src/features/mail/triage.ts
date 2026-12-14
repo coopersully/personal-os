@@ -2,8 +2,9 @@ import type { ApiClientError } from "@personal-os/api-client";
 import type { MailThread, MailThreadSummary } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
+import { undoToastOptions } from "../../components/undo-feedback";
 import { useAuth } from "../auth/context";
 import { useMail, useMailAccounts } from "./data";
 import {
@@ -27,9 +28,10 @@ type Step = { thread: MailThreadSummary; change: MailChange };
 
 const copy: Record<
   Action,
-  { loading: string; done: string; verb: string; state: string; many: string }
+  { title: string; loading: string; done: string; verb: string; state: string; many: string }
 > = {
   read: {
+    title: "Mark as read",
     loading: "Marking as read…",
     done: "Marked as read",
     verb: "mark the conversation as read",
@@ -37,6 +39,7 @@ const copy: Record<
     many: "Marking {n} as read…",
   },
   unread: {
+    title: "Mark as unread",
     loading: "Marking as unread…",
     done: "Marked as unread",
     verb: "mark the conversation as unread",
@@ -44,6 +47,7 @@ const copy: Record<
     many: "Marking {n} as unread…",
   },
   archive: {
+    title: "Archive mail",
     loading: "Archiving conversation…",
     done: "Conversation archived",
     verb: "archive the conversation",
@@ -51,6 +55,7 @@ const copy: Record<
     many: "Archiving {n}…",
   },
   restore: {
+    title: "Restore mail",
     loading: "Moving back to Inbox…",
     done: "Conversation moved back to Inbox",
     verb: "move the conversation back to Inbox",
@@ -58,6 +63,7 @@ const copy: Record<
     many: "Moving {n} back to Inbox…",
   },
   snooze: {
+    title: "Snooze mail",
     loading: "Snoozing conversation…",
     done: "Conversation snoozed",
     verb: "snooze the conversation",
@@ -65,6 +71,7 @@ const copy: Record<
     many: "Snoozing {n}…",
   },
   unsnooze: {
+    title: "End snooze",
     loading: "Ending snooze…",
     done: "Snooze ended",
     verb: "end the snooze",
@@ -116,7 +123,8 @@ function inverse(
     return steps("snooze", (before) =>
       before.snoozedUntil && snoozeActive(before) ? { snoozedUntil: before.snoozedUntil } : null,
     );
-  // Read and unread are one tap to reverse, and a restore is itself an Undo.
+  if (action === "read" || action === "unread")
+    return steps(action === "read" ? "unread" : "read", (before) => ({ unread: before.unread }));
   return null;
 }
 
@@ -259,11 +267,12 @@ export function useMailTriage() {
   async function send(action: Action, step: Step, undoable = true) {
     if (!owner || busy.current.has(step.thread.id)) return;
     const current = asked();
-    const id = toast.loading(copy[action].loading);
+    const notice = actionToast(copy[action].title);
+    const id = notice.loading(copy[action].loading);
     const result = await write(action, step, current);
-    if (result.state === "skipped" || !current()) return void toast.dismiss(id);
+    if (result.state === "skipped" || !current()) return void dismissToast(id);
     if (result.state === "failed") {
-      toast.error(failure(action, result.error), { id });
+      notice.error(failure(action, result.error), { id });
       refresh();
       if (!mailWriteRejected(result.error)) recheck(current);
       return;
@@ -271,21 +280,16 @@ export function useMailTriage() {
     const undo = undoable ? inverse(action, [{ before: step.thread, after: result.after }]) : null;
     const back = undo?.steps[0];
     let undone = false;
-    toast.success(
+    notice.success(
       action === "snooze" ? `Snoozed${snoozedUntil(step.change.snoozedUntil)}` : copy[action].done,
-      // Only the changes that take the conversation out of sight offer Undo.
       undo && back
         ? {
             id,
-            duration: 10_000,
-            action: {
-              label: "Undo",
-              onClick: () => {
-                if (undone || !current()) return;
-                undone = true;
-                void send(undo.action, back, false);
-              },
-            },
+            ...undoToastOptions(() => {
+              if (undone || !current()) return;
+              undone = true;
+              void send(undo.action, back, false);
+            }),
           }
         : { id },
     );
@@ -308,14 +312,15 @@ export function useMailTriage() {
     const current = asked();
     bulking.current = true;
     setPending(true);
-    const id = toast.loading(copy[action].many.replace("{n}", conversations(steps.length)));
+    const notice = actionToast(copy[action].title);
+    const id = notice.loading(copy[action].many.replace("{n}", conversations(steps.length)));
     const confirmed: { before: MailThreadSummary; after: MailThreadSummary }[] = [];
     const failed: string[] = [];
     let rejected = true;
     try {
       for (const step of steps) {
         const result = await write(action, step, current);
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (result.state === "done") confirmed.push({ before: step.thread, after: result.after });
         else {
           failed.push(step.thread.id);
@@ -336,26 +341,22 @@ export function useMailTriage() {
     const options = undo?.steps.length
       ? {
           id,
-          duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              // While another selection's action is in flight this Undo waits, unspent.
-              if (undone || bulking.current || !current()) return;
-              undone = true;
-              void sendMany(undo.action, undo.steps, () => {}, false);
-            },
-          },
+          ...undoToastOptions(() => {
+            // While another selection's action is in flight this Undo waits, unspent.
+            if (undone || bulking.current || !current()) return;
+            undone = true;
+            void sendMany(undo.action, undo.steps, () => {}, false);
+          }),
         }
       : { id };
-    if (!failed.length) toast.success(`${conversations(confirmed.length)} ${state}`, options);
+    if (!failed.length) notice.success(`${conversations(confirmed.length)} ${state}`, options);
     else if (confirmed.length)
-      toast.error(
+      notice.error(
         `${conversations(confirmed.length)} ${state}; ${failed.length} not confirmed. Check Mail before trying again.`,
         options,
       );
     else
-      toast.error(
+      notice.error(
         rejected
           ? `Couldn’t change ${steps.length === 1 ? "this conversation. It was" : "these conversations. They were"} not ${state}.`
           : `Couldn’t confirm ${steps.length === 1 ? "this conversation was" : "these conversations were"} ${state}. Check Mail before trying again.`,

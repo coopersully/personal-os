@@ -54,6 +54,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: h.owner } }, session: h.session }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));

@@ -2,8 +2,8 @@ import type { AccountSetupWorkspace, User } from "@personal-os/domain";
 import { updateUserInputSchema } from "@personal-os/domain";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, View } from "react-native";
-import { toast } from "sonner-native";
+import { AppState, Linking, Platform, View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
@@ -13,6 +13,8 @@ import { useSettingsAction, useUserSettings } from "./data";
 import { planningTimezoneChoices } from "./planning-timezones";
 import { ProfileLocation } from "./profile-location";
 import { ProfileTime } from "./profile-time";
+
+const notice = actionToast("Save profile");
 export function setupReplayUrl(base: string) {
   const url = new URL(base);
   if (
@@ -65,11 +67,15 @@ function Profile({ initial }: { initial: User }) {
     const listener = AppState.addEventListener("change", (next) => {
       if (next !== "active" || !setupBrowserOpened.current) return;
       setupBrowserOpened.current = false;
-      void action.run(async (api) => {
-        const epoch = session.epoch();
-        const user = await api.getMe();
-        session.acceptUserUpdate(user, epoch);
-      }, "Account setup status refreshed");
+      void action.run(
+        async (api) => {
+          const epoch = session.epoch();
+          const user = await api.getMe();
+          session.acceptUserUpdate(user, epoch);
+        },
+        "Account setup status refreshed",
+        { title: "Refresh profile" },
+      );
     });
     return () => listener.remove();
   }, [action.run, session]);
@@ -143,6 +149,7 @@ function Profile({ initial }: { initial: User }) {
                 void action.run(
                   (api) => api.resendEmailVerification(),
                   "Verification email requested",
+                  { title: "Verify email" },
                 )
               }
             />
@@ -181,6 +188,9 @@ function Profile({ initial }: { initial: User }) {
           />
         </Section>
         <Section title="Workspace setup">
+          {Platform.OS !== "web" && (
+            <Action label="Open guided setup" onPress={() => router.push("/guided-setup")} />
+          )}
           <Action
             label="View setup experience on the web"
             disabled={action.pending || userSettings.pending}
@@ -189,11 +199,15 @@ function Profile({ initial }: { initial: User }) {
                 "Open guided setup on the web?",
                 "This opens the existing web setup experience. You may need to sign in there. Return to nohmi to refresh account setup status; opening the browser does not complete setup.",
                 () =>
-                  void action.run(async (api) => {
-                    const context = await api.getPersonalOsContext();
-                    await Linking.openURL(setupReplayUrl(context.links.today));
-                    setupBrowserOpened.current = true;
-                  }, "Guided setup opened in browser. Return to nohmi to refresh its status."),
+                  void action.run(
+                    async (api) => {
+                      const context = await api.getPersonalOsContext();
+                      await Linking.openURL(setupReplayUrl(context.links.today));
+                      setupBrowserOpened.current = true;
+                    },
+                    "Guided setup opened in browser. Return to nohmi to refresh its status.",
+                    { title: "Open setup" },
+                  ),
               )
             }
           />
@@ -207,19 +221,23 @@ function Profile({ initial }: { initial: User }) {
                 value={userSettings.user?.setup.selectedWorkspaces.includes(workspace) ?? false}
                 disabled={action.pending}
                 onChange={(enabled) =>
-                  void action.run(async (api) => {
-                    const current = await api.getMe();
-                    const selected = current.setup.selectedWorkspaces.filter(
-                      (item) => item !== workspace,
-                    );
-                    if (enabled) selected.push(workspace);
-                    const epoch = session.epoch();
-                    const user = await api.updateAccountSetup({
-                      action: "preferences",
-                      selectedWorkspaces: selected,
-                    });
-                    session.acceptUserUpdate(user, epoch);
-                  })
+                  void action.run(
+                    async (api) => {
+                      const current = await api.getMe();
+                      const selected = current.setup.selectedWorkspaces.filter(
+                        (item) => item !== workspace,
+                      );
+                      if (enabled) selected.push(workspace);
+                      const epoch = session.epoch();
+                      const user = await api.updateAccountSetup({
+                        action: "preferences",
+                        selectedWorkspaces: selected,
+                      });
+                      session.acceptUserUpdate(user, epoch);
+                    },
+                    undefined,
+                    { title: "Update workspace" },
+                  )
                 }
               />
             ),
@@ -230,12 +248,12 @@ function Profile({ initial }: { initial: User }) {
         disabled={!edited || userSettings.pending}
         onPress={() => {
           if (draft.start >= draft.end) {
-            toast.error("Day end must be after day start.");
+            notice.error("Day end must be after day start.");
             return;
           }
           const parsed = updateUserInputSchema.safeParse(patch);
           if (!parsed.success) {
-            toast.error(parsed.error.issues[0]?.message ?? "Check your profile fields.");
+            notice.error(parsed.error.issues[0]?.message ?? "Check your profile fields.");
             return;
           }
           void userSettings.save(parsed.data, "Profile updated").then((result) => {

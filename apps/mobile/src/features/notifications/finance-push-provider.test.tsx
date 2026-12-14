@@ -52,6 +52,7 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: vi.fn(async () => {}),
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { loading: h.loading, success: h.success, error: h.error, dismiss: h.toastDismiss },
 }));

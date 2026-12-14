@@ -93,14 +93,17 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
+  reviseScheduleProposal: vi.fn(),
   listScheduleProposals: vi.fn().mockResolvedValue([]),
   listMailRules: vi.fn().mockResolvedValue([]),
   listDecisionDeferrals: vi.fn().mockResolvedValue({ date: "2026-11-25", deferred: [] }),
   getFinanceInbox: vi.fn(),
   previewSavedMailRule: vi.fn(),
-  getAssistantSetupStatus: vi.fn(),
+  getDomainProfile: vi.fn(),
+  upsertDomainProfile: vi.fn(),
   getMailSetupContext: vi.fn(),
   activateMailRule: vi.fn(),
+  updateMailRule: vi.fn(),
   deferWorkspaceDecision: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
@@ -112,6 +115,7 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 vi.mock("../finances/data", () => ({ useFinance: () => ({ api: h, owner: "demo" }) }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { loading: () => "toast", success: h.success, error: h.error, info: vi.fn() },
 }));
@@ -219,6 +223,7 @@ it("keeps the editor open on a stale note, then saves the verified note and an a
     });
   mountWorkspace("finances");
   await screen.findByText("Your note · Shared purchase");
+  fireEvent.click(btn("Edit proposal"));
   fireEvent.click(btn("Add info"));
   expect(btn("Save note")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: " For Sam " } });
@@ -233,11 +238,14 @@ it("keeps the editor open on a stale note, then saves the verified note and an a
   fireEvent.click(btn("Save note"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(h.success).toHaveBeenCalledWith("Note saved", { id: "toast" });
+  fireEvent.click(btn("Edit proposal"));
   fireEvent.click(btn("Choose category"));
-  fireEvent.click(btn("Close"));
+  fireEvent.click(btn("Close settings"));
   expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(btn("Edit proposal"));
   fireEvent.click(btn("Choose category"));
-  fireEvent.click(await screen.findByRole("button", { name: "Gifts" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Gifts" }));
+  fireEvent.click(btn("Accept category"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Category saved", { id: "toast" }));
   expect(h.answerFinanceReview).toHaveBeenLastCalledWith(
     "pending",
@@ -263,7 +271,6 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   const first = mountWorkspace("calendar");
   await screen.findByText("Draft talk");
   expect(screen.getByText(/^Currently /)).toBeVisible();
-  fireEvent.click(btn("More decision actions"));
   fireEvent.click(btn(/Next/));
   expect(await screen.findByText("Talk through plan")).toBeVisible();
   h.deferWorkspaceDecision
@@ -274,15 +281,15 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
         deferred: [{ id: "two", workspace: "calendar", revision: "1" }],
       });
     });
-  fireEvent.click(btn("More decision actions"));
-  fireEvent.click(btn("Remind me tomorrow"));
+  fireEvent.click(btn("Keep options"));
+  fireEvent.click(btn("Snooze until tomorrow"));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(expect.stringContaining("confirm the reminder"), {
       id: "toast",
     }),
   );
-  fireEvent.click(btn("More decision actions"));
-  fireEvent.click(btn("Remind me tomorrow"));
+  fireEvent.click(btn("Keep options"));
+  fireEvent.click(btn("Snooze until tomorrow"));
   await waitFor(() => expect(screen.queryByText("Talk through plan")).toBeNull());
   expect(h.deferWorkspaceDecision).toHaveBeenLastCalledWith({
     id: "two",
@@ -308,14 +315,15 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   await waitFor(() =>
     expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept"),
   );
-  await waitFor(() => expect(btn("Keep")).toBeEnabled());
+  await waitFor(() => expect(btn("Keep options")).toBeEnabled());
   fireEvent.click(btn("Swipe left"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Proposal declined", { id: "toast" }));
   expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline");
 });
-it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
+it("activates the selected rule and its draft profile in one click, with scope limited to selected inboxes", async () => {
   const rule = {
     id: "rule",
+    profileId: "profile",
     version: 3,
     enabled: false,
     name: "Receipts",
@@ -341,37 +349,111 @@ it("requires the reviewed Mail preview and an active profile before enabling a r
     accounts: [
       {
         accountId: "inbox",
+        automaticRuleExecution: true,
         email: "demo@example.test",
         mailboxes: [{ id: "box", name: "Receipts" }],
       },
     ],
   });
-  h.getAssistantSetupStatus.mockResolvedValue({
-    domains: [{ domain: "mail", profileStatus: "draft" }],
+  const draft = {
+    id: "profile",
+    domain: "mail",
+    status: "draft",
+    version: 2,
+    objective: "Organize mail",
+    summary: "Mail for work",
+    categories: [],
+    instructions: [],
+    preferences: {},
+    sourceContexts: [
+      { sourceId: "inbox", sourceLabel: "Work inbox", purpose: "Work" },
+      { sourceId: "unselected", sourceLabel: "Personal inbox", purpose: "Personal" },
+    ],
+  };
+  h.getDomainProfile.mockResolvedValue(draft);
+  h.upsertDomainProfile.mockImplementation(async () => {
+    const active = { ...draft, status: "active", version: 3 };
+    h.getDomainProfile.mockResolvedValue(active);
+    return active;
   });
-  const { client } = mountWorkspace("mail");
-  await screen.findByText("Check the Mail profile and rule preview before enabling.");
+  mountWorkspace("mail");
+  await screen.findByText("Also activates your Mail profile.");
   expect(screen.getByText(/Apply Receipts after 1 day/)).toHaveTextContent(/Archive after 2 days/);
-  expect(btn("Accept")).toBeDisabled();
-  fireEvent.click(btn("Swipe right"));
   expect(h.activateMailRule).not.toHaveBeenCalled();
-  h.getAssistantSetupStatus.mockResolvedValue({
-    domains: [{ domain: "mail", profileStatus: "active" }],
-  });
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["decisions", "demo", "setup"] });
-  });
+  fireEvent.click(btn("Edit proposal"));
+  const account = screen.getByRole("checkbox", { name: "demo@example.test" });
+  fireEvent.click(account);
+  expect(btn("Save changes")).toBeDisabled();
+  fireEvent.click(account);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Apply Receipts" }));
+  fireEvent.click(btn("Save changes"));
+  await waitFor(() =>
+    expect(h.updateMailRule).toHaveBeenCalledWith(
+      "rule",
+      expect.objectContaining({
+        expectedVersion: 3,
+        sourceIds: ["inbox"],
+        actions: rule.actions.slice(1),
+      }),
+    ),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(btn("One Click Activate")).toBeEnabled();
+  fireEvent.click(screen.getByRole("link", { name: "See details" }));
+  expect(screen.getByText("Selected account")).toBeVisible();
+  expect(screen.getByText("demo@example.test")).toBeVisible();
+  expect(screen.queryByText("Personal inbox")).toBeNull();
+  fireEvent.click(btn("Close settings"));
+  expect(h.upsertDomainProfile).not.toHaveBeenCalled();
+  h.upsertDomainProfile.mockRejectedValueOnce(Error("version conflict"));
+  fireEvent.click(btn("One Click Activate"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("confirm activation"), {
+      id: "toast",
+    }),
+  );
+  expect(h.activateMailRule).not.toHaveBeenCalled();
   h.activateMailRule.mockImplementation(async () => {
     h.listMailRules.mockResolvedValue([
       { ...rule, enabled: true, version: 4, policy: "approved_rule" },
     ]);
   });
-  await waitFor(() => expect(btn("Accept")).toBeEnabled());
-  fireEvent.click(btn("Accept"));
+  await waitFor(() => expect(btn("One Click Activate")).toBeEnabled());
+  fireEvent.click(btn("One Click Activate"));
   expect(await screen.findByText("No decisions waiting.")).toBeVisible();
   expect(h.activateMailRule).toHaveBeenCalledWith(
     "rule",
     expect.objectContaining({ expectedVersion: 3, expectedCandidateIds: ["t"] }),
   );
   expect(h.success).toHaveBeenCalledWith("Rule enabled", { id: "toast" });
+});
+
+it.each([
+  "tasks",
+  "calendar",
+] as const)("edits a proposed time in %s without accepting it", async (workspace) => {
+  const proposal = {
+    workspace,
+    id: "sched",
+    timezone: "America/New_York",
+    scheduledAt: "2026-11-25T13:00:00Z",
+    title: "Planning",
+    reason: "Open slot",
+  };
+  h.listScheduleProposals.mockResolvedValue([proposal]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
+  mountWorkspace(workspace);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit proposal" }));
+  expect(screen.getByLabelText("Time")).toHaveValue("08:00");
+  expect(btn("Save changes")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Time"), { target: { value: "09:30" } });
+  fireEvent.click(btn("Save changes"));
+  await waitFor(() =>
+    expect(h.reviseScheduleProposal).toHaveBeenCalledWith(
+      workspace,
+      "sched",
+      "2026-11-25T14:30:00.000Z",
+    ),
+  );
+  expect(h.answerScheduleProposal).not.toHaveBeenCalled();
 });

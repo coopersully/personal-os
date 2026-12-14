@@ -1,11 +1,13 @@
 import type { FinanceTransaction } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { useFinance } from "./data";
 import { canShareFiles, shareCsv } from "./finance-files";
 import { localToday } from "./mutations";
 import { collectTransactions, exportLimit, transactionsCsv } from "./transaction-csv";
+
+const notice = actionToast("Export records");
 
 /**
  * Exports the transaction view that is on screen: every page of it, not only the rows loaded
@@ -47,30 +49,30 @@ export function ExportTransactions({
     if (lock.current) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Preparing export…");
+    const id = notice.loading("Preparing export…");
     const started = view;
     const current = () => active.current && currentOwner.current === owner;
     try {
       const { rows, truncated } = await collectTransactions(page);
       // An account change mid-read must not share the previous account's transactions.
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (currentView.current !== started)
-        return void toast.info("The view changed, so nothing was exported. Export again.", { id });
+        return void notice.info("The view changed, so nothing was exported. Export again.", { id });
       if (rows.length === 0)
-        return void toast.info("No transactions to export in this view.", { id });
+        return void notice.info("No transactions to export in this view.", { id });
       const day = timezone ? localToday(timezone) : new Date().toISOString().slice(0, 10);
       const outcome = await shareCsv(`nohmi-transactions-${day}.csv`, transactionsCsv(rows));
       const count = `${rows.length} ${rows.length === 1 ? "transaction" : "transactions"}`;
-      if (outcome === "dismissed") toast.info("Export cancelled. Nothing was saved.", { id });
+      if (outcome === "dismissed") notice.info("Export cancelled. Nothing was saved.", { id });
       else
-        toast.success(
+        notice.success(
           truncated
             ? `Exported the first ${exportLimit.toLocaleString("en-US")} transactions of this view. Narrow the view to export the rest.`
             : `Exported ${count}`,
           { id },
         );
     } catch {
-      toast.error("Couldn’t export these transactions. Nothing was saved.", { id });
+      notice.error("Couldn’t export these transactions. Nothing was saved.", { id });
     } finally {
       lock.current = false;
       if (active.current) setPending(false);

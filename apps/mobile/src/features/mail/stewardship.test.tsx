@@ -80,6 +80,7 @@ vi.mock("react-native", async () => {
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => null,

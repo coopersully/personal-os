@@ -1,9 +1,11 @@
 import type { TaskList, TaskProject, TaskWorkspaceQuery } from "@personal-os/domain";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import type { ContainerRow } from "./container-directory";
 import { errorMessage, useTaskApi } from "./data";
+
+const notice = actionToast("Load task counts");
 
 export type TaskScope = Partial<TaskWorkspaceQuery>;
 
@@ -80,7 +82,7 @@ export function useItemCounts(scopes: TaskScope[]): (number | undefined)[] {
     if (!settled || !failure || failedAt <= reported.current) return;
     reported.current = failedAt;
     // Tab screens stay mounted, so one id keeps several directories to a single toast.
-    toast.error(errorMessage(failure.error), { id: "task-counts" });
+    notice.error(errorMessage(failure.error), { id: "task-counts" });
   }, [settled, failure, failedAt]);
   return results.map((result) => (result.isError ? undefined : result.data?.total));
 }

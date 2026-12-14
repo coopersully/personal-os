@@ -4,8 +4,10 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { useTheme } from "../../theme";
+
+const notice = actionToast("Open link");
 
 function safeLink(value: string) {
   try {
@@ -15,6 +17,33 @@ function safeLink(value: string) {
     // A relative reference has no external destination in the native transcript.
   }
   return undefined;
+}
+
+export function ChatBubble({
+  text,
+  mine,
+  children,
+}: {
+  text: string;
+  mine: boolean;
+  children?: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        alignSelf: mine ? "flex-end" : "flex-start",
+        maxWidth: "100%",
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 14,
+        backgroundColor: mine ? theme.ink : `${theme.ink}0C`,
+      }}
+    >
+      <MessageBody text={text} mine={mine} color={mine ? theme.canvas : theme.ink} />
+      {children}
+    </View>
+  );
 }
 
 export function MessageBody({ text, mine, color }: { text: string; mine: boolean; color: string }) {
@@ -95,7 +124,7 @@ export function MessageBody({ text, mine, color }: { text: string; mine: boolean
             accessibilityRole="link"
             style={{ color: theme.information, textDecorationLine: "underline" }}
             onPress={() => {
-              void Linking.openURL(url).catch(() => toast.error("Couldn’t open this link."));
+              void Linking.openURL(url).catch(() => notice.error("Couldn’t open this link."));
             }}
           >
             {children()}

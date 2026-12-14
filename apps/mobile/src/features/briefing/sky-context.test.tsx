@@ -38,6 +38,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("./sky-location", () => ({ readSkyLocation: h.location }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 function Consumer() {
   const sky = useTodaySky();

@@ -66,6 +66,7 @@ vi.mock("react-native", async () => ({
   },
   Share: { share: h.share, sharedAction: "shared", dismissedAction: "dismissed" },
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: Object.assign(vi.fn(), {
     loading: () => "toast",

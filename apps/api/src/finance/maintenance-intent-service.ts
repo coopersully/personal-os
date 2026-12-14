@@ -47,6 +47,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
 import type { FinanceStatusService } from "../finance-status-service.js";
@@ -470,6 +471,7 @@ export function createFinanceMaintenanceIntentService({
           .from(automationHostSchedules)
           .where(
             and(
+              financeHostSchedule,
               eq(automationHostSchedules.userId, userId),
               eq(automationHostSchedules.id, scheduleId),
             ),

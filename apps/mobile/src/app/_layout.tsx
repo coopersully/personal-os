@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { toast } from "sonner-native";
+import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
 import { AuthProvider, useAuth } from "../features/auth/context";
@@ -10,6 +10,8 @@ import { LinkOpener } from "../features/links/opener";
 import { NotificationProvider } from "../features/notifications/provider";
 import { MobileDataProvider } from "../features/tasks/data";
 import { useTheme } from "../theme";
+
+const notice = actionToast("Check session");
 
 export default function RootLayout() {
   return (
@@ -23,6 +25,25 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+function MyAgentTitle() {
+  const theme = useTheme();
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel="My agent"
+      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+    >
+      <Image
+        accessible={false}
+        source={require("../../assets/icon.png")}
+        style={{ width: 26, height: 26, borderRadius: 7 }}
+      />
+      <Text style={{ fontSize: 17, fontWeight: "600", color: theme.ink }}>My agent</Text>
+    </View>
+  );
+}
+
 function AuthenticatedLayout() {
   const t = useTheme();
   const { state, session } = useAuth();
@@ -46,7 +67,7 @@ function AuthenticatedLayout() {
             onPress={() =>
               void session
                 .restore()
-                .catch(() => toast.error("Couldn’t check your session. Please try again."))
+                .catch(() => notice.error("Couldn’t check your session. Please try again."))
             }
             style={{ padding: 20 }}
           >
@@ -65,6 +86,7 @@ function AuthenticatedLayout() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "today" }} />
+            <Stack.Screen name="guided-setup" options={{ title: "Guided setup" }} />
             <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
             <Stack.Screen name="finance-cashflow" options={{ title: "Cash flow" }} />
             <Stack.Screen name="finance-goal" options={{ title: "Financial goal" }} />
@@ -79,7 +101,10 @@ function AuthenticatedLayout() {
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="messages" options={{ title: "Messages" }} />
-            <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
+            <Stack.Screen
+              name="agent-chat"
+              options={{ title: "My agent", headerTitle: MyAgentTitle, headerTitleAlign: "center" }}
+            />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="calendar-event" options={{ title: "" }} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />

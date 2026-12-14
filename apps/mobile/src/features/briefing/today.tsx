@@ -8,7 +8,7 @@ import {
 } from "@personal-os/domain";
 import { type Href, router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Image, Platform, Pressable, Text, View } from "react-native";
 import { SecondaryItem } from "../../components/dashboard-ui";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -22,6 +22,7 @@ import { eventOccursOnDay, eventTimeLabel } from "../calendar/logic";
 import { FinanceDecisions } from "../decisions/finance-decisions";
 import { expectedAmount, financeLabel, formatLocalDate } from "../finances/presentation";
 import { MailReader } from "../mail/reader";
+import { openAgentSetup, useMobileChatAccess } from "../manager/chat-access";
 import { TaskRow } from "../tasks/task-row";
 import { BriefCard, BriefText, GoalProgressCard } from "./brief-card";
 import { TodayCards } from "./dashboard-cards";
@@ -139,6 +140,7 @@ function BriefSection({
   );
 }
 export default function TodayHome() {
+  const chat = useMobileChatAccess(true);
   const t = useTheme();
   const [decisionsEmpty, setDecisionsEmpty] = useState(false);
   const atmosphere = useTodaySky();
@@ -445,51 +447,119 @@ export default function TodayHome() {
             borderTopRightRadius: spacing.lg,
             paddingHorizontal: spacing.lg,
             paddingTop: spacing.lg,
-            paddingBottom: spacing.xl,
+            // Leave the last card fully reachable above the floating chat button.
+            paddingBottom: 56 + spacing.xl,
             gap: spacing.md,
           }}
         >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-            {chips.map((chip) => (
-              <Pressable
-                key={chip.label}
-                accessibilityRole="button"
-                onPress={() => router.push(chip.href)}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <View
-                  style={{
-                    minHeight: 28,
+          <TodayCards
+            badges={
+              <>
+                {chips.map((chip) => (
+                  <Pressable
+                    key={chip.label}
+                    accessibilityRole="button"
+                    onPress={() => router.push(chip.href)}
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                  >
+                    <View
+                      style={{
+                        minHeight: 28,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: spacing.md,
+                        backgroundColor: t.surface,
+                        borderRadius: 99,
+                      }}
+                    >
+                      <Icon
+                        name={chip.icon}
+                        size={14}
+                        color={chip.tone ? t.destructive : t.secondary}
+                      />
+                      <Text
+                        style={{
+                          color: chip.tone === "incorrect" ? t.destructive : t.ink,
+                          fontSize: 13,
+                        }}
+                      >
+                        {chip.label}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </>
+            }
+            systemCard={
+              chat.needsSetup && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Finish setting up your agent"
+                  onPress={openAgentSetup}
+                  style={({ pressed }) => ({
+                    padding: 16,
+                    borderRadius: 16,
+
+                    backgroundColor: "#56baff",
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
-                    paddingHorizontal: spacing.md,
-                    backgroundColor: t.surface,
-                    borderRadius: 99,
-                  }}
+                    gap: 12,
+                    opacity: pressed ? 0.8 : 1,
+                  })}
                 >
-                  <Icon
-                    name={chip.icon}
-                    size={14}
-                    color={chip.tone ? t.destructive : t.secondary}
-                  />
-                  <Text
+                  <View
+                    accessible={false}
                     style={{
-                      color: chip.tone === "incorrect" ? t.destructive : t.ink,
-                      fontSize: 13,
+                      width: 80,
+                      height: 80,
+                      justifyContent: "center",
+                      alignItems: "center",
                     }}
                   >
-                    {chip.label}
-                  </Text>
-                </View>
+                    {[
+                      require("../../../assets/welcome-aura.png"),
+                      require("../../../assets/welcome-orb.png"),
+                    ].map((source, index) => (
+                      <Image
+                        key={index === 0 ? "aura" : "orb"}
+                        source={source}
+                        accessible={false}
+                        style={{ width: 92, height: 92, position: "absolute" }}
+                      />
+                    ))}
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ color: "#092b44", fontSize: 17, fontWeight: "600" }}>
+                      Finish setting up your agent
+                    </Text>
+                    <Text style={{ color: "#193f56", fontSize: 14, lineHeight: 19 }}>
+                      {!chat.hasRoutine
+                        ? "Connect your Claude reply routine to unlock Agent Chat."
+                        : chat.readiness === "disabled"
+                          ? "Enable automatic replies to unlock Agent Chat."
+                          : "Continue setup to unlock Agent Chat."}
+                    </Text>
+                  </View>
+                  <Icon name="chevron" size={16} color="#193f56" />
+                </Pressable>
+              )
+            }
+            refreshAction={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Refresh Today"
+                accessibilityHint={`Refresh ${coverage} & Finances`}
+                disabled={data.refreshing}
+                onPress={() => void data.refresh()}
+                style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+              >
+                <Icon name="refresh" color={t.secondary} size={15} />
               </Pressable>
-            ))}
-          </View>
-          <TodayCards
+            }
             status={
               <View
                 style={{
-                  flex: 1,
                   minWidth: 0,
                   flexDirection: "row",
                   alignItems: "center",
@@ -505,16 +575,6 @@ export default function TodayHome() {
                         ? "Refreshing…"
                         : `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)}`}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Refresh Today"
-                  accessibilityHint={`Refresh ${coverage} & Finances`}
-                  disabled={data.refreshing}
-                  onPress={() => void data.refresh()}
-                  style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-                >
-                  <Icon name="refresh" color={t.secondary} size={15} />
-                </Pressable>
               </View>
             }
             emptyCards={{

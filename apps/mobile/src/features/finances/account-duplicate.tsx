@@ -5,12 +5,14 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection } from "./mutations";
 import { financeLabel } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+const notice = actionToast("Stop tracking");
 
 const observed = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
 
@@ -84,30 +86,30 @@ function Resolution({
     setPending(true);
     if (attempt.current?.revision !== preview.revision)
       attempt.current = { revision: preview.revision, key: randomUUID() };
-    const id = toast.loading("Stopping duplicate tracking…");
+    const id = notice.loading("Stopping duplicate tracking…");
     try {
       const outcome = await api.resolveFinanceAccountDuplicate(account.id, {
         keepAccountId: preview.keptAccount.id,
         revision: preview.revision,
         idempotencyKey: attempt.current.key,
       });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       attempt.current = null;
       if (outcome.outcome !== "completed") {
-        if (outcome.outcome === "failed") toast.error(outcome.communication.headline, { id });
-        else toast.info(outcome.communication.headline, { id });
+        if (outcome.outcome === "failed") notice.error(outcome.communication.headline, { id });
+        else notice.info(outcome.communication.headline, { id });
         void client.invalidateQueries({ queryKey: ["finances", owner] });
         return;
       }
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (active.current !== owner) return void toast.dismiss(id);
-      toast.success("Duplicate tracking stopped. Transaction history preserved.", { id });
+      if (active.current !== owner) return void dismissToast(id);
+      notice.success("Duplicate tracking stopped. Transaction history preserved.", { id });
       router.back();
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       const rejected = confirmedRejection(error);
       if (rejected) attempt.current = null;
-      toast.error(
+      notice.error(
         error instanceof ApiClientError && error.status === 409
           ? "These accounts changed, so nothing was stopped. Review the refreshed comparison."
           : rejected

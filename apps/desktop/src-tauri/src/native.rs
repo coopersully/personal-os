@@ -110,3 +110,25 @@ pub async fn call(app: &tauri::AppHandle, value: Value) -> Result<Value, String>
         )
     }
 }
+
+#[tauri::command]
+pub async fn desktop_glass(window: tauri::WebviewWindow, layout: Value) -> Result<Value, String> {
+    if window.label() != "main" {
+        return Err("Glass is only available in the main window.".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let address = window.ns_window().map_err(|e| e.to_string())? as usize;
+        call(
+            window.app_handle(),
+            serde_json::json!({"op":"desktop_glass","windowAddress":address,"layout":layout}),
+        )
+        .await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = layout;
+        Ok(json!({"available":false}))
+    }
+}

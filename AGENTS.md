@@ -130,6 +130,10 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
   success, or failure message. `role="status"` and asynchronous native completion do not exempt it.
 - For an asynchronous action, update one Sonner toast from loading to the confirmed outcome.
   OS acceptance is not proof that a notification banner appeared; say exactly what is confirmed.
+- In Expo, use `actionToast(title)` for each notice. Keep the action title short and on one line.
+  Place the smaller, full-width description below the title and optional button.
+- In Expo, offer a ten-second Undo action on the Sonner result whenever the confirmed change
+  has a faithful inverse. Follow the session, revision, and batch rules in `docs/design/feedback.md`.
 - Cooper's explicit native pull-to-refresh exception: use the standard refreshing spinner and
   one Sonner error on failure, with no loading or success toast. Keep explicit refresh commands
   and other discrete actions on the normal Sonner lifecycle.

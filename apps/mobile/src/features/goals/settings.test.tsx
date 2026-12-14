@@ -96,6 +96,7 @@ vi.mock("react-native", async () => ({
     },
   },
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { loading: () => "toast", success: h.success, error: h.error },
 }));

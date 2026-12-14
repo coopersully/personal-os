@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Actions, FormBody, Section, SectionItem } from "../../components/forms/form-rows";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { Icon } from "../../components/icons";
@@ -11,6 +11,8 @@ import { SheetHeader } from "../../components/sheet-header";
 import { useTheme, workspaceColor } from "../../theme";
 import { useMail } from "./data";
 import { conversations, pickedSnooze, pickerDay, snoozeChoices, snoozeTime } from "./logic";
+
+const notice = actionToast("Snooze");
 
 /**
  * Asks when snoozed mail should come back: a few common times, or any day and time ahead, all
@@ -36,7 +38,7 @@ export function SnoozeSheet({
   const accent = workspaceColor(t, "mail");
   const pick = (until: Date | null | undefined) => {
     if (until && until.getTime() > Date.now()) choose(until);
-    else toast.error("Choose a day and time that are still ahead.");
+    else notice.error("Choose a day and time that are still ahead.");
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>

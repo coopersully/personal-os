@@ -141,4 +141,5 @@ it("keeps web page motion separate from workspace motion and leaves room for sti
 
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => null }));
 
+vi.mock("./action-toast", () => import("../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));

@@ -1,3 +1,4 @@
+import { GlassNavigation } from "./features/desktop/glass-navigation";
 import { ConnectedAccount } from "@/components/connected-account";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
@@ -1361,6 +1362,11 @@ function AuthenticatedApp({ user }: { user: User }) {
         updateSidebarWidth(open ? defaultSidebarWidth : collapsedSidebarWidth, true);
       }}
     >
+      <GlassNavigation
+        workspaces={workspaceDefinitions}
+        pages={sectionPages}
+        selected={activeSection}
+      />
       <div
         className={`app-shell${isCalendarWorkspace && !isMessageView ? " app-shell--calendar" : sidebarMode === "mail" && !isMessageView ? " app-shell--mail" : ""}${(isTodayWorkspace || navigationOwner.kind === "shared-channel" || (isCalendarWorkspace && isMessageView)) && !isMobileWorkspaceDock ? " app-shell--full-width" : ""}`}
         data-workspace={sectionOwner}
@@ -6306,8 +6312,8 @@ function SettingsPageContent({
       {section === "sessions" ? <SessionsSettings /> : null}
       {section === "texting" ? (
         <>
-          <TextingSettings />
           <TextingAgentSettings key={user.id} userId={user.id} />
+          <TextingSettings />
         </>
       ) : null}
       {section === "desktop" && !isTauri() ? <DesktopDownloads /> : null}

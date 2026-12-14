@@ -1,26 +1,23 @@
 import { type FinanceDecision, recordFinanceChoice } from "@personal-os/api-client/decisions";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { toast } from "sonner-native";
+import { Pressable, Text, TextInput, View } from "react-native";
+import { actionToast } from "../../components/action-toast";
+import { CardOptions } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
 
+const notice = actionToast("Save decision");
+
 export function FinanceChoiceEditor({
   review,
   refresh,
+  close,
 }: {
   review: FinanceDecision;
+  close: () => void;
   refresh: () => Promise<void>;
 }) {
   const { api, owner } = useFinance(),
@@ -29,7 +26,7 @@ export function FinanceChoiceEditor({
     [draft, setDraft] = useState(""),
     [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const { width } = useWindowDimensions();
+  const [categoryId, setCategoryId] = useState(review.proposal.categoryId);
   const categories = useQuery({
     queryKey: ["finances", owner, "categories"],
     queryFn: () => api.getFinanceCategories(),
@@ -40,7 +37,7 @@ export function FinanceChoiceEditor({
     if (busy.current || (!category && !note)) return;
     busy.current = true;
     setSaving(true);
-    const id = toast.loading("Saving decision…");
+    const id = notice.loading("Saving decision…");
     try {
       const outcome = category
         ? await recordFinanceChoice(
@@ -58,11 +55,11 @@ export function FinanceChoiceEditor({
             "note",
           );
       if (outcome === "applied") {
-        toast.success(category ? "Category saved" : "Note saved", { id });
-        setMode(null);
+        notice.success(category ? "Category saved" : "Note saved", { id });
+        close();
         setDraft("");
       } else
-        toast.error(
+        notice.error(
           outcome === "stale"
             ? "The decision changed. Check the current card."
             : "Couldn’t confirm your change. Try again.",
@@ -74,125 +71,85 @@ export function FinanceChoiceEditor({
       setSaving(false);
     }
   }
+  const selected = categories.data?.find((c) => c.id === categoryId);
   return (
-    <>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        {(["category", "note"] as const).map((k) => (
+    <CardOptions
+      title="Edit decision"
+      description={review.transaction.merchant}
+      close={() => {
+        if (!saving) close();
+      }}
+    >
+      {mode === null ? (
+        <>
+          {(["category", "note"] as const).map((kind) => (
+            <Pressable
+              accessibilityRole="button"
+              key={kind}
+              onPress={() => setMode(kind)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ color: t.ink }}>
+                {kind === "category" ? "Choose category" : "Add info"}
+              </Text>
+            </Pressable>
+          ))}
+        </>
+      ) : mode === "note" ? (
+        <>
+          <TextInput
+            accessibilityLabel="Transaction note"
+            placeholder="What should nohmi know?"
+            multiline
+            maxLength={1000}
+            editable={!saving}
+            value={draft}
+            onChangeText={setDraft}
+            style={{ color: t.ink, minHeight: 80 }}
+          />
           <Pressable
-            key={k}
             accessibilityRole="button"
-            onPress={() => setMode(k)}
-            style={{ minHeight: 40, justifyContent: "center" }}
+            disabled={saving || !draft.trim()}
+            onPress={() => void save()}
+            style={{ minHeight: 44, justifyContent: "center" }}
           >
-            <Text style={{ color: t.secondary }}>
-              {k === "category" ? "Choose category" : "Add info"}
-            </Text>
+            <Text style={{ color: t.information }}>Save note</Text>
           </Pressable>
-        ))}
-      </View>
-      {mode && (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          onRequestClose={() => {
-            if (!saving) setMode(null);
-          }}
-        >
-          <View
-            accessibilityViewIsModal
-            style={{
-              flex: 1,
-              backgroundColor: "rgba(0,0,0,.45)",
-              justifyContent: width >= 720 ? "center" : "flex-end",
-              alignItems: "center",
-              padding: width >= 720 ? 24 : 0,
-            }}
-          >
-            <View
+        </>
+      ) : (
+        <ReadState query={categories}>
+          <Text style={{ color: t.secondary }}>Suggested category · {review.category}</Text>
+          {categories.data?.map((c) => (
+            <Pressable
+              key={c.id}
+              accessibilityRole="radio"
+              accessibilityLabel={c.name}
+              accessibilityState={{ checked: c.id === categoryId }}
+              disabled={saving}
+              onPress={() => setCategoryId(c.id)}
               style={{
-                width: "100%",
-                maxWidth: 520,
-                maxHeight: "82%",
-                gap: 12,
-                padding: 20,
-                backgroundColor: t.canvas,
-                borderRadius: 16,
+                minHeight: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
               }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <Text
-                  accessibilityRole="header"
-                  style={{ fontSize: 20, fontWeight: "600", color: t.ink }}
-                >
-                  {mode === "category" ? "Choose category" : "Add info"}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  disabled={saving}
-                  onPress={() => setMode(null)}
-                  style={{ padding: 10 }}
-                >
-                  <Icon name="cancel" color={t.secondary} />
-                </Pressable>
-              </View>
-              <Text style={{ color: t.secondary }}>{review.transaction.merchant}</Text>
-              {mode === "category" ? (
-                <ReadState query={categories}>
-                  <ScrollView keyboardShouldPersistTaps="handled">
-                    {categories.data?.map((c) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        key={c.id}
-                        disabled={saving}
-                        onPress={() => void save(c)}
-                        style={{ minHeight: 44, justifyContent: "center" }}
-                      >
-                        <Text style={{ color: t.ink }}>{c.name}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </ReadState>
-              ) : (
-                <>
-                  <TextInput
-                    accessibilityLabel="Transaction note"
-                    placeholder="What should nohmi know?"
-                    multiline
-                    maxLength={1000}
-                    value={draft}
-                    onChangeText={setDraft}
-                    style={{
-                      color: t.ink,
-                      minHeight: 80,
-                      padding: 12,
-                      borderColor: t.line,
-                      borderWidth: 1,
-                      borderRadius: 8,
-                    }}
-                  />
-                  <Text style={{ color: t.secondary }}>Your note stays with the open review.</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={saving || !draft.trim()}
-                    onPress={() => void save()}
-                    style={{ minHeight: 44, justifyContent: "center" }}
-                  >
-                    <Text style={{ color: t.ink, fontWeight: "600" }}>Save note</Text>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          </View>
-        </Modal>
+              <Text style={{ color: t.ink }}>{c.name}</Text>
+              {c.id === categoryId && <Icon name="check" size={18} color={t.information} />}
+            </Pressable>
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            disabled={!selected || saving}
+            onPress={() => {
+              if (selected) void save(selected);
+            }}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: t.information }}>Accept category</Text>
+          </Pressable>
+        </ReadState>
       )}
-    </>
+    </CardOptions>
   );
 }

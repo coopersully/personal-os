@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { cn } from "@/lib/utils";
 import type { CardsMenuProps } from "../../types/dashboard-ui";
-import { CommentIcon, MoreHorizontalIcon } from "./icons";
+import { ChevronDownIcon, CommentIcon, MoreHorizontalIcon } from "./icons";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -216,6 +216,7 @@ export function CardOptions({
 export function CardActionsDropdown({
   label,
   actions,
+  disclosure,
 }: import("../../types/dashboard-ui").CardActionsProps) {
   return (
     <DropdownMenu>
@@ -224,9 +225,9 @@ export function CardActionsDropdown({
           variant="ghost"
           size="icon"
           aria-label={label}
-          className="size-7 p-0 text-muted-foreground"
+          className={cn("p-0 text-muted-foreground", disclosure ? "size-11" : "size-7")}
         >
-          <MoreHorizontalIcon />
+          {disclosure ? <ChevronDownIcon /> : <MoreHorizontalIcon />}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

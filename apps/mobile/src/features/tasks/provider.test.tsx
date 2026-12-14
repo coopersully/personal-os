@@ -25,8 +25,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ session: { api: () => h } }),
+  useAuth: () => ({ session: { api: () => h, epoch: () => 1 } }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -88,7 +89,10 @@ it.each([
   await waitFor(() => expect(result.current.list.data).toEqual([]));
   record.mockRejectedValue(new Error("Deleted record is no longer readable"));
   await act(async () => {
-    await result.current.action.run("Trashing…", async () => ({ id: "one", revision: 2 }));
+    await result.current.action.run({ title: "Update task", pending: "Trashing…" }, async () => ({
+      id: "one",
+      revision: 2,
+    }));
   });
   expect(record).toHaveBeenCalledOnce();
   expect(h.error).not.toHaveBeenCalled();

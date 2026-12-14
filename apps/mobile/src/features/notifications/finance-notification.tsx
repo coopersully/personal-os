@@ -3,11 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState, Linking, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Screen } from "../../components/screen";
 import { spacing } from "../../theme";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { Card, Copy, FinanceRow, ReadState } from "../finances/ui";
+
+const notice = actionToast("Open finances");
 
 /** Only authenticated server-generated web destinations may leave the app. */
 export function financeNotificationWebUrl(value: string) {
@@ -94,23 +96,23 @@ function NotificationDetail({
   async function openWeb(url: string) {
     if (pending.current) return;
     pending.current = true;
-    const id = toast.loading("Opening Finance in your browser…");
+    const id = notice.loading("Opening Finance in your browser…");
     try {
       // Revalidate before the handoff; an open screen can outlive a resolved source.
       const fresh = await query.refetch();
       if (!live.current || session.epoch() !== epoch) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       if (fresh.isError || fresh.data?.detail?.webUrl !== url) throw new Error("Unavailable");
       await Linking.openURL(financeNotificationWebUrl(url));
       if (live.current && session.epoch() === epoch)
-        toast.success("Finance opened in your browser.", { id });
-      else toast.dismiss(id);
+        notice.success("Finance opened in your browser.", { id });
+      else dismissToast(id);
     } catch {
       if (live.current && session.epoch() === epoch)
-        toast.error("Couldn’t open this Finance update. Refresh it and try again.", { id });
-      else toast.dismiss(id);
+        notice.error("Couldn’t open this Finance update. Refresh it and try again.", { id });
+      else dismissToast(id);
     } finally {
       pending.current = false;
     }

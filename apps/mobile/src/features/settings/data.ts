@@ -2,8 +2,9 @@ import type { createApiClient } from "@personal-os/api-client";
 import type { UpdateUserInput } from "@personal-os/domain";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { undoFeedback } from "../../components/undo-feedback";
 import { useAuth } from "../auth/context";
 import { errorMessage } from "../tasks/data";
 export type SettingsApi = ReturnType<typeof createApiClient>;
@@ -39,7 +40,8 @@ export function useSettingsAction() {
   const run = async <T>(
     action: (api: SettingsApi) => Promise<T>,
     success?: string | ((value: T) => string),
-    loadingLabel = "Working…",
+    copy: { title: string; pending?: string } = { title: "Save settings" },
+    restore?: (api: SettingsApi, saved: T) => Promise<unknown>,
   ): Promise<{ ok: true; value: T } | { ok: false }> => {
     if (
       busy.current ||
@@ -51,19 +53,28 @@ export function useSettingsAction() {
     busy.current = true;
     setPending(true);
     const captured = scope;
-    const id = success ? toast.loading(loadingLabel) : undefined;
+    const notice = actionToast(copy.title);
+    const id = success ? notice.loading(copy.pending ?? "Working…") : undefined;
     try {
       const result = await action(session.api());
       if (captured.owner !== current.current.owner || captured.epoch !== session.epoch()) {
-        if (id) toast.dismiss(id);
+        if (id) dismissToast(id);
         return { ok: false };
       }
-      if (success) toast.success(typeof success === "function" ? success(result) : success, { id });
+      if (success)
+        notice.success(typeof success === "function" ? success(result) : success, {
+          id,
+          ...(restore &&
+            undoFeedback(
+              () => captured.epoch === session.epoch(),
+              () => restore(session.api(), result),
+            )),
+        });
       return { ok: true, value: result };
     } catch (error) {
       if (captured.owner === current.current.owner && captured.epoch === session.epoch())
-        toast.error(errorMessage(error), { id });
-      else if (id) toast.dismiss(id);
+        notice.error(errorMessage(error), { id });
+      else if (id) dismissToast(id);
       return { ok: false };
     } finally {
       busy.current = false;
@@ -129,7 +140,7 @@ export function useSettingsRefresh(
         }
       },
       mode === "action" ? confirmedMessage : undefined,
-      "Refreshing…",
+      { title: "Refresh", pending: "Refreshing…" },
     );
   return { refresh, pending: action.pending };
 }
@@ -139,19 +150,23 @@ export function useUserSettings() {
   const query = useQueryClient();
   const action = useSettingsAction();
   const save = (input: UpdateUserInput, success?: string) =>
-    action.run(async (api) => {
-      const epoch = session.epoch();
-      const previous = userQueues.get(session) ?? Promise.resolve();
-      const operation = previous
-        .catch(() => {})
-        .then(async () => {
-          const user = await api.updateUser(input);
-          if (!session.acceptUserUpdate(user, epoch)) throw new Error("Your session changed.");
-          await query.invalidateQueries({ queryKey: ["settings", user.id] });
-          return user;
-        });
-      userQueues.set(session, operation);
-      return operation;
-    }, success);
+    action.run(
+      async (api) => {
+        const epoch = session.epoch();
+        const previous = userQueues.get(session) ?? Promise.resolve();
+        const operation = previous
+          .catch(() => {})
+          .then(async () => {
+            const user = await api.updateUser(input);
+            if (!session.acceptUserUpdate(user, epoch)) throw new Error("Your session changed.");
+            await query.invalidateQueries({ queryKey: ["settings", user.id] });
+            return user;
+          });
+        userQueues.set(session, operation);
+        return operation;
+      },
+      success,
+      { title: "Save profile" },
+    );
   return { user: state.user, save, pending: action.pending };
 }

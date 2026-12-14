@@ -28,7 +28,9 @@ import { createTaskService } from "./task-service.js";
 import type { AppEnv } from "./types.js";
 
 it("applies owned workspace decisions, guards changing sources and recovers answered cards after a lost response", async () => {
-  const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+  const container = await new PostgreSqlContainer("postgres:17.5-alpine")
+    .withTmpFs({ "/var/lib/postgresql/data": "rw,size=384m" })
+    .start();
   const database = createDatabaseClient(container.getConnectionUri());
   try {
     await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
@@ -182,18 +184,38 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
       expect((await request(workspace, { ...input, reason: "Different command" })).status).toBe(
         409,
       );
-      const path = `${workspace}/${seeded.id}/answer`;
+      const scheduledAt = new Date(Date.parse(seeded.scheduledAt) + 3600000).toISOString();
+      const edit = () =>
+        app.request(`/v1/decisions/schedule/${workspace}/${seeded.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ scheduledAt }),
+        });
+      principal.scopes.delete(`${workspace}:write`);
+      expect((await edit()).status).toBe(403);
+      principal.scopes.add(`${workspace}:write`);
+      const edited = await edit();
+      expect(edited.status).toBe(200);
+      const next = (await edited.json()) as ScheduleProposal;
+      expect(next.status).toBe("pending");
+      expect(next.id).not.toBe(seeded.id);
+      expect((await edit()).status).toBe(409);
+      expect((await request(`${workspace}/${seeded.id}/answer`, { choice: "accept" })).status).toBe(
+        409,
+      );
+      const path = `${workspace}/${next.id}/answer`;
       expect((await request(path, { choice: "accept" })).status).toBe(200);
       expect((await request(path, { choice: "accept" })).status).toBe(200);
       expect((await request(path, { choice: "decline" })).status).toBe(409);
-      expect(await (await request(`${workspace}/${seeded.id}`)).json()).toMatchObject({
+      expect(await (await request(`${workspace}/${next.id}`)).json()).toMatchObject({
         status: "accepted",
+        scheduledAt,
       });
       expect(
         workspace === "calendar"
           ? (await calendar.getEvent(seeded.sourceId, owner)).startsAt
           : (await tasks.get(seeded.sourceId, owner)).scheduledAt,
-      ).toBe(seeded.scheduledAt);
+      ).toBe(scheduledAt);
       expect((await request(`${workspace}/${input.id}/answer`, { choice: "accept" })).status).toBe(
         409,
       );

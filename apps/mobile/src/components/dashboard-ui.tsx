@@ -1,6 +1,5 @@
-import { type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useState } from "react";
 import {
-  Animated,
   Modal,
   Platform,
   Pressable,
@@ -32,35 +31,8 @@ export function SecondaryItem({
     <View style={style}>{children}</View>
   );
 }
-/** A measured disclosure that animates its height on native and web. */
 export function Collapsible({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) {
-  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
-  const [contentHeight, setContentHeight] = useState(0);
-  useEffect(() => {
-    const animation = Animated.timing(progress, {
-      toValue: expanded ? 1 : 0,
-      duration: 180,
-      useNativeDriver: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [expanded, progress]);
-  return (
-    <Animated.View
-      pointerEvents={expanded ? "auto" : "none"}
-      accessibilityElementsHidden={!expanded}
-      importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
-      style={{
-        height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, contentHeight] }),
-        opacity: progress,
-        overflow: "hidden",
-      }}
-    >
-      <View onLayout={(event) => setContentHeight(event.nativeEvent.layout.height)}>
-        {children}
-      </View>
-    </Animated.View>
-  );
+  return expanded ? <View>{children}</View> : null;
 }
 function NativeSheet({
   title,

@@ -181,6 +181,52 @@ export function registerScheduleProposals(
       ),
     ),
   );
+  // Give the revised proposal a new identity so an answer to the old time cannot apply it.
+  app.patch(root + "/:id", requireHuman, async (c) => {
+    const principal = c.get("principal");
+    const workspace = workspaces.parse(c.req.param("workspace"));
+    if (!principal.scopes.has(`${workspace}:write`))
+      throw new AppError("forbidden", "Workspace write access required.");
+    const id = idSchema.parse(c.req.param("id"));
+    const { scheduledAt } = await parseBody(
+      c,
+      z.object({ scheduledAt: z.iso.datetime({ offset: true }) }).strict(),
+    );
+    const row = await latest(principal.userId, workspace, id);
+    if (row.status !== "pending")
+      throw new AppError("conflict", "This proposal changed. Review the current card.");
+    const next = await prepare(principal.userId, {
+      id: crypto.randomUUID(),
+      workspace,
+      sourceId: row.sourceId,
+      expectedSourceRevision: row.expectedSourceRevision,
+      scheduledAt,
+      reason: "Time selected during review.",
+    });
+    await db.transaction(async (tx) => {
+      const retired = await tx
+        .update(proposals)
+        .set({ status: "stale", answeredAt: now() })
+        .where(
+          and(
+            scope(principal.userId, workspace, id),
+            eq(proposals.status, "pending"),
+            sourceCurrent(workspace),
+          ),
+        )
+        .returning({ id: proposals.id });
+      if (!retired.length)
+        throw new AppError("conflict", "This proposal changed. Review the current card.");
+      await tx.insert(proposals).values({
+        userId: principal.userId,
+        workspace,
+        id: next.id,
+        sourceId: row.sourceId,
+        proposal: next,
+      });
+    });
+    return c.json(next);
+  });
   app.post(root + "/:id/answer", requireHuman, async (c) => {
     const principal = c.get("principal"),
       w = workspaces.parse(c.req.param("workspace")),

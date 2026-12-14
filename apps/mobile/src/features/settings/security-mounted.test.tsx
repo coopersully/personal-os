@@ -53,6 +53,7 @@ vi.mock("../auth/context", () => ({
     session: { epoch: () => h.epoch, api: () => h.api, logout: h.logout, revalidate: h.revalidate },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, loading: h.loading, success: h.success, dismiss: h.dismiss },
 }));

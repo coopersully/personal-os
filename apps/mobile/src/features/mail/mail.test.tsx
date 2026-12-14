@@ -68,6 +68,7 @@ vi.mock("react-native", async () => {
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => null,
@@ -651,7 +652,12 @@ it("marks a conversation read from the list once the API confirms it", async () 
   h.summaries.mockResolvedValue([summary("one", { updatedAt: "2026-11-09T12:05:00.000Z" })]);
   await act(async () => confirm(confirmedThread("one")));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Marked as read", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Marked as read", {
+      id: "toast-1",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.toast.error).not.toHaveBeenCalled();
   // Unread counts and the list are read again, and the cached list stays body-free.
@@ -667,7 +673,12 @@ it("marks a conversation read from the list once the API confirms it", async () 
   h.update.mockResolvedValueOnce(confirmedThread("one", { unread: true }));
   choose("Actions for Board packet", "Mark as unread");
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenLastCalledWith("Marked as unread", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Marked as unread", {
+      id: "toast-1",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.update).toHaveBeenLastCalledWith("one", {
     unread: true,
@@ -836,7 +847,12 @@ it("marks unread and archives from the open conversation", async () => {
   fireEvent.click(within(reader).getByRole("button", { name: "Conversation actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Mark as unread" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Marked as unread", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Marked as unread", {
+      id: "toast-1",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.update).toHaveBeenCalledExactlyOnceWith("two", {
     unread: true,
@@ -1111,7 +1127,7 @@ const row = (name: RegExp, pressed?: boolean) =>
 const maya = /Maya Chen/;
 const billing = /billing@example\.test/;
 const undoOf = (calls: unknown[][]) =>
-  (calls.at(-1)?.[1] as { action?: { label: string; onClick: () => void } } | undefined)?.action;
+  (calls.at(-1)?.[1] as { action?: { onClick: () => void } } | undefined)?.action;
 
 const tokyo = "Asia/Tokyo";
 
@@ -1469,7 +1485,7 @@ const selectAll = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
 };
 
-it("marks the selection read, keeps a failed conversation selected and offers no Undo", async () => {
+it("marks the selection read, keeps a failed conversation selected and undoes only confirmed writes", async () => {
   h.summaries.mockResolvedValue([
     ...three(),
     summary("four", {
@@ -1521,8 +1537,12 @@ it("marks the selection read, keeps a failed conversation selected and offers no
   expect(text).toBe(
     "2 conversations marked as read; 1 not confirmed. Check Mail before trying again.",
   );
-  // Read and unread are reversed from the selection itself, so the toast offers no Undo.
-  expect(options).toEqual({ id: "bulk-toast" });
+  expect(options).toEqual({
+    id: "bulk-toast",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
+  });
   expect(h.toast.success).not.toHaveBeenCalled();
   // The conversation that was not confirmed stays selected, and only it.
   expect(await screen.findByText("1 selected")).toBeTruthy();
@@ -1530,6 +1550,12 @@ it("marks the selection read, keeps a failed conversation selected and offers no
   expect(row(maya, false)).toBeTruthy();
   noSnoozeResult();
   expect(h.update).toHaveBeenCalledTimes(3);
+  h.update
+    .mockResolvedValueOnce(confirmedThread("one", { unread: true }))
+    .mockResolvedValueOnce(confirmedThread("four", { unread: true }));
+  await act(async () => options.action.onClick());
+  await waitFor(() => expect(h.update).toHaveBeenCalledTimes(5));
+  expect(h.update.mock.calls.slice(3).map(([id]) => id)).toEqual(["one", "four"]);
 });
 
 it("holds the selection still while its action runs and keeps what was not confirmed", async () => {
@@ -1559,7 +1585,12 @@ it("holds the selection still while its action runs and keeps what was not confi
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
       "1 conversation marked as read; 1 not confirmed. Check Mail before trying again.",
-      { id: "bulk-toast" },
+      {
+        id: "bulk-toast",
+
+        duration: 10_000,
+        action: { label: "Undo", onClick: expect.any(Function) },
+      },
     ),
   );
   // Exactly the unconfirmed conversation is left selected, and the selection is free again.
@@ -1579,6 +1610,9 @@ it("marks the selection unread", async () => {
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
   expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("1 conversation marked as unread", {
     id: "toast-1",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
   });
   expect(h.update).toHaveBeenCalledExactlyOnceWith("three", {
     unread: true,
@@ -1888,6 +1922,11 @@ it("counts a conversation that already has a change in flight as not confirmed",
   expect(h.update.mock.calls.map(([id]) => id)).toEqual(["one", "two", "three"]);
   await act(async () => confirm(confirmedThread("one")));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Marked as read", { id: "single" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Marked as read", {
+      id: "single",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
 });

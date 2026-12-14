@@ -7,17 +7,44 @@ import {
   type MailThreadSummary,
   mailThreadSummarySchema,
   type TodayCard,
+  type TodayDashboard,
   type TodayPreference,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { undoFeedback } from "../../components/undo-feedback";
 import { useAuth } from "../auth/context";
 import { upcomingScope } from "../finances/presentation";
 import { spendingRange } from "../finances/spending-math";
-import { actOnItem, useTaskAction } from "../tasks/data";
+import { actWithUndo, useTaskAction } from "../tasks/data";
+
+type DashboardChange =
+  | Pick<TodayPreference, "card" | "action" | "slot">
+  | { morningHour: number }
+  | { weeklyReviewEnabled: boolean };
+
+function previousPreference(
+  before: TodayDashboard,
+  change: DashboardChange,
+): DashboardChange | null {
+  if ("morningHour" in change) return { morningHour: before.morningHour };
+  if ("weeklyReviewEnabled" in change) return { weeklyReviewEnabled: before.weeklyReviewEnabled };
+  const { card, action } = change;
+  const pref = before.preferences[card];
+  if (action === "unpin" && pref?.pin !== undefined && !before.slots.includes(card)) return null;
+  if (action === "pin" || action === "unpin")
+    return pref?.pin === undefined
+      ? { card, action: "unpin" }
+      : { card, action: "pin", slot: pref.pin };
+  if (pref?.always) return { card, action: "always" };
+  if (pref?.daily?.date !== before.date) return { card, action: "auto" };
+  // Always hide clears the daily override and prevents restoring it in a single write.
+  if (action === "always") return null;
+  return { card, action: pref.daily.visible ? "show" : "hide" };
+}
 
 export function useTodayData() {
   const { session, state } = useAuth();
@@ -54,28 +81,44 @@ export function useTodayData() {
     queryFn: () => api.listGoals(),
   });
   const [savingCard, setSavingCard] = useState(false);
-  const savePreference = async (
-    change:
-      | { card: TodayCard; action: TodayPreference["action"]; slot?: number }
-      | { morningHour: number }
-      | { weeklyReviewEnabled: boolean },
-  ) => {
+  const writePreference = (change: DashboardChange, { date, revision }: TodayDashboard) =>
+    "morningHour" in change
+      ? api.updateMorningTime({ date, revision, ...change })
+      : api.updateTodayPreference({ date, revision, ...change });
+  const savePreference = async (change: DashboardChange) => {
     if (!board.data || savingCard) return;
+    const before = board.data;
+    const epoch = session.epoch();
+    const current = () => session.epoch() === epoch;
     setSavingCard(true);
-    const toastId = toast.loading("Saving dashboard preference…");
+    const toastId = actionToast("Save layout").loading("Saving dashboard preference…");
     try {
-      const version = { date: board.data.date, revision: board.data.revision };
-      const result =
-        "morningHour" in change
-          ? await api.updateMorningTime({ ...version, ...change })
-          : await api.updateTodayPreference({ ...version, ...change });
+      const previous = previousPreference(before, change);
+      const result = await writePreference(change, before);
+      if (!current()) return void dismissToast(toastId);
       client.setQueryData(boardKey, result);
-      toast.success("Dashboard preference saved", { id: toastId });
-    } catch {
-      await client.invalidateQueries({ queryKey: boardKey });
-      toast.error("Couldn’t save this preference. Check the latest layout and try again.", {
+      actionToast("Save layout").success("Dashboard preference saved", {
         id: toastId,
+        ...(previous &&
+          undoFeedback(
+            current,
+            async () => {
+              const restored = await writePreference(previous, result);
+              if (current()) client.setQueryData(boardKey, restored);
+            },
+            () => void client.invalidateQueries({ queryKey: boardKey }),
+          )),
       });
+    } catch {
+      if (!current()) return void dismissToast(toastId);
+      await client.invalidateQueries({ queryKey: boardKey });
+      if (!current()) return void dismissToast(toastId);
+      actionToast("Save layout").error(
+        "Couldn’t save this preference. Check the latest layout and try again.",
+        {
+          id: toastId,
+        },
+      );
     } finally {
       setSavingCard(false);
     }
@@ -98,14 +141,19 @@ export function useTodayData() {
   const taskAction = useTaskAction();
   const complete = (item: TaskWorkspaceItem) =>
     taskAction.run(
-      "Completing item…",
+      { title: "Complete item", pending: "Completing item…" },
       async () => {
-        await actOnItem(api, item, "complete");
+        const receipt = await actWithUndo(api, item, "complete");
         await Promise.all([tasks.refetch(), overdue.refetch()]);
+        return receipt;
       },
       undefined,
       undefined,
       () => ({ message: "Item completed" }),
+      async (receipt) => {
+        await receipt.undo();
+        await client.invalidateQueries({ queryKey: ["today", owner] });
+      },
     );
   function readSpending(period: "month" | "week") {
     if (!range || !timezone) throw new Error("Timezone missing");
@@ -215,18 +263,21 @@ export function useTodayData() {
     if (feedback.current === "manual") return;
     const generation = feedbackGeneration.current;
     feedback.current = "manual";
-    toast.loading("Refreshing Today…", { id: feedbackId });
+    actionToast("Refresh Today").loading("Refreshing Today…", { id: feedbackId });
     const results = await refetch();
     if (feedbackOwner.current !== owner || feedbackGeneration.current !== generation) return;
     if (results.some((result) => result.isError)) {
       feedback.current = "error";
-      toast.error("Some of Today couldn’t refresh. Try again when your connection is available.", {
-        id: feedbackId,
-        action: { label: "Retry", onClick: () => void refreshRef.current() },
-      });
+      actionToast("Refresh Today").error(
+        "Some of Today couldn’t refresh. Try again when your connection is available.",
+        {
+          id: feedbackId,
+          action: { label: "Retry", onClick: () => void refreshRef.current() },
+        },
+      );
     } else {
       feedback.current = "success";
-      toast.success("Today refreshed", { id: feedbackId });
+      actionToast("Refresh Today").success("Today refreshed", { id: feedbackId });
     }
   };
   const refreshRef = useRef(refresh);
@@ -235,20 +286,20 @@ export function useTodayData() {
     if (feedback.current === "manual") return;
     if (failed && feedback.current !== "error") {
       feedback.current = "error";
-      toast.error("Some of Today couldn’t refresh.", {
+      actionToast("Refresh Today").error("Some of Today couldn’t refresh.", {
         id: feedbackId,
         action: { label: "Retry", onClick: () => void refreshRef.current() },
       });
     } else if (!failed && feedback.current === "error") {
       feedback.current = null;
-      toast.dismiss(feedbackId);
+      dismissToast(feedbackId);
     }
   }, [failed, feedbackId]);
   useEffect(
     () => () => {
       feedbackGeneration.current++;
       feedback.current = null;
-      toast.dismiss(feedbackId);
+      dismissToast(feedbackId);
     },
     [feedbackId],
   );
@@ -258,20 +309,23 @@ export function useTodayData() {
    */
   const readMailThread = async (id: string): Promise<MailThreadSummary | null> => {
     const openId = `today-mail-open-${owner}`;
-    toast.loading("Opening conversation…", { id: openId });
+    actionToast("Open chat").loading("Opening conversation…", { id: openId });
     try {
       const thread = mailThreadSummarySchema.parse(await api.getMailThread(id));
-      toast.dismiss(openId);
+      dismissToast(openId);
       // A conversation that arrives after the account changed belongs to nobody on screen.
       return feedbackOwner.current === owner ? thread : null;
     } catch (error) {
-      if (feedbackOwner.current !== owner) toast.dismiss(openId);
+      if (feedbackOwner.current !== owner) dismissToast(openId);
       else if (error instanceof ApiClientError && error.status === 404)
-        toast.error("This conversation is no longer available.", { id: openId });
+        actionToast("Open chat").error("This conversation is no longer available.", { id: openId });
       else
-        toast.error("Couldn’t open this conversation. Check your connection and try again.", {
-          id: openId,
-        });
+        actionToast("Open chat").error(
+          "Couldn’t open this conversation. Check your connection and try again.",
+          {
+            id: openId,
+          },
+        );
       return null;
     }
   };

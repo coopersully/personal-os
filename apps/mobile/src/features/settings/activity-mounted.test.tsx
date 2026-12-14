@@ -67,6 +67,7 @@ vi.mock("react-native", async () => {
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span role="img" aria-label={name} />,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));

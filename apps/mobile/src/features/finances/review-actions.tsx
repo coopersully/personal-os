@@ -3,11 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "./data";
+
+const notice = actionToast("Update review");
 
 export function ReviewActions({ review }: { review: FinanceReviewCase }) {
   const t = useTheme();
@@ -26,7 +28,7 @@ export function ReviewActions({ review }: { review: FinanceReviewCase }) {
     if (!owner || busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Updating review…");
+    const id = notice.loading("Updating review…");
     try {
       const result = await api.resolveFinanceReview(review.id, {
         action,
@@ -35,17 +37,19 @@ export function ReviewActions({ review }: { review: FinanceReviewCase }) {
         rationale: null,
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      if ("deferred" in result) toast.success("Review deferred", { id });
-      else if (result.applied) toast.success("Review completed", { id });
-      else toast.info("This transaction still needs review", { id });
+      if ("deferred" in result) notice.success("Review deferred", { id });
+      else if (result.applied) notice.success("Review completed", { id });
+      else notice.info("This transaction still needs review", { id });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch {
       if (active.current === owner)
-        toast.error("Couldn’t confirm the change. Refresh the review before trying again.", { id });
-      else toast.dismiss(id);
+        notice.error("Couldn’t confirm the change. Refresh the review before trying again.", {
+          id,
+        });
+      else dismissToast(id);
       void client.invalidateQueries({ queryKey: ["finances", owner, "reviews"] });
     } finally {
       busy.current = false;

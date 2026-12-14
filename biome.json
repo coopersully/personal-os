@@ -50,5 +50,29 @@
         "noExplicitAny": "error"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "apps/mobile/src/**",
+        "!apps/mobile/src/components/action-toast.tsx",
+        "!apps/mobile/src/components/app-toaster.tsx",
+        "!**/*.test.*"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "sonner-native": "Use actionToast and dismissToast from the shared Expo feedback component."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,

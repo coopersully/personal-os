@@ -10,6 +10,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  chatReady: true,
   data: {} as Record<string, unknown>,
   push: vi.fn(),
   refresh: vi.fn(),
@@ -17,6 +18,10 @@ const h = vi.hoisted(() => ({
   hero: vi.fn(),
   busy: false,
   skySource: "time",
+}));
+vi.mock("../manager/chat-access", () => ({
+  useMobileChatAccess: () => ({ ready: h.chatReady, needsSetup: !h.chatReady }),
+  openAgentSetup: () => h.push("/guided-setup?agent=1"),
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
@@ -80,11 +85,6 @@ vi.mock("../../components/workspace-header-inset", async () => {
   };
 });
 vi.mock("../mail/reader", () => ({ MailReader: () => null }));
-vi.mock("../../components/dashboard-ui", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../components/dashboard-ui")>()),
-  Collapsible: ({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) =>
-    expanded ? <div>{children}</div> : null,
-}));
 vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => <span>Weekly check-in</span> }));
 vi.mock("../decisions/finance-decisions", () => ({ FinanceDecisions: () => null }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
@@ -124,6 +124,7 @@ function data() {
   };
 }
 beforeEach(() => {
+  h.chatReady = true;
   vi.clearAllMocks();
   h.data = data();
   h.busy = false;
@@ -674,4 +675,14 @@ it("distinguishes loading and unavailable spending from a zero total", () => {
   fireEvent.click(screen.getByRole("button", { name: "This week" }));
   expect(screen.getByText("Spending unavailable")).toBeVisible();
   expect(screen.queryByText("No category spending this week.")).toBeNull();
+});
+
+it("offers setup until Agent Chat unlocks", () => {
+  h.chatReady = false;
+  const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("button", { name: "Finish setting up your agent" }));
+  expect(h.push).toHaveBeenCalledWith("/guided-setup?agent=1");
+  h.chatReady = true;
+  view.rerender(<TodayHome />);
+  expect(screen.queryByRole("button", { name: "Finish setting up your agent" })).toBeNull();
 });

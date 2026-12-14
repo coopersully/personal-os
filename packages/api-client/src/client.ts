@@ -521,6 +521,16 @@ export function createApiClient(options: ClientOptions) {
         body: JSON.stringify(input),
       });
     },
+    reviseScheduleProposal(
+      workspace: "tasks" | "calendar",
+      id: string,
+      scheduledAt: string,
+    ): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ scheduledAt }),
+      });
+    },
     answerScheduleProposal(
       workspace: "tasks" | "calendar",
       id: string,
@@ -619,6 +629,10 @@ export function createApiClient(options: ClientOptions) {
         body: JSON.stringify(input),
         method: "POST",
       });
+    },
+
+    async getEmailVerificationCooldown(): Promise<{ retryAfterSeconds: number }> {
+      return request("/v1/auth/email-verification");
     },
 
     async resendEmailVerification(): Promise<void> {

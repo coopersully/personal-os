@@ -10,6 +10,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const mocks = vi.hoisted(() => ({
+  epoch: 1,
   success: vi.fn(),
   error: vi.fn(),
   loading: vi.fn(() => "toast"),
@@ -18,11 +19,12 @@ const mocks = vi.hoisted(() => ({
   cancelQueries: vi.fn(async () => {}),
   refresh: vi.fn(),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: mocks }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: mocks.refresh }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: vi.fn(),
+  useAuth: () => ({ session: { epoch: () => mocks.epoch } }),
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
@@ -41,7 +43,7 @@ it("offers Sonner Undo only after acceptance and consumes it once", async () => 
   const { result } = renderHook(() => useTaskAction());
   await act(async () => {
     await result.current.run(
-      "Completing…",
+      { title: "Update task", pending: "Completing…" },
       async () => 8,
       undefined,
       undefined,
@@ -60,11 +62,29 @@ it("offers Sonner Undo only after acceptance and consumes it once", async () => 
   expect(mocks.refresh).toHaveBeenCalledTimes(2);
   expect(mocks.invalidateQueries).toHaveBeenCalledTimes(2);
 });
+it("leaves Undo inert after the signed-in session changes", async () => {
+  const restore = vi.fn();
+  const { result } = renderHook(() => useTaskAction());
+  await act(async () => {
+    await result.current.run(
+      { title: "Update task", pending: "Saving…" },
+      async () => 1,
+      undefined,
+      undefined,
+      undefined,
+      restore,
+    );
+  });
+  mocks.epoch++;
+  await act(async () => mocks.success.mock.calls[0][1].action.onClick());
+  expect(restore).not.toHaveBeenCalled();
+  expect(mocks.loading).toHaveBeenCalledTimes(1);
+});
 it("reports failed reversals through Sonner without claiming success", async () => {
   const { result } = renderHook(() => useTaskAction());
   await act(async () => {
     await result.current.run(
-      "Trashing…",
+      { title: "Update task", pending: "Trashing…" },
       async () => 8,
       undefined,
       undefined,
@@ -85,7 +105,7 @@ it("does not offer Undo for an unconfirmed mutation", async () => {
   const { result } = renderHook(() => useTaskAction());
   await act(async () => {
     await result.current.run(
-      "Updating…",
+      { title: "Update task", pending: "Updating…" },
       async () => {
         throw new Error("offline");
       },
@@ -110,11 +130,18 @@ it("rejects repeated actions while a request is in flight and unlocks after fail
   const { result } = renderHook(() => useTaskAction());
   let pending!: Promise<boolean>;
   act(() => {
-    pending = result.current.run("Saving…", request, undefined, onError);
+    pending = result.current.run(
+      { title: "Update task", pending: "Saving…" },
+      request,
+      undefined,
+      onError,
+    );
   });
   expect(result.current.pending).toBe(true);
   await act(async () => {
-    expect(await result.current.run("Saving…", request)).toBe(false);
+    expect(await result.current.run({ title: "Update task", pending: "Saving…" }, request)).toBe(
+      false,
+    );
   });
   expect(request).toHaveBeenCalledOnce();
   const failure = new Error("offline");
@@ -125,7 +152,9 @@ it("rejects repeated actions while a request is in flight and unlocks after fail
   expect(onError).toHaveBeenCalledWith(failure);
   expect(result.current.pending).toBe(false);
   await act(async () => {
-    expect(await result.current.run("Retrying…", async () => "ok")).toBe(true);
+    expect(
+      await result.current.run({ title: "Update task", pending: "Retrying…" }, async () => "ok"),
+    ).toBe(true);
   });
   expect(mocks.success).toHaveBeenCalledWith(
     "Saved",
@@ -137,7 +166,7 @@ it("distinguishes a confirmed preview warning from a successful mutation", async
   const { result } = renderHook(() => useTaskAction());
   await act(async () => {
     await result.current.run(
-      "Checking…",
+      { title: "Update task", pending: "Checking…" },
       async () => ({ blocked: true }),
       accepted,
       undefined,

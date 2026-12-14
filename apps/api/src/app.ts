@@ -800,6 +800,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
   });
   const textingAgent = createTextingAgentService({
+    encryptionKey: dependencies.config.encryptionKey,
     db: dependencies.db,
     enabled: () => textingConfig.enabled,
     now,
@@ -1412,8 +1413,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   );
   app.patch("/v1/me", requireHuman, async (context) => {
     const input = await parseBody(context, updateUserInputSchema);
-    const user = await auth.updateUser(context.get("principal").userId, input);
-    if (input.email !== undefined) await sendEmailVerification(user.email, user.id);
+    const userId = context.get("principal").userId;
+    const oldEmail = input.email === undefined ? undefined : (await auth.getUser(userId)).email;
+    const user = await auth.updateUser(userId, input);
+    if (input.email !== undefined && input.email !== oldEmail)
+      await sendEmailVerification(user.email, user.id);
     return context.json({ user });
   });
   app.patch("/v1/setup", async (context) =>
@@ -1424,9 +1428,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       ),
     }),
   );
+  app.get("/v1/auth/email-verification", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      retryAfterSeconds: await auth.verificationWait(context.get("principal").userId),
+    });
+  });
   app.post("/v1/auth/email-verification", async (context) => {
     const user = await auth.getUser(context.get("principal").userId);
-    await sendEmailVerification(user.email, user.id);
+    if (!user.emailVerified) await sendEmailVerification(user.email, user.id, true);
     return context.body(null, 204);
   });
 
@@ -1774,8 +1784,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     return context.json({ events: await audit.list(context.get("principal"), query.limit) });
   });
 
-  async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
+  async function sendEmailVerification(
+    emailAddress: string,
+    userId: string,
+    enforceCooldown = false,
+  ): Promise<void> {
+    const token = await auth.createEmailVerificationToken(userId, enforceCooldown);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,

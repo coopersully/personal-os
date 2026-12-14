@@ -194,6 +194,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../notifications/provider", () => ({
   NotificationSettings: () => <div>Native notification controls</div>,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
@@ -558,7 +559,12 @@ it("saves notification quiet-mode/detail/reminder configuration using real revis
     }),
   );
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Text-message policy saved", { id: "external-toast" }),
+    expect(h.success).toHaveBeenCalledWith("Text-message policy saved", {
+      id: "external-toast",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   view.rerender(
     <MobileDataProvider>

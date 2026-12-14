@@ -51,6 +51,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: h.getItem, setItemAsync: h.setItem }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-notifications", () => ({
   setNotificationHandler: (handler: typeof h.handler) => {

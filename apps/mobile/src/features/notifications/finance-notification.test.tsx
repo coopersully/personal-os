@@ -39,6 +39,7 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.open },
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push }, useLocalSearchParams: () => h.params }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { loading: h.loading, success: h.success, error: h.error, dismiss: h.dismiss },
 }));

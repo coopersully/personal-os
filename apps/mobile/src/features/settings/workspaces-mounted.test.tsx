@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
   dismiss: undefined as undefined | (() => void),
   allowDismiss: vi.fn(),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: () => "toast-id", dismiss: () => {} },
 }));

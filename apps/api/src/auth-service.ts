@@ -20,7 +20,8 @@ import type {
   UpdateUserInput,
   User,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { verificationResendCooldownSeconds } from "@personal-os/domain";
+import { and, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { ensureAgentAccount } from "./agent-account-service.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
@@ -132,25 +133,75 @@ export function createAuthService(options: AuthServiceOptions) {
     return { expiresAt, token };
   }
 
+  async function verificationWait(
+    reader: Pick<Database, "select">,
+    userId: string,
+    currentTime: Date,
+  ) {
+    const hourMs = 3_600_000;
+    const recent = await reader
+      .select({ createdAt: accountActionTokens.createdAt })
+      .from(accountActionTokens)
+      .where(
+        and(
+          eq(accountActionTokens.userId, userId),
+          eq(accountActionTokens.purpose, "email_verification"),
+          gt(accountActionTokens.createdAt, new Date(currentTime.getTime() - hourMs)),
+        ),
+      )
+      .orderBy(desc(accountActionTokens.createdAt))
+      .limit(5);
+    if (!recent[0]) return 0;
+    const next = Math.max(
+      recent[0].createdAt.getTime() + verificationResendCooldownSeconds * 1000,
+      recent[4] ? recent[4].createdAt.getTime() + hourMs : 0,
+    );
+    return Math.max(0, Math.ceil((next - currentTime.getTime()) / 1000));
+  }
+
   async function createAccountActionToken(
     userId: string,
     purpose: AccountActionPurpose,
     prefix: "reset" | "verify",
     ttlMs: number,
+    enforceCooldown = false,
   ): Promise<string> {
     const token = generateToken(prefix);
     const currentTime = now();
     await db.transaction(async (transaction) => {
-      await transaction
-        .delete(accountActionTokens)
-        .where(
-          and(
-            eq(accountActionTokens.userId, userId),
-            eq(accountActionTokens.purpose, purpose),
-            isNull(accountActionTokens.usedAt),
-          ),
-        );
+      const samePurpose = and(
+        eq(accountActionTokens.userId, userId),
+        eq(accountActionTokens.purpose, purpose),
+      );
+      if (purpose === "email_verification") {
+        // Serialize per account across API replicas before checking and replacing its link.
+        await transaction
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, userId))
+          .for("update");
+        const hourAgo = new Date(currentTime.getTime() - 3_600_000);
+        if (enforceCooldown) {
+          const retryAfterSeconds = await verificationWait(transaction, userId, currentTime);
+          if (retryAfterSeconds > 0)
+            throw new AppError("rate_limited", "Please wait before requesting another email.", {
+              retryAfterSeconds,
+            });
+        }
+        await transaction
+          .delete(accountActionTokens)
+          .where(and(samePurpose, lte(accountActionTokens.createdAt, hourAgo)));
+        await transaction
+          .update(accountActionTokens)
+          .set({ usedAt: currentTime })
+          .where(and(samePurpose, isNull(accountActionTokens.usedAt)));
+      } else {
+        await transaction
+          .delete(accountActionTokens)
+          .where(and(samePurpose, isNull(accountActionTokens.usedAt)));
+      }
       await transaction.insert(accountActionTokens).values({
+        createdAt: currentTime,
         expiresAt: new Date(currentTime.getTime() + ttlMs),
         purpose,
         tokenHash: hashToken(token),
@@ -430,14 +481,22 @@ export function createAuthService(options: AuthServiceOptions) {
       return serializeUserWithCapabilities(user);
     },
 
-    async createEmailVerificationToken(userId: string): Promise<string> {
+    verificationWait: (userId: string) => verificationWait(db, userId, now()),
+
+    async createEmailVerificationToken(userId: string, enforceCooldown = false): Promise<string> {
       const [user] = await db
         .select({ id: users.id })
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
       if (!user) throw new AppError("not_found", "The user was not found.");
-      return createAccountActionToken(userId, "email_verification", "verify", 24 * 60 * 60 * 1000);
+      return createAccountActionToken(
+        userId,
+        "email_verification",
+        "verify",
+        24 * 60 * 60 * 1000,
+        enforceCooldown,
+      );
     },
 
     async verifyEmail(token: string): Promise<User> {

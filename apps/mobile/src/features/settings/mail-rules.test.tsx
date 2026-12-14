@@ -63,6 +63,7 @@ vi.mock("../auth/context", () => {
   const session = { epoch: () => 1, api: () => api };
   return { useAuth: () => ({ state: { user: { id: "owner-a" } }, session }) };
 });
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));

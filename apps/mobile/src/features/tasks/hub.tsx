@@ -83,7 +83,7 @@ export function TasksHub({
     const key = kind === "list" ? "pinnedListIds" : "pinnedProjectIds";
     const values = resources.settings.data.preferences[key];
     void action.run(
-      "Updating pin…",
+      { title: "Update pin", pending: "Updating pin…" },
       () =>
         api.updateWorkspaceSettings("tasks", {
           expectedRevision: resources.settings.data?.revision ?? 0,
@@ -96,6 +96,11 @@ export function TasksHub({
       () => ({
         message: `${kind === "list" ? "List" : "Project"} ${values.includes(id) ? "unpinned" : "pinned"}`,
       }),
+      (saved) =>
+        api.updateWorkspaceSettings("tasks", {
+          expectedRevision: saved.revision,
+          preferences: { [key]: values },
+        }),
     );
   };
   const browse: { label: string; icon: IconName; view: keyof typeof browseScopes }[] = [

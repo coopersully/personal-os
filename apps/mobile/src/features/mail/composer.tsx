@@ -2,7 +2,7 @@ import type { MailDraft } from "@personal-os/domain";
 import { useRef, useState } from "react";
 import { Modal, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
   Action,
@@ -273,7 +273,7 @@ export function MailComposer({ start, close }: { start: ComposeStart; close: () 
                     disabled={writes.pending}
                     onPress={() => {
                       const problem = saveProblem(form);
-                      if (problem) toast.error(problem);
+                      if (problem) actionToast("Save draft").error(problem);
                       else void save();
                     }}
                   />
@@ -282,7 +282,7 @@ export function MailComposer({ start, close }: { start: ComposeStart; close: () 
                     disabled={writes.pending}
                     onPress={() => {
                       const problem = sendProblem(form);
-                      if (problem) return void toast.error(problem);
+                      if (problem) return void actionToast("Review message").error(problem);
                       // Review shows the saved record, so what is confirmed is what is sent.
                       if (draft && !dirty) return setReviewing(true);
                       void save().then((record) => {

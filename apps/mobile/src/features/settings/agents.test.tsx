@@ -398,6 +398,7 @@ it("routes refresh success and cached refresh failure through shared Sonner acti
   expect(h.success).toHaveBeenCalledTimes(1);
 });
 
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("../tasks/data", () => ({ errorMessage: (error: Error) => error.message }));
 

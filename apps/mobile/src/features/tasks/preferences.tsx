@@ -226,7 +226,7 @@ function Preferences({
             disabled={action.pending}
             onPress={() =>
               void action.run(
-                "Loading preferences…",
+                { title: "Load preferences", pending: "Loading preferences…" },
                 () => api.getWorkspaceSettings("tasks"),
                 (latest) => {
                   if (latest.revision < initial.revision)
@@ -283,7 +283,7 @@ function Preferences({
         disabled={!edited || action.pending || needsReview}
         onPress={() =>
           void action.run(
-            "Saving preferences…",
+            { title: "Save preferences", pending: "Saving preferences…" },
             () =>
               api.updateWorkspaceSettings("tasks", {
                 expectedRevision: initial.revision,
@@ -291,6 +291,12 @@ function Preferences({
               }),
             () => router.back(),
             () => setNeedsReview(true),
+            undefined,
+            (saved) =>
+              api.updateWorkspaceSettings("tasks", {
+                expectedRevision: saved.revision,
+                preferences: initial.preferences,
+              }),
           )
         }
       />

@@ -40,6 +40,35 @@ try {
         entries.push(`  "${name}": require("../../assets/workspace-menu/${name}.png"),`);
       }
     }
+    const controls = {
+      views: "ListTodo",
+      comment: "Comment",
+      settings: "Settings",
+      disconnected: "LinkOff",
+    };
+    const badges = { ...glyphs, target: "Target" };
+    const draw = (glyph, size, color) =>
+      // biome-ignore lint/performance/noDynamicNamespaceImportAccess: build-time canonical icon registry.
+      renderToStaticMarkup(
+        createElement(registry[`${glyph}Icon`], { weight: "Outline", size, color }),
+      );
+    for (const [key, glyph] of [
+      ...Object.entries(controls),
+      ...Object.entries(badges).map(([id, glyph]) => [`settings-${id}`, glyph]),
+    ]) {
+      const badged = key.startsWith("settings-");
+      const name = `${mode}-${key}`;
+      const color =
+        key === "disconnected" ? (mode === "dark" ? "#ff7878" : "#b8232a") : palette.index;
+      await page.setContent(
+        `<style>html,body{margin:0;background:transparent}svg{display:block}span{position:absolute;bottom:0;right:0;border-radius:50%;background:${mode === "dark" ? "#303036" : "#efeff4"}}</style>${draw(badged ? "Settings" : glyph, badged ? 20 : 24, color)}${badged ? `<span>${draw(glyph, 12, color)}</span>` : ""}`,
+      );
+      await writeFile(
+        resolve(directory, `${name}.png`),
+        await page.screenshot({ omitBackground: true }),
+      );
+      entries.push(`  "${name}": require("../../assets/workspace-menu/${name}.png"),`);
+    }
   }
 } finally {
   await browser.close();

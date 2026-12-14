@@ -1,7 +1,7 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { createSession, resolveApiOrigin, type SessionState } from "./session";
 import { sessionStorage } from "./storage";
@@ -33,13 +33,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void session
       .restore()
       .catch(() =>
-        toast.error("Couldn’t check your session. Check your connection and try again."),
+        actionToast("Check session").error(
+          "Couldn’t check your session. Check your connection and try again.",
+        ),
       );
     const listener = AppState.addEventListener("change", (next) => {
       if (next === "active")
         void session
           .revalidate()
-          .catch(() => toast.error("Couldn’t refresh your session. Check your connection."));
+          .catch(() =>
+            actionToast("Refresh session").error(
+              "Couldn’t refresh your session. Check your connection.",
+            ),
+          );
     });
     return () => listener.remove();
   }, [session]);

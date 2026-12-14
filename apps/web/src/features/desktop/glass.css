@@ -1,0 +1,47 @@
+.desktop [data-mac-backdrop], html.desktop[data-mac-backdrop] {
+  background: transparent var(--mac-backdrop) border-box no-repeat !important;
+  background-size: 100% 100% !important;
+}
+.desktop[data-mac-glass] :is(.workspace-rail,.workspace-app-bar,.chat-composer,.floating-actions__button,.workspace-finder-input,.sidebar__workspace-trigger) {
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.desktop[data-mac-glass] .chat-composer:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.desktop[data-mac-glass] .floating-actions__button { color: white; }
+.desktop .mac-toolbar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0,auto) 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 50px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.desktop .mac-toolbar + .app-shell { height: calc(100% - 50px); }
+.desktop .mac-menu,.desktop .mac-sections {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  height: 34px;
+  border-radius: 20px;
+}
+.desktop .mac-menu { gap: 8px; padding: 0 14px; }
+.desktop .mac-menu:last-child { justify-self: end; }
+.desktop .mac-sections { min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+.desktop .mac-sections a {
+  white-space: nowrap;
+  padding: 4px 12px;
+  border-radius: 16px;
+}
+.desktop .mac-sections a[aria-current], .desktop .mac-menu:hover, .desktop .mac-sections a:hover {
+  background: color-mix(in srgb,currentColor 10%,transparent);
+}
+@media (max-width: 900px) {
+  .desktop .mac-sections { display: none; }
+  .desktop .mac-menu:last-child { grid-column: 3; }
+}

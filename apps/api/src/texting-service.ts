@@ -33,6 +33,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
+import { lockTextingOwner } from "./texting-agent-authority.js";
 import { issueConversationReceipt, verifyConversationReceipt } from "./texting-security.js";
 import { replyDeliveryState } from "./texting-sms-admission.js";
 import { formatTextLocalTime } from "./texting-time.js";
@@ -54,6 +55,11 @@ type EncryptedPhone = { e164: string };
 /** Own verified-number lifecycle, consent ordering, conversation reads, and durable SMS sends. */
 export function createTextingService(options: Options) {
   const now = options.now ?? (() => new Date());
+  // Agent SMS replies always carry a segment estimate. In-app replies have no carrier segments.
+  const smsOutbound = and(
+    eq(textMessages.direction, "outbound"),
+    or(isNull(textMessages.agentRunId), sql`${textMessages.predictedSegments} IS NOT NULL`),
+  );
   const fingerprint = (phone: string) =>
     createHmac("sha256", options.encryptionKey).update(phone).digest("hex");
   const providerReady = Boolean(options.twilio && options.senderPhoneNumber);
@@ -63,6 +69,19 @@ export function createTextingService(options: Options) {
     return options.twilio;
   };
 
+  function queuedSmsClaim(tx: NotificationTransaction, userId: string) {
+    return inArray(
+      textingAgentQueue.claimId,
+      tx
+        .select({ id: textInboundClaims.id })
+        .from(textInboundClaims)
+        .innerJoin(textMessages, eq(textMessages.id, textInboundClaims.messageId))
+        .where(
+          and(eq(textInboundClaims.userId, userId), eq(textMessages.occurredAtSource, "provider")),
+        ),
+    );
+  }
+
   async function cancelQueuedAgentMessages(tx: NotificationTransaction, userId: string) {
     // Keep the immutable routing assignment so legacy Finance cannot later consume this claim.
     await tx
@@ -71,6 +90,7 @@ export function createTextingService(options: Options) {
       .where(
         and(
           eq(textingAgentQueue.userId, userId),
+          queuedSmsClaim(tx, userId),
           isNull(textingAgentQueue.runId),
           isNull(textingAgentQueue.cancelledAt),
         ),
@@ -83,7 +103,10 @@ export function createTextingService(options: Options) {
     });
   }
 
-  function publicConnection(row: Awaited<ReturnType<typeof connectionRow>>): TextingConnection {
+  function publicConnection(
+    connection: Awaited<ReturnType<typeof connectionRow>>,
+  ): TextingConnection {
+    const row = connection?.verifiedAt ? connection : undefined;
     return {
       consentEpoch: row?.consentEpoch ?? 0,
       country: row?.country ?? null,
@@ -92,7 +115,7 @@ export function createTextingService(options: Options) {
       providerReady,
       senderPhoneNumber: options.senderPhoneNumber || null,
       state: row?.state ?? null,
-      verifiedAt: row?.verifiedAt.toISOString() ?? null,
+      verifiedAt: row?.verifiedAt?.toISOString() ?? null,
     };
   }
 
@@ -195,6 +218,7 @@ export function createTextingService(options: Options) {
     }
     try {
       await options.db.transaction(async (tx) => {
+        await lockTextingOwner(tx, userId);
         // Atomically claim the still-pending challenge before changing consent.
         // UPDATE locks the row and rechecks the predicate after concurrent cancellation.
         const [claimed] = await tx
@@ -306,7 +330,8 @@ export function createTextingService(options: Options) {
       throw new AppError("forbidden", "The Texting connection belongs to another owner.");
     if (principal) await requireWorkspaceExecution(options.db, principal, "texting", now());
     const row = await connectionRow(userId);
-    if (!row) return;
+    const phoneFingerprint = row?.phoneFingerprint;
+    if (!row || !phoneFingerprint) return;
     await options.db.transaction(async (tx) => {
       if (principal) await requireWorkspaceExecution(tx, principal, "texting", now());
       await tx
@@ -330,7 +355,7 @@ export function createTextingService(options: Options) {
         connectionId: row.id,
         kind: "disconnected",
         occurredAt: now(),
-        phoneFingerprint: row.phoneFingerprint,
+        phoneFingerprint,
         source: "nohmi",
         userId,
       });
@@ -437,7 +462,7 @@ export function createTextingService(options: Options) {
       ? aroundHasNewer
       : Boolean((query.beforeCursor && lastVisible) || (query.afterCursor && hasExtra));
     const receipt =
-      cursorId || query.workspace
+      cursorId || query.workspace || !row.verifiedAt
         ? null
         : issueConversationReceipt(
             {
@@ -527,7 +552,7 @@ export function createTextingService(options: Options) {
     const optOut =
       row.consentEpoch > 0 &&
       !(await options.db.query.textMessages.findFirst({
-        where: and(eq(textMessages.connectionId, row.id), eq(textMessages.direction, "outbound")),
+        where: and(eq(textMessages.connectionId, row.id), smsOutbound),
       }));
     const prefix = isSeries ? `nohmi (${input.seriesPart}/${input.seriesTotal}): ` : "nohmi: ";
     const body = `${prefix}${input.body}${optOut ? "\nReply STOP to unsubscribe." : ""}`;
@@ -569,7 +594,7 @@ export function createTextingService(options: Options) {
       .where(
         and(
           eq(textMessages.userId, principal.userId),
-          eq(textMessages.direction, "outbound"),
+          smsOutbound,
           gte(textMessages.createdAt, dayAgo),
         ),
       );
@@ -583,14 +608,14 @@ export function createTextingService(options: Options) {
         100
     )
       throw new AppError("rate_limited", "Texting quota reached. Try again later.");
-    const { createdMessage, phone } = await options.db.transaction(async (tx) => {
+    const { createdMessage, phone, phoneFingerprint } = await options.db.transaction(async (tx) => {
       const [locked] = await tx
         .select()
         .from(textingConnections)
         .where(eq(textingConnections.userId, principal.userId))
         .for("update")
         .limit(1);
-      if (locked?.state !== "active")
+      if (locked?.state !== "active" || !locked.encryptedPhoneNumber || !locked.phoneFingerprint)
         throw new AppError(
           "forbidden",
           "Texting is not active. The user may need to reply START or reconnect.",
@@ -656,6 +681,7 @@ export function createTextingService(options: Options) {
         .where(eq(textingConnections.id, locked.id));
       return {
         createdMessage: created,
+        phoneFingerprint: locked.phoneFingerprint,
         phone: decryptJson<EncryptedPhone>(locked.encryptedPhoneNumber, options.encryptionKey).e164,
       };
     });
@@ -663,13 +689,13 @@ export function createTextingService(options: Options) {
       createdMessage,
       "Could not store the outgoing text message.",
     );
-    return submitMessage(pendingMessage, row, phone, twilio);
+    return submitMessage(pendingMessage, phone, phoneFingerprint, twilio);
   }
 
   async function submitMessage(
     pendingMessage: typeof textMessages.$inferSelect,
-    row: typeof textingConnections.$inferSelect,
     phone: string,
+    phoneFingerprint: string,
     twilio: TwilioConnector,
   ) {
     const body = pendingMessage.body;
@@ -692,7 +718,7 @@ export function createTextingService(options: Options) {
             .from(textingConnections)
             .where(
               and(
-                eq(textingConnections.phoneFingerprint, row.phoneFingerprint),
+                eq(textingConnections.phoneFingerprint, phoneFingerprint),
                 ne(textingConnections.state, "disconnected"),
               ),
             )
@@ -714,7 +740,7 @@ export function createTextingService(options: Options) {
             connectionId: currentConnection?.id,
             kind: "provider_block",
             occurredAt: now(),
-            phoneFingerprint: row.phoneFingerprint,
+            phoneFingerprint,
             source: "twilio",
             userId: currentConnection?.userId,
           });
@@ -787,15 +813,16 @@ export function createTextingService(options: Options) {
         .where(eq(textingConnections.userId, userId))
         .for("update")
         .limit(1);
-      if (connection?.state !== "active")
+      if (
+        connection?.state !== "active" ||
+        !connection.encryptedPhoneNumber ||
+        !connection.phoneFingerprint
+      )
         throw new AppError("forbidden", "Texting consent is not active.");
       const prepared = await prepare(tx, connection);
       if (!prepared) return null;
       const first = !(await tx.query.textMessages.findFirst({
-        where: and(
-          eq(textMessages.connectionId, connection.id),
-          eq(textMessages.direction, "outbound"),
-        ),
+        where: and(eq(textMessages.connectionId, connection.id), smsOutbound),
       }));
       const body = `${prepared.body}${first ? "\nReply STOP to unsubscribe." : ""}`;
       const estimate = estimateTwilioSegments(body);
@@ -807,7 +834,7 @@ export function createTextingService(options: Options) {
         .where(
           and(
             eq(textMessages.userId, userId),
-            eq(textMessages.direction, "outbound"),
+            smsOutbound,
             gte(textMessages.createdAt, new Date(now().getTime() - 86400000)),
           ),
         );
@@ -843,14 +870,17 @@ export function createTextingService(options: Options) {
         .update(textingConnections)
         .set({ conversationRevision: connection.conversationRevision + 1, updatedAt: now() })
         .where(eq(textingConnections.id, connection.id));
-      return { message: stored, connection };
+      return {
+        message: stored,
+        encryptedPhoneNumber: connection.encryptedPhoneNumber,
+        phoneFingerprint: connection.phoneFingerprint,
+      };
     });
     if (!queued) return null;
     return submitMessage(
       queued.message,
-      queued.connection,
-      decryptJson<EncryptedPhone>(queued.connection.encryptedPhoneNumber, options.encryptionKey)
-        .e164,
+      decryptJson<EncryptedPhone>(queued.encryptedPhoneNumber, options.encryptionKey).e164,
+      queued.phoneFingerprint,
       twilio,
     );
   }
@@ -886,7 +916,7 @@ export function createTextingService(options: Options) {
         )
         .for("update")
         .limit(1);
-      if (!row) return;
+      if (!row?.phoneFingerprint) return;
       if (keyword === "STOP" || keyword === "START") {
         const [latest] = await tx
           .select()
@@ -1062,6 +1092,7 @@ export function createTextingService(options: Options) {
             .where(
               and(
                 eq(textingAgentQueue.userId, row.userId),
+                queuedSmsClaim(tx, row.userId),
                 isNull(textingAgentQueue.runId),
                 isNull(textingAgentQueue.cancelledAt),
                 lt(textingAgentQueue.availableAt, availableAt),

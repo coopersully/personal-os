@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, usePreventRemove } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
@@ -83,15 +83,19 @@ function Texting() {
       "Disconnect texting?",
       `nohmi will stop sending texts to ${connection.data?.maskedPhoneNumber ?? "this number"}. Reconnecting requires verification and consent.`,
       () =>
-        void action.run(async (api) => {
-          await api.disconnectTexting();
-          setChallenge(null);
-          setPhone("");
-          setCode("");
-          setConsent(false);
-          setEditing(false);
-          await connection.refetch();
-        }, "Texting disconnected"),
+        void action.run(
+          async (api) => {
+            await api.disconnectTexting();
+            setChallenge(null);
+            setPhone("");
+            setCode("");
+            setConsent(false);
+            setEditing(false);
+            await connection.refetch();
+          },
+          "Texting disconnected",
+          { title: "Disconnect texting" },
+        ),
       true,
     );
   const cancel = () =>
@@ -110,6 +114,7 @@ function Texting() {
     void action.run(
       () => Linking.openURL(`https://nohmi.coopersully.me/${path}/`),
       "Opened in browser",
+      { title: "Open link" },
     );
   if (connection.data && !connection.data.providerReady)
     return (
@@ -168,20 +173,24 @@ function Texting() {
             label="Refresh texting status"
             disabled={action.pending}
             onPress={() =>
-              void action.run(async () => {
-                const query = cache.getQueryCache().find({
-                  queryKey: ["settings", state.user?.id, session.epoch(), "texting"],
-                  exact: true,
-                });
-                const release = holdReadFeedback(query ? [query] : []);
-                try {
-                  const result = await connection.refetch();
-                  if (result.error) throw result.error;
-                  return result.data;
-                } finally {
-                  release();
-                }
-              }, "Texting status refreshed")
+              void action.run(
+                async () => {
+                  const query = cache.getQueryCache().find({
+                    queryKey: ["settings", state.user?.id, session.epoch(), "texting"],
+                    exact: true,
+                  });
+                  const release = holdReadFeedback(query ? [query] : []);
+                  try {
+                    const result = await connection.refetch();
+                    if (result.error) throw result.error;
+                    return result.data;
+                  } finally {
+                    release();
+                  }
+                },
+                "Texting status refreshed",
+                { title: "Refresh texting" },
+              )
             }
           />
         </Section>
@@ -258,7 +267,7 @@ function Texting() {
                 onPress={() => {
                   const parsed = checkTextingVerificationInputSchema.safeParse({ code });
                   if (!parsed.success) {
-                    toast.error("Enter the verification code.");
+                    actionToast("Verify number").error("Enter the verification code.");
                     return;
                   }
                   void action
@@ -268,6 +277,7 @@ function Texting() {
                         result.state === "active"
                           ? "Phone connection confirmed"
                           : "Phone verification checked. Review the current state.",
+                      { title: "Verify number" },
                     )
                     .then((result) => {
                       if (result.ok) {
@@ -341,7 +351,9 @@ function Texting() {
                     consentVersion: textingConsentVersion,
                   });
                   if (!parsed.success) {
-                    toast.error(parsed.error.issues[0]?.message ?? "Check your phone and consent.");
+                    actionToast("Save number").error(
+                      parsed.error.issues[0]?.message ?? "Check your phone and consent.",
+                    );
                     return;
                   }
                   void action
@@ -360,6 +372,7 @@ function Texting() {
                         result.status === "pending"
                           ? "Verification code requested"
                           : "Verification approved. Checking the connection.",
+                      { title: "Connect number" },
                     )
                     .then((result) => {
                       if (result.ok) {

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
@@ -13,10 +13,12 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
 import { useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { formatMoney } from "./presentation";
 import { Transactions } from "./spending";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
+
+const notice = actionToast("Save limit");
 
 function monthLabel(month: string) {
   return new Date(`${month}-01T12:00:00Z`).toLocaleDateString("en-US", {
@@ -91,6 +93,7 @@ export function FinanceBudgetCategoryScreen() {
 function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => void }) {
   const finish = onDone ?? (() => router.back());
   const t = useTheme();
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const [snapshot] = useState(record);
@@ -122,23 +125,23 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       !Number.isFinite(Number(limit)) ||
       Number(limit) <= 0
     ) {
-      toast.error("Enter a limit greater than $0, with up to two decimal places.");
+      notice.error("Enter a limit greater than $0, with up to two decimal places.");
       return;
     }
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving budget limit…");
+    const id = notice.loading("Saving budget limit…");
     try {
       // Recheck before submitting so a stale editor does not silently replace a newer limit.
       const status = await api.getFinanceBudgetStatus(snapshot.month);
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       const latest = status.find((item) => item.budget.id === snapshot.id)?.budget;
       if (!latest || latest.updatedAt !== snapshot.updatedAt) {
         client.setQueryData(["finances", owner, "budget-status", snapshot.month], status);
-        toast.error("This limit changed elsewhere. Close and reopen it before saving.", { id });
+        notice.error("This limit changed elsewhere. Close and reopen it before saving.", { id });
         return;
       }
       const result = await api.createFinanceBudget({
@@ -150,12 +153,12 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         ...(snapshot.bucketId ? { bucketId: snapshot.bucketId } : {}),
       });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       if ("status" in result && result.status !== "applied") {
         setSubmitted(true);
-        toast.info(
+        notice.info(
           result.status === "needs_input"
             ? "More information is needed. The limit has not changed."
             : "Submitted for approval. The limit has not changed.",
@@ -167,15 +170,32 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       await client.invalidateQueries({ queryKey: ["finances", owner, "budget-status"] });
       await client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      toast.success("Budget limit updated", { id });
+      const saved = "status" in result ? result.result : result;
+      notice.success("Budget limit updated", {
+        id,
+        ...(saved?.updatedAt &&
+          snapshot.limit > 0 &&
+          undo(async () => {
+            const restored = await api.createFinanceBudget({
+              budgetId: snapshot.id,
+              expectedBudgetUpdatedAt: saved.updatedAt,
+              category: snapshot.category,
+              month: snapshot.month,
+              limit: snapshot.limit,
+              ...(snapshot.bucketId && { bucketId: snapshot.bucketId }),
+            });
+            if ("status" in restored && restored.status !== "applied")
+              throw new Error("Undo requires review");
+          })),
+      });
       finish();
     } catch {
       if (active.current && currentOwner.current === owner)
-        toast.error("Couldn’t confirm the save. Check the current limit before retrying.", { id });
-      else toast.dismiss(id);
+        notice.error("Couldn’t confirm the save. Check the current limit before retrying.", { id });
+      else dismissToast(id);
     } finally {
       lock.current = false;
       if (active.current) setPending(false);

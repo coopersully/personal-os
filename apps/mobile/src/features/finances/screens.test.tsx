@@ -287,6 +287,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../../components/app-toaster", () => ({
   AppToaster: () => <div data-testid="editor-feedback" />,
@@ -499,7 +500,9 @@ it("shows the existing conversation and recorded activity without creating new r
   fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   await screen.findByText("No recorded activity yet.");
 });
-it("saves explicit edits with the original revision and only reports confirmed saves", async () => {
+it("saves and undoes a note against the revision returned by each write", async () => {
+  const savedAt = "2026-11-08T12:00:00Z";
+  h.api.updateFinanceTransaction.mockResolvedValueOnce({ ...transaction, updatedAt: savedAt });
   mount(<FinanceTransactionEditor />);
   await screen.findByLabelText("Notes");
   expect(screen.getByLabelText("Save changes")).toBeDisabled();
@@ -508,13 +511,25 @@ it("saves explicit edits with the original revision and only reports confirmed s
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "save" }),
+    expect(h.success).toHaveBeenCalledWith("Transaction updated", {
+      id: "save",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     notes: "Dinner with Maya.",
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
   expect(screen.queryByText("Transaction updated")).toBeNull();
+  const undo = h.success.mock.calls.find(([message]) => message === "Transaction updated")?.[1]
+    .action;
+  await act(async () => undo.onClick());
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    notes: transaction.notes,
+    expectedTransactionUpdatedAt: savedAt,
+  });
 });
 it.each([
   "pending_review",

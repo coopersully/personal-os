@@ -3,7 +3,7 @@ import { createInvitationInputSchema } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -19,6 +19,8 @@ import {
   SettingsIdentity,
   SettingsRow,
 } from "./settings-row";
+
+const notice = actionToast("Send invitation");
 export function SecuritySettingsScreen() {
   const { state, session } = useAuth();
   return state.user ? <Security key={`${state.user.id}:${session.epoch()}`} /> : null;
@@ -251,14 +253,18 @@ function Security({
                       ? `${device.name} will need to sign in again.`
                       : `${device.name} will need to sign in again. This may be your current session.`,
                   () =>
-                    void action.run(async (api) => {
-                      await api.revokeSession(device.id);
-                      await session.revalidate();
-                      await sessions.refetch();
-                      // The revoked session's page has nothing left to show. Revoking this
-                      // device signs the app out instead, which replaces the whole stack.
-                      if (device.isCurrent !== true && router.canGoBack()) router.back();
-                    }, "Session revoked"),
+                    void action.run(
+                      async (api) => {
+                        await api.revokeSession(device.id);
+                        await session.revalidate();
+                        await sessions.refetch();
+                        // The revoked session's page has nothing left to show. Revoking this
+                        // device signs the app out instead, which replaces the whole stack.
+                        if (device.isCurrent !== true && router.canGoBack()) router.back();
+                      },
+                      "Session revoked",
+                      { title: "Revoke session" },
+                    ),
                   true,
                 )
               }
@@ -280,6 +286,7 @@ function Security({
                     void action.run(
                       (api) => api.requestPasswordReset({ email: state.user?.email ?? "" }),
                       "Password reset email requested",
+                      { title: "Reset password" },
                     ),
                 )
               }
@@ -301,7 +308,7 @@ function Security({
                 confirm(
                   "Sign out?",
                   "You’ll need to sign in again to use nohmi.",
-                  () => void action.run(() => session.logout()),
+                  () => void action.run(() => session.logout(), undefined, { title: "Sign out" }),
                   true,
                 )
               }
@@ -338,14 +345,18 @@ function Security({
                       expiresInDays: /^\d+$/.test(expiry) ? Number(expiry) : Number.NaN,
                     });
                     if (!parsed.success) {
-                      toast.error(parsed.error.issues[0]?.message ?? "Check invitation details.");
+                      notice.error(parsed.error.issues[0]?.message ?? "Check invitation details.");
                       return;
                     }
-                    void action.run(async (api) => {
-                      const created = await api.createInvitation(parsed.data);
-                      setCode(created.code);
-                      await invitations.refetch();
-                    }, "Invitation created");
+                    void action.run(
+                      async (api) => {
+                        const created = await api.createInvitation(parsed.data);
+                        setCode(created.code);
+                        await invitations.refetch();
+                      },
+                      "Invitation created",
+                      { title: "Create invitation" },
+                    );
                   }}
                 />
                 {code && (

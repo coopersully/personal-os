@@ -172,6 +172,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");

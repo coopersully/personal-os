@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { AppState } from "react-native";
+import { undoFeedback } from "../../components/undo-feedback";
 import { useAuth } from "../auth/context";
 import { upcomingScope } from "./presentation";
 import { spendingRange, spendingToday } from "./spending-math";
@@ -10,6 +11,19 @@ import { spendingRange, spendingToday } from "./spending-math";
 export function useFinance() {
   const { session, state } = useAuth();
   return { api: session.api(), owner: state.user?.id, timezone: state.user?.planningTimezone };
+}
+
+export function useFinanceUndo() {
+  const { session, state } = useAuth();
+  const owner = state.user?.id;
+  const epoch = session.epoch();
+  const cache = useQueryClient();
+  return (restore: () => Promise<unknown>) =>
+    undoFeedback(
+      () => session.epoch() === epoch,
+      restore,
+      () => void cache.invalidateQueries({ queryKey: ["finances", owner] }),
+    );
 }
 export function useFinanceRead<T>(
   key: readonly unknown[],

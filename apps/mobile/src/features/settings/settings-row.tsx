@@ -4,7 +4,8 @@ import { formRow } from "../../components/forms/form-row";
 import { Icon, type IconName } from "../../components/icons";
 import { type SettingsWorkspace, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
-import { spacing, useTheme, workspaceColor } from "../../theme";
+import { WorkspaceMark } from "../../components/workspace-mark";
+import { spacing, useTheme } from "../../theme";
 export function SettingsRow({
   label,
   value,
@@ -24,28 +25,34 @@ export function SettingsRow({
       accessibilityRole="button"
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
-      style={({ pressed }) => ({ ...rowStyle, opacity: pressed ? 0.6 : 1 })}
+      style={({ pressed }) => ({
+        ...rowStyle,
+        ...(workspace ? { alignItems: "flex-start" as const } : {}),
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
       {icon &&
         (workspace ? (
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              flexShrink: 0,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: `${workspaceColor(t, workspace)}18`,
-            }}
-          >
-            <Icon name={icon} color={workspaceColor(t, workspace)} size={22} />
-          </View>
+          <WorkspaceMark workspace={workspace} icon={icon} />
         ) : (
           <Icon name={icon} color={t.secondary} size={22} />
         ))}
-      <SettingsRowText label={label} value={value} />
-      <View>
+      {workspace ? (
+        <View
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: spacing.md,
+            paddingTop: 4,
+          }}
+        >
+          <SettingsRowText label={label} value={value} />
+        </View>
+      ) : (
+        <SettingsRowText label={label} value={value} />
+      )}
+      <View style={workspace ? { paddingTop: 8 } : undefined}>
         <Icon name="chevron" color={t.secondary} size={16} />
       </View>
     </Pressable>
@@ -57,16 +64,20 @@ export function SettingsActionRow({
   label,
   icon,
   leading,
+  detail,
   onPress,
   disabled = false,
   destructive = false,
+  external = false,
 }: {
   label: string;
   icon?: IconName;
   leading?: ReactNode;
+  detail?: string;
   onPress: () => void;
   disabled?: boolean;
   destructive?: boolean;
+  external?: boolean;
 }) {
   const t = useTheme();
   const accent = useSettingsAccent();
@@ -75,13 +86,22 @@ export function SettingsActionRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={external ? "Opens outside nohmi" : detail}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({ ...rowStyle, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 })}
     >
       {leading ?? (icon ? <Icon name={icon} color={color} size={22} /> : null)}
-      <SettingLabel style={{ color }}>{label}</SettingLabel>
+      {detail ? (
+        <View style={{ flex: 1, gap: 4 }}>
+          <SettingLabel style={{ color, flex: 0 }}>{label}</SettingLabel>
+          <SettingDetail>{detail}</SettingDetail>
+        </View>
+      ) : (
+        <SettingLabel style={{ color }}>{label}</SettingLabel>
+      )}
+      {external && <Icon name="externalLink" size={17} color={t.secondary} />}
     </Pressable>
   );
 }

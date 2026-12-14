@@ -206,15 +206,19 @@ function FinanceAccountSets({
     value: string[] | null,
   ) => {
     setPreferences((current) => ({ ...current, [key]: value }));
-    void action.run(async () => {
-      try {
-        await queue.save({ [key]: value });
-        await cache.invalidateQueries({ queryKey: ["finances"] });
-      } catch (error) {
-        setBlocked(true);
-        throw error;
-      }
-    });
+    void action.run(
+      async () => {
+        try {
+          await queue.save({ [key]: value });
+          await cache.invalidateQueries({ queryKey: ["finances"] });
+        } catch (error) {
+          setBlocked(true);
+          throw error;
+        }
+      },
+      undefined,
+      { title: "Save preferences" },
+    );
   };
   return (
     <Section title="Accounts included in shared views">
@@ -283,12 +287,16 @@ function FinanceAccountSets({
               "Reload selections?",
               "Replace your unsaved selection with current server choices, then review before changing them.",
               () =>
-                void action.run(async (api) => {
-                  const next = await api.getWorkspaceSettings("finances");
-                  queue.recover(next);
-                  setPreferences(next.preferences);
-                  setBlocked(false);
-                }),
+                void action.run(
+                  async (api) => {
+                    const next = await api.getWorkspaceSettings("finances");
+                    queue.recover(next);
+                    setPreferences(next.preferences);
+                    setBlocked(false);
+                  },
+                  undefined,
+                  { title: "Reload preferences" },
+                ),
             )
           }
         />
@@ -332,32 +340,36 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
       "Save financial profile?",
       "Save the reviewed household and planning information. This records stated facts; it does not approve a budget or move money.",
       () =>
-        void action.run(async (api) => {
-          const signature = signatureFor(draft);
-          if (attempt.current && attempt.current.signature !== signature)
-            throw new Error(
-              "Reload and review the saved profile before changing an uncertain submission.",
-            );
-          attempt.current ??= {
-            signature,
-            input: financialProfileInput(baseline, draft, randomUUID()),
-          };
-          try {
-            const next = requireCompletedFinanceResult(
-              await api.updateFinancialProfile(attempt.current.input),
-            );
-            setBaseline(next);
-            setDraft(draftFor(next));
-            attempt.current = null;
-            setBlocked(false);
-            await cache.invalidateQueries({ queryKey: ["settings"] });
-            await cache.invalidateQueries({ queryKey: ["finances"] });
-            return next;
-          } catch (error) {
-            setBlocked(true);
-            throw error;
-          }
-        }, "Financial profile saved"),
+        void action.run(
+          async (api) => {
+            const signature = signatureFor(draft);
+            if (attempt.current && attempt.current.signature !== signature)
+              throw new Error(
+                "Reload and review the saved profile before changing an uncertain submission.",
+              );
+            attempt.current ??= {
+              signature,
+              input: financialProfileInput(baseline, draft, randomUUID()),
+            };
+            try {
+              const next = requireCompletedFinanceResult(
+                await api.updateFinancialProfile(attempt.current.input),
+              );
+              setBaseline(next);
+              setDraft(draftFor(next));
+              attempt.current = null;
+              setBlocked(false);
+              await cache.invalidateQueries({ queryKey: ["settings"] });
+              await cache.invalidateQueries({ queryKey: ["finances"] });
+              return next;
+            } catch (error) {
+              setBlocked(true);
+              throw error;
+            }
+          },
+          "Financial profile saved",
+          { title: "Save profile" },
+        ),
     );
   return (
     <View style={{ flex: 1 }}>
@@ -525,13 +537,17 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
               "Reload financial profile?",
               "Replace your draft with the current server profile. An earlier uncertain request may already have been saved; review before submitting again.",
               () =>
-                void action.run(async (api) => {
-                  const next = requireCompletedFinanceResult(await api.getFinancialProfile());
-                  setBaseline(next);
-                  setDraft(draftFor(next));
-                  attempt.current = null;
-                  setBlocked(false);
-                }),
+                void action.run(
+                  async (api) => {
+                    const next = requireCompletedFinanceResult(await api.getFinancialProfile());
+                    setBaseline(next);
+                    setDraft(draftFor(next));
+                    attempt.current = null;
+                    setBlocked(false);
+                  },
+                  undefined,
+                  { title: "Reload profile" },
+                ),
             )
           }
         />
@@ -1082,14 +1098,18 @@ function PayrollEditor({
               "Reload payroll details?",
               "Replace your draft with current saved payroll details. Review any pending change before submitting again.",
               () =>
-                void action.run(async (api) => {
-                  const config = await api.getFinanceConfiguration();
-                  if (config.income.state !== "loaded")
-                    throw new Error("Payroll details are unavailable.");
-                  setBaseline(config.income.value);
-                  setDraft(forProfile(config.income.value));
-                  setBlocked(false);
-                }),
+                void action.run(
+                  async (api) => {
+                    const config = await api.getFinanceConfiguration();
+                    if (config.income.state !== "loaded")
+                      throw new Error("Payroll details are unavailable.");
+                    setBaseline(config.income.value);
+                    setDraft(forProfile(config.income.value));
+                    setBlocked(false);
+                  },
+                  undefined,
+                  { title: "Load configuration" },
+                ),
             )
           }
         />
@@ -1098,31 +1118,35 @@ function PayrollEditor({
         workspace="finances"
         disabled={!dirty || action.pending || blocked}
         onPress={() =>
-          void action.run(async (api) => {
-            try {
-              const result = await api.updateFinanceProfile(
-                payrollInput(baseline, draft, state.user?.planningTimezone ?? "UTC"),
-              );
-              if ("status" in result) {
-                if (result.status !== "applied")
-                  throw new Error(
-                    result.status === "pending_review"
-                      ? "This payroll change is pending review. Your draft is retained; reload to check the saved state before changing it again."
-                      : "More information is required before this payroll change can apply.",
-                  );
-                setBaseline(result.result);
-                setDraft(forProfile(result.result));
-              } else {
-                setBaseline(result);
-                setDraft(forProfile(result));
+          void action.run(
+            async (api) => {
+              try {
+                const result = await api.updateFinanceProfile(
+                  payrollInput(baseline, draft, state.user?.planningTimezone ?? "UTC"),
+                );
+                if ("status" in result) {
+                  if (result.status !== "applied")
+                    throw new Error(
+                      result.status === "pending_review"
+                        ? "This payroll change is pending review. Your draft is retained; reload to check the saved state before changing it again."
+                        : "More information is required before this payroll change can apply.",
+                    );
+                  setBaseline(result.result);
+                  setDraft(forProfile(result.result));
+                } else {
+                  setBaseline(result);
+                  setDraft(forProfile(result));
+                }
+                await cache.invalidateQueries({ queryKey: ["settings"] });
+                await cache.invalidateQueries({ queryKey: ["finances"] });
+              } catch (error) {
+                setBlocked(true);
+                throw error;
               }
-              await cache.invalidateQueries({ queryKey: ["settings"] });
-              await cache.invalidateQueries({ queryKey: ["finances"] });
-            } catch (error) {
-              setBlocked(true);
-              throw error;
-            }
-          }, "Payroll details saved")
+            },
+            "Payroll details saved",
+            { title: "Save payroll" },
+          )
         }
       />
     </View>

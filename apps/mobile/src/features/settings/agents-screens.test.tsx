@@ -56,6 +56,7 @@ vi.mock("expo-router", () => ({
   },
   useNavigation: () => (h as unknown as { navigation: object }).navigation,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,

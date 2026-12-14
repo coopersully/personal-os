@@ -53,6 +53,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            native::desktop_glass,
             updates::desktop_update_status,
             updates::desktop_update_open,
             updates::desktop_update_check,

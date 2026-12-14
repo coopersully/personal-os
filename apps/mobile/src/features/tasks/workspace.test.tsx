@@ -94,6 +94,7 @@ vi.mock("../../components/icons", () => ({
     <span data-icon={name} data-color={color} />
   ),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 const task = (id: string, overrides: object = {}) =>
   ({
@@ -301,7 +302,9 @@ it("completes a task and reverses only its confirmed revision through Sonner", a
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "1 completed",
-      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+      expect.objectContaining({
+        action: { label: "Undo", onClick: expect.any(Function) },
+      }),
     ),
   );
   expect(h.completeTask).toHaveBeenCalledWith("one", { expectedRevision: 1 });

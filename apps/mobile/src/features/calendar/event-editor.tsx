@@ -2,7 +2,7 @@ import type { Calendar, CalendarEvent, CreateEventInput } from "@personal-os/dom
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
@@ -43,6 +43,8 @@ import {
   withStart,
 } from "./event-draft";
 import { calendarSourceLabel, timeZoneName } from "./logic";
+
+const notice = actionToast("Save event");
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
@@ -218,7 +220,7 @@ function EventForm({
   const save = async () => {
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
-      toast.error(problem ?? "Choose a calendar before saving.");
+      notice.error(problem ?? "Choose a calendar before saving.");
       return;
     }
     if (event) {

@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FloatingAdd, FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
@@ -35,6 +35,8 @@ import {
 } from "./mail-rule-preview";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
+
+const notice = actionToast("Update workspace");
 
 /** Preserve hidden policy fields and the version the human actually reviewed. */
 export function guidanceInput(
@@ -175,7 +177,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
     // Native picker events can already be queued when the control becomes disabled.
     // Reject before optimism so the displayed value always remains retryable.
     if (saving.current) {
-      toast.error("Your previous choice is still saving. Choose again when it finishes.");
+      notice.error("Your previous choice is still saving. Choose again when it finishes.");
       return;
     }
     saving.current = true;
@@ -185,41 +187,45 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
       scope.current.owner === owner && scope.current.epoch === epoch && session.epoch() === epoch;
     setDraft((current) => ({ ...current, [key]: value }));
     void action
-      .run(async () => {
-        try {
-          const candidate = workspacePreferenceSchemas[initial.workspace].parse({
-            ...queue.current.preferences,
-            [key]: value,
-          });
-          const next = await queue.save({
-            [key]: candidate[key as keyof typeof candidate],
-          } as Partial<WorkspacePreferences>);
-          if (!isCurrentScope()) return next;
-          const queryKey = ["settings", owner, epoch, `workspace-${initial.workspace}`];
-          // A pre-write read must not overwrite the accepted server response later.
-          await cache.cancelQueries({ queryKey, exact: true });
-          if (!isCurrentScope()) return next;
-          const accepted = cache.setQueryData<WorkspaceSettings>(queryKey, (current) =>
-            current && current.revision > next.revision ? current : next,
-          );
-          if (accepted) {
-            setDraft((current) => {
-              const reconciled: Record<string, unknown> = { ...accepted.preferences };
-              for (const field of Object.keys(current)) {
-                if ((edits.current[field] ?? 0) > (submittedEdits[field] ?? 0)) {
-                  reconciled[field] = current[field];
-                }
-              }
-              return reconciled;
+      .run(
+        async () => {
+          try {
+            const candidate = workspacePreferenceSchemas[initial.workspace].parse({
+              ...queue.current.preferences,
+              [key]: value,
             });
+            const next = await queue.save({
+              [key]: candidate[key as keyof typeof candidate],
+            } as Partial<WorkspacePreferences>);
+            if (!isCurrentScope()) return next;
+            const queryKey = ["settings", owner, epoch, `workspace-${initial.workspace}`];
+            // A pre-write read must not overwrite the accepted server response later.
+            await cache.cancelQueries({ queryKey, exact: true });
+            if (!isCurrentScope()) return next;
+            const accepted = cache.setQueryData<WorkspaceSettings>(queryKey, (current) =>
+              current && current.revision > next.revision ? current : next,
+            );
+            if (accepted) {
+              setDraft((current) => {
+                const reconciled: Record<string, unknown> = { ...accepted.preferences };
+                for (const field of Object.keys(current)) {
+                  if ((edits.current[field] ?? 0) > (submittedEdits[field] ?? 0)) {
+                    reconciled[field] = current[field];
+                  }
+                }
+                return reconciled;
+              });
+            }
+            await cache.invalidateQueries({ queryKey: [initial.workspace] });
+            return next;
+          } catch (error) {
+            setFailed(true);
+            throw error;
           }
-          await cache.invalidateQueries({ queryKey: [initial.workspace] });
-          return next;
-        } catch (error) {
-          setFailed(true);
-          throw error;
-        }
-      })
+        },
+        undefined,
+        { title: "Save preferences" },
+      )
       .finally(() => {
         saving.current = false;
       });
@@ -229,13 +235,17 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
       "Reload preferences?",
       "Your unsaved choice will be replaced by current server settings. Review them before changing anything again.",
       () =>
-        void action.run(async (api) => {
-          const next = await api.getWorkspaceSettings(initial.workspace);
-          queue.recover(next);
-          setDraft({ ...next.preferences });
-          setFailed(false);
-          setRecovery((current) => current + 1);
-        }),
+        void action.run(
+          async (api) => {
+            const next = await api.getWorkspaceSettings(initial.workspace);
+            queue.recover(next);
+            setDraft({ ...next.preferences });
+            setFailed(false);
+            setRecovery((current) => current + 1);
+          },
+          undefined,
+          { title: "Reload preferences" },
+        ),
     );
   const control = (key: string) => {
     const label = labels[key] ?? key;
@@ -369,34 +379,64 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
       "Save workspace guidance?",
       guidanceConfirmation(baseline, preferences),
       () =>
-        void action.run(async (api) => {
-          if (
-            baseline.domain === "calendar" &&
-            preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
-            !calendarSources.data?.some(
-              (calendar) =>
-                calendar.id === preferences.defaultCalendarId &&
-                calendar.isWritable &&
-                baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+        void action.run(
+          async (api) => {
+            if (
+              baseline.domain === "calendar" &&
+              preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
+              !calendarSources.data?.some(
+                (calendar) =>
+                  calendar.id === preferences.defaultCalendarId &&
+                  calendar.isWritable &&
+                  baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+              )
             )
-          )
-            throw new Error("Choose a writable calendar from the configured guidance sources.");
-          const next = await api.upsertDomainProfile(
-            guidanceInput(
-              baseline,
-              objective,
-              instructions,
-              validateGuidancePreferences(baseline, preferences),
-            ),
-          );
-          setBaseline(next);
-          setPreferences(next.preferences);
-          setObjective(next.objective);
-          setInstructions(next.instructions.join("\n"));
-          await cache.invalidateQueries({ queryKey: ["settings"] });
-          await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
-          return next;
-        }, "Guidance saved"),
+              throw new Error("Choose a writable calendar from the configured guidance sources.");
+            const next = await api.upsertDomainProfile(
+              guidanceInput(
+                baseline,
+                objective,
+                instructions,
+                validateGuidancePreferences(baseline, preferences),
+              ),
+            );
+            setBaseline(next);
+            setPreferences(next.preferences);
+            setObjective(next.objective);
+            setInstructions(next.instructions.join("\n"));
+            await cache.invalidateQueries({ queryKey: ["settings"] });
+            await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+            return next;
+          },
+          "Guidance saved",
+          { title: "Save guidance", pending: "Saving guidance…" },
+          async (api, accepted) => {
+            const restored = await api.upsertDomainProfile(
+              guidanceInput(
+                { ...baseline, version: accepted.version },
+                baseline.objective,
+                baseline.instructions.join("\n"),
+                baseline.preferences,
+              ),
+            );
+            setBaseline(restored);
+            setObjective((current) =>
+              current === accepted.objective ? restored.objective : current,
+            );
+            setInstructions((current) =>
+              current === accepted.instructions.join("\n")
+                ? restored.instructions.join("\n")
+                : current,
+            );
+            setPreferences((current) =>
+              JSON.stringify(current) === JSON.stringify(accepted.preferences)
+                ? restored.preferences
+                : current,
+            );
+            await cache.invalidateQueries({ queryKey: ["settings"] });
+            await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+          },
+        ),
     );
   return (
     <View style={{ flex: 1 }}>
@@ -607,14 +647,18 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                 "Reload guidance?",
                 "Replace your draft with current server guidance, then review it before saving.",
                 () =>
-                  void action.run(async (api) => {
-                    const next = await api.getDomainProfile(baseline.domain);
-                    if (!next) throw new Error("Guidance is no longer available.");
-                    setBaseline(next);
-                    setPreferences(next.preferences);
-                    setObjective(next.objective);
-                    setInstructions(next.instructions.join("\n"));
-                  }),
+                  void action.run(
+                    async (api) => {
+                      const next = await api.getDomainProfile(baseline.domain);
+                      if (!next) throw new Error("Guidance is no longer available.");
+                      setBaseline(next);
+                      setPreferences(next.preferences);
+                      setObjective(next.objective);
+                      setInstructions(next.instructions.join("\n"));
+                    },
+                    undefined,
+                    { title: "Reload guidance" },
+                  ),
               )
             }
           />
@@ -849,15 +893,19 @@ function CalendarSourceDetails({ id }: { id: string | undefined }) {
               value={calendar.isSelected}
               disabled={action.pending}
               onChange={(selected) =>
-                void action.run(async (api) => {
-                  const accepted = await api.setCalendarSelected(calendar.id, selected);
-                  if (
-                    await publish((records) =>
-                      records.map((current) => (current.id === calendar.id ? accepted : current)),
+                void action.run(
+                  async (api) => {
+                    const accepted = await api.setCalendarSelected(calendar.id, selected);
+                    if (
+                      await publish((records) =>
+                        records.map((current) => (current.id === calendar.id ? accepted : current)),
+                      )
                     )
-                  )
-                    await cache.invalidateQueries({ queryKey: ["calendar"] });
-                })
+                      await cache.invalidateQueries({ queryKey: ["calendar"] });
+                  },
+                  undefined,
+                  { title: "Select calendar" },
+                )
               }
             />
           </Section>
@@ -873,17 +921,21 @@ function CalendarSourceDetails({ id }: { id: string | undefined }) {
                     `Delete ${calendar.name}?`,
                     "This permanently deletes this local calendar and its events. Any guidance using this source will need to be reviewed.",
                     () =>
-                      void action.run(async (api) => {
-                        await api.deleteCalendar(calendar.id);
-                        if (
-                          await publish((records) =>
-                            records.filter((current) => current.id !== calendar.id),
-                          )
-                        ) {
-                          await cache.invalidateQueries({ queryKey: ["calendar"] });
-                          router.back();
-                        }
-                      }, "Calendar deleted"),
+                      void action.run(
+                        async (api) => {
+                          await api.deleteCalendar(calendar.id);
+                          if (
+                            await publish((records) =>
+                              records.filter((current) => current.id !== calendar.id),
+                            )
+                          ) {
+                            await cache.invalidateQueries({ queryKey: ["calendar"] });
+                            router.back();
+                          }
+                        },
+                        "Calendar deleted",
+                        { title: "Delete calendar" },
+                      ),
                     true,
                   )
                 }

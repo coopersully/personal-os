@@ -1,11 +1,15 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceBudgetBucket, FinanceCategory } from "@personal-os/domain";
+import type {
+  FinanceBudgetBucket,
+  FinanceBudgetBucketTaxonomy,
+  FinanceCategory,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
@@ -13,7 +17,7 @@ import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
 import { monthName, useCurrentSession, writeFailure } from "./budget-write";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { appliedTransaction } from "./mutations";
 import { formatMoney } from "./presentation";
@@ -131,6 +135,7 @@ function BucketForm({
           onAccept: () => router.back(),
         })
       : router.back();
+  const undo = useFinanceUndo();
   const reload = () =>
     confirmChoice({
       title: "Reload latest version?",
@@ -156,7 +161,7 @@ function BucketForm({
         }
       : { name: name.trim(), description: nextDescription };
     if (snapshot && !Object.keys(changes).length) {
-      toast.info("No changes to save");
+      actionToast(snapshot ? "Edit bucket" : "Add bucket").info("No changes to save");
       router.back();
       return;
     }
@@ -165,7 +170,9 @@ function BucketForm({
     const idempotencyKey = attempt.current.key;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(snapshot ? "Saving bucket…" : "Adding bucket…");
+    const id = actionToast(snapshot ? "Edit bucket" : "Add bucket").loading(
+      snapshot ? "Saving bucket…" : "Adding bucket…",
+    );
     try {
       const result = snapshot
         ? await api.updateFinanceBudgetBucket(snapshot.id, {
@@ -178,11 +185,12 @@ function BucketForm({
             description: nextDescription,
             idempotencyKey,
           });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
-      if (!appliedTransaction(result)) {
-        toast.info(
+      const saved = appliedTransaction<FinanceBudgetBucketTaxonomy>(result);
+      if (!saved) {
+        actionToast(snapshot ? "Edit bucket" : "Add bucket").info(
           "status" in result && result.status === "needs_input"
             ? "More information is needed. The bucket has not changed."
             : "Submitted for approval. The bucket has not changed.",
@@ -191,10 +199,28 @@ function BucketForm({
         router.back();
         return;
       }
-      toast.success(snapshot ? "Bucket saved" : "Bucket added", { id });
+      const savedBucket = saved.buckets.find((bucket) => bucket.id === snapshot?.id);
+      actionToast(snapshot ? "Edit bucket" : "Add bucket").success(
+        snapshot ? "Bucket saved" : "Bucket added",
+        {
+          id,
+          ...(snapshot &&
+            savedBucket &&
+            sameCategories &&
+            undo(async () => {
+              const restored = await api.updateFinanceBudgetBucket(snapshot.id, {
+                name: snapshot.name,
+                description: snapshot.description,
+                expectedVersion: savedBucket.version,
+                idempotencyKey: randomUUID(),
+              });
+              if (!appliedTransaction(restored)) throw new Error("Undo requires review");
+            })),
+        },
+      );
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const failure = writeFailure(error);
       if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
       const taken =
@@ -205,7 +231,7 @@ function BucketForm({
         setStale(true);
         void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
       }
-      toast.error(
+      actionToast(snapshot ? "Edit bucket" : "Add bucket").error(
         taken
           ? "A bucket with that name already exists. Choose another name."
           : failure === "conflict"
@@ -330,14 +356,17 @@ export function BudgetBucketEditor({ id, month }: { id?: string; month: string }
   const buckets = query.data?.taxonomy?.buckets ?? [];
   const record = id ? buckets.find((item) => item.id === id) : null;
   async function reload() {
-    const feedback = toast.loading("Loading the latest bucket…");
+    const feedback = actionToast("Reload bucket").loading("Loading the latest bucket…");
     const result = await query.refetch();
-    if (!current()) return void toast.dismiss(feedback);
+    if (!current()) return void dismissToast(feedback);
     if (result.isError) {
-      toast.error("Couldn’t load the latest bucket. Your draft is still here.", { id: feedback });
+      actionToast("Reload bucket").error(
+        "Couldn’t load the latest bucket. Your draft is still here.",
+        { id: feedback },
+      );
       return;
     }
-    toast.success("Latest bucket loaded", { id: feedback });
+    actionToast("Reload bucket").success("Latest bucket loaded", { id: feedback });
     setGeneration((value) => value + 1);
   }
   return (

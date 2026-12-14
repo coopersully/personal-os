@@ -3,13 +3,15 @@ import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ReadState } from "./ui";
+
+const notice = actionToast("Send message");
 
 /** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
 export function ConversationComposer() {
@@ -62,7 +64,7 @@ export function ConversationComposer() {
     const current = attempt.current;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Sending message…");
+    const id = notice.loading("Sending message…");
     try {
       await api.sendFinanceConversationMessage({
         text: current.text,
@@ -73,20 +75,20 @@ export function ConversationComposer() {
           : [],
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       setText("");
       if (current.transactionId) removeAttachment();
       attempt.current = null;
-      toast.success("Message sent", { id });
+      notice.success("Message sent", { id });
       void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
     } catch {
       if (active.current === owner)
-        toast.error("Couldn’t confirm delivery. Your draft is saved here; try sending again.", {
+        notice.error("Couldn’t confirm delivery. Your draft is saved here; try sending again.", {
           id,
         });
-      else toast.dismiss(id);
+      else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

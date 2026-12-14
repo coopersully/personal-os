@@ -8,6 +8,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("react-native", () => ({ Platform: { OS: "web" }, RefreshControl: () => null }));
+vi.mock("./action-toast", () => import("../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black" }) }));
 

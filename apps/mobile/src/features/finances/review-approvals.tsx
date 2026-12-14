@@ -3,7 +3,7 @@ import type { FinanceActionReview } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance, useFinanceRead } from "./data";
@@ -85,29 +85,31 @@ function ActionReviewCard({
     busy.current = true;
     setPending(true);
     const approving = action === "approve";
-    const id = toast.loading(approving ? "Approving…" : "Dismissing…");
+    const notice = actionToast(approving ? "Approve change" : "Dismiss review");
+    const id = notice.loading(approving ? "Approving…" : "Dismissing…");
     try {
       if (approving) {
         const outcome = await api.approveFinanceActionReview(review.id);
-        if (!current()) return void toast.dismiss(id);
-        if (outcome.status === "applied") toast.success("Approved and applied", { id });
+        if (!current()) return void dismissToast(id);
+        if (outcome.status === "applied") notice.success("Approved and applied", { id });
         else if (outcome.status === "needs_input")
-          toast.info(
+          notice.info(
             "Not applied. nohmi needs an answer from you before this change can go ahead.",
             { id },
           );
-        else toast.info("Not applied. This change now needs a new review.", { id });
+        else notice.info("Not applied. This change now needs a new review.", { id });
       } else {
         const result = await api.dismissFinanceActionReview(review.id);
-        if (!current()) return void toast.dismiss(id);
-        if (result.status === "dismissed") toast.success("Review dismissed", { id });
-        else toast.info(`Nothing was dismissed. This review was already ${result.status}.`, { id });
+        if (!current()) return void dismissToast(id);
+        if (result.status === "dismissed") notice.success("Review dismissed", { id });
+        else
+          notice.info(`Nothing was dismissed. This review was already ${result.status}.`, { id });
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (error instanceof ApiClientError && [404, 409].includes(error.status)) {
-        toast.error(
+        notice.error(
           approving
             ? "Nothing was applied. This review changed or is no longer waiting for approval."
             : "Nothing was dismissed. This review is no longer available.",
@@ -115,7 +117,7 @@ function ActionReviewCard({
         );
         void client.invalidateQueries({ queryKey: reviews });
       } else if (confirmedRejection(error)) {
-        toast.error(
+        notice.error(
           approving
             ? "Couldn’t approve this change. Nothing was applied."
             : "Couldn’t dismiss this review. Nothing was changed.",
@@ -125,7 +127,7 @@ function ActionReviewCard({
       } else {
         uncertainAfter.current = client.getQueryState(reviews)?.dataUpdateCount ?? 0;
         setUnconfirmed(true);
-        toast.error(
+        notice.error(
           `Couldn’t confirm the ${approving ? "approval" : "dismissal"}. Checking the latest state before you try again.`,
           { id },
         );

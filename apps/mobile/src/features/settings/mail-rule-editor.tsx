@@ -7,7 +7,7 @@ import {
 import { router, Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
@@ -20,6 +20,8 @@ import {
   useMailRuleAction,
   useMailRulesReread,
 } from "./mail-rule-preview";
+
+const notice = actionToast("Create rule");
 
 const fields = (["any", "sender", "subject", "snippet"] as const).map((value) => ({
   value,
@@ -77,7 +79,7 @@ export function MailRuleEditorScreen() {
         if (!result.ok) {
           // The rule may exist after an unknown outcome; show the list as the server has it.
           if (!result.rejection) void reread();
-          toast.error(
+          notice.error(
             result.rejection?.message ??
               "Couldn’t confirm the rule was created. Check Mail rules before trying again.",
             { id: result.id },
@@ -91,7 +93,7 @@ export function MailRuleEditorScreen() {
         ]);
         // Without a loaded list the published record would stand in for every other rule.
         if (!listed) void reread();
-        toast.success("Mail rule created", { id: result.id });
+        notice.success("Mail rule created", { id: result.id });
         permitDismiss();
         router.back();
       });

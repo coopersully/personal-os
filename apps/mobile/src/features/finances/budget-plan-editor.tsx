@@ -9,7 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions } from "../../components/forms/form-rows";
@@ -248,7 +248,7 @@ function PlanForm({
       idempotencyKey: "validate",
     });
     if (!parsed.success) {
-      toast.error(
+      actionToast("Save proposal").error(
         `Check this plan before saving: ${parsed.error.issues[0]?.message ?? "a field is not valid"}.`,
       );
       return;
@@ -261,26 +261,26 @@ function PlanForm({
     const input = { ...parsed.data, idempotencyKey: attempt.current.key };
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving proposal…");
+    const id = actionToast("Save proposal").loading("Saving proposal…");
     try {
       const result = revision
         ? await api.reviseFinanceBudget({ ...input, ...revision })
         : await api.createFinanceBudget(input);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (result.outcome !== "completed" || !result.data) {
         // The server answered without saving a version. Only a failure frees the request.
         if (result.outcome === "failed") attempt.current = null;
         const message = result.communication.headline || "The plan was not saved.";
-        if (result.outcome === "failed") toast.error(message, { id });
-        else toast.info(message, { id });
+        if (result.outcome === "failed") actionToast("Save proposal").error(message, { id });
+        else actionToast("Save proposal").info(message, { id });
         return;
       }
       attempt.current = null;
       const saved = result.data;
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (saved.status === "proposed") {
-        toast.success(
+        actionToast("Save proposal").success(
           `Version ${saved.version} saved as a proposal. Approve it to make it active.`,
           {
             id,
@@ -291,18 +291,18 @@ function PlanForm({
           params: { kind: "budget_plan", id: saved.planId, versionId: saved.id },
         });
       } else {
-        toast.success(`Version ${saved.version} saved.`, { id });
+        actionToast("Save proposal").success(`Version ${saved.version} saved.`, { id });
         router.back();
       }
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const failure = writeFailure(error);
       if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
       if (failure === "conflict") {
         setStale(true);
         void client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
       }
-      toast.error(
+      actionToast("Save proposal").error(
         failure === "conflict"
           ? "This plan changed elsewhere. Your draft is still here; reload the latest version to revise it."
           : failure === "failed_before"
@@ -654,14 +654,16 @@ export function BudgetPlanEditor() {
   const [generation, setGeneration] = useState(0);
   const current = useCurrentSession();
   async function reload() {
-    const id = toast.loading("Loading the latest plan…");
+    const id = actionToast("Reload plan").loading("Loading the latest plan…");
     const result = await query.refetch();
-    if (!current()) return void toast.dismiss(id);
+    if (!current()) return void dismissToast(id);
     if (result.isError) {
-      toast.error("Couldn’t load the latest plan. Your draft is still here.", { id });
+      actionToast("Reload plan").error("Couldn’t load the latest plan. Your draft is still here.", {
+        id,
+      });
       return;
     }
-    toast.success("Latest plan loaded", { id });
+    actionToast("Reload plan").success("Latest plan loaded", { id });
     setGeneration((value) => value + 1);
   }
   return (

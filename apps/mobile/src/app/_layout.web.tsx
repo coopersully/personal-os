@@ -85,7 +85,9 @@ function BrowserAccount({ user, children }: PropsWithChildren<{ user: User }>) {
       <ManagerPaneVisibility.Provider value={pane}>
         <FeatureCache.Provider value={client}>{children}</FeatureCache.Provider>
       </ManagerPaneVisibility.Provider>
-      <AppToaster />
+      <GestureHandlerRootView pointerEvents="box-none" style={{ position: "absolute", inset: 0 }}>
+        <AppToaster />
+      </GestureHandlerRootView>
     </SessionContext.Provider>
   );
 }

@@ -131,6 +131,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
@@ -890,7 +891,14 @@ it("saves only the changed fields of a goal against the version that was opened"
   type("Target", "12000");
   type("Deadline (ISO date/time)", "");
   fireEvent.click(save());
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal updated", { id: "feedback" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Goal updated", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
   expect(sent()).toEqual({
     operation: "update",
     goalId: "goal-1",

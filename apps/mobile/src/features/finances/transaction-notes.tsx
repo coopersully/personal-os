@@ -2,15 +2,18 @@ import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
-import { useFinance } from "./data";
+import { useFinance, useFinanceUndo } from "./data";
 import { appliedTransaction } from "./mutations";
 import { FinanceRow } from "./ui";
 
+const notice = actionToast("Save note");
+
 export function TransactionNotes({ item }: { item: FinanceTransaction }) {
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -42,34 +45,43 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
     if (!owner || !draft || busy.current || submitted) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving note…");
+    const id = notice.loading("Saving note…");
     try {
       const result = await api.updateFinanceTransaction(item.id, {
         notes: draft.notes.trim() || null,
         expectedTransactionUpdatedAt: draft.revision,
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       const saved = appliedTransaction<FinanceTransaction>(result);
       if (saved) {
         client.setQueryData(["finances", owner, "transaction", item.id], { data: saved });
         setDraft(null);
-        toast.success("Note updated", { id });
+        notice.success("Note updated", {
+          id,
+          ...undo(async () => {
+            const restored = await api.updateFinanceTransaction(item.id, {
+              notes: item.notes,
+              expectedTransactionUpdatedAt: saved.updatedAt,
+            });
+            if (!appliedTransaction(restored)) throw new Error("Undo requires review");
+          }),
+        });
         void client.invalidateQueries({ queryKey: ["finances", owner] });
       } else {
         setSubmitted(true);
-        toast.info("Submitted for review. The note has not changed.", { id });
+        notice.info("Submitted for review. The note has not changed.", { id });
       }
     } catch {
       if (active.current === owner) {
         void client.invalidateQueries({ queryKey: ["finances", owner, "transaction", item.id] });
-        toast.error(
+        notice.error(
           "Couldn’t confirm the save. Your note is still here; check the transaction before retrying.",
           { id },
         );
-      } else toast.dismiss(id);
+      } else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

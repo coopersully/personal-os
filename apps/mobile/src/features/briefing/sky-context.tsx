@@ -9,11 +9,13 @@ import {
   useState,
 } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { readSkyLocation } from "./sky-location";
 import { todaySky } from "./sky-presentation";
 import { skyPreview } from "./sky-preview";
+
+const notice = actionToast("Update weather");
 
 function deviceTimezone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -63,7 +65,7 @@ export function TodaySkyProvider({
         current.current.owner === owner &&
         current.current.enabled;
       const id = `today-weather-${owner}`;
-      if (request) toast.loading("Getting local weather…", { id });
+      if (request) notice.loading("Getting local weather…", { id });
       setBusy(true);
       setNow(Date.now());
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,7 +85,7 @@ export function TodaySkyProvider({
         if (!valid()) return;
         setResult({ owner, weather, granted: location.granted });
         if (request)
-          toast.success(
+          notice.success(
             location.coordinates ? "Local weather updated" : "Using saved-location weather",
             { id },
           );
@@ -91,13 +93,15 @@ export function TodaySkyProvider({
         if (!valid()) return;
         setResult({ owner, granted: false });
         if (request)
-          toast.error("Local weather is unavailable. The sky will follow the time of day.", { id });
+          notice.error("Local weather is unavailable. The sky will follow the time of day.", {
+            id,
+          });
       } finally {
         clearTimeout(timer);
         if (valid()) {
           inflight.current = false;
           setBusy(false);
-        } else if (request) toast.dismiss(id);
+        } else if (request) dismissToast(id);
       }
     },
     [owner, enabled],
@@ -130,7 +134,7 @@ export function TodaySkyProvider({
       clearInterval(weatherTimer);
       clearInterval(clock);
       listener.remove();
-      toast.dismiss(`today-weather-${owner}`);
+      dismissToast(`today-weather-${owner}`);
     };
   }, [enabled, owner, refresh]);
   const owned = result?.owner === owner ? result : undefined;

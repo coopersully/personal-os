@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -9,6 +9,8 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import { SetupMaintenance } from "./setup-maintenance";
 import { SetupReview, useFinanceOnboarding } from "./setup-review";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+const notice = actionToast("Prepare budget");
 
 export { useFinanceOnboarding } from "./setup-review";
 
@@ -43,16 +45,16 @@ function SetupBudget() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Preparing budget…");
+    const id = notice.loading("Preparing budget…");
     try {
       const result = await api.setupFinances({ operation: "prepare_budget" });
-      if (!current()) return void toast.dismiss(id);
-      if (result.outcome === "completed") toast.success("Budget draft prepared", { id });
-      else if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-      else toast.info(result.communication.headline, { id });
+      if (!current()) return void dismissToast(id);
+      if (result.outcome === "completed") notice.success("Budget draft prepared", { id });
+      else if (result.outcome === "failed") notice.error(result.communication.headline, { id });
+      else notice.info(result.communication.headline, { id });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      notice.error(
         confirmedRejection(error)
           ? `Budget not prepared.${rejectionReason(error)}`
           : "Couldn’t confirm the budget was prepared. Check Plan before trying again.",

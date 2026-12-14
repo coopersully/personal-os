@@ -8,7 +8,7 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { FlatList, Modal, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
@@ -37,6 +37,7 @@ import {
   shortcutBounds,
 } from "./date-shortcuts";
 import { listOption } from "./list-presentation";
+import { itemActionTitle } from "./logic";
 import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { formatTargetDate, itemCount } from "./presentation";
@@ -55,6 +56,8 @@ import {
   styles,
 } from "./ui";
 import { buildViewOptions } from "./view-options";
+
+const notice = actionToast("Load archive");
 
 export function TaskListScreen({
   title,
@@ -214,7 +217,7 @@ export function TaskListScreen({
     if (!archivedFailed || !mainSettled || reportedArchivedError.current === archivedErrorAt)
       return;
     reportedArchivedError.current = archivedErrorAt;
-    if (!mainFailed) toast.error(errorMessage(archivedError));
+    if (!mainFailed) notice.error(errorMessage(archivedError));
   }, [archivedFailed, mainSettled, mainFailed, archivedErrorAt, archivedError]);
   const matches = uniqueItems(page.data?.pages.flatMap((result) => result.items) ?? []);
   // Archived matches follow the complete set of other matches, never interleave with a page.
@@ -311,7 +314,7 @@ export function TaskListScreen({
     }[operation];
     const execute = () =>
       void action.run(
-        "Updating…",
+        { title: itemActionTitle[operation], pending: "Updating…" },
         async () => {
           const failed: string[] = [];
           const receipts: Awaited<ReturnType<typeof actWithUndo>>[] = [];
@@ -726,12 +729,26 @@ export function TaskListScreen({
                   label="Save sort and grouping as defaults"
                   onPress={() => {
                     const sort = query.sort;
-                    if (sort === "auto") return;
-                    void action.run("Saving preferences…", () =>
-                      api.updateWorkspaceSettings("tasks", {
-                        expectedRevision: resources.settings.data?.revision ?? 0,
-                        preferences: { taskSort: sort, taskGroup: query.group },
-                      }),
+                    const before = resources.settings.data;
+                    if (sort === "auto" || !before) return;
+                    void action.run(
+                      { title: "Save preferences", pending: "Saving preferences…" },
+                      () =>
+                        api.updateWorkspaceSettings("tasks", {
+                          expectedRevision: before.revision,
+                          preferences: { taskSort: sort, taskGroup: query.group },
+                        }),
+                      undefined,
+                      undefined,
+                      undefined,
+                      (saved) =>
+                        api.updateWorkspaceSettings("tasks", {
+                          expectedRevision: saved.revision,
+                          preferences: {
+                            taskSort: before.preferences.taskSort,
+                            taskGroup: before.preferences.taskGroup,
+                          },
+                        }),
                     );
                   }}
                 />

@@ -184,8 +184,12 @@ vi.mock("../../components/icons", () => ({
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ state: { user: { planningTimezone: h.timezone } } }),
+  useAuth: () => ({
+    session: { epoch: () => 1 },
+    state: { user: { planningTimezone: h.timezone } },
+  }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { success: h.success, error: h.error, loading: h.loading },
   Toaster: () => <div data-testid="editor-toaster" />,

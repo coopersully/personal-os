@@ -100,6 +100,7 @@ vi.mock("../../components/forms/form-save", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: () => "toast", dismiss: vi.fn() },
 }));

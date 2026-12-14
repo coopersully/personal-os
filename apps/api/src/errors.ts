@@ -60,6 +60,15 @@ export function isUniqueViolation(error: unknown, constraint?: string): boolean 
 export function errorResponse(error: Error, context: Context): Response {
   const requestId = context.get("requestId") as string;
   if (error instanceof AppError) {
+    if (
+      error.code === "rate_limited" &&
+      error.details &&
+      typeof error.details === "object" &&
+      "retryAfterSeconds" in error.details &&
+      typeof error.details.retryAfterSeconds === "number"
+    ) {
+      context.header("Retry-After", String(error.details.retryAfterSeconds));
+    }
     return context.json(
       {
         error: {

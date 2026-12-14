@@ -121,7 +121,7 @@ function ContainerForm({
   };
   const save = () =>
     void action.run(
-      "Saving…",
+      { title: kind === "list" ? "Save list" : "Save project", pending: "Saving…" },
       async () => {
         if (kind === "list") {
           const values = createTaskListInputSchema.parse({
@@ -161,10 +161,40 @@ function ContainerForm({
       },
       () => router.back(),
       fail,
+      undefined,
+      initial
+        ? (saved) => {
+            const version = { expectedRevision: saved.revision };
+            if (list)
+              return api.updateTaskList(saved.id, {
+                name: list.name,
+                description: list.description,
+                color: list.color,
+                icon: list.icon,
+                ...version,
+              });
+            if (!project) throw new Error("Project unavailable");
+            return api.updateTaskProject(saved.id, {
+              name: project.name,
+              notes: project.notes,
+              why: project.why,
+              targetDate: project.targetDate,
+              ...version,
+            });
+          }
+        : undefined,
     );
   const lifecycle = (operation: "archive" | "cancel" | "complete", resolution?: string) =>
     void action.run(
-      "Updating…",
+      {
+        title:
+          operation === "archive"
+            ? "Archive"
+            : operation === "cancel"
+              ? "Cancel project"
+              : "Complete project",
+        pending: "Updating…",
+      },
       async () => {
         if (!initial) throw new Error("Save the container first.");
         if (list)
@@ -345,7 +375,7 @@ function ContainerForm({
                   disabled={!destination || action.pending || stale}
                   onPress={() =>
                     void action.run(
-                      "Checking move…",
+                      { title: "Preview move", pending: "Checking move…" },
                       () =>
                         api.previewTaskProjectMove(project.id, {
                           destinationListId: destination,
@@ -371,7 +401,7 @@ function ContainerForm({
               disabled={action.pending}
               onPress={() =>
                 void action.run(
-                  "Moving…",
+                  { title: "Move project", pending: "Moving…" },
                   () =>
                     api.moveTaskProject(project.id, {
                       destinationListId: preview.destinationListId,

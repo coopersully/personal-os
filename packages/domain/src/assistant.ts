@@ -371,6 +371,7 @@ export type AgentDomainSupport = z.infer<typeof agentDomainSupportSchema>;
 export const agentConnectionGuideSchema = z.object({
   domains: z.array(agentDomainSupportSchema),
   mcpUrl: z.url(),
+  textingMcpUrl: z.url().optional(),
   skill: z.object({
     displayName: z.string().min(1),
     installPrompt: z.string().min(1),

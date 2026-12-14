@@ -43,12 +43,14 @@ vi.mock("react-native", () => ({
     },
   },
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
     session: {
+      epoch: () => h.owner,
       api: () => ({
         getDailyBrief: h.read,
         getTodayDashboard: h.read,
@@ -354,7 +356,7 @@ it("says a conversation is gone instead of blaming the connection when the threa
 
 it("submits versioned card and review preferences and reloads after a stale morning-time write", async () => {
   const date = "2026-11-25";
-  h.read.mockResolvedValue({ date, revision: 5 });
+  h.read.mockResolvedValue({ date, revision: 5, preferences: {} });
   h.updatePreference
     .mockResolvedValueOnce({ date, revision: 6 })
     .mockResolvedValueOnce({ date, revision: 7 });
@@ -387,4 +389,28 @@ it("submits versioned card and review preferences and reloads after a stale morn
   expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("8");
   expect(screen.queryByText("Dashboard preference saved")).toBeNull();
   expect(screen.queryByText(/latest layout/)).toBeNull();
+});
+
+it("undoes showing a Today card back to its automatic schedule using the saved revision", async () => {
+  const date = "2026-11-25";
+  const before = { date, revision: 5, preferences: {} };
+  h.read.mockResolvedValue(before);
+  h.updatePreference
+    .mockResolvedValueOnce({ ...before, revision: 6 })
+    .mockResolvedValueOnce({ ...before, revision: 7 });
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("5"));
+  fireEvent.click(screen.getByRole("button", { name: "Show Weather" }));
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("6"));
+  const undo = h.success.mock.calls.find(
+    ([message]) => message === "Dashboard preference saved",
+  )?.[1].action;
+  await act(async () => undo.onClick());
+  expect(h.updatePreference).toHaveBeenLastCalledWith({
+    date,
+    revision: 6,
+    card: "weather",
+    action: "auto",
+  });
+  expect(screen.queryByText("Action undone")).toBeNull();
 });

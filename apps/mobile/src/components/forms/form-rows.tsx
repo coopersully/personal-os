@@ -194,6 +194,7 @@ export function SearchField(props: TextInputProps & { accessibilityLabel: string
 export function ToggleRow({
   label,
   detail,
+  leading,
   icon,
   value,
   onChange,
@@ -202,6 +203,7 @@ export function ToggleRow({
   label: string;
   /** A short condition or consequence set under the label; the label stays the switch's name. */
   detail?: string;
+  leading?: ReactNode;
   icon?: IconName;
   value: boolean;
   onChange: (value: boolean) => void;
@@ -211,11 +213,13 @@ export function ToggleRow({
   const fallbackAccent = useSettingsAccent();
   const accent = useSettingsAccentColor(fallbackAccent, t.secondary);
   return (
-    <View style={styles.settingRow}>
-      {icon && <Icon name={icon} size={22} color={t.secondary} />}
+    <View style={[styles.settingRow, leading && detail ? { alignItems: "flex-start" } : undefined]}>
+      {leading ?? (icon && <Icon name={icon} size={22} color={t.secondary} />)}
       {detail ? (
         <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-          <SettingLabel style={{ flex: 0 }}>{label}</SettingLabel>
+          <SettingLabel style={{ flex: 0, ...(leading ? { paddingTop: 4 } : {}) }}>
+            {label}
+          </SettingLabel>
           <SettingDetail>{detail}</SettingDetail>
         </View>
       ) : (

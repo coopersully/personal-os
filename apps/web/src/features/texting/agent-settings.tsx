@@ -56,7 +56,7 @@ export function TextingAgentSettings({ userId }: { userId: string }) {
           <>
             <ProfileRow
               label="Automatic replies"
-              description="Let your Claude agent reply to your texts."
+              description="Let your Claude agent reply in Agent Chat and, optionally, by text."
               value={query.data.enabled ? "On" : "Off"}
               onClick={() => setOpen(true)}
             />

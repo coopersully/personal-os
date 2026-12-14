@@ -113,10 +113,12 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
+    Stack: { Screen: ({options}: {options:{gestureEnabled:boolean}}) => <output data-testid="navigation-swipe">{String(options.gestureEnabled)}</output> },
     router: { push: h.push },
     useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
   };
 });
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/dashboard-ui", () => ({
@@ -153,8 +155,10 @@ vi.mock("../decisions/finance-decisions", async () => {
     answerFinanceDecisionReply,
     FinanceDecisions: ({
       onDecision,
+      headerTrailing,
       replyRef,
     }: {
+      headerTrailing?: React.ReactNode;
       onDecision: (value: DecisionContext | null) => void;
       replyRef: RefObject<FinanceDecisionReply | null>;
     }) => {
@@ -163,7 +167,7 @@ vi.mock("../decisions/finance-decisions", async () => {
         onDecision(decision);
         replyRef.current = decision ? { id: decision.key, run: h.run, verb: "move" } : null;
       }, [decision, onDecision, replyRef]);
-      return decision ? <span>{decision.label}</span> : null;
+      return decision ? <span>{decision.label}{headerTrailing}</span> : null;
     },
   };
 });
@@ -204,6 +208,7 @@ it("shares a draft between the embedded pane and focused screen and sends with E
   const view = mount();
   await ready();
   expect(h.pane).toHaveBeenCalledWith(true);
+  expect(screen.getByText("Say hello to your agent.")).toBeTruthy();
   type("Plan the week");
   view.show(false);
   await ready();
@@ -275,14 +280,13 @@ it("shows the scheduled check while queued and thinking once the agent starts", 
 it("lets the user unlink and relink a decision and retries a failed post without reapplying it", async () => {
   h.decision = proposal;
   const view = mount();
-  const toggle = await screen.findByRole("button", { name: "1 item needs your decision" });
-  fireEvent.click(toggle);
+  fireEvent.click(await screen.findByRole("button", { name: "Collapse decision" }));
   type("General question");
   submit();
   await waitFor(() => expect(input().value).toBe(""));
   expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "General question" });
   expect(h.run).not.toHaveBeenCalled();
-  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("button", {name:"1 item needs your decision"}));
   type("Yeah, move it");
   h.post.mockRejectedValueOnce(Error("offline"));
   submit();
@@ -513,4 +517,20 @@ it("hides the entire transcript if an older page discovers the account is discon
   await screen.findByText("Connect your agent");
   expect(screen.queryByText("Sensitive brief")).toBeNull();
   expect(input().disabled).toBe(true);
+});
+
+it("reserves horizontal swipes for the expanded native decision and restores navigation on collapse", async () => {
+  const os=Platform.OS;
+  try {
+    Platform.OS="ios";
+    h.decision=proposal;
+    mount(false);
+    const collapse=await screen.findByRole("button",{name:"Collapse decision"});
+    expect(screen.getByTestId("navigation-swipe")).toHaveTextContent("false");
+    expect(screen.queryByText("1 item needs your decision")).toBeNull();
+    fireEvent.click(collapse);
+    expect(screen.getByTestId("navigation-swipe")).toHaveTextContent("true");
+    fireEvent.click(screen.getByRole("button",{name:"1 item needs your decision"}));
+    expect(screen.getByTestId("navigation-swipe")).toHaveTextContent("false");
+  } finally {Platform.OS=os;}
 });

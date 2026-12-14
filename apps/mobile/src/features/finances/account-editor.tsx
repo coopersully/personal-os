@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput, type TextInputProps, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
@@ -13,7 +13,7 @@ import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-sav
 import { SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { type CsvProvider, csvProviders } from "./csv-import";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { confirmedRejection, parseBalance } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
@@ -77,6 +77,7 @@ export function TextRow({
 }
 
 function AccountForm({ record, known }: { record: FinanceAccount | null; known: string[] }) {
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
@@ -154,18 +155,21 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
         );
       } catch {
         if (current())
-          toast.error("Couldn’t check whether the account was added. Try again shortly.", { id });
-        else toast.dismiss(id);
+          actionToast("Add account").error(
+            "Couldn’t check whether the account was added. Try again shortly.",
+            { id },
+          );
+        else dismissToast(id);
         return;
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (recorded) {
         await refresh();
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (earlier.name === input.name && earlier.institution === input.institution)
-          toast.success("Account added", { id });
+          actionToast("Add account").success("Account added", { id });
         else
-          toast.info(
+          actionToast("Add account").info(
             `Your earlier attempt already added “${earlier.name}”. Edit that account to change it.`,
             { id },
           );
@@ -177,11 +181,11 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
     try {
       await api.createFinanceAccount(input);
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       unconfirmed.current = confirmedRejection(error)
         ? null
         : { name: input.name, institution: input.institution, provider: input.provider };
-      toast.error(
+      actionToast("Add account").error(
         unconfirmed.current
           ? "Couldn’t confirm the account was added. Your draft is still here; saving again checks Accounts first."
           : "Couldn’t add this account. Your draft is still here.",
@@ -190,8 +194,8 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
       return;
     }
     await refresh();
-    if (!current()) return void toast.dismiss(id);
-    toast.success("Account added", { id });
+    if (!current()) return void dismissToast(id);
+    actionToast("Add account").success("Account added", { id });
     router.back();
   }
 
@@ -203,7 +207,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
       ...(manual && (amount ?? null) !== account.balance ? { balance: amount ?? null } : {}),
     };
     if (!Object.keys(changes).length) {
-      toast.info("No changes to save", { id });
+      actionToast("Edit account").info("No changes to save", { id });
       router.back();
       return;
     }
@@ -215,22 +219,37 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
         expectedUpdatedAt: account.updatedAt,
         idempotencyKey: attempt.current.key,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       if (result.outcome !== "completed") {
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed")
+          actionToast("Edit account").error(result.communication.headline, { id });
+        else actionToast("Edit account").info(result.communication.headline, { id });
         void refresh();
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Account updated", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Edit account").success("Account updated", {
+        id,
+        ...(result.data?.updatedAt &&
+          undo(async () => {
+            const restored = await api.updateFinanceAccount(account.id, {
+              ...("kind" in changes && { kind: account.kind }),
+              ...("balance" in changes && { balance: account.balance }),
+              ...("name" in changes && { name: account.name }),
+              ...("institution" in changes && { institution: account.institution }),
+              expectedUpdatedAt: result.data.updatedAt,
+              idempotencyKey: randomUUID(),
+            });
+            if (restored.outcome !== "completed") throw new Error(restored.communication.headline);
+          })),
+      });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
-      toast.error(
+      actionToast("Edit account").error(
         error instanceof ApiClientError && error.status === 409
           ? "This account changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
@@ -247,7 +266,9 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
     if (lock.current || !edited || invalid) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(snapshot ? "Saving account…" : "Adding account…");
+    const id = actionToast(snapshot ? "Edit account" : "Add account").loading(
+      snapshot ? "Saving account…" : "Adding account…",
+    );
     try {
       await (snapshot ? update(snapshot, id) : create(id));
     } finally {

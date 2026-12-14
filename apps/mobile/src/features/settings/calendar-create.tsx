@@ -57,17 +57,21 @@ export function CalendarCreateScreen() {
         disabled={action.pending || !name.trim() || !state.user?.planningTimezone}
         onPress={() => {
           void action
-            .run(async (api) => {
-              await api.createCalendar(
-                createLocalCalendarInputSchema.parse({
-                  name,
-                  color: color.trim() || null,
-                  timezone: state.user?.planningTimezone,
-                }),
-              );
-              await cache.invalidateQueries({ queryKey: ["settings"] });
-              await cache.invalidateQueries({ queryKey: ["calendar"] });
-            }, "Calendar created")
+            .run(
+              async (api) => {
+                await api.createCalendar(
+                  createLocalCalendarInputSchema.parse({
+                    name,
+                    color: color.trim() || null,
+                    timezone: state.user?.planningTimezone,
+                  }),
+                );
+                await cache.invalidateQueries({ queryKey: ["settings"] });
+                await cache.invalidateQueries({ queryKey: ["calendar"] });
+              },
+              "Calendar created",
+              { title: "Create calendar" },
+            )
             .then((result) => {
               if (result.ok) {
                 permitDismiss();

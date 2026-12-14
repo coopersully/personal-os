@@ -74,6 +74,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.epoch },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
@@ -253,7 +254,12 @@ it("creates a timed event on the default calendar once the API confirms it", asy
     timezone: zone,
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Creating event…");
-  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", {
+    id: "toast-1",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
+  });
   expect(h.error).not.toHaveBeenCalled();
   expect(refresh).toHaveBeenCalledWith(
     expect.objectContaining({ queryKey: ["calendar", "owner-a", 1] }),
@@ -392,7 +398,12 @@ it("never shows an unconfirmed create as saved, and re-reads the calendar before
   ]);
   expect(h.api.createEvent).toHaveBeenCalledTimes(2);
   expect(h.api.createEvent.mock.calls[1]).toEqual(h.api.createEvent.mock.calls[0]);
-  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", {
+    id: "toast-1",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
+  });
 });
 
 it("sends no second create when the calendar already has the event or cannot be read", async () => {
@@ -572,10 +583,20 @@ it("edits an event, sending only the change and the revision it was read at", as
     expectedBlockUpdatedAtById: {},
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving event…");
-  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event saved", { id: "toast-1" });
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event saved", {
+    id: "toast-1",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
+  });
   expect(client.getQueryData(["calendar", "owner-a", 1, "event", "Standup"])).toMatchObject({
     location: "Room 9",
   });
+  await act(async () => undoAction().onClick());
+  expect(h.api.updateEvent).toHaveBeenLastCalledWith(
+    standup.id,
+    expect.objectContaining({ location: standup.location, title: standup.title }),
+  );
   expectNoInlineResult();
 });
 
@@ -764,6 +785,7 @@ it("deletes after confirmation and restores the event from the toast's Undo", as
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Deleting event…");
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Event deleted", {
     id: "toast-1",
+
     duration: 10_000,
     action: { label: "Undo", onClick: expect.any(Function) },
   });

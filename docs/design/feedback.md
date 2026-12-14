@@ -328,3 +328,25 @@ belong in the footer, with their own concise consequence descriptions: reapply o
 secondary action, keep the latest saved values on the right as the primary safe choice. Stack in
 that order on phones. Neither choice becomes available until the latest values have been reviewed;
 this presentation must not weaken revision checks or automatically replay a write.
+
+### Undo in the Expo app
+
+Every Expo Sonner notice uses a short action title, usually one to three words, on one line.
+Put the status glyph, title and optional action button in the header. Beneath the entire header,
+give the smaller, secondary description the full content width, including the space under the
+glyph and button. Let it wrap to show the complete outcome, count, recovery step or pending
+detail. Use 12 points of card padding and 8 points between rows. Deliver these notices with
+`actionToast(title)` so loading, success, informational and error states share one layout.
+
+Offer **Undo** on the Sonner result for every explicit action whose confirmed change can be
+faithfully reversed, including single-record edits, lifecycle changes and bulk actions. Keep the
+Undo button at the trailing end for ten seconds, including after the editor closes. Pair its
+curved arrow with the visible Undo label and a 44-point touch target. Center the status icon and Undo label on the title row. Use the app mark’s navy surface, ice-blue
+edge and soft blue glow across toast states, with distinct status glyphs and legible text.
+Ordinary Expo results fade after three seconds. Swipe up to dismiss either kind early. Capture the original values
+and use the revision returned by the write. A newer edit or a session change must prevent a stale
+Undo. For partial batches, reverse only the confirmed records. Consume each Undo once, report the
+inverse operation through Sonner, and refresh the affected views.
+
+Keep background autosaves silent. Refresh, navigation, exports, sent messages, permanent deletion
+and writes awaiting approval have no confirmed reversible change. Preserve their existing feedback.

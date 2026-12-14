@@ -32,6 +32,7 @@ vi.mock("react-native", () => ({
     },
   },
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 function Consumer() {
   return <span>{useAuth().state.status}</span>;

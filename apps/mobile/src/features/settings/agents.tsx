@@ -119,11 +119,15 @@ function Identity({
       <FormSave
         disabled={!dirty || action.pending}
         onPress={() =>
-          void action.run(async (api) => {
-            await api.updateAgentAccount(account.id, agentIdentityInput(name, label, platform));
-            await refresh();
-            onDone();
-          }, "Agent details saved")
+          void action.run(
+            async (api) => {
+              await api.updateAgentAccount(account.id, agentIdentityInput(name, label, platform));
+              await refresh();
+              onDone();
+            },
+            "Agent details saved",
+            { title: "Save agent" },
+          )
         }
       />
     </View>
@@ -168,12 +172,16 @@ function Connection({
                 : `appear as ${directory.accounts.find((account) => account.id === id)?.displayName}`
             }. This does not change its permissions.`,
             () =>
-              void action.run(async (api) => {
-                await api.linkAgentAccountConnection(connection.id, {
-                  agentAccountId: id === "none" ? null : id,
-                });
-                await refresh();
-              }, "Connection agent updated"),
+              void action.run(
+                async (api) => {
+                  await api.linkAgentAccountConnection(connection.id, {
+                    agentAccountId: id === "none" ? null : id,
+                  });
+                  await refresh();
+                },
+                "Connection agent updated",
+                { title: "Assign agent" },
+              ),
           )
         }
       />
@@ -307,6 +315,7 @@ export function AgentPolicyScreen() {
 }
 
 function AgentSettings({ page }: { page: AgentPage }) {
+  const first = useFirstInStack();
   const cache = useQueryClient();
   const [editing, setEditing] = useState<AgentAccount | null>(null);
   const directory = useSettingsResource(
@@ -333,7 +342,13 @@ function AgentSettings({ page }: { page: AgentPage }) {
                   access: "Access",
                   policy: "Review policy",
                 }[page],
-                headerLeft: undefined,
+                ...(first
+                  ? editorDismissOptions({
+                      label: "Back",
+                      onPress: () =>
+                        router.canGoBack() ? router.back() : router.replace("/settings"),
+                    })
+                  : { headerLeft: undefined, unstable_headerLeftItems: undefined }),
                 gestureEnabled: true,
               }}
             />

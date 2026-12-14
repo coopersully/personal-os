@@ -40,6 +40,20 @@ describe("native human sessions", () => {
     expect(t.saved()).toBeNull();
     expect(t.states.at(-1)?.status).toBe("signedOut");
   });
+  it("opens a native session from the registration response", async () => {
+    const t = setup();
+    t.fetch.mockResolvedValueOnce(ok({ sessionToken: "issued-registration", user }));
+    await t.session.register({
+      email: user.email,
+      displayName: "Test person",
+      password: "Example-pass12",
+      planningTimezone: "UTC",
+      inviteCode: "ABCD2345",
+    });
+    expect(t.fetch.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/auth/register");
+    expect(t.saved()).toBe("issued-registration");
+    expect(t.states.at(-1)).toEqual({ status: "signedIn", user });
+  });
   it("revalidates a stored token before exposing an owner", async () => {
     const t = setup("sess-old");
     t.fetch.mockResolvedValueOnce(ok({ user }));

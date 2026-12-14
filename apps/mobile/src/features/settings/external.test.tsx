@@ -180,6 +180,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../notifications/provider", () => ({
   NotificationSettings: () => <div>Native notification controls</div>,
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: h.error, success: h.success } }));
 vi.mock("./profile-time", () => ({
   ProfileTime: ({

@@ -93,12 +93,16 @@ export function AgentWorkItems() {
       "Open this item's existing web flow. Review and complete any action there; opening it does not approve or apply anything.",
       () => {
         if (!canOpen(item)) return;
-        void action.run(async () => {
-          if (!canOpen(item) || !context.data) return;
-          await Linking.openURL(
-            agentWorkItemUrl(context.data.links.agentAccess, item.action?.to ?? ""),
-          );
-        }, "Requested opening the web flow");
+        void action.run(
+          async () => {
+            if (!canOpen(item) || !context.data) return;
+            await Linking.openURL(
+              agentWorkItemUrl(context.data.links.agentAccess, item.action?.to ?? ""),
+            );
+          },
+          "Requested opening the web flow",
+          { title: "Open review" },
+        );
       },
     );
   };

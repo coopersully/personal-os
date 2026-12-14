@@ -3,7 +3,7 @@ import { defaultNotificationPreferences, notificationPreferencesSchema } from "@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
@@ -14,6 +14,8 @@ import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../
 import { useSettingsAction, useSettingsResource } from "./data";
 import { ProfileTime } from "./profile-time";
 import { SettingsActionRow as Action, SettingsDetailRow, SettingsRow } from "./settings-row";
+
+const notice = actionToast("Save alerts");
 export function NotificationsSettingsScreen() {
   const { state, session } = useAuth();
   return state.user ? <Notifications key={`${state.user.id}:${session.epoch()}`} /> : null;
@@ -118,7 +120,7 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Check notification preferences.");
+      notice.error(parsed.error.issues[0]?.message ?? "Check notification preferences.");
       return;
     }
     void action
@@ -129,6 +131,32 @@ function NotificationPolicy({
             preferences: parsed.data,
           }),
         "Text-message policy saved",
+        { title: "Save alerts", pending: "Saving text-message policy…" },
+        async (api, accepted) => {
+          const restored =
+            scope === "finances" && revision === null
+              ? await api.resetFinanceNotificationPreferences({
+                  expectedRevision: accepted.revision,
+                })
+              : await api.saveNotificationPreferences(scope, {
+                  expectedRevision: accepted.revision,
+                  preferences: baseline,
+                });
+          const preferences = "preferences" in restored ? restored.preferences : global;
+          setRevision("revision" in restored ? restored.revision : null);
+          setBaseline(preferences);
+          setDraft((current) =>
+            JSON.stringify(current) === JSON.stringify(accepted.preferences)
+              ? preferences
+              : current,
+          );
+          setReminder((current) =>
+            current === String(accepted.preferences.reminderDays ?? "")
+              ? String(preferences.reminderDays ?? "")
+              : current,
+          );
+          void refresh();
+        },
       )
       .then((result) => {
         if (result.ok) {
@@ -242,7 +270,9 @@ function NotificationPolicy({
               disabled={action.pending}
               onPress={() => {
                 void action
-                  .run((api) => api.getNotificationStatus(), "Latest policy loaded")
+                  .run((api) => api.getNotificationStatus(), "Latest policy loaded", {
+                    title: "Reload alerts",
+                  })
                   .then((result) => {
                     if (!result.ok) return;
                     const latest = result.value.preferences.find((row) => row.scope === scope);
@@ -289,6 +319,26 @@ function NotificationPolicy({
                         (api) =>
                           api.resetFinanceNotificationPreferences({ expectedRevision: revision }),
                         "Finances now uses global text policy",
+                        { title: "Reset alerts", pending: "Resetting text-message policy…" },
+                        async (api) => {
+                          const restored = await api.saveNotificationPreferences("finances", {
+                            expectedRevision: null,
+                            preferences: baseline,
+                          });
+                          setRevision(restored.revision);
+                          setBaseline(restored.preferences);
+                          setDraft((current) =>
+                            JSON.stringify(current) === JSON.stringify(global)
+                              ? restored.preferences
+                              : current,
+                          );
+                          setReminder((current) =>
+                            current === String(global.reminderDays ?? "")
+                              ? String(restored.preferences.reminderDays ?? "")
+                              : current,
+                          );
+                          void refresh();
+                        },
                       )
                       .then((result) => {
                         if (result.ok) {

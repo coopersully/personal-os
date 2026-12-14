@@ -2,7 +2,7 @@ import type { FinanceCategory } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
@@ -10,6 +10,8 @@ import { categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
 import { FinanceRow } from "./ui";
+
+const notice = actionToast("Add category");
 
 /**
  * Adds a category beside the picker that needed it. The server finds or creates by name, so
@@ -47,27 +49,27 @@ export function CategoryCreate({
       (item) => categoryLabel(item.name).trim().toLowerCase() === trimmed.toLowerCase(),
     );
     if (existing) {
-      toast.info(`“${categoryLabel(existing.name)}” already exists. It is now selected.`);
+      notice.info(`“${categoryLabel(existing.name)}” already exists. It is now selected.`);
       setName(null);
       onCreated(existing);
       return;
     }
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Adding category…");
+    const id = notice.loading("Adding category…");
     try {
       const category = await api.createFinanceCategory({ name: trimmed });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       client.setQueryData<FinanceCategory[]>(["finances", owner, "categories"], (rows) =>
         rows && !rows.some((item) => item.id === category.id) ? [...rows, category] : rows,
       );
       void client.invalidateQueries({ queryKey: ["finances", owner, "categories"] });
-      toast.success(`Category “${categoryLabel(category.name)}” added`, { id });
+      notice.success(`Category “${categoryLabel(category.name)}” added`, { id });
       setName(null);
       onCreated(category);
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(id);
-      toast.error(
+      if (active.current !== owner) return void dismissToast(id);
+      notice.error(
         confirmedRejection(error)
           ? "Couldn’t add this category. Check the name and try again."
           : "Couldn’t confirm the category was added. Adding it again will not create a duplicate.",

@@ -148,6 +148,8 @@ export const invitationSchema = z.object({
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 
+export const verificationResendCooldownSeconds = 60;
+
 export const userSchema = z
   .object({
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),

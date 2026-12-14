@@ -1,16 +1,22 @@
 import { router, usePathname } from "expo-router";
 import { Platform, Pressable, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useMobileChatAccess } from "../features/manager/chat-access";
 import { useTheme, workspaceColor } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 
-/** Contextual capture for Tasks. Calendar and Mail have no add button until they can create. */
+/** The floating workspace action opens chat on Today and creates records in Tasks. */
 export function WorkspaceAddButton({
   browserOwnsTaskCapture = false,
 }: {
   browserOwnsTaskCapture?: boolean;
 } = {}) {
-  const [, owner, page] = usePathname().split("/");
+  const chat = useMobileChatAccess();
+  const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+  const today = pathname === "/" || pathname === "/today";
+  const [, owner, page] = pathname.split("/");
   const container =
     owner === "tasks" && (page === "lists" || page === "projects")
       ? page === "lists"
@@ -21,23 +27,37 @@ export function WorkspaceAddButton({
   // The browser task workspace owns capture in its active list or directory.
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   if (owner === "tasks" && page === "views") return null;
-  if (owner !== "tasks") return null;
+  if (today && !chat.ready) return null;
+  if (!today && owner !== "tasks") return null;
   return (
-    <GlassSurface style={[styles.floating, Platform.OS === "ios" && { bottom: 96 }]}>
+    <GlassSurface
+      style={[
+        styles.floating,
+        Platform.OS === "ios" && { bottom: today ? insets.bottom + 16 : 96 },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={container ? `Add ${container}` : "Add task"}
-        accessibilityHint={container ? `Create a ${container}` : "Create a task or reminder"}
+        accessibilityLabel={today ? "Open agent chat" : container ? `Add ${container}` : "Add task"}
+        accessibilityHint={
+          today ? undefined : container ? `Create a ${container}` : "Create a task or reminder"
+        }
         onPress={() =>
           router.push(
-            container
-              ? { pathname: "/task-container", params: { kind: container } }
-              : { pathname: "/task-editor", params: { kind: "task" } },
+            today
+              ? "/agent-chat"
+              : container
+                ? { pathname: "/task-container", params: { kind: container } }
+                : { pathname: "/task-editor", params: { kind: "task" } },
           )
         }
         style={styles.button}
       >
-        <Icon name="add" size={27} color={workspaceColor(theme, owner)} />
+        {today ? (
+          <Icon name="comment" color={theme.ink} size={26} />
+        ) : (
+          <Icon name="add" size={27} color={workspaceColor(theme, "tasks")} />
+        )}
       </Pressable>
     </GlassSurface>
   );

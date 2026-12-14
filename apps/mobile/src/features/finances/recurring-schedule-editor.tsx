@@ -76,6 +76,7 @@ function ScheduleForm(props: {
       statement,
       (idempotencyKey) => api.confirmFinanceRecurringSchedule({ ...statement, idempotencyKey }),
       {
+        title: "Save schedule",
         loading: "Recording your schedule…",
         done: "Recurring schedule confirmed",
         conflict:

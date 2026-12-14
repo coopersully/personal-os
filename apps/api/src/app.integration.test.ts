@@ -7,6 +7,7 @@ import type {
   XConnector,
 } from "@personal-os/connectors";
 import {
+  accountActionTokens,
   auditEvents,
   calendarAccounts,
   calendarEvents,
@@ -8458,6 +8459,37 @@ describe.sequential("ilo API", () => {
       },
     });
     expect(registration.status).toBe(201);
+    const registered = await payload(registration);
+    const resend = () =>
+      request("/v1/auth/email-verification", {
+        method: "POST",
+        auth: "none",
+        headers: { authorization: `Session ${registered.sessionToken}` },
+      });
+    const throttled = await resend();
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("retry-after")).toBe("60");
+    expect((await payload(throttled)).error.details.retryAfterSeconds).toBe(60);
+    await database.db
+      .update(accountActionTokens)
+      .set({ createdAt: new Date("2026-07-13T11:58:00Z") })
+      .where(eq(accountActionTokens.userId, registered.user.id));
+    const retries = await Promise.all([resend(), resend()]);
+    expect(retries.map((r) => r.status).sort()).toEqual([204, 429]);
+    // Age the previous links so the rolling hourly limit governs the fifth request.
+    for (let i = 0; i < 3; i++) {
+      await database.db
+        .update(accountActionTokens)
+        .set({ createdAt: new Date("2026-07-13T11:58:00Z") })
+        .where(eq(accountActionTokens.userId, registered.user.id));
+      expect((await resend()).status).toBe(204);
+    }
+    const status = await request("/v1/auth/email-verification", {
+      auth: "none",
+      headers: { authorization: `Session ${registered.sessionToken}` },
+    });
+    expect(await payload(status)).toEqual({ retryAfterSeconds: 3480 });
+    expect((await resend()).headers.get("retry-after")).toBe("3480");
     const verificationEmail = deliveredEmails.at(-1);
     if (!verificationEmail) throw new Error("Expected a verification email.");
     const verificationUrl = verificationEmail.text.match(/https:\/\/[^\s]+/)?.[0];

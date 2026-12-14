@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { nextAgentCheckLabel, type TextingAgentRun } from "@personal-os/domain";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowUpIcon, LockIcon } from "@/components/icons";
@@ -12,7 +12,7 @@ import { QueryFeedback } from "../../components/async-state.js";
 import { DataViewLoading } from "../../components/data-view-state.js";
 import { Button } from "../../components/ui/button.js";
 import { ConversationPreview, conversationPreviewMode } from "./conversation-preview.js";
-import { ConversationSetup } from "./conversation-setup.js";
+import { ConversationSetup, conversationSetupInstruction } from "./conversation-setup.js";
 import {
   AgentWaitStatus,
   ConversationNavigation,
@@ -90,13 +90,8 @@ export function LiveConversation({
     getNextPageParam: (page) => page.nextRunCursor ?? undefined,
     refetchInterval: polling,
   });
-  const connectionQuery = useQuery({
-    queryKey: ["texting-connection", userId, mount],
-    queryFn: () => api.getTextingConnection(),
-    refetchInterval: polling,
-  });
   const status = denied(agent.error) ? undefined : agent.data?.pages[0];
-  const chatReady = status?.chatReady === true && !denied(connectionQuery.error);
+  const chatReady = status?.chatReady === true;
   const history = useInfiniteQuery({
     queryKey: ["text-conversation", userId, mount, timeZone, workspace ?? "all", target],
     enabled: chatReady,
@@ -115,8 +110,7 @@ export function LiveConversation({
       page.newerCursor ? { afterCursor: page.newerCursor } : undefined,
     refetchInterval: polling,
   });
-  const privateDenied =
-    denied(history.error) || denied(agent.error) || denied(connectionQuery.error);
+  const privateDenied = denied(history.error) || denied(agent.error);
   const messages =
     chatReady && !privateDenied
       ? [
@@ -152,16 +146,12 @@ export function LiveConversation({
             .map((run) => [run.id, run]),
         ).values(),
       ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-  const connection = privateDenied ? undefined : connectionQuery.data;
+  const connection = history.data?.pages[0]?.connection;
   const locked = embedded && (privateDenied || (Boolean(status) && !chatReady));
   const thinking = runs.some((run) => run.state === "running");
   const lockReason = privateDenied
     ? "This account needs access to Messages before you can read or reply."
-    : connection?.state !== "active"
-      ? "Verify your phone in Texting settings to connect this conversation."
-      : status?.readiness !== "ready"
-        ? "Connect your agent in Texting settings to start receiving replies."
-        : `Text “Hello nohmi” to ${connection.senderPhoneNumber ?? "your nohmi number"}. Chat opens when the first reply is delivered.`;
+    : conversationSetupInstruction(status?.readiness);
   return (
     <>
       <section
@@ -171,16 +161,15 @@ export function LiveConversation({
       >
         {!embedded && <ConversationNavigation workspace={workspace} />}
         <QueryFeedback query={agent} title="Couldn’t load agent status." />
-        <QueryFeedback query={connectionQuery} title="Couldn’t load Texting setup." />
         {privateDenied ? null : !status ? (
           agent.isPending && <DataViewLoading label="Checking your agent connection" />
         ) : !chatReady ? (
           embedded ? null : (
-            <ConversationSetup status={status} connection={connection} />
+            <ConversationSetup status={status} />
           )
         ) : (
           <>
-            {connection?.senderPhoneNumber && (
+            {connection?.state === "active" && connection.senderPhoneNumber && (
               <p className="text-center text-xs text-muted-foreground">
                 Text {connection.senderPhoneNumber} from {connection.maskedPhoneNumber}.
               </p>

@@ -121,6 +121,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
@@ -432,7 +433,12 @@ it("renames an account against the revision that was reviewed", async () => {
   expect(h.back).toHaveBeenCalledOnce();
   press("Save changes");
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Account updated", { id: "feedback" }),
+    expect(h.success).toHaveBeenCalledWith("Account updated", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(linked.id, {
     name: "Bills",
@@ -533,7 +539,12 @@ it("renames a connected account whose provider balance is not a two-decimal amou
   type("Name", "Bills");
   press("Save changes");
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Account updated", { id: "feedback" }),
+    expect(h.success).toHaveBeenCalledWith("Account updated", {
+      id: "feedback",
+
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(h.api.updateFinanceAccount.mock.calls[0][1]).not.toHaveProperty("balance");
 });

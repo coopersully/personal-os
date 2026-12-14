@@ -3,16 +3,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { appliedTransaction } from "./mutations";
 import { activeAllocations } from "./splits";
 import { FinanceRow, ReadState } from "./ui";
+
+const notice = actionToast("Save category");
 
 /** Attention belongs to the editable field, and clears only on a confirmed server receipt. */
 export function TransactionCategory({
@@ -23,6 +25,7 @@ export function TransactionCategory({
   review?: FinanceReviewCase;
 }) {
   const t = useTheme();
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const [choosing, setChoosing] = useState(false);
@@ -53,7 +56,7 @@ export function TransactionCategory({
     if (!categoryId && !canApprove) return;
     busy.current = true;
     setPending(true);
-    const toastId = toast.loading("Saving category…");
+    const toastId = notice.loading("Saving category…");
     try {
       let saved: FinanceTransaction | null;
       if (review) {
@@ -78,7 +81,7 @@ export function TransactionCategory({
         );
       }
       if (active.current !== owner) {
-        toast.dismiss(toastId);
+        dismissToast(toastId);
         return;
       }
       if (saved) {
@@ -87,19 +90,28 @@ export function TransactionCategory({
           client.setQueryData<FinanceReviewCase[]>(["finances", owner, "reviews"], (rows) =>
             rows?.filter((entry) => entry.id !== review.id),
           );
-        toast.success(split && !categoryId ? "Splits approved" : "Category updated", {
+        notice.success(split && !categoryId ? "Splits approved" : "Category updated", {
           id: toastId,
+          ...(!review &&
+            !split &&
+            undo(async () => {
+              const restored = await api.updateFinanceTransaction(item.id, {
+                category: item.category,
+                expectedTransactionUpdatedAt: saved.updatedAt,
+              });
+              if (!appliedTransaction(restored)) throw new Error("Undo requires review");
+            })),
         });
-      } else toast.info("This transaction still needs review", { id: toastId });
+      } else notice.info("This transaction still needs review", { id: toastId });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch {
       if (active.current === owner) {
-        toast.error(
+        notice.error(
           "Couldn’t confirm the category. Refreshing the transaction before you try again.",
           { id: toastId },
         );
         void client.invalidateQueries({ queryKey: ["finances", owner] });
-      } else toast.dismiss(toastId);
+      } else dismissToast(toastId);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

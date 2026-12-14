@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -30,13 +30,15 @@ import {
 } from "./logic";
 import { CalendarDot, Card, Copy, SectionTitle } from "./ui";
 
+const notice = actionToast("Open link");
+
 const conferenceStates = {
   failure: "The video link couldn’t be created.",
   pending: "The video link is still being created.",
 } as const;
 
 function open(url: string) {
-  void Linking.openURL(url).catch(() => toast.error("Couldn’t open this link."));
+  void Linking.openURL(url).catch(() => notice.error("Couldn’t open this link."));
 }
 
 /**

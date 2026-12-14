@@ -29,15 +29,16 @@ import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } fro
 
 type Change = "pause" | "resume" | "cancel";
 const changeCopy = (operation: Change, confirming: boolean): WriteCopy => {
-  const [loading, done, verb] =
+  const [title, loading, done, verb] =
     operation === "pause"
-      ? ["Pausing…", "Recurring item paused", "pause"]
+      ? ["Pause item", "Pausing…", "Recurring item paused", "pause"]
       : operation === "cancel"
-        ? ["Marking cancelled…", "Recurring item marked cancelled", "cancel"]
+        ? ["Cancel item", "Marking cancelled…", "Recurring item marked cancelled", "cancel"]
         : confirming
-          ? ["Confirming…", "Recurring item confirmed", "confirm"]
-          : ["Resuming…", "Recurring item resumed", "resume"];
+          ? ["Confirm item", "Confirming…", "Recurring item confirmed", "confirm"]
+          : ["Resume item", "Resuming…", "Recurring item resumed", "resume"];
   return {
+    title,
     loading,
     done,
     conflict: "This item changed elsewhere. Review the latest version before trying again.",

@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { AppState, Linking } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
@@ -60,9 +60,12 @@ async function clearOwned(exceptOwner?: string) {
 }
 const key = (id: string) => `personal-os.due-alerts.v1.${id}`;
 const report = () =>
-  toast.error("Couldn’t refresh device alerts. Open Task preferences to retry.", {
-    id: "due-alert-sync",
-  });
+  actionToast("Refresh alerts").error(
+    "Couldn’t refresh device alerts. Open Task preferences to retry.",
+    {
+      id: "due-alert-sync",
+    },
+  );
 
 export function NotificationProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
@@ -188,7 +191,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     if (!owner || pending) return;
     const id = owner;
     setPending(true);
-    const toastId = toast.loading(value ? "Enabling device alerts…" : "Disabling device alerts…");
+    const toastId = actionToast("Update alerts").loading(
+      value ? "Enabling device alerts…" : "Disabling device alerts…",
+    );
     try {
       await serial(async () => {
         if (ownerRef.current !== id) throw new Error("Your account changed. Please try again.");
@@ -214,16 +219,19 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           setStatus("Not enabled");
         }
       });
-      toast.success(
+      actionToast("Update alerts").success(
         value
           ? "Device alert scheduling enabled. iOS controls delivery."
           : "Device alerts disabled.",
         { id: toastId },
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn’t update device alerts.", {
-        id: toastId,
-      });
+      actionToast("Update alerts").error(
+        error instanceof Error ? error.message : "Couldn’t update device alerts.",
+        {
+          id: toastId,
+        },
+      );
     } finally {
       setPending(false);
     }
@@ -237,7 +245,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         setEnabled: (value) => void change(value),
         test: () => {
           if (!owner || !enabledRef.current) return;
-          const id = toast.loading("Scheduling test alert…");
+          const id = actionToast("Test alert").loading("Scheduling test alert…");
           void serial(async () => {
             if (ownerRef.current !== owner || !enabledRef.current)
               throw new Error("Your notification settings changed.");
@@ -258,18 +266,30 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             });
           })
             .then(() =>
-              toast.success("Test scheduled for 5 seconds. Background nohmi to check the banner.", {
-                id,
-              }),
+              actionToast("Test alert").success(
+                "Test scheduled for 5 seconds. Background nohmi to check the banner.",
+                {
+                  id,
+                },
+              ),
             )
-            .catch(() => toast.error("Couldn’t schedule a test notification.", { id }));
+            .catch(() =>
+              actionToast("Test alert").error("Couldn’t schedule a test notification.", { id }),
+            );
         },
         refresh: () => {
           if (!owner) return;
-          const id = toast.loading("Refreshing device alerts…");
+          const id = actionToast("Refresh alerts").loading("Refreshing device alerts…");
           void serial(() => syncRef.current(owner))
-            .then(() => toast.success("Device schedule refreshed. iOS controls delivery.", { id }))
-            .catch(() => toast.error("Couldn’t refresh device alerts.", { id }));
+            .then(() =>
+              actionToast("Refresh alerts").success(
+                "Device schedule refreshed. iOS controls delivery.",
+                { id },
+              ),
+            )
+            .catch(() =>
+              actionToast("Refresh alerts").error("Couldn’t refresh device alerts.", { id }),
+            );
         },
       }}
     >
@@ -307,7 +327,9 @@ export function NotificationSettings() {
         <Action
           label="Open iOS notification settings"
           onPress={() => {
-            void Linking.openSettings().catch(() => toast.error("Couldn’t open iOS Settings."));
+            void Linking.openSettings().catch(() =>
+              actionToast("Open settings").error("Couldn’t open iOS Settings."),
+            );
           }}
         />
       </Section>

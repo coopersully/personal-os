@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { isReadFeedbackHeld } from "../../components/read-feedback-scope";
+import { undoFeedback } from "../../components/undo-feedback";
 import { refreshDueAlerts } from "../notifications/events";
 import { allPages } from "./logic";
 
@@ -28,7 +29,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
@@ -42,7 +43,7 @@ export function createMobileQueryClient() {
           query.setState({ data: undefined });
         }
         if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
-          toast.error(errorMessage(error));
+          actionToast("Load records").error(errorMessage(error));
       },
     }),
     defaultOptions: {
@@ -90,6 +91,7 @@ export function useTaskResources() {
   return { lists, projects, settings };
 }
 export function useTaskAction() {
+  const { session } = useAuth();
   const client = useQueryClient();
   const refresh = async () => {
     // Native editor sheets remain mounted while dismissing. Mark their snapshots stale,
@@ -110,47 +112,53 @@ export function useTaskAction() {
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   async function run<T>(
-    label: string,
+    copy: { title: string; pending: string },
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
     onError?: (error: unknown) => void,
-    feedback?: (value: T) => { message: string; error?: boolean },
+    feedback?: (value: T) => { message: string; error?: boolean; canUndo?: boolean },
     undo?: (value: T) => Promise<unknown>,
   ) {
     if (lock.current) return false;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(label);
+    const epoch = session.epoch();
+    const current = () => session.epoch() === epoch;
+    const notice = actionToast(copy.title);
+    const id = notice.loading(copy.pending);
     try {
       const value = await action();
       refreshDueAlerts();
       const result = feedback?.(value);
-      let used = false;
-      const undoAction = undo
-        ? {
-            label: "Undo",
-            onClick: () => {
-              if (used) return;
-              used = true;
-              const undoId = toast.loading("Undoing…");
-              void undo(value)
-                .then(() => toast.success("Action undone", { id: undoId }))
-                .catch((error: unknown) => toast.error(errorMessage(error), { id: undoId }))
-                .finally(() => {
-                  refreshDueAlerts();
-                  void refresh();
-                });
+      if (!current()) {
+        dismissToast(id);
+        return false;
+      }
+      const options = {
+        id,
+        action: undefined,
+        ...(undo &&
+          result?.canUndo !== false &&
+          undoFeedback(
+            current,
+            () => undo(value),
+            () => {
+              refreshDueAlerts();
+              void refresh();
             },
-          }
-        : undefined;
-      const options = { id, action: undoAction, duration: undoAction ? 10000 : undefined };
-      if (result?.error) toast.error(result.message, options);
-      else toast.success(result?.message ?? "Saved", options);
+          )),
+      };
+      if (result?.error) notice.error(result.message, options);
+      else notice.success(result?.message ?? "Saved", options);
       onSuccess?.(value);
       await refresh();
       return true;
     } catch (error) {
-      toast.error(errorMessage(error), { id });
+      if (!current()) {
+        dismissToast(id);
+        return false;
+      }
+      notice.error(errorMessage(error), { id });
       onError?.(error);
       return false;
     } finally {

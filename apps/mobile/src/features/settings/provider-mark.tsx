@@ -12,6 +12,16 @@ const marks: Record<
     light: require("../../../assets/providers/google-color.png"),
     dark: require("../../../assets/providers/google-color.png"),
   },
+  claude: {
+    title: "Claude",
+    light: require("../../../assets/providers/claude-light.png"),
+    dark: require("../../../assets/providers/claude-dark.png"),
+  },
+  chatgpt: {
+    title: "ChatGPT",
+    light: require("../../../assets/providers/chatgpt-light.png"),
+    dark: require("../../../assets/providers/chatgpt-dark.png"),
+  },
   apple: {
     title: "Apple",
     light: require("../../../assets/providers/apple-light.png"),
@@ -31,10 +41,12 @@ const marks: Record<
 export function ProviderMark({
   brand,
   size = 24,
+  monochromeTone,
   decorative = false,
 }: {
   brand: string;
   size?: number;
+  monochromeTone?: "dark" | "light";
   decorative?: boolean;
 }) {
   const t = useTheme();
@@ -43,7 +55,7 @@ export function ProviderMark({
   if (mark)
     return (
       <Image
-        source={t.dark ? mark.dark : mark.light}
+        source={mark[monochromeTone ?? (t.dark ? "dark" : "light")]}
         resizeMode="contain"
         accessible={!decorative}
         accessibilityLabel={decorative ? undefined : mark.title}

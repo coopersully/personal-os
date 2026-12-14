@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -13,10 +13,11 @@ import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-sav
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
 import { categoryIcon, categoryLabel } from "./category-presentation";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useFinanceUndo } from "./data";
 import { appliedTransaction, confirmedRejection, parseAmount } from "./mutations";
 import { formatMoney } from "./presentation";
 import {
+  activeAllocations,
   centsText,
   initialSplitParts,
   maxSplitParts,
@@ -26,6 +27,8 @@ import {
   splitRationale,
 } from "./splits";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
+
+const notice = actionToast("Save splits");
 
 const treatments = [
   { value: "personal", label: "Mine" },
@@ -37,6 +40,7 @@ const treatments = [
  * confirms them: the transaction itself is only ever shown from what the server returned.
  */
 export function TransactionSplitForm({ record }: { record: FinanceTransaction }) {
+  const undo = useFinanceUndo();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
@@ -140,39 +144,60 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
     lock.current = true;
     setPending(true);
     setChoosing(null);
-    const id = toast.loading("Saving splits…");
+    const id = notice.loading("Saving splits…");
     try {
       const result = await api.setFinanceTransactionBreakdown(snapshot.id, {
         allocations,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
         rationale: splitRationale,
       });
-      if (!current()) return void toast.dismiss(id);
-      if (!appliedTransaction(result)) {
+      if (!current()) return void dismissToast(id);
+      const saved = appliedTransaction<FinanceTransaction>(result);
+      if (!saved) {
         setSubmitted(true);
-        toast.info("Submitted for review. The splits have not been applied.", { id });
+        notice.info("Submitted for review. The splits have not been applied.", { id });
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success(allocations.length > 1 ? "Splits saved" : "Saved as one category", { id });
+      if (!current()) return void dismissToast(id);
+      const before = activeAllocations(snapshot);
+      const previous = before.flatMap(({ amount, categoryId, rationale, treatment }) =>
+        categoryId && rationale ? [{ amount, categoryId, rationale, treatment }] : [],
+      );
+      notice.success(allocations.length > 1 ? "Splits saved" : "Saved as one category", {
+        id,
+        ...(before.length === previous.length &&
+          undo(async () => {
+            const restored = previous.length
+              ? await api.setFinanceTransactionBreakdown(snapshot.id, {
+                  expectedTransactionUpdatedAt: saved.updatedAt,
+                  allocations: previous,
+                  rationale: "Restore previous transaction breakdown.",
+                })
+              : await api.updateFinanceTransaction(snapshot.id, {
+                  expectedTransactionUpdatedAt: saved.updatedAt,
+                  category: snapshot.category,
+                });
+            if (!appliedTransaction(restored)) throw new Error("Undo requires review");
+          })),
+      });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (error instanceof ApiClientError && error.status === 409) {
-        toast.error(
+        notice.error(
           unconfirmed
             ? "This transaction has changed, and your earlier save may be why. Close and reopen it to check its splits; your draft is still here."
             : "Nothing was saved. This transaction changed, or a reimbursement depends on its splits. Close and reopen it to see the latest; your draft is still here.",
           { id },
         );
       } else if (confirmedRejection(error)) {
-        toast.error("Couldn’t save these splits. Nothing was changed; your draft is still here.", {
+        notice.error("Couldn’t save these splits. Nothing was changed; your draft is still here.", {
           id,
         });
       } else {
         setUnconfirmed(true);
-        toast.error(
+        notice.error(
           "Couldn’t confirm the save. Check the transaction’s splits before trying again; your draft is still here.",
           { id },
         );

@@ -53,6 +53,13 @@ export function isOpen(item: TaskWorkspaceItem) {
   return item.kind === "task" ? item.record.lifecycle === "open" : !item.record.completedAt;
 }
 export type ItemAction = "complete" | "reopen" | "trash" | "restore" | "cancel";
+export const itemActionTitle: Record<ItemAction, string> = {
+  complete: "Complete",
+  reopen: "Reopen",
+  trash: "Move to Trash",
+  restore: "Restore",
+  cancel: "Cancel item",
+};
 export async function actOnItem(
   api: ReturnType<typeof createApiClient>,
   item: TaskWorkspaceItem,

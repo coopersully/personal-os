@@ -112,6 +112,9 @@ final class NativeCompanion {
       return value
     }
     switch op {
+    case "desktop_glass":
+      if #available(macOS 26, *) { return DesktopGlass.present(object) }
+      return ["ok": true, "available": false]
     case "ritual_bind_account":
       let server = try string("serverUrl")
       guard let token = try SessionKeychain.get(server) else { throw NativeError.message("Sign in to use rituals.") }

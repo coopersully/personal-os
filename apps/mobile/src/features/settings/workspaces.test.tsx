@@ -2,6 +2,7 @@ import type { DomainProfile } from "@personal-os/domain";
 import { expect, it, vi } from "vitest";
 import { guidanceConfirmation, guidanceInput, validateGuidancePreferences } from "./workspaces";
 
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 vi.mock("./preferences-hook", () => ({ useWorkspacePreferenceQueue: vi.fn() }));
 vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));

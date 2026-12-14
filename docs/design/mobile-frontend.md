@@ -5,6 +5,22 @@ interaction decisions from the mobile workspace and Tasks refinement work. It de
 contract; code, tests and the implementation log establish what is delivered. The frontend owner
 maintains this document and [mobile forms](mobile-forms.md) together with shared components.
 
+## Signed-out welcome
+
+Use the icon’s flat sky blue, centered lowercase wordmark, and glass orb. Tapping or swiping up
+raises the orb and account card together. The orb shrinks around its eye line and the wordmark settles into
+the header. Swipe down on the blue area or the card handle to return. Gestures inside the form
+scroll its fields in either direction.
+Keep the face upright. Only the glass ribbon turns, slowly at rest and slightly faster during
+either transition. With Reduce Motion enabled, keep the ribbon still and switch directly between
+the two layouts. A short description beneath the resting wordmark fades as the card rises.
+Sign-in and invitation entry use the same card height and a fine blue rim that fades at the edges.
+Continue validates the invitation with the server before opening the full-screen account form.
+Password visibility controls sit inside the trailing edge of each field and share one setting
+across the new password and its confirmation. Anchor the primary action at the foot of the card,
+with the secondary account-mode button directly above it. Align “Forgot?” to the trailing end of
+the password label. On compact keyboard layouts, keep actions reachable by scrolling.
+
 ## Platform and shared product
 
 Share API/domain contracts, entity vocabulary, account preferences and product behavior with web.
@@ -233,11 +249,12 @@ a large empty band between the title and filters.
 
 Use AppToaster everywhere, with one active default-channel host: the root normally, or the host
 inside the native task/container editor sheet. Enable Sonner stacking with up to three visible
-notices, 8-point separation, and five-second ordinary notices (Undo keeps its longer window).
-Use an opaque contrasting surface, legible text, subtle border/shadow, and an explicit close
-control; never translucent glass for feedback. Keep Undo buttons at least 44 points tall. Update
+notices, 8-point separation, and three-second ordinary notices. Undo stays available for ten seconds at the trailing end of the message row.
+Use the nohmi mark’s navy and ice-blue glow. Align the status glyph and trailing control with the short, single-line action title. Put the smaller description below the header with the full content width available for wrapping. Swipe up to dismiss. Omit the close button. Keep Undo buttons at least 44 points tall. Update
 one toast ID for loading/result; name outcomes such as “List pinned” rather than a generic Saved
 when the action has a more informative name. Do not duplicate the same toast in root and sheet.
+
+Follow the [Expo Undo standard](feedback.md#undo-in-the-expo-app) for reversible actions. Use the rasterized favicon eyes on the plain account avatar. The Agent chat menu row uses the matching monochrome character outline at the same size and tint as its neighbors. The workspace settings shortcut uses the active workspace name. Its cog carries the workspace glyph at the lower right, and the agent settings cog carries the target glyph in the same position. On Today at a glance, the floating workspace button displays the nohmi mark and opens the existing agent conversation.
 
 ### Finance workspace destinations
 
@@ -1121,7 +1138,7 @@ These actions change the person's mailbox at the provider, so the list shows the
 
 Every write carries the conversation's displayed `updatedAt`, so a conversation that changed elsewhere is rejected rather than overwritten. A definitive rejection (a 4xx other than 408 that does not carry `partialEffect`) puts the conversation back as it was and says it was not changed, that it changed, or that it is no longer available. Anything else (a timeout, a lost connection, a server fault, or a provider change the API could not record) is unconfirmed: the conversation goes back to its last confirmed state, the toast says the change could not be confirmed and may have reached the mailbox, and Mail is re-read rather than assuming either outcome. Nothing is retried automatically. That re-read returns nohmi's record, which catches up with the provider at the account's next sync, so Mail is read once more five seconds later. An outcome is reported against the session that sent the change: one that settles after the list has closed still reports, and one that settles after sign-out reports nothing and its Undo does nothing.
 
-A confirmed Archive of a Gmail conversation offers Undo for ten seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Read and unread are their own inverse and offer no Undo. No action-result copy is rendered in the list or the conversation.
+A confirmed Archive of a Gmail conversation offers Undo for ten seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Mark as read and Mark as unread offer Undo using the confirmed revision. No action-result copy is rendered in the list or the conversation.
 
 ### Mail snooze and selection
 
@@ -1129,7 +1146,7 @@ Snooze is nohmi's own record, not a change to the provider mailbox. A conversati
 
 Touching and holding a conversation starts a selection. While one is under way a tap selects instead of opening, each row shows whether it is selected, and the rows' own actions step aside. The bar under the title shows the number selected, Cancel, Select all, and the actions the selection allows: Mark as read and Mark as unread when some selected conversation would change, Archive when every selected conversation is in an inbox, and Snooze (End snooze under Snoozed). A selection holds at most 100 conversations; Select all takes the first 100 listed. The selection is what is still listed, and a new search clears it.
 
-A selection's action writes one conversation at a time through the same guarded writes as a single change, because the bulk route returns no revisions to undo against. One toast reports the whole action: every change confirmed is a success; some confirmed is an error that says how many changed and how many were not confirmed; none confirmed says whether they were refused or could not be confirmed. Conversations that were not confirmed stay selected and the rest leave the selection. A selection's snooze toast names the return time. Undo is offered only for confirmed changes that can be reversed (a Gmail archive, a snooze, an ended snooze whose time is still ahead) and reverses exactly those, with its own toast and no further Undo; a read or unread change offers none, alone or in a selection. The selection takes no second action while one is in flight and cannot be changed or cancelled until that action reports, because the conversations it could not confirm are handed back as the selection. A session that changes mid-way stops the remaining writes and reports nothing.
+A selection's action writes one conversation at a time through the same guarded writes as a single change, because the bulk route returns no revisions to undo against. One toast reports the whole action: every change confirmed is a success; some confirmed is an error that says how many changed and how many were not confirmed; none confirmed says whether they were refused or could not be confirmed. Conversations that were not confirmed stay selected and the rest leave the selection. A selection's snooze toast names the return time. Undo is offered only for confirmed changes that can be reversed (read, unread, a Gmail archive, a snooze, or an ended snooze whose time is still ahead) and reverses exactly those, with its own toast and no further Undo. The selection takes no second action while one is in flight and cannot be changed or cancelled until that action reports, because the conversations it could not confirm are handed back as the selection. A session that changes mid-way stops the remaining writes and reports nothing.
 
 ### Mail attention, steward findings and questions
 

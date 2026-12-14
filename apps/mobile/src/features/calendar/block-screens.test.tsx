@@ -76,6 +76,7 @@ vi.mock("../auth/context", () => ({
     session: { api: () => h.api, epoch: () => h.epoch },
   }),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
@@ -367,6 +368,9 @@ it("changes what a block shows on its calendar", async () => {
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Changing block…");
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Personal now shows Details", {
     id: "toast-1",
+
+    duration: 10_000,
+    action: { label: "Undo", onClick: expect.any(Function) },
   });
   expect(toggle("Block on Personal").checked).toBe(true);
   expectNoInlineResult();

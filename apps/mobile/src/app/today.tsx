@@ -1,3 +1,5 @@
+import { View } from "react-native";
+import { WorkspaceAddButton } from "../components/workspace-add-button";
 import { TodaySkyProvider } from "../features/briefing/sky-context";
 import Today from "../features/briefing/today";
 
@@ -5,7 +7,10 @@ import Today from "../features/briefing/today";
 export default function TodayRoute() {
   return (
     <TodaySkyProvider enabled>
-      <Today />
+      <View style={{ flex: 1 }}>
+        <Today />
+        <WorkspaceAddButton />
+      </View>
     </TodaySkyProvider>
   );
 }

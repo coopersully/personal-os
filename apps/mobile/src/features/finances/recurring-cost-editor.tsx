@@ -83,6 +83,7 @@ function CostForm(props: {
       input,
       (idempotencyKey) => api.manageFinanceRecurringItem({ ...input, idempotencyKey }),
       {
+        title: "Save cost",
         loading: "Saving cost statement…",
         done: "Cost statement saved",
         conflict:

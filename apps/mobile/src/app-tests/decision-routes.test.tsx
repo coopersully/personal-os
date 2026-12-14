@@ -19,6 +19,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", async () => import("../../test/native"));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../theme", () => ({ useTheme: () => ({ canvas: "#fff" }) }));
+vi.mock("../components/workspace-add-button", () => ({
+  WorkspaceAddButton: () => <button type="button">Open agent chat</button>,
+}));
 vi.mock("expo-router", () => ({
   Redirect: ({ href }: { href: string }) => <a href={href}>Continue</a>,
 }));
@@ -71,6 +79,7 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
     "Specialist conversation",
   );
   view.rerender(<Today />);
+  expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
 it.each([

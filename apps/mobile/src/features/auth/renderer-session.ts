@@ -1,5 +1,5 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
-import type { LoginInput, User } from "@personal-os/domain";
+import type { LoginInput, RegisterInput, User } from "@personal-os/domain";
 import type { createSession } from "./session";
 
 /** Each Expo feature inherits the signed-in host transport, including the desktop Keychain bridge. */
@@ -47,7 +47,13 @@ export function createRendererSession(
     },
     restore: refresh,
     revalidate: refresh,
+    validateInvitation: (inviteCode: string) => api.validateInvitation({ inviteCode }),
     recover: (email: string) => api.requestPasswordReset({ email }),
+    register: async (input: RegisterInput) => {
+      await api.register(input);
+      close();
+      reload();
+    },
     login: async (input: LoginInput) => {
       await api.login(input);
       close();

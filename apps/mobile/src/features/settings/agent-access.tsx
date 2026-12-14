@@ -5,7 +5,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import {
   Field,
   Section,
@@ -36,6 +36,8 @@ import {
   useSettingsResource,
 } from "./data";
 import { SettingsActionRow, SettingsDetailRow } from "./settings-row";
+
+const notice = actionToast("Load access");
 
 export const tokenPresets: Array<{ description: string; name: string; scopes: AccessScope[] }> = [
   {
@@ -135,7 +137,7 @@ export function AgentExecutionPolicy() {
     const failedAt = policy.errorUpdatedAt ?? 0;
     if (failedAt === ownedError.current || failedAt === reportedError.current) return;
     reportedError.current = failedAt;
-    toast.error(errorMessage(policy.error));
+    notice.error(errorMessage(policy.error));
   }, [policy.error, policy.errorUpdatedAt]);
   // A save whose outcome is unknown (timeout, lost connection, server fault) keeps the
   // attempted value on screen and blocks further changes until an explicit refresh shows what
@@ -160,22 +162,26 @@ export function AgentExecutionPolicy() {
   const save = async (expectedVersion: number, reviewBypassEnabled: boolean) => {
     let attempted = false;
     let failure: unknown;
-    const result = await action.run(async (api) => {
-      attempted = true;
-      try {
-        const saved = await api.updateExecutionPolicySettings({
-          expectedVersion,
-          reviewBypassEnabled,
-        });
-        // The accepted policy is the server's answer. A read that started before the save
-        // must not land after it and restore the old value and version.
-        await client.cancelQueries({ queryKey: policyKey, exact: true });
-        client.setQueryData(policyKey, saved);
-      } catch (error) {
-        failure = error;
-        throw error;
-      }
-    }, "Review policy saved");
+    const result = await action.run(
+      async (api) => {
+        attempted = true;
+        try {
+          const saved = await api.updateExecutionPolicySettings({
+            expectedVersion,
+            reviewBypassEnabled,
+          });
+          // The accepted policy is the server's answer. A read that started before the save
+          // must not land after it and restore the old value and version.
+          await client.cancelQueries({ queryKey: policyKey, exact: true });
+          client.setQueryData(policyKey, saved);
+        } catch (error) {
+          failure = error;
+          throw error;
+        }
+      },
+      "Review policy saved",
+      { title: "Save policy" },
+    );
     // Not sent at all (another action was running, or the session changed): nothing to recover.
     if (result?.ok || !attempted) return;
     if (!confirmedRejection(failure)) return markUnconfirmed(reviewBypassEnabled);
@@ -267,10 +273,14 @@ export function AgentAccess() {
       `Revoke ${label}?`,
       "This connection will lose access to nohmi. Existing queued work may no longer be able to continue.",
       () =>
-        void action.run(async (api) => {
-          await operation(api);
-          await refresh();
-        }, "Access revoked"),
+        void action.run(
+          async (api) => {
+            await operation(api);
+            await refresh();
+          },
+          "Access revoked",
+          { title: "Revoke access" },
+        ),
       true,
     );
   const locked = action.pending || !!secret;
@@ -413,13 +423,17 @@ export function AgentAccess() {
                     scopes,
                   )}\nKeep its token private.`,
                   () =>
-                    void action.run(async (api) => {
-                      const created = await api.createAccessToken(tokenInput(name, scopes));
-                      setSecret(created.token);
-                      setName("");
-                      setScopes([...memoryScopes]);
-                      await tokens.refetch();
-                    }, "Access token created"),
+                    void action.run(
+                      async (api) => {
+                        const created = await api.createAccessToken(tokenInput(name, scopes));
+                        setSecret(created.token);
+                        setName("");
+                        setScopes([...memoryScopes]);
+                        await tokens.refetch();
+                      },
+                      "Access token created",
+                      { title: "Create token" },
+                    ),
                 )
               }
             />

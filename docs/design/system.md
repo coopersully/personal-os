@@ -343,6 +343,10 @@ Lead each decision title with its workspace icon. Keep all cards on the same hor
 
 Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. Reserve a separate review flow for decisions that need additional input, editing, or more choices than the card can represent.
 
+Give every editable workspace decision the same **Edit** entry point on the card. Open the shared mobile sheet or desktop dialog with the proposed choices already selected. Mail exposes account scope, matching text and actions. Tasks and Calendar expose the proposed local date and time. Finance exposes category and transaction notes. Saving a revised proposal returns it to review. Label an action that also accepts the decision explicitly.
+
+Mail rule cards and details show only the accounts selected for that rule. Use checkboxes for account and action selection in the editor. One Click Activate enables the reviewed rule and, when required, its linked Mail profile. Disclose that prerequisite beside the action.
+
 Finance decision cards show the transaction and proposed ledger change together. Include the merchant, amount, currency when known, date, and transaction status. Use Accept and Decline for a concrete proposal. Open a category picker or answer form when the person needs to supply a different value or missing information.
 
 Decision cards put the specifics in the question. Use one word per answer button when clear, or a short phrase such as “Keep as is.” For “Move your focus block to 3:30?”, use “Keep as is” on the left and “Move” on the right. Omit yes/no prefixes and details the question already supplies. Keep enough wording to distinguish actions with different consequences.

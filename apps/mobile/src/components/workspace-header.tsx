@@ -11,8 +11,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
 import { useAuth } from "../features/auth/context";
+import { useMobileChatAccess } from "../features/manager/chat-access";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
 import { workspaceSettingsPath } from "../features/settings/navigation";
@@ -20,9 +20,13 @@ import { useTaskSearch } from "../features/tasks/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor, workspaces } from "../theme";
+import { actionToast, dismissToast } from "./action-toast";
 import { GlassSurface } from "./glass-surface";
+import { HeaderMenu } from "./header-menu";
 import { Icon } from "./icons";
 import { WorkspacePicker } from "./workspace-picker";
+
+const notice = actionToast("Sign out");
 
 const menuWorkspaces = workspaceOrder.flatMap((id) =>
   workspaces.filter((workspace) => workspace.id === id),
@@ -34,6 +38,7 @@ type Workspace = (typeof workspaces)[number];
  * page searches the server: Today across all workspaces, a workspace page within its workspace.
  */
 export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
+  const chat = useMobileChatAccess();
   const chromeInk = chromeDark === undefined ? undefined : chromeDark ? "#f8f8fc" : "#202024";
   const chromeSecondary = chromeDark === undefined ? undefined : chromeDark ? "#d0d6e8" : "#4f5360";
   const t = useTheme();
@@ -42,12 +47,12 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const logout = async () => {
     if (signingOut) return;
     setSigningOut(true);
-    const id = toast.loading("Signing out…");
+    const id = notice.loading("Signing out…");
     try {
       await session.logout();
-      toast.dismiss(id);
+      dismissToast(id);
     } catch {
-      toast.error("Couldn’t sign out. Check your connection and try again.", { id });
+      notice.error("Couldn’t sign out. Check your connection and try again.", { id });
     } finally {
       setSigningOut(false);
     }
@@ -67,6 +72,9 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         (workspace.id === "finances" && path.startsWith("/finance-")),
     ) ?? workspaces[0];
   const isSettings = path === "/settings" || path.startsWith("/settings/");
+  const menuWorkspace = isSettings
+    ? workspaces.find((workspace) => workspace.id === path.split("/")[2])
+    : current;
   // Mail lists read this route param and search the server, so no results overlay applies.
   const isMail = !isSettings && current.id === "mail";
   const [open, setOpen] = useState(false);
@@ -188,6 +196,35 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const searchScope = searchWorkspaces.filter(
     (workspace) => current.id === "index" || workspace === current.id,
   );
+  const accountItems = [
+    ...(Platform.OS !== "web" && auth.user?.setup && auth.user.setup.status !== "complete"
+      ? [{ label: "Setup", icon: "views", path: "/guided-setup" } as const]
+      : []),
+    {
+      label: "Agent chat",
+      icon: chat.ready ? "comment" : "views",
+      disabled: !chat.ready,
+      path: "/agent-chat",
+    },
+    { label: "settings", icon: "settings", path: "/settings" },
+    ...(menuWorkspace
+      ? [
+          {
+            label: `${menuWorkspace.label} settings`,
+            icon: "settings" as const,
+            badge: menuWorkspace.icon,
+            path: workspaceSettingsPath(menuWorkspace.id),
+          },
+        ]
+      : []),
+    {
+      label: "agent settings",
+      icon: "settings",
+      badge: "target",
+      path: "/settings/agents",
+    },
+  ] as const;
+  const lockedReason = "Connect a reply routine to open Agent Chat.";
   return (
     <View style={styles.layer}>
       {(open || accountOpen || (current.id !== "tasks" && !!query.trim())) && (
@@ -207,31 +244,43 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         <Animated.View
           style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
         >
-          <View {...pan.panHandlers}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Switch workspace, ${isSettings ? "settings" : current.label}`}
-              accessibilityHint="Tap for workspaces, or hold and slide to a workspace."
-              accessibilityState={{ expanded: open }}
-              onPress={() => {
-                setAccountOpen(false);
-                setOpen((value) => !value);
-                setQuery("");
-              }}
-              onAccessibilityTap={() => {
-                setAccountOpen(false);
-                setOpen((value) => !value);
-              }}
-              style={styles.workspaceButton}
-            >
-              <Icon
-                name={isSettings ? "settings" : current.icon}
-                size={23}
-                filled
-                color={chromeInk ?? (isSettings ? t.secondary : color(current))}
-              />
-            </Pressable>
-          </View>
+          <HeaderMenu
+            label={`Switch workspace, ${isSettings ? "settings" : current.label}`}
+            icon={isSettings ? "settings" : current.icon}
+            color={chromeInk ?? (isSettings ? t.secondary : color(current))}
+            items={menuWorkspaces.map((w) => ({
+              label: w.label,
+              icon: w.icon,
+              selected: !isSettings && current.id === w.id,
+              onPress: () => choose(w),
+            }))}
+          >
+            <View {...pan.panHandlers}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Switch workspace, ${isSettings ? "settings" : current.label}`}
+                accessibilityHint="Tap for workspaces, or hold and slide to a workspace."
+                accessibilityState={{ expanded: open }}
+                onPress={() => {
+                  setAccountOpen(false);
+                  setOpen((value) => !value);
+                  setQuery("");
+                }}
+                onAccessibilityTap={() => {
+                  setAccountOpen(false);
+                  setOpen((value) => !value);
+                }}
+                style={styles.workspaceButton}
+              >
+                <Icon
+                  name={isSettings ? "settings" : current.icon}
+                  size={23}
+                  filled
+                  color={chromeInk ?? (isSettings ? t.secondary : color(current))}
+                />
+              </Pressable>
+            </View>
+          </HeaderMenu>
           <TextInput
             value={
               isFinanceAccounts
@@ -263,22 +312,44 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             clearButtonMode="while-editing"
             style={[styles.input, { color: chromeInk ?? t.ink }]}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Account menu"
-            accessibilityState={{ expanded: accountOpen }}
-            onPress={() => {
-              close();
-              setQuery("");
-              Keyboard.dismiss();
-              setAccountOpen(!accountOpen);
-            }}
-            style={styles.accountButton}
+          <HeaderMenu
+            label="Account menu"
+            icon="profile"
+            color={chromeInk ?? t.ink}
+            title={[auth.user?.displayName, auth.user?.email].filter(Boolean).join(" · ")}
+            items={[
+              ...accountItems.map((item) => ({
+                ...item,
+                detail: "disabled" in item && item.disabled ? lockedReason : undefined,
+                onPress: () => {
+                  close();
+                  router.navigate(item.path);
+                },
+              })),
+              {
+                label: "Log out",
+                icon: "disconnected",
+                destructive: true,
+                disabled: signingOut,
+                onPress: () => void logout(),
+              },
+            ]}
           >
-            <View style={[styles.avatar, { backgroundColor: t.canvas }]}>
-              <Icon name="profile" color={t.secondary} size={17} />
-            </View>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Account menu"
+              accessibilityState={{ expanded: accountOpen }}
+              onPress={() => {
+                close();
+                setQuery("");
+                Keyboard.dismiss();
+                setAccountOpen(!accountOpen);
+              }}
+              style={styles.accountButton}
+            >
+              <Icon name="profile" color={chromeInk ?? t.ink} size={24} />
+            </Pressable>
+          </HeaderMenu>
         </Animated.View>
       </View>
       {open && (
@@ -378,30 +449,37 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                 {auth.user?.email}
               </Text>
             </View>
-            {(
-              [
-                { label: "Agent chat", icon: "star", path: "/agent-chat" },
-                { label: "settings", icon: "settings", path: "/settings" },
-                {
-                  label: "workspace settings",
-                  icon: "grid",
-                  path: workspaceSettingsPath(current.id),
-                },
-                { label: "agent settings", icon: "target", path: "/settings/agents" },
-              ] as const
-            ).map((item) => (
+            {accountItems.map((item) => (
               <Pressable
                 key={item.label}
                 accessibilityRole="button"
+                disabled={"disabled" in item && item.disabled}
+                accessibilityState={{ disabled: "disabled" in item && item.disabled }}
                 accessibilityLabel={item.label}
                 onPress={() => {
                   close();
                   router.navigate(item.path);
                 }}
-                style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
+                style={({ pressed }) => [
+                  styles.option,
+                  "disabled" in item && item.disabled && { opacity: 0.42 },
+                  pressed && { backgroundColor: t.surface },
+                ]}
               >
-                <Icon name={item.icon} color={t.secondary} size={21} />
-                <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+                <View>
+                  <Icon name={item.icon} color={t.secondary} size={21} />
+                  {"badge" in item && item.badge && (
+                    <View style={[styles.settingsBadge, { backgroundColor: t.canvas }]}>
+                      <Icon name={item.badge} color={t.secondary} size={12} />
+                    </View>
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+                  {"disabled" in item && item.disabled && (
+                    <Text style={{ color: t.secondary, fontSize: 12 }}>{lockedReason}</Text>
+                  )}
+                </View>
               </Pressable>
             ))}
             <View
@@ -472,12 +550,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 3,
   },
-  avatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
+  settingsBadge: {
+    position: "absolute",
+    bottom: -3,
+    right: -3,
+    padding: 1,
+    borderRadius: 7,
   },
   dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
   menu: {

@@ -9,6 +9,18 @@ export function registerTextingAgentRoutes(
   app: Hono<AppEnv>,
   agent: ReturnType<typeof createTextingAgentService>,
 ) {
+  app.get("/v1/texting/agent/connections", requireHuman, async (c) =>
+    c.json(await agent.replyConnections(c.get("principal"))),
+  );
+  app.put("/v1/texting/agent/routine", requireHuman, async (c) =>
+    c.json(
+      await agent.registerRoutine(
+        c.get("principal"),
+        await parseBody(c, z.unknown()),
+        c.get("requestId"),
+      ),
+    ),
+  );
   app.get("/v1/texting/agent", requireHuman, async (c) =>
     c.json(
       await agent.status(

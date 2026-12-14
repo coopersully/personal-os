@@ -25,6 +25,12 @@ function actionText(action: MailRuleAction, setup?: MailSetupContext) {
     : `${verb} immediately`;
 }
 
+export function ruleAccountLabels(rule: MailRule, setup?: MailSetupContext) {
+  return rule.sourceIds.map((id) => {
+    const account = setup?.accounts.find((candidate) => candidate.accountId === id);
+    return account?.email ?? account?.label ?? "Unavailable account";
+  });
+}
 export function RuleEvidence({
   rule,
   preview,
@@ -68,9 +74,9 @@ export function RuleEvidence({
         </SecondaryItem>
       ))}
       <Text style={{ color: t.secondary }}>
-        {rule.sourceIds
-          .map((id) => setup?.accounts.find((a) => a.accountId === id)?.email ?? "Mail account")
-          .join(", ")}
+        {rule.sourceIds.length
+          ? "Applies to " + ruleAccountLabels(rule, setup).join(", ")
+          : "No accounts selected"}
       </Text>
       {preview && (
         <Text style={{ color: t.secondary }}>

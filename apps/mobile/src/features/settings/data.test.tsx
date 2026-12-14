@@ -31,6 +31,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("../tasks/data", () => ({ errorMessage: (error: Error) => error.message }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, dismiss: h.dismiss, loading: h.loading },
 }));

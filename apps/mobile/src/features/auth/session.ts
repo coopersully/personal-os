@@ -1,5 +1,5 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
-import type { LoginInput, User } from "@personal-os/domain";
+import type { LoginInput, RegisterInput, User } from "@personal-os/domain";
 
 export interface SessionStorage {
   read(): Promise<string | null>;
@@ -79,6 +79,28 @@ export function createSession(options: {
       busy = false;
     }
   };
+  const authenticate = (request: (api: ReturnType<typeof createApiClient>) => Promise<User>) =>
+    exclusive(async () => {
+      let issued: string | null = null;
+      const api = createApiClient({
+        baseUrl: origin,
+        fetch: transport,
+        onSessionToken: (value) => {
+          issued = value;
+        },
+      });
+      const user = await request(api);
+      if (!issued) throw new Error("The server did not return a session.");
+      try {
+        await options.storage.write(issued);
+      } catch (error) {
+        await api.logout().catch(() => {});
+        throw error;
+      }
+      token = issued;
+      epoch += 1;
+      options.onChange({ status: "signedIn", user });
+    });
   return {
     epoch: () => epoch,
     /** Apply only a server-returned User from this exact human session. */
@@ -124,28 +146,8 @@ export function createSession(options: {
               }
             }
           }),
-    login: (input: LoginInput) =>
-      exclusive(async () => {
-        let issued: string | null = null;
-        const api = createApiClient({
-          baseUrl: origin,
-          fetch: transport,
-          onSessionToken: (value) => {
-            issued = value;
-          },
-        });
-        const user = await api.login(input);
-        if (!issued) throw new Error("The server did not return a session.");
-        try {
-          await options.storage.write(issued);
-        } catch (error) {
-          await api.logout().catch(() => {});
-          throw error;
-        }
-        token = issued;
-        epoch += 1;
-        options.onChange({ status: "signedIn", user });
-      }),
+    login: (input: LoginInput) => authenticate((api) => api.login(input)),
+    register: (input: RegisterInput) => authenticate((api) => api.register(input)),
     revalidate: () =>
       busy
         ? Promise.resolve()
@@ -171,6 +173,7 @@ export function createSession(options: {
         }
         await signedOut();
       }),
+    validateInvitation: (inviteCode: string) => client().validateInvitation({ inviteCode }),
     recover: (email: string) => client().requestPasswordReset({ email }),
   };
 }

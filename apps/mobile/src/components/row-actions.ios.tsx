@@ -1,4 +1,4 @@
-import { Button, Host, HStack, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
+import { Button, Host, HStack, Image, Menu, RNHostView, Section, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
   disabled,
@@ -7,11 +7,12 @@ import {
   frame,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAssets } from "expo-asset";
+import { View } from "react-native";
 import { touchTarget, useTheme } from "../theme";
-import { icons, menuIcons } from "./icons";
+import { Icon, icons, menuIcons } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 /** One direct action; multiple actions use the system dropdown. */
-export function RowActions({ label, actions, placement }: RowActionsProps) {
+export function RowActions({ label, actions, placement, disclosure }: RowActionsProps) {
   const t = useTheme();
   const ordered = [
     ...actions.filter((a) => !a.destructive),
@@ -30,7 +31,8 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
     }),
   );
   if (!actions.length) return null;
-  if (actions.length === 1) return <RowActionButton action={actions[0]} placement={placement} />;
+  if (actions.length === 1 && !disclosure)
+    return <RowActionButton action={actions[0]} placement={placement} />;
   return (
     <Host
       colorScheme={t.dark ? "dark" : "light"}
@@ -40,19 +42,35 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
       <Menu
         modifiers={[accessibilityLabel(label)]}
         label={
-          <Text
-            modifiers={[
-              font({ size: 26, weight: "semibold" }),
-              foregroundStyle(t.ink),
-              frame({
-                width: touchTarget,
-                height: touchTarget,
-                alignment: placement === "header" ? "center" : "topTrailing",
-              }),
-            ]}
-          >
-            ⋮
-          </Text>
+          disclosure ? (
+            <RNHostView>
+              <View
+                style={{
+                  width: touchTarget,
+                  height: touchTarget,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transform: [{ rotate: "90deg" }],
+                }}
+              >
+                <Icon name="chevron" size={14} color={t.secondary} />
+              </View>
+            </RNHostView>
+          ) : (
+            <Text
+              modifiers={[
+                font({ size: 26, weight: "semibold" }),
+                foregroundStyle(t.ink),
+                frame({
+                  width: touchTarget,
+                  height: touchTarget,
+                  alignment: placement === "header" ? "center" : "topTrailing",
+                }),
+              ]}
+            >
+              ⋮
+            </Text>
+          )
         }
       >
         {[false, true].map((dangerous) => (

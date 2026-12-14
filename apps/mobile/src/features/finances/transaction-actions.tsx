@@ -5,13 +5,15 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
 import { isSplit } from "./splits";
+
+const notice = actionToast("Remove transaction");
 
 /**
  * Top-right transaction actions. Splitting is offered once a transaction has posted. Remove is offered only where the server allows it: on a
@@ -42,7 +44,7 @@ export function TransactionActions({
     if (!owner || busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Removing transaction…");
+    const id = notice.loading("Removing transaction…");
     // An unconfirmed removal keeps its key, so trying again cannot act twice.
     removeKey.current ??= randomUUID();
     const leave = async () => {
@@ -59,25 +61,25 @@ export function TransactionActions({
       const result = await api.removeFinanceTransaction(item.id, {
         idempotencyKey: removeKey.current,
       });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       removeKey.current = null;
       if (result.outcome === "completed") {
-        toast.success("Transaction removed", { id });
+        notice.success("Transaction removed", { id });
         await leave();
         return;
       }
-      if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-      else toast.info(result.communication.headline, { id });
+      if (result.outcome === "failed") notice.error(result.communication.headline, { id });
+      else notice.info(result.communication.headline, { id });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       if (confirmedRejection(error)) removeKey.current = null;
       if (error instanceof ApiClientError && error.status === 404) {
-        toast.info("This transaction was already removed.", { id });
+        notice.info("This transaction was already removed.", { id });
         await leave();
         return;
       }
-      toast.error(
+      notice.error(
         confirmedRejection(error)
           ? "Couldn’t remove this transaction. It is still recorded."
           : "Couldn’t confirm the removal. Check Transactions before trying again.",

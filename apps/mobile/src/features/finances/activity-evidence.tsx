@@ -2,12 +2,14 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceActivityEntry, FinanceActivityEvidencePage } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance } from "./data";
 import { financeLabel } from "./presentation";
 import { Card, Copy, FinanceRow, Section } from "./ui";
+
+const notice = actionToast("Load evidence");
 
 type Reference = { kind: string; id: string; sourceKind?: string };
 
@@ -102,10 +104,10 @@ export function ActivityEvidence({
   async function loadMore() {
     if (!cursor || pending) return;
     setPending(true);
-    const id = toast.loading("Loading more evidence…");
+    const id = notice.loading("Loading more evidence…");
     try {
       const page = await api.getFinanceActivityEvidence(entry.id, { cursor });
-      if (!alive.current) return toast.dismiss(id);
+      if (!alive.current) return dismissToast(id);
       // A page that does not continue exactly where this one stopped describes other evidence.
       if (
         page.entryId !== entry.id ||
@@ -114,11 +116,11 @@ export function ActivityEvidence({
       )
         throw new Error("Evidence page changed");
       setMore((current) => [...current, page]);
-      toast.success("Evidence loaded", { id });
+      notice.success("Evidence loaded", { id });
     } catch (error) {
-      if (!alive.current) return toast.dismiss(id);
+      if (!alive.current) return dismissToast(id);
       if (error instanceof ApiClientError && [401, 403, 404].includes(error.status)) setMore([]);
-      toast.error("Could not load more evidence. Try again.", { id });
+      notice.error("Could not load more evidence. Try again.", { id });
     } finally {
       if (alive.current) setPending(false);
     }

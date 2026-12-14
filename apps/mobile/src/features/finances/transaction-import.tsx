@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { until, useFinanceWrite, useSettled } from "./cashflow-data";
@@ -17,6 +17,8 @@ import { useFinance, useFinanceRead } from "./data";
 import { pickCsv } from "./finance-files";
 import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+const notice = actionToast("Import file");
 
 /** Rows shown before the rest are summarized as a count. */
 const shown = 50;
@@ -51,7 +53,7 @@ function ImportForm(props: {
       const picked = await pickCsv();
       if (picked) setFile(picked);
     } catch {
-      toast.error("Couldn’t read that file. Choose it again.");
+      notice.error("Couldn’t read that file. Choose it again.");
     } finally {
       picking.current = false;
       setChoosing(false);
@@ -69,6 +71,7 @@ function ImportForm(props: {
           communication: { headline: string };
         }>,
       {
+        title: "Import records",
         loading: "Importing transactions…",
         done: (data) =>
           !data || !Number.isInteger(data.imported) || !Number.isInteger(data.skipped)

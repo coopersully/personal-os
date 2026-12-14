@@ -51,4 +51,5 @@ it("renders a plain workspace page heading", () => {
 
 vi.mock("../auth/context", () => ({ useOptionalAuth: () => null }));
 
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));

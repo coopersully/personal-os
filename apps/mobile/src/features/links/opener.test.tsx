@@ -19,6 +19,7 @@ vi.mock("expo-router", () => ({
   router: { push: h.push },
   useRootNavigationState: () => (h.ready ? { key: "root" } : undefined),
 }));
+vi.mock("../../components/action-toast", () => import("../../../test/action-toast"));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../auth/context", () => {
   const session = { api: () => ({ getMailThread: h.getMailThread }) };

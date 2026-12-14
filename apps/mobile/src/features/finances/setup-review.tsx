@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group, SectionNote, ToggleRow } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -119,12 +119,16 @@ function Review({
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Reloading setup review…");
+    const id = actionToast("Reload setup").loading("Reloading setup review…");
     try {
       const reloaded = await readAgain();
-      if (!current()) return void toast.dismiss(id);
-      if (reloaded) toast.success("Setup review reloaded", { id });
-      else toast.error("Couldn’t reload the setup review. Your choices are still here.", { id });
+      if (!current()) return void dismissToast(id);
+      if (reloaded) actionToast("Reload setup").success("Setup review reloaded", { id });
+      else
+        actionToast("Reload setup").error(
+          "Couldn’t reload the setup review. Your choices are still here.",
+          { id },
+        );
     } finally {
       busy.current = false;
       if (current()) setPending(false);
@@ -152,7 +156,8 @@ function Review({
       idempotencyKey,
       automationChoice: choice,
     };
-    const id = toast.loading(operation === "save" ? "Saving setup review…" : "Finishing setup…");
+    const notice = actionToast(operation === "save" ? "Save setup" : "Finish setup");
+    const id = notice.loading(operation === "save" ? "Saving setup review…" : "Finishing setup…");
     try {
       const next =
         operation === "save"
@@ -163,36 +168,36 @@ function Review({
             })
           : await api.completeFinanceOnboarding(common);
       requestKeys.delete(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       adopt(next);
       client.setQueryData(["finances", owner, "onboarding"], next);
-      if (operation === "save") toast.success("Setup review saved", { id });
+      if (operation === "save") notice.success("Setup review saved", { id });
       // Only the server's completion timestamp is completion.
-      else if (next.completedAt) toast.success("Finance setup finished", { id });
-      else toast.info("Setup is still pending", { id });
+      else if (next.completedAt) notice.success("Finance setup finished", { id });
+      else notice.info("Setup is still pending", { id });
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) requestKeys.delete(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (rejected && error.status === 409) {
         const reloaded = await readAgain();
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (!reloaded) setMustReload(true);
-        toast.error(
+        notice.error(
           reloaded
             ? "This review changed elsewhere. Nothing was saved; the latest review is shown."
             : "This review changed elsewhere and couldn’t be reloaded. Reload the review before trying again.",
           { id },
         );
       } else if (rejected) {
-        toast.error(
+        notice.error(
           `${operation === "save" ? "Setup review not saved." : "Setup not finished."}${rejectionReason(error)}`,
           { id },
         );
       } else {
         // The write may have landed. Nothing more is sent until the server's state is read.
         setMustReload(true);
-        toast.error(
+        notice.error(
           operation === "save"
             ? "Couldn’t confirm the setup review was saved. Reload the review before trying again."
             : "Couldn’t confirm setup finished. Reload the review before trying again.",

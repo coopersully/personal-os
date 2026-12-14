@@ -7,6 +7,7 @@ mod pet;
 mod pet_content;
 mod preferences;
 mod ritual;
+mod today_menu;
 mod transport;
 mod updates;
 mod wallpaper;

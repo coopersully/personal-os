@@ -21,6 +21,15 @@ extern "C" fn receive_action(data: *const c_char) {
         return;
     };
     if let Some(app) = APP.get() {
+        // Menu bar updates are not user intents and need no startup gate. They skip the action
+        // queue; the sequence in each update keeps a late one from overwriting a newer one.
+        if value["action"] == "today_menu" {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::lifecycle::update_today_menu(&app, &value);
+            });
+            return;
+        }
         crate::updates::external_intent(app, value["action"].as_str().unwrap_or(""));
         let app = app.clone();
         tauri::async_runtime::spawn(async move {

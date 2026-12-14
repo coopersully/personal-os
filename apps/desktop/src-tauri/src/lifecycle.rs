@@ -66,6 +66,7 @@ pub fn safe_route(path: &str) -> bool {
         "/mail",
         "/goals",
         "/motives",
+        "/reviews",
     ]
     .iter()
     .any(|root| route == *root || route.starts_with(&format!("{root}/")))
@@ -74,19 +75,30 @@ pub async fn forward(app: &tauri::AppHandle, value: Value) {
     *app.state::<DesktopState>().pending_action.lock().await = Some(value);
     let _ = app.emit("desktop-action", ());
 }
-pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
+fn deep_link_action(url: &url::Url) -> Option<Value> {
     if url.scheme() != "nohmi" || !url.username().is_empty() || url.password().is_some() {
-        return;
+        return None;
     }
     let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let value = match url.host_str() {
-        Some("open") => {
-            json!({"action":"open","path":params.get("path").map(String::as_str).unwrap_or("/today")})
+    match url.host_str()? {
+        "open" => {
+            let path = params.get("path").map(String::as_str).unwrap_or("/today");
+            match (params.get("serverUrl"), params.get("accountId")) {
+                (Some(server), Some(account)) => today_menu::scoped_open(path, server, account),
+                (None, None) if safe_route(path) => Some(json!({"action":"open","path":path})),
+                _ => None,
+            }
         }
-        Some("join") => {
-            json!({"action":"join","url":params.get("url"),"serverUrl":params.get("serverUrl"),"accountId":params.get("accountId")})
-        }
-        _ => return,
+        "join" => Some(
+            json!({"action":"join","url":params.get("url"),"serverUrl":params.get("serverUrl"),"accountId":params.get("accountId")}),
+        ),
+        _ => None,
+    }
+}
+
+pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
+    let Some(value) = deep_link_action(&url) else {
+        return;
     };
     crate::updates::external_intent(app, value["action"].as_str().unwrap_or(""));
     let app = app.clone();
@@ -98,14 +110,15 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
     let action = value["action"].as_str().unwrap_or("");
     crate::updates::external_intent(&app, action);
     crate::updates::wait_for_startup(&app).await;
-    if matches!(action, "complete" | "join") {
+    let scoped_open = today_menu::is_scoped_open(&value);
+    if scoped_open || matches!(action, "complete" | "join") {
         let state = app.state::<DesktopState>();
         let settings = state.settings.lock().await;
         if value["serverUrl"].as_str() != Some(settings.server_url.as_str()) {
             return;
         }
         let account = state.account_id.lock().await;
-        if action == "join" && account.is_none() {
+        if (action == "join" || scoped_open) && account.is_none() {
             *state.deferred_action.lock().await = Some((std::time::Instant::now(), value.clone()));
             state.refresh.notify_one();
             show(&app);
@@ -147,7 +160,12 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
         "open" => {
             if let Some(path) = value["path"].as_str().filter(|p| safe_route(p)) {
                 show(&app);
-                forward(&app, json!({"action":"open","path":path})).await;
+                let pending = if scoped_open {
+                    value
+                } else {
+                    json!({"action":"open","path":path})
+                };
+                forward(&app, pending).await;
             }
         }
         "capture" => {
@@ -228,85 +246,169 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
         }
     }
 }
+use crate::today_menu::{self, MenuEntry, TRAY_ID};
 fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick")
+        || today_menu::action_for_id(id).is_some()
         || crate::menu_bar::menu_id_is_calendar(id)
         || crate::menu_bar::menu_id_is_ritual(id)
 }
-/// The tray menu: today's next events first (NOH-187), then the app's own items.
-pub fn tray_menu(
+type TrayMenu = tauri::menu::Menu<tauri::Wry>;
+type TrayItem = tauri::menu::MenuItem<tauri::Wry>;
+/// Builds the tray menu: the composed entries, then the fixed app items. Returns the item for each
+/// entry (None for separators) so later refreshes can change text in place.
+fn tray_menu(
     app: &tauri::AppHandle,
-    rows: &[crate::menu_bar::Row],
-) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use crate::menu_bar::{label, Row};
-    use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
-    let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
-    for (index, row) in rows.iter().enumerate() {
-        let (id, enabled) = match row {
-            Row::Ritual(_) => ("ritual-due".to_string(), true),
-            Row::Join(_) => ("calendar-join".to_string(), true),
-            Row::Outdated => (format!("calendar-outdated-{index}"), false),
-            _ => (format!("calendar-event-{index}"), true),
+    today: &[MenuEntry],
+) -> tauri::Result<(TrayMenu, Vec<Option<TrayItem>>)> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::new(app)?;
+    let mut items = Vec::with_capacity(today.len());
+    for (index, entry) in today.iter().enumerate() {
+        let Some(id) = today_menu::entry_id(index, entry) else {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            items.push(None);
+            continue;
         };
-        items.push(Box::new(MenuItem::with_id(
+        let enabled = match entry {
+            MenuEntry::Link(..) => true,
+            MenuEntry::Foreign(row) => row.enabled,
+            _ => false,
+        };
+        let item = MenuItem::with_id(
             app,
             id,
-            label(row, &chrono::Local),
+            today_menu::entry_text(entry),
             enabled,
             None::<&str>,
-        )?));
+        )?;
+        menu.append(&item)?;
+        items.push(Some(item));
     }
-    if !items.is_empty() {
-        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    if !today.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    items.push(Box::new(MenuItem::with_id(
+    menu.append(&MenuItem::with_id(
         app,
         "open",
         "Open nohmi",
         true,
         None::<&str>,
-    )?));
-    items.push(Box::new(MenuItem::with_id(
+    )?)?;
+    menu.append(&MenuItem::with_id(
         app,
         "ritual",
         "Open current ritual",
         true,
         None::<&str>,
-    )?));
-    items.push(Box::new(MenuItem::with_id(
+    )?)?;
+    menu.append(&MenuItem::with_id(
         app,
         "quick",
         "Quick access",
         true,
         None::<&str>,
-    )?));
-    items.push(Box::new(MenuItem::with_id(
+    )?)?;
+    menu.append(&MenuItem::with_id(
         app,
         "settings",
         "Settings…",
         true,
         None::<&str>,
-    )?));
-    items.push(Box::new(MenuItem::with_id(
+    )?)?;
+    menu.append(&MenuItem::with_id(
         app,
         "quit",
         "Quit nohmi",
         true,
         None::<&str>,
-    )?));
-    let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = items.iter().map(|item| item.as_ref()).collect();
-    Menu::with_items(app, &refs)
+    )?)?;
+    Ok((menu, items))
+}
+/// What the tray currently shows. The menu and its items stay alive here until the next
+/// replacement, so a menu that is open while a refresh lands is never released under it.
+#[derive(Default)]
+struct RenderedTray {
+    sequence: today_menu::MenuSequence,
+    today: Value,
+    calendar: crate::menu_bar::Model,
+    entries: Vec<MenuEntry>,
+    title: Option<String>,
+    tooltip: Option<String>,
+    menu: Option<TrayMenu>,
+    items: Vec<Option<TrayItem>>,
+}
+static RENDERED_TRAY: std::sync::Mutex<Option<RenderedTray>> = std::sync::Mutex::new(None);
+/// Renders the composed title and dropdown into the menu bar item. Older updates are dropped;
+/// unchanged entries leave the menu alone, and text-only changes update items in place.
+pub fn update_today_menu(app: &tauri::AppHandle, value: &Value) {
+    let mut guard = RENDERED_TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    let rendered = guard.get_or_insert_with(RenderedTray::default);
+    if rendered.sequence.accept(value["sequence"].as_u64()) {
+        rendered.today = value["menu"].clone();
+        render_tray(app, rendered);
+    }
+}
+
+/// The minute timer and the companion update different parts of the same menu.
+pub fn update_calendar_menu(
+    app: &tauri::AppHandle,
+    calendar: crate::menu_bar::Model,
+    signed_out: bool,
+) -> bool {
+    let mut guard = RENDERED_TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    let rendered = guard.get_or_insert_with(RenderedTray::default);
+    rendered.calendar = calendar;
+    if signed_out {
+        rendered.today = Value::Null;
+    }
+    render_tray(app, rendered)
+}
+
+fn render_tray(app: &tauri::AppHandle, rendered: &mut RenderedTray) -> bool {
+    let model = &rendered.today;
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return false;
+    };
+    let (title, entries) = today_menu::compose_tray(model, &rendered.calendar);
+    if rendered.menu.is_none() || !today_menu::same_structure(&rendered.entries, &entries) {
+        let Ok((menu, items)) = tray_menu(app, &entries) else {
+            return false;
+        };
+        if tray.set_menu(Some(menu.clone())).is_err() {
+            return false;
+        }
+        rendered.menu = Some(menu);
+        rendered.items = items;
+        rendered.entries = entries;
+    } else if rendered.entries != entries {
+        for ((item, old), new) in rendered.items.iter().zip(&rendered.entries).zip(&entries) {
+            if let Some(item) = item {
+                if old != new {
+                    let _ = item.set_text(today_menu::entry_text(new));
+                }
+            }
+        }
+        rendered.entries = entries;
+    }
+    if rendered.title.as_ref() != Some(&title) {
+        let _ = tray.set_title((!title.is_empty()).then_some(title.as_str()));
+        rendered.title = Some(title);
+    }
+    let tooltip = today_menu::tooltip(model);
+    if rendered.tooltip.as_ref() != Some(&tooltip) {
+        let _ = tray.set_tooltip(Some(tooltip.as_str()));
+        rendered.tooltip = Some(tooltip);
+    }
+    true
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.manage(StartupVisibility::default());
 
-    use tauri::{
-        menu::{Menu, MenuItem},
-        tray::TrayIconBuilder,
-    };
-    let menu = tray_menu(app, &[])?;
-    let mut tray = TrayIconBuilder::with_id(crate::menu_bar::TRAY_ID)
+    use tauri::tray::TrayIconBuilder;
+    let (menu, _) = tray_menu(app, &[])?;
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("nohmi")
         .on_menu_event(|app, event| {
@@ -314,6 +416,13 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 crate::updates::external_intent(app, "open");
             }
             let app = app.clone();
+            if let Some(value) = today_menu::action_for_id(event.id.as_ref()) {
+                crate::updates::schedule(&app);
+                tauri::async_runtime::spawn(async move {
+                    action(app, value).await;
+                });
+                return;
+            }
             match event.id.as_ref() {
                 "open" => {
                     crate::updates::schedule(&app);
@@ -340,7 +449,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                         let _ = crate::native::call(&app, json!({"op":"quick_access"})).await;
                     });
                 }
-                "calendar-join" => {
+                "calendar:join" => {
                     // The link belongs to the account its menu was built for; `action` refuses it
                     // when another account is signed in now.
                     if let Some((url, server, account)) = crate::menu_bar::join_target() {
@@ -365,14 +474,20 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     tray.build(app)?;
     #[cfg(target_os = "macos")]
     {
-        let application_menu = Menu::default(app)?;
+        let application_menu = tauri::menu::Menu::default(app)?;
         if let Some(submenu) = application_menu
             .items()?
             .first()
             .and_then(|item| item.as_submenu())
         {
             submenu.insert(
-                &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
+                &tauri::menu::MenuItem::with_id(
+                    app,
+                    "settings",
+                    "Settings…",
+                    true,
+                    Some("CmdOrCtrl+,"),
+                )?,
                 1,
             )?;
         }
@@ -462,8 +577,40 @@ mod tests {
         assert!(!menu_starts_interaction("unknown"));
     }
     #[test]
+    fn today_link_ids_start_an_interaction() {
+        let item = MenuEntry::Link(
+            "Today".into(),
+            today_menu::scoped_open("/today", "https://one.test", "a").unwrap(),
+        );
+        assert!(menu_starts_interaction(
+            &today_menu::entry_id(0, &item).unwrap()
+        ));
+        assert!(!menu_starts_interaction("today-text:0"));
+    }
+    #[test]
+    fn briefing_links_preserve_owner_and_nested_query_without_changing_general_navigation() {
+        let parse = |raw| deep_link_action(&url::Url::parse(raw).unwrap());
+        let value = parse("nohmi://open?path=/mail?thread%3Dm%252B1%26filter%3Dtwo%2Bwords&serverUrl=https://one.test&accountId=a%2Bb").unwrap();
+        assert_eq!(
+            value,
+            json!({"action":"open","path":"/mail?thread=m%2B1&filter=two+words","serverUrl":"https://one.test","accountId":"a+b"})
+        );
+        assert_eq!(
+            parse("nohmi://open?path=/today"),
+            Some(json!({"action":"open","path":"/today"}))
+        );
+        for invalid in [
+            "nohmi://open?path=/tasks&accountId=a",
+            "nohmi://open?path=/tasks&serverUrl=https://one.test",
+            "nohmi://open?path=//other.test&serverUrl=https://one.test&accountId=a",
+        ] {
+            assert!(parse(invalid).is_none());
+        }
+    }
+    #[test]
     fn route_validation() {
         assert!(safe_route("/calendar?day=2026-09-08"));
+        assert!(safe_route("/reviews"));
         for path in ["//evil.test", "/settings/../x", "/unknown", "/mail\\evil"] {
             assert!(!safe_route(path));
         }

@@ -2,10 +2,11 @@
 import "@testing-library/jest-dom/vitest";
 import type { TaskList, TaskProject } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
+import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceNavigationPage } from "@/components/workspace-navigation-page";
@@ -245,4 +246,83 @@ it("omits direct app-bar shortcuts only inside the mobile category page", () => 
     </MemoryRouter>,
   );
   expect(screen.getByRole("link", { name: "Today" })).toBeInTheDocument();
+});
+
+it("keeps shortcuts above the lists without losing task search, counts or current view", async () => {
+  const user = userEvent.setup();
+  const navigate = vi.fn();
+  const frame = (enabled: boolean) => (
+    <MemoryRouter initialEntries={["/tasks?view=today&q=notes&group=list&priority=high"]}>
+      <TooltipProvider>
+        <SidebarProvider>
+          <SidebarCards enabled={enabled}>
+            <TaskNavigation
+              lists={[]}
+              projects={[]}
+              counts={{ today: 142, all: 218, upcoming: 11 }}
+              onNavigate={navigate}
+            />
+          </SidebarCards>
+        </SidebarProvider>
+      </TooltipProvider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(frame(true));
+  const pinned = within(screen.getByRole("navigation", { name: "Pinned views" }));
+  const names = ["Today", "All", "Upcoming"];
+  const links = pinned.getAllByRole("link");
+  expect(links).toHaveLength(names.length);
+  for (const [index, name] of names.entries()) expect(links[index]).toHaveAccessibleName(name);
+  expect(pinned.getByRole("group", { name: "Today items: 142" })).toHaveAttribute(
+    "data-compact-count",
+    "99+",
+  );
+  const upcoming = screen.getByRole("link", { name: "Upcoming" });
+  expect(upcoming).toHaveAttribute("href", "/tasks?q=notes&group=list&view=upcoming");
+  await user.click(upcoming);
+  expect(navigate).toHaveBeenCalledOnce();
+  expect(upcoming).toHaveAttribute("aria-current", "page");
+  expect(pinned.getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
+  rerender(frame(false));
+  expect(screen.queryByRole("navigation", { name: "Pinned views" })).toBeNull();
+  expect(
+    within(screen.getByRole("navigation", { name: "Task views" })).getByRole("link", {
+      name: "Upcoming",
+    }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+it("shows each pinned task destination once and separates the project from its parent", async () => {
+  const user = userEvent.setup();
+  const lists = [
+    { id: "work", name: "Work", kind: "standard", icon: "star" },
+    { id: "inbox", name: "Inbox", kind: "inbox", icon: "list" },
+  ] as TaskList[];
+  const projects = [
+    { id: "launch", name: "Launch", listId: "work" },
+    { id: "design", name: "Design", listId: "work" },
+  ] as TaskProject[];
+  render(
+    <MemoryRouter initialEntries={["/tasks?list=work&project=design"]}>
+      <TooltipProvider>
+        <SidebarProvider>
+          <SidebarCards ownerId="task-test" enabled>
+            <TaskNavigation lists={lists} projects={projects} onNavigate={() => {}} />
+          </SidebarCards>
+        </SidebarProvider>
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("link", { current: "page" })).toHaveAccessibleName("Design");
+  expect(screen.getByRole("link", { name: "Design" })).toHaveAttribute(
+    "aria-description",
+    "Recently opened",
+  );
+  for (const name of ["Work", "Launch"])
+    expect(screen.getByRole("link", { name })).toHaveAttribute("aria-description", "Pinned");
+  expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-description");
+  await user.click(screen.getByRole("button", { name: "Projects" }));
+  expect(screen.queryByRole("link", { name: "Launch" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();
+  localStorage.clear();
 });

@@ -2,9 +2,10 @@
 import "@testing-library/jest-dom/vitest";
 import type { TaskList, TaskProject } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { DesktopTaskFilters } from "./desktop-filters";
 import {
   WorkspaceDisplay,
   WorkspaceFilterChips,
@@ -209,4 +210,76 @@ it("does not freeze saved completed visibility when applying another filter", as
   await user.selectOptions(screen.getByLabelText("Priority"), "high");
   await user.click(screen.getByRole("button", { name: "Apply filters" }));
   expect(screen.getByLabelText("location")).toHaveTextContent("/tasks?priority=high");
+});
+
+function TaskViewFilters() {
+  const location = useLocation();
+  return (
+    <DesktopTaskFilters
+      params={new URLSearchParams(location.search)}
+      timeZone="UTC"
+      lists={lists}
+      projects={projects}
+    />
+  );
+}
+
+it("can narrow All tasks, clear a tag and switch to reminders without leaking list filters", async () => {
+  const user = userEvent.setup();
+  mount(<TaskViewFilters />, "/tasks?view=all&task=1&reminder=2&sort=priority");
+  const location = screen.getByLabelText("location");
+  const pick = async (name: RegExp, choice: string) => {
+    await user.click(screen.getByRole("button", { name }));
+    await user.click(screen.getByRole("menuitemradio", { name: choice }));
+  };
+  await pick(/^List:/, "Work");
+  await pick(/^Project:/, "Launch");
+  expect(location).toHaveTextContent("list=work&project=launch");
+  await pick(/^Priority:/, "High");
+  await pick(/^Status:/, "Open & completed");
+  await user.click(screen.getByRole("button", { name: "Tag" }));
+  await user.type(screen.getByRole("textbox", { name: "Tag" }), "  launch  ");
+  await user.click(screen.getByRole("button", { name: "Apply" }));
+  expect(location).toHaveTextContent("tag=launch");
+  await user.click(screen.getByRole("button", { name: /Tag · launch/ }));
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(location).not.toHaveTextContent("tag=");
+  await pick(/^Type:/, "Reminders");
+  expect(location).toHaveTextContent(
+    "/tasks?view=all&sort=priority&priority=high&status=open_and_completed&kind=reminder",
+  );
+  expect(screen.queryByRole("button", { name: /^Project:/ })).toBeNull();
+  await pick(/^Type:/, "Tasks & reminders");
+  expect(location).not.toHaveTextContent("kind=");
+  expect(screen.getByRole("button", { name: /^List:/ })).toHaveTextContent("List · All");
+});
+
+it("keeps Upcoming's deadline independent of its reserved time and rejects inverted ranges", async () => {
+  const user = userEvent.setup();
+  mount(<TaskViewFilters />, "/tasks?view=upcoming");
+  const location = screen.getByLabelText("location");
+  const open = async (name: RegExp) => user.click(screen.getByRole("button", { name }));
+  await open(/^Deadline/);
+  await open(/^Has a deadline$/);
+  expect(location).toHaveTextContent("due=dated");
+  await open(/^Reserved time/);
+  const from = screen.getByLabelText("From");
+  const through = screen.getByLabelText("Through");
+  fireEvent.change(from, { target: { value: "2026-12-15T15:00" } });
+  fireEvent.change(through, { target: { value: "2026-12-14T15:00" } });
+  await open(/^Apply range$/);
+  expect(through).toBeInvalid();
+  expect(location).not.toHaveTextContent("scheduledAfter");
+  fireEvent.input(through, { target: { value: "2026-12-16T15:00" } });
+  await open(/^Apply range$/);
+  expect(location).toHaveTextContent("reserved=scheduled");
+  expect(location).toHaveTextContent("scheduledBefore=2026-12-16");
+  await open(/^Reserved time/);
+  await open(/^Any time$/);
+  expect(location).toHaveTextContent("/tasks?view=upcoming&due=dated");
+  expect(location).not.toHaveTextContent("scheduled");
+  await open(/^Deadline/);
+  await open(/^Tomorrow$/);
+  expect(location).toHaveTextContent("dueAfter=");
+  expect(location).not.toHaveTextContent("due=dated");
 });

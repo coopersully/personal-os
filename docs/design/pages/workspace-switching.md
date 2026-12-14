@@ -22,7 +22,10 @@ Inbox. Browser headers keep their ancestor links. The contextual sidebar and res
 use the full workspace height. Reserve space at the top of the sidebar
 for the workspace switcher when the rail is collapsed. Keep collection
 controls aligned with the content column. The sidebar and content scroll
-independently. Today and Calendar have no contextual sidebar.
+independently. On Mac, pinned views remain above the scrolling groups.
+Keep Inbox first in Mail, Today above All and Upcoming in Tasks, and
+Overview above Spending and Activity in Finances. The sidebar shortcuts
+preserve existing landing routes. Today and Calendar have no contextual sidebar.
 Each 48 px link has an accessible workspace name and a tooltip on hover or keyboard focus. The selected workspace uses a filled glyph and a colored control surface, with
 no icon frame or inner border. Inactive workspaces use neutral outline glyphs. Today uses the same icon and target dimensions
 as the other workspaces. Settings is a separate neutral link pinned

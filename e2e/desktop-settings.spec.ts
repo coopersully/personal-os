@@ -159,6 +159,176 @@ for (const width of [390, 1100, 1440]) {
           await expect(shell).not.toHaveAttribute("data-sidebar-state");
         });
 
+        test("Mac sidebar collections remember visits, pins and disclosures separately", async ({
+          page,
+          browserName,
+        }, testInfo) => {
+          test.setTimeout(75000);
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          await page.goto("/tasks");
+          const sidebar = page.locator("#app-sidebar");
+          const group = (name: string) => sidebar.getByRole("list", { name, exact: true });
+          const toggle = (name: string) => sidebar.getByRole("button", { name, exact: true });
+          const field = page.locator("#agent-chat-pane .chat-composer textarea");
+          await field.focus();
+          await expect(field).toBeFocused();
+          for (const surface of [
+            field,
+            page.locator("#agent-chat-pane .chat-composer"),
+            page.locator("#agent-chat-pane .chat-dock"),
+          ]) {
+            await expect(surface).toHaveCSS("outline-style", "none");
+            await expect(surface).toHaveCSS("box-shadow", "none");
+          }
+          for (const name of ["Lists", "Projects"]) {
+            const first = group(name).getByRole("link").first();
+            await first.click();
+            await expect(first).toHaveAttribute("aria-current", "page");
+            await expect(first).toHaveAttribute("aria-description", /Recently opened|Pinned/);
+          }
+          await expect(
+            sidebar.locator('[aria-current="page"][data-sidebar="menu-button"]'),
+          ).toHaveCount(1);
+          await page.mouse.move(650, 400);
+          const marker = group("Projects").locator(".sidebar-collection-marker").first();
+          await expect(marker).toBeVisible();
+          // WebKit's default macOS Tab cycle skips links and buttons. Option-Tab includes them.
+          const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+          const project = group("Projects").getByRole("link").first();
+          const edit = group("Projects").getByRole("button").first();
+          await project.focus();
+          await page.keyboard.press(tab);
+          await expect(edit).toBeFocused();
+          await expect(edit).toHaveCSS("opacity", "1");
+          await expect(marker).toBeHidden();
+          await page.keyboard.press(`Shift+${tab}`);
+          await expect(project).toBeFocused();
+          await expect(marker).toBeVisible();
+          await expect(edit).toHaveCSS("opacity", "0");
+          // Capture the restored clock after WebKit has painted the focus change.
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+              ),
+          );
+          await page.screenshot({
+            path: testInfo.outputPath("collections2.png"),
+            clip: { x: 64, y: 0, width: 209, height: 750 },
+          });
+          await toggle("Lists").press("Space");
+          await expect(group("Lists")).toBeHidden();
+          await expect(group("Projects")).toBeVisible();
+          await page.reload();
+          await expect(toggle("Lists")).toHaveAttribute("aria-expanded", "false");
+          await toggle("Lists").click();
+          await expect(group("Lists").getByRole("link").first()).toHaveAttribute(
+            "aria-description",
+            /Recently opened|Pinned/,
+          );
+          await page.route("**/v1/mail/managed/state", (route) =>
+            route.fulfill({
+              json: {
+                lists: [
+                  { id: "travel", title: "Travel", kind: "custom", enabled: true, read: true },
+                  { id: "orders", title: "Orders", kind: "custom", enabled: true, read: false },
+                  { id: "notes", title: "Notes", kind: "custom", enabled: false, read: true },
+                ],
+              },
+            }),
+          );
+          await page.goto("/mail");
+          const mail = group("Mail lists");
+          await mail.getByRole("link", { name: "Orders" }).hover();
+          await toggle("Pin Orders").click();
+          await page.reload();
+          await expect(mail.getByRole("link").first()).toHaveAttribute(
+            "aria-description",
+            "Pinned, Unread",
+          );
+          await expect(mail.getByRole("link").first()).toHaveAttribute(
+            "href",
+            "/mail?managed=lists&list=orders",
+          );
+          await expect(sidebar.getByRole("link", { name: "Inbox", exact: true })).toBeVisible();
+          await page.mouse.move(650, 400);
+          await page.screenshot({
+            path: testInfo.outputPath("mail-lists0.png"),
+            clip: { x: 64, y: 0, width: 209, height: 650 },
+          });
+          await toggle("Mail lists").click();
+          await expect(mail).toBeHidden();
+        });
+
+        test("Mac sidebar pins each main view and keeps its shortcuts in reading order", async ({
+          page,
+        }, testInfo) => {
+          test.setTimeout(75_000);
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          const sidebar = page.locator("#app-sidebar");
+          const pinned = sidebar.getByRole("navigation", { name: "Pinned views" });
+          const cards = pinned.getByRole("link");
+          for (const [workspace, labels, destinations] of [
+            [
+              "tasks",
+              ["Today", "All", "Upcoming"],
+              ["/tasks?view=today", "/tasks?view=all", "/tasks?view=upcoming"],
+            ],
+            [
+              "finances",
+              ["Overview", "Spending", "Activity"],
+              ["/finances", "/finances/spending", "/finances/activity"],
+            ],
+            ["mail", ["Inbox"], ["/mail"]],
+          ] as const) {
+            await page.goto(`/${workspace}`);
+            await expect(cards).toHaveText([...labels]);
+            await expect(sidebar).toHaveAttribute("data-state", "expanded");
+            for (const label of labels)
+              await expect(sidebar.getByRole("link", { name: label, exact: true })).toHaveCount(1);
+            const primary = cards.first();
+            const box = await primary.boundingBox();
+            if (!box) throw Error("Missing primary card");
+            expect(box.y).toBeLessThan(20);
+            expect(box.height).toBeGreaterThan(40);
+            if (labels.length > 1) {
+              const left = await cards.nth(1).boundingBox();
+              const right = await cards.nth(2).boundingBox();
+              if (!left || !right) throw Error("Missing shortcuts");
+              expect(left.y).toBeGreaterThan(box.y + box.height);
+              expect(right.y).toBe(left.y);
+              expect(right.x).toBeGreaterThan(left.x + left.width);
+              expect(left.width).toBeCloseTo(right.width, 0);
+              expect(right.x + right.width).toBeCloseTo(box.x + box.width, 0);
+            }
+            await page.setViewportSize({ width: 1100, height: 420 });
+            const scrolling = sidebar.locator(".sidebar__content");
+            await scrolling.evaluate((el) => {
+              el.scrollTop = el.scrollHeight;
+            });
+            expect(await primary.boundingBox()).toEqual(box);
+            await scrolling.evaluate((el) => {
+              el.scrollTop = 0;
+            });
+            await page.setViewportSize({ width: 1100, height: 844 });
+            for (const [index, path] of destinations.entries()) {
+              const card = cards.nth(index);
+              await card.press("Enter");
+              await expect(card).toHaveCSS("outline-style", "none");
+              await expect(card).toHaveAttribute("aria-current", "page");
+              await expect(page).toHaveURL(new URL(path, page.url()).href);
+              await expect(
+                sidebar.locator('[data-active="true"][data-sidebar="menu-button"]'),
+              ).toHaveCount(1);
+              if (index === 0 || index === 2)
+                await page.screenshot({
+                  path: testInfo.outputPath(`${workspace}${index}.png`),
+                  clip: { x: 64, y: 0, width: 209, height: 420 },
+                });
+            }
+          }
+        });
+
         test("Mac sidebars center one icon per destination and share page search styling", async ({
           page,
         }) => {

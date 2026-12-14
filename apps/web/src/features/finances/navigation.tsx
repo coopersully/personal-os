@@ -16,6 +16,7 @@ import {
   TrendChartIcon,
   WalletIcon,
 } from "@/components/icons";
+import { useSidebarCards } from "@/components/sidebar-cards";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import {
   SidebarGroup,
@@ -138,6 +139,7 @@ export function FinanceSidebarNavigation({
   reviewCount: number;
   section: FinanceSection;
 }) {
+  const pin = useSidebarCards();
   const navigationSection = useNavigationSection();
   const navigationShortcuts = useNavigationShortcuts();
   const configuration = useFinanceConfiguration();
@@ -187,7 +189,7 @@ export function FinanceSidebarNavigation({
                     const locked =
                       (id === "plan" && budgetNeedsInput) ||
                       (id === "chat" && readiness.data?.canSend !== true);
-                    return (
+                    const destination = (
                       <SidebarMenuItem key={id} data-locked={locked || undefined}>
                         <SidebarMenuButton
                           className={
@@ -267,6 +269,9 @@ export function FinanceSidebarNavigation({
                         />
                       </SidebarMenuItem>
                     );
+                    return pin && (id === "overview" || id === "spending" || id === "activity")
+                      ? pin(destination, id)
+                      : destination;
                   })}
               </SidebarMenu>
             </nav>

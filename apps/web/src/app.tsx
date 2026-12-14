@@ -1,5 +1,6 @@
 import { ConnectedAccount } from "@/components/connected-account";
 import { FilterBubble, FilterBubbles, useDesktopFilters } from "@/components/data-view-controls";
+import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { ChatInfoSlot } from "@/features/agent-chat/chat-info";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
@@ -1615,34 +1616,39 @@ function AuthenticatedApp({ user }: { user: User }) {
                     data-workspace={sidebarMode}
                     id="app-sidebar"
                   >
-                    <ShadcnSidebarContent
-                      className="sidebar__content sidebar__content--context"
-                      key={sidebarMode}
-                      data-direction={routeDirection}
+                    <SidebarCards
+                      ownerId={user.id}
+                      enabled={hasGlass() && sidebarMode !== "settings"}
                     >
-                      <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
-                      {sidebarMode === "settings" ? (
-                        <SettingsSidebarNavigation
-                          canManageInvitations={user.canManageInvitations === true}
-                          onNavigate={closeMobileMenu}
-                          section={activeSettingsSection}
-                          workspaceActions={workspaceSettingsActions}
-                          counts={settingsCounts}
-                        />
-                      ) : sidebarMode === "finances" ? (
-                        <FinanceSidebarNavigation
-                          ownerId={user.id}
-                          sessionKey={financeUnreadSessionKey}
-                          onNavigate={closeMobileMenu}
-                          reviewCount={financeInbox.data?.remainingWork.count ?? 0}
-                          section={activeFinanceSection}
-                        />
-                      ) : sidebarMode === "tasks" ? (
-                        <TasksSidebar onNavigate={closeMobileMenu} />
-                      ) : sidebarMode === "mail" ? (
-                        <MailFeatureSidebar onNavigate={closeMobileMenu} />
-                      ) : null}
-                    </ShadcnSidebarContent>
+                      <ShadcnSidebarContent
+                        className="sidebar__content sidebar__content--context"
+                        key={sidebarMode}
+                        data-direction={routeDirection}
+                      >
+                        <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
+                        {sidebarMode === "settings" ? (
+                          <SettingsSidebarNavigation
+                            canManageInvitations={user.canManageInvitations === true}
+                            onNavigate={closeMobileMenu}
+                            section={activeSettingsSection}
+                            workspaceActions={workspaceSettingsActions}
+                            counts={settingsCounts}
+                          />
+                        ) : sidebarMode === "finances" ? (
+                          <FinanceSidebarNavigation
+                            ownerId={user.id}
+                            sessionKey={financeUnreadSessionKey}
+                            onNavigate={closeMobileMenu}
+                            reviewCount={financeInbox.data?.remainingWork.count ?? 0}
+                            section={activeFinanceSection}
+                          />
+                        ) : sidebarMode === "tasks" ? (
+                          <TasksSidebar onNavigate={closeMobileMenu} />
+                        ) : sidebarMode === "mail" ? (
+                          <MailFeatureSidebar onNavigate={closeMobileMenu} />
+                        ) : null}
+                      </ShadcnSidebarContent>
+                    </SidebarCards>
                   </ShadcnSidebar>
                   <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
                 </>

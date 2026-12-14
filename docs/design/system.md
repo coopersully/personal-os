@@ -739,7 +739,8 @@ location merely to standardize its styling.
   actions form a capsule. Expanded content uses the shared panel radius token.
 - Closed actions use the `primary` / `primary-foreground` pair in both themes,
   without workspace-specific hues or resting borders. Hover and keyboard focus
-  use the same foreground-tinted fill; focus also has an inset outline.
+  use the same foreground-tinted fill. Outside the Mac app, keyboard focus
+  also has an inset outline.
 - Every icon has an action-oriented accessible name and a delayed tooltip shown
   above the control. Tooltips supplement labels; they are not required to operate
   the action. Preserve normal Tab order, Escape dismissal, and return focus.
@@ -1422,6 +1423,26 @@ cap positive counts at 99+ in the lower corner and reserve the upper
 corner for attention or lock state. Retain exact accessible counts. The full-height rail and docked chat keep
 their own columns. Phones retain the shared two-row header. All compact action
 counts, including Reviews, use the shared badge's bottom-right anchor.
+On Mac, pin the primary view above the scrolling sidebar in the workspace
+color. Mail uses Inbox, Tasks uses Today, and Finances uses Overview.
+Under Today pair All with Upcoming. Under Overview pair Spending with
+Activity. Show each link once, keep its count and route, and use a stronger
+fill for the current destination. In the collapsed sidebar, keep these
+destinations first in a single column of centered icons.
+
+Give Projects and Lists their own collapsible sections in Tasks and give
+managed Mail lists a separate section. Show pins first with a pin glyph,
+then up to three recently opened destinations with a clock, followed by
+the remaining entries. Show a destination once. Opening a project does
+not count as opening its parent list. Tasks uses workspace pins. Store
+Mail pins, recent visits and disclosure choices per server and account
+on this Mac. Keep names and message contents out of these preferences.
+
+In the Mac app, indicate selection with fill and keyboard focus with
+underlined labels, icon emphasis or a change in surface tone. Avoid
+focus rings on nested controls and their containers. Retain field errors
+and system accessibility overrides.
+
 Tasks view counts represent each destination's unfiltered scope; collections count
 visible containers and history/trash count their actual records. Mail counts represent
 conversations in the chosen account scope, with drafts following the existing owner-wide

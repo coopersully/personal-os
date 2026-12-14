@@ -30,6 +30,8 @@ import {
   StarIcon,
   TrashIcon,
 } from "@/components/icons";
+import { useSidebarCards } from "@/components/sidebar-cards";
+import { SidebarCollection } from "@/components/sidebar-collection";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { api } from "../../api.js";
@@ -77,7 +79,7 @@ import { hasGlass } from "../desktop/glass";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
 import { useMacMailSplit, useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
-import { managedMailViews } from "./managed-navigation";
+import { managedMailKey, managedMailViews } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
@@ -214,6 +216,15 @@ function mailDate(value: string, timeZone: string) {
 
 export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   const [params] = useSearchParams();
+  const pin = useSidebarCards();
+  const selectedList = pin && params.get("managed") === "lists" ? params.get("list") : null;
+  const lists = useQuery({
+    queryKey: managedMailKey,
+    queryFn: api.getManagedMailState,
+    enabled: !!pin,
+    staleTime: 30_000,
+    select: (state) => state.lists.filter((list) => list.enabled || list.kind === "custom"),
+  });
   const hosts = useQuery({
     queryKey: ["managed-mail-hosts"],
     queryFn: api.getManagedMailHostSetup,
@@ -235,64 +246,88 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   );
   const listScope = mailListScopeFromSearch(params);
   const selectedAccountIds = params.getAll("account");
+  const entries = lists.data ?? [];
+  const selected = entries.find((list) => list.id === selectedList);
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Mailboxes</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <nav aria-label="Mailboxes">
-          <QueryFeedback query={accounts} title="Couldn’t refresh mail accounts." staleOnly />
-          <QueryFeedback query={mailboxes} title="Couldn’t refresh mailboxes." staleOnly />
-          {accounts.isPending || mailboxes.isPending ? (
-            <ContentSkeleton label="Loading mailboxes…" shape="settings" rows={2} />
-          ) : (accounts.isError && !accounts.data) || (mailboxes.isError && !mailboxes.data) ? (
-            <QueryFeedback
-              query={accounts.isError && !accounts.data ? accounts : mailboxes}
-              title="Couldn’t load mailboxes."
-              toastOnly
-            />
-          ) : enabled.length === 0 ? (
-            <p className="context-sidebar__empty">Connect a mailbox in Settings to see it here.</p>
-          ) : (
-            <SidebarMenu>
-              <UnifiedMailDestinations
-                listScope={listScope}
-                onNavigate={onNavigate}
-                selectedAccountIds={selectedAccountIds}
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>Mailboxes</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <nav aria-label="Mailboxes">
+            <QueryFeedback query={accounts} title="Couldn’t refresh mail accounts." staleOnly />
+            <QueryFeedback query={mailboxes} title="Couldn’t refresh mailboxes." staleOnly />
+            {accounts.isPending || mailboxes.isPending ? (
+              <ContentSkeleton label="Loading mailboxes…" shape="settings" rows={2} />
+            ) : (accounts.isError && !accounts.data) || (mailboxes.isError && !mailboxes.data) ? (
+              <QueryFeedback
+                query={accounts.isError && !accounts.data ? accounts : mailboxes}
+                title="Couldn’t load mailboxes."
+                toastOnly
               />
+            ) : enabled.length === 0 ? (
+              <p className="context-sidebar__empty">
+                Connect a mailbox in Settings to see it here.
+              </p>
+            ) : (
+              <SidebarMenu>
+                <UnifiedMailDestinations
+                  listScope={listScope}
+                  onNavigate={onNavigate}
+                  selectedAccountIds={selectedAccountIds}
+                />
+              </SidebarMenu>
+            )}
+            <SidebarMenu>
+              {Object.entries(managedMailViews)
+                .filter(([view]) => view !== "decisions" || active)
+                .map(([view, title]) => {
+                  const label =
+                    view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title;
+                  const Icon =
+                    view === "setup"
+                      ? AgentIcon
+                      : view === "lists"
+                        ? ListChecksIcon
+                        : ApprovalHandIcon;
+                  const isCurrent = params.get("managed") === view && !selected;
+                  return (
+                    <SidebarMenuItem key={view}>
+                      <SidebarMenuButton asChild isActive={isCurrent} tooltip={label}>
+                        <Link
+                          to={`/mail?managed=${view}`}
+                          onClick={onNavigate}
+                          aria-current={isCurrent ? "page" : undefined}
+                        >
+                          <Icon aria-hidden="true" weight={isCurrent ? "Filled" : "Outline"} />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
             </SidebarMenu>
-          )}
-          <SidebarMenu>
-            {Object.entries(managedMailViews)
-              .filter(([view]) => view !== "decisions" || active)
-              .map(([view, title]) => {
-                const label =
-                  view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title;
-                const Icon =
-                  view === "setup"
-                    ? AgentIcon
-                    : view === "lists"
-                      ? ListChecksIcon
-                      : ApprovalHandIcon;
-                const selected = params.get("managed") === view;
-                return (
-                  <SidebarMenuItem key={view}>
-                    <SidebarMenuButton asChild isActive={selected} tooltip={label}>
-                      <Link
-                        to={`/mail?managed=${view}`}
-                        onClick={onNavigate}
-                        aria-current={selected ? "page" : undefined}
-                      >
-                        <Icon aria-hidden="true" weight={selected ? "Filled" : "Outline"} />
-                        <span>{label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-          </SidebarMenu>
-        </nav>
-      </SidebarGroupContent>
-    </SidebarGroup>
+          </nav>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      {pin && !params.has("managed") && (
+        <QueryFeedback query={lists} title="Couldn’t load mail lists." toastOnly />
+      )}
+      {pin && (
+        <SidebarCollection
+          kind="mail"
+          selected={selected?.id ?? null}
+          onNavigate={onNavigate}
+          items={entries.map((list) => ({
+            id: list.id,
+            label: list.title,
+            icon: ListChecksIcon,
+            unread: list.enabled && !list.read,
+            paused: !list.enabled,
+            to: `/mail?managed=lists&list=${encodeURIComponent(list.id)}`,
+          }))}
+        />
+      )}
+    </>
   );
 }
 
@@ -929,6 +964,7 @@ export function UnifiedMailDestinations({
   onNavigate: () => void;
   selectedAccountIds: string[];
 }) {
+  const pin = useSidebarCards();
   const navigationShortcuts = useNavigationShortcuts();
   const queryClient = useQueryClient();
   useEffect(
@@ -971,7 +1007,7 @@ export function UnifiedMailDestinations({
           if (params.view) query.set("view", params.view);
           for (const accountId of selectedAccountIds) query.append("account", accountId);
           const suffix = query.size ? `?${query.toString()}` : "";
-          return (
+          const destination = (
             <SidebarMenuItem key={value}>
               <SidebarMenuButton
                 className="sidebar-item-with-meta"
@@ -998,6 +1034,7 @@ export function UnifiedMailDestinations({
               />
             </SidebarMenuItem>
           );
+          return pin && value === "all" ? pin(destination, value) : destination;
         })}
     </>
   );

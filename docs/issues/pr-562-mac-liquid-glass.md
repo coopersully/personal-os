@@ -738,3 +738,43 @@ titles and no sidebar heading.
 - [x] Web and end-to-end type checks and the frontend theme contract
   passed. Rebuilt the Mac debug app and verified the signed-in Mail
   filter reports All after inboxes finish loading.
+
+## Mac sidebar cards, collections and focus
+
+- [x] Keep Mail Inbox, Tasks Today and Finances Overview above the scrolling
+  destinations. Pair All with Upcoming and Spending with Activity. Preserve
+  existing routes, counts, filters, keyboard order and compact tooltips.
+- [x] Separate active Tasks projects and lists and managed Mail lists into
+  independent disclosures. Show pins first, recent visits second and all
+  remaining entries once. A project visit leaves the parent list alone.
+  Show pins with a filled pin and recent visits with a clock. Keep the
+  selected entry accessible in the compact sidebar.
+- [x] Use existing Tasks pin preferences. Save Mail pins, up to three visits
+  per category and disclosure state locally per server and user. Only IDs
+  and disclosure state are saved. Clearing local data resets these choices.
+  Keep Mail list reads on the existing query and offer a toast retry on
+  failure. No changes to Mail delivery, rules or server preferences.
+- [x] Remove Mac focus outlines and nested composer rings. Emphasize keyboard
+  focus through text, icons and fills. Keep validation and forced colors.
+- [x] Chromium checks passed for compact icons, search and the full-height
+  sidebar. Reviewed the three workspaces at 1100 px and tested persistence
+  and keyboard controls with isolated data. Inspection caught an edit
+  glyph covering the recent clock after pointer exit.
+- [x] 43 focused tests across six files and four app navigation tests
+  passed, including Mail query recovery, task scopes and account separation.
+  Web and end-to-end TypeScript, repository lint and Git whitespace checks
+  passed. Lint reported warnings. No coverage thresholds changed.
+- [x] Both sidebar tests passed on Chromium and WebKit. Reviewed the
+  cards and collections visually, including the chat input and Overview
+  without focus rings. A minimal WebKit experiment reproduced plain Tab
+  skipping links and buttons. Option-Tab reached both. Verified focus on
+  Edit and back to the project, with the clock restored on return.
+- [x] The 69.04 MiB debug bundle built with Vite and updater warnings and
+  reopened signed in. The Mac accessibility tree showed the three pinned
+  Tasks links and separate expanded Projects and Lists controls. Used
+  isolated fixtures for Mail pinning and recovery, without acting on
+  production messages or decisions.
+- [ ] Recheck [Node quality](https://github.com/coopersully/personal-os/actions/runs/49196126448/job/151368481226).
+  The preceding head measured 93.91% branches against 94%. Added coverage
+  for task filtering from All and Upcoming. Full verification, independent
+  review and the release accessibility checks above remain outstanding.

@@ -35,7 +35,7 @@ select the next required step without replaying completed work. Use this map for
 | Agent chat, channels, automations and async replies; memory; rituals and Today | [Agent chat skill](../../.agents/skills/nohmi-agent-chat/SKILL.md), [memory skill](../../.agents/skills/nohmi-memory/SKILL.md), [rituals skill](../../.agents/skills/nohmi-rituals/SKILL.md) |
 | External systems and recovery | [External boundary reliability](external-boundary-reliability.md), [connector reliability](connector-reliability.md) |
 | Delivery identity and verification | [Work context](work-context.md), [PR rubric](pr-rubric.md) |
-| Markdown issue records that stand in for Linear under a scoped exception | [`docs/issues/`](../issues/today/README.md), [work context exception](work-context.md#scoped-exception-today-issues-0109) |
+| Task tracking | [Markdown checklist lifecycle](work-context.md), [Today examples](../issues/today/README.md) |
 | Engineering acceptance and adoption | [Acceptance contract](acceptance-contract.md), [code standards](code-standards.md), [code placement](code-placement.md) |
 | Fast verification and delivery ownership | [Verification efficiency](verification-efficiency.md), [handoff skill](../../.agents/skills/handoff/SKILL.md), [deep-review skill](../../.agents/skills/deep-review/SKILL.md) |
 | Product/portfolio judgment and cross-epic follow-through | [Nohmi project manager](../../.agents/skills/nohmi-project-manager/SKILL.md) |
@@ -60,7 +60,7 @@ Public copy uses this category; it must distinguish the target from current capa
 
 Choose the smallest change that satisfies the issue's observable outcome and the canonical product
 contract. Follow the owning domain's established pattern. Record consequential choices and their
-evidence in the nearest current document; keep temporary execution status in Linear.
+evidence in the nearest current document; keep execution status in the Markdown checklist.
 
 | Situation | Decision rule |
 | --- | --- |

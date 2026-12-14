@@ -32,7 +32,7 @@ const object = (value) => value !== null && typeof value === "object" && !Array.
 const keys = (value, allowed) =>
   object(value) && Object.keys(value).every((key) => allowed.includes(key));
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
-const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const owns = (value, key) => Object.hasOwn(value, key);
 
 class Rejected extends Error {
   constructor(reason, observedBytes) {
@@ -138,7 +138,7 @@ function identity(workspace, env) {
     !Number.isSafeInteger(runAttempt) ||
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository ?? "") ||
     !/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u.test(job ?? "") ||
-    !["pull_request", "push"].includes(event) ||
+    !["pull_request", "push", "schedule"].includes(event) ||
     !SHA.test(env.GITHUB_WORKFLOW_SHA ?? "") ||
     !SHA.test(env.GITHUB_SHA ?? "") ||
     checkoutSha !== env.GITHUB_SHA ||
@@ -444,7 +444,10 @@ export function collect(options) {
         : {
             applicable: false,
             validated: false,
-            reason: "Push workflows do not publish PR source receipts.",
+            reason:
+              actual.event === "schedule"
+                ? "Scheduled runs do not publish PR source receipts."
+                : "Push workflows do not publish PR source receipts.",
           },
     files,
     reportBytes: total,

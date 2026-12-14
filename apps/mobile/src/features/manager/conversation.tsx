@@ -1,14 +1,11 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  ChatBubble,
+  chatMessageParts,
   mailDecisionChatEvent,
   mailDecisionChatGlobal,
 } from "@personal-os/client-features/navigation";
-import {
-  formatMailConversation,
-  nextAgentCheckLabel,
-  splitDecisionReply,
-  splitMailConversation,
-} from "@personal-os/domain/texting";
+import { formatMailConversation, nextAgentCheckLabel } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
@@ -57,7 +54,6 @@ import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
 import { ManagerPaneVisibility } from "./pane-visibility";
 import { AgentWaitStatus } from "./wait-status";
-import { managerWorkspaceLink } from "./workspace-link";
 
 export function ManagerConversation({
   embedded = false,
@@ -378,15 +374,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         )}
         {messages.map((message) => {
           const mine = message.direction === "inbound";
-          const { body: rawBody, destination } = mine
-            ? { body: message.text, destination: null }
-            : managerWorkspaceLink(message.text);
-          const attachment = mine ? splitMailConversation(rawBody) : null;
-          const { reference, body } = attachment?.tag
-            ? { reference: null, body: attachment.body }
-            : mine
-              ? splitDecisionReply(rawBody)
-              : { reference: null, body: rawBody };
+          const { body, reference, destination, attachment } = chatMessageParts(message.text, mine);
           return (
             <View
               key={message.id}
@@ -414,55 +402,58 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                   </Text>
                 </View>
               )}
-              <View
-                style={{
-                  alignSelf: mine ? "flex-end" : "flex-start",
-                  maxWidth: "100%",
-                  paddingVertical: 8,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: mine ? theme.ink : theme.ink + "0C",
-                }}
-              >
-                {attachment?.tag && (
-                  <Pressable
-                    accessibilityRole="link"
-                    accessibilityLabel={`Open ${attachment.tag.subject}`}
-                    onPress={() =>
-                      attachment.tag && offerLink({ kind: "conversation", id: attachment.tag.id })
-                    }
-                    style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
-                  >
-                    <Icon name="mail" size={16} color={theme.canvas} />
-                    <Text
-                      numberOfLines={2}
-                      style={{ color: theme.canvas, flexShrink: 1, fontWeight: "600" }}
-                    >
-                      {attachment.tag.subject}
-                    </Text>
-                  </Pressable>
+              <ChatBubble
+                mine={mine}
+                ink={theme.ink}
+                canvas={theme.canvas}
+                subtle={`${theme.ink}0C`}
+                render={(style, color) => (
+                  <View style={{ ...style, maxWidth: "100%" }}>
+                    {attachment?.tag && (
+                      <Pressable
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open ${attachment.tag.subject}`}
+                        onPress={() =>
+                          attachment.tag &&
+                          offerLink({ kind: "conversation", id: attachment.tag.id })
+                        }
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          minHeight: 44,
+                        }}
+                      >
+                        <Icon name="mail" size={16} color={theme.canvas} />
+                        <Text
+                          numberOfLines={2}
+                          style={{ color: theme.canvas, flexShrink: 1, fontWeight: "600" }}
+                        >
+                          {attachment.tag.subject}
+                        </Text>
+                      </Pressable>
+                    )}
+                    {!!body && <MessageBody text={body} mine={mine} color={color} />}
+                    {destination && (
+                      <Pressable
+                        accessibilityRole="link"
+                        onPress={() => router.push(destination.path)}
+                        style={{ minHeight: 44, justifyContent: "center" }}
+                      >
+                        <Text
+                          style={{
+                            color: theme.information,
+                            textDecorationLine: "underline",
+                            fontWeight: "600",
+                          }}
+                        >
+                          Open {destination.title}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
                 )}
-                {!!body && (
-                  <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
-                )}
-                {destination && (
-                  <Pressable
-                    accessibilityRole="link"
-                    onPress={() => router.push(destination.path)}
-                    style={{ minHeight: 44, justifyContent: "center" }}
-                  >
-                    <Text
-                      style={{
-                        color: theme.information,
-                        textDecorationLine: "underline",
-                        fontWeight: "600",
-                      }}
-                    >
-                      Open {destination.title}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
+              />
             </View>
           );
         })}

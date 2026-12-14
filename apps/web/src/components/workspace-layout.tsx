@@ -7,6 +7,7 @@ export const WorkspaceSecondarySlotContext = createContext<HTMLElement | null | 
 
 export const WorkspaceHeaderSlotContext = createContext<
   | {
+      filterTarget: HTMLElement | null;
       workspaceTarget: HTMLElement | null;
       setWorkspaceTarget: Dispatch<SetStateAction<HTMLDivElement | null>>;
       titleTarget: HTMLElement | null;
@@ -27,21 +28,33 @@ export function WorkspaceLayout({
   banner,
   children,
   primaryNavigation,
+  sidebar,
   contentMode = "page",
 }: {
   contentMode?: "page" | "panes";
   banner?: ReactNode;
   children: ReactNode;
   primaryNavigation: ReactNode;
+  sidebar?: ReactNode;
 }) {
   const [secondarySlot, setSecondarySlot] = useState<HTMLDivElement | null>(null);
   const [leadingSlot, setLeadingSlot] = useState<HTMLDivElement | null>(null);
+  const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [workspaceSlot, setWorkspaceSlot] = useState<HTMLDivElement | null>(null);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  // Collection controls stay aligned with their records below the shared header.
+  const secondary = (
+    <div
+      className="workspace-secondary-slot"
+      data-slot="workspace-layout-secondary-navigation"
+      ref={setSecondarySlot}
+    />
+  );
   return (
     <WorkspaceHeaderSlotContext.Provider
       value={{
+        filterTarget,
         workspaceTarget: workspaceSlot,
         setWorkspaceTarget: setWorkspaceSlot,
         titleTarget: titleSlot,
@@ -57,12 +70,11 @@ export function WorkspaceLayout({
           <div className="workspace-chrome">
             {banner}
             {primaryNavigation}
-            <div
-              className="workspace-secondary-slot"
-              data-slot="workspace-layout-secondary-navigation"
-              ref={setSecondarySlot}
-            />
+            <div className="workspace-filter-slot" ref={setFilterTarget} />
+            {!sidebar && secondary}
           </div>
+          {sidebar}
+          {sidebar && secondary}
           {children}
         </div>
       </WorkspaceSecondarySlotContext.Provider>

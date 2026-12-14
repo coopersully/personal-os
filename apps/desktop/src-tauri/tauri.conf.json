@@ -27,6 +27,7 @@
         "resizable": true,
         "transparent": false,
         "title": "nohmi",
+        "hiddenTitle": true,
         "visible": false,
         "width": 1100
       }
@@ -49,7 +50,17 @@
     "macOS": {
       "minimumSystemVersion": "14.0"
     },
-    "resources": ["sounds/*.wav"]
+    "resources": {
+      "sounds/*.wav": "sounds/",
+      "../../mobile/assets/workspace-menu/*.png": "workspace-menu/",
+      "../../mobile/assets/navigation/Plus@3x.png": "actions/Plus.png",
+      "../../mobile/assets/navigation/Calendar@3x.png": "actions/Calendar.png",
+      "../../mobile/assets/navigation/Sparkles@3x.png": "actions/Sparkles.png",
+      "../../mobile/assets/navigation/Search@3x.png": "actions/Search.png",
+      "../../mobile/assets/navigation/Grid@3x.png": "actions/Grid.png",
+      "../../mobile/assets/navigation/PanelLeft@3x.png": "actions/PanelLeft.png",
+      "../../mobile/assets/navigation/ChatRound.png": "actions/ChatRound.png"
+    }
   },
   "plugins": {
     "deep-link": {

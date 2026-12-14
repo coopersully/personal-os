@@ -5,6 +5,7 @@ import { ContentSkeleton } from "@/components/content-skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useErrorToast } from "@/lib/settings-feedback";
 import { api } from "../../api.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
@@ -19,14 +20,18 @@ import { financeConfigurationKey, useFinanceConfiguration } from "./use-finance-
 
 export function FinanceSetupPage({
   onboardingAdapter = financeOnboardingApiAdapter,
+  embedded = false,
 }: {
   /** Explicit null is reserved for compositions that intentionally stage the review separately. */
   onboardingAdapter?: FinanceOnboardingAdapter | null;
+  embedded?: boolean;
 } = {}) {
   const query = useFinanceConfiguration();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const selected = params.get("section") ?? "profile";
+  // Settings owns the legacy "section" query key and canonicalizes it on entry.
+  const sectionKey = embedded ? "financeSection" : "section";
+  const selected = params.get(sectionKey) ?? "profile";
   const section = ["profile", "accounts", "budget"].includes(selected) ? selected : "profile";
   const returnTo = params.get("returnTo");
   const safeReturn = safeFinanceReturnTo(returnTo);
@@ -69,17 +74,22 @@ export function FinanceSetupPage({
           ? "Loading"
           : "Unavailable",
   };
-  if (query.isError)
-    return (
-      <Alert>
-        <AlertDescription>
-          Financial profile could not load.{" "}
-          <Button variant="secondary" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
+  const failure = query.isError
+    ? "Financial profile could not load."
+    : section === "budget" && budget?.state === "unavailable"
+      ? "Your budget could not load."
+      : section === "accounts" && accounts?.state === "unavailable"
+        ? "Accounts could not load."
+        : section === "accounts" && execution?.state === "unavailable"
+          ? "Record-check progress could not load."
+          : null;
+  useErrorToast(query.error ?? failure, failure ?? "", query.refetch);
+  const retry = (
+    <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
+      Retry
+    </Button>
+  );
+  if (query.isError) return retry;
   return (
     <section className="grid gap-4" aria-label="Financial profile">
       {onboardingAdapter ? (
@@ -101,7 +111,7 @@ export function FinanceSetupPage({
             onClick={() =>
               setParams((current) => {
                 const next = new URLSearchParams(current);
-                next.set("section", id);
+                next.set(sectionKey, id);
                 return next;
               })
             }
@@ -148,12 +158,7 @@ export function FinanceSetupPage({
                     </p>
                   )
                 ) : (
-                  <p role="alert">
-                    Accounts could not load.{" "}
-                    <Button variant="ghost" onClick={() => void query.refetch()}>
-                      Retry
-                    </Button>
-                  </p>
+                  retry
                 )}
                 <Button asChild variant="ghost">
                   <Link to="/finances/transactions?financeTask=import">Import history</Link>
@@ -161,10 +166,7 @@ export function FinanceSetupPage({
               </SettingsSection>
               <SettingsSection title="Check records">
                 {execution?.state === "unavailable" ? (
-                  <p role="alert">
-                    Record-check progress could not load.{" "}
-                    <Button onClick={() => void query.refetch()}>Retry</Button>
-                  </p>
+                  retry
                 ) : (
                   <>
                     {run ? (
@@ -191,12 +193,7 @@ export function FinanceSetupPage({
           {section === "budget" ? (
             <SettingsSection title="Budget">
               {budget?.state === "unavailable" ? (
-                <p role="alert">
-                  Your budget could not load.{" "}
-                  <Button variant="secondary" onClick={() => void query.refetch()}>
-                    Retry
-                  </Button>
-                </p>
+                retry
               ) : budget?.state === "loaded" && budget.value ? (
                 <>
                   <p>

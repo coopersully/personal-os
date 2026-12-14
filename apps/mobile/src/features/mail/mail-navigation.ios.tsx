@@ -72,10 +72,6 @@ function MailPages() {
       ? (account.email ?? account.label)
       : account.label;
   const selected = accounts.filter((a) => !excluded.includes(a.accountId));
-  const unread = selected.reduce(
-    (sum, a) => sum + a.mailboxes.reduce((n, m) => n + (m.role === "inbox" ? m.unreadCount : 0), 0),
-    0,
-  );
   const all = selected.length === accounts.length;
   const title = all
     ? "all inboxes"
@@ -175,11 +171,7 @@ function MailPages() {
             hidden={page.name === "review" && !installed}
             disableAutomaticContentInsets
             accessibilityLabel={
-              page.name === "review" && pending
-                ? `Decisions, ${pending} pending`
-                : page.name === "index" && unread
-                  ? `Inbox, ${unread} unread`
-                  : page.label
+              page.name === "review" && pending ? `Decisions, ${pending} pending` : page.label
             }
           >
             <NativeTabs.Trigger.Icon
@@ -187,11 +179,7 @@ function MailPages() {
               src={{ default: icons[page.icon], selected: selectedIcons[page.icon] }}
             />
             <NativeTabs.Trigger.Label>{page.label}</NativeTabs.Trigger.Label>
-            {page.name === "index" && unread > 0 && (
-              <NativeTabs.Trigger.Badge>
-                {unread > 99 ? "99+" : String(unread)}
-              </NativeTabs.Trigger.Badge>
-            )}
+            {/* Only a real ask earns a badge; an unread count is not one (brand kit, No hooks). */}
             {page.name === "review" && pending > 0 && (
               <NativeTabs.Trigger.Badge>
                 {pending > 99 ? "99+" : String(pending)}

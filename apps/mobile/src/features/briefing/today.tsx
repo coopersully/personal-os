@@ -26,6 +26,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { BriefingBoard } from "./board";
 import {
   distinctChecklist,
   glanceClock,
@@ -495,8 +496,15 @@ export default function TodayHome() {
             <>
               <DecisionStack glance={glance} data={data} />
               <NeedsYou glance={glance} data={data} />
-              <Checklist items={distinctChecklist(glance)} data={data} />
-              <ComingUp glance={glance} />
+              <BriefingBoard
+                key={data.owner}
+                tasks={
+                  distinctChecklist(glance).length ? (
+                    <Checklist items={distinctChecklist(glance)} data={data} />
+                  ) : null
+                }
+                schedule={glance.nextEvent || glance.money ? <ComingUp glance={glance} /> : null}
+              />
               {glance.handledCount > 0 && (
                 <Text style={{ color: t.secondary, fontSize: 13 }}>
                   Handled for you · {glance.handledCount} today

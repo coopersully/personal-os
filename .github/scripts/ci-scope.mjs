@@ -97,10 +97,68 @@ function safePath(path) {
 export function isDocumentation(path) {
   return (
     ["README.md", "AGENTS.md", "CONTRIBUTING.md"].includes(path) ||
-    (/^docs\/(?:engineering|architecture|design|product)\/.*\.md$/u.test(path) &&
+    (/^docs\/(?:engineering|architecture|design|product|issues)\/.*\.md$/u.test(path) &&
       path !== "docs/engineering/workspace-agent-tools.md") ||
     /^\.agents\/skills\/[^/]+\/(?:SKILL\.md|references\/[^/]+\.md)$/u.test(path)
   );
+}
+
+// Only reviewed feature roots have a focused test contract. New roots, shared
+// infrastructure and sensitive operations retain all checks by default.
+const apiTests = new Map([
+  ["task-workspace-service", ["task-workspace-service.integration", "sharing-service.integration"]],
+  ["goals-service", ["goals-service.integration"]],
+  ["ritual-service", ["ritual-service.integration"]],
+  ["today-glance-service", ["today-glance-service", "today-glance.integration"]],
+  ["today-glance-wiring", ["today-glance-wiring", "today-glance.integration"]],
+  ["calendar-today", ["calendar-today"]],
+  ["calendar-today-service", ["calendar-today-service"]],
+  ["daily-brief-service", ["daily-brief-service"]],
+]);
+
+export function featurePlan(paths) {
+  const packages = new Set();
+  const filters = new Set();
+  for (const path of paths) {
+    if (!safePath(path)) return null;
+    if (isDocumentation(path)) continue;
+    if (
+      /(?:auth|access|permission|security|token|secret|encrypt|payment|finance|migration|sharing|credential|provider-effect)/i.test(
+        path,
+      )
+    )
+      return null;
+    const ui = path.match(
+      /^apps\/(mobile|web)\/src\/features\/(briefing|calendar|decisions|goals|knowledge|links|mail|manager|notifications|rituals|search|shell|tasks|today|tracking|reviews|workspace-search)\/[a-zA-Z0-9_./-]+\.(?:tsx?|css)$/u,
+    );
+    if (ui) {
+      const mobileOnly = [
+        "briefing",
+        "decisions",
+        "goals",
+        "links",
+        "manager",
+        "rituals",
+        "search",
+        "shell",
+      ];
+      const webOnly = ["today", "tracking", "reviews", "workspace-search"];
+      if ((ui[1] === "web" ? mobileOnly : webOnly).includes(ui[2])) return null;
+      packages.add(ui[1]);
+      filters.add(`apps/${ui[1]}/src/features/${ui[2]}/`);
+      continue;
+    }
+    const api = path.match(/^apps\/api\/src\/([a-z-]+)(?:\.integration)?(?:\.test)?\.ts$/u);
+    const tests = api && apiTests.get(api[1]);
+    if (!tests) return null;
+    packages.add("api");
+    for (const test of tests) filters.add(`apps/api/src/${test}.test.ts`);
+    if (path.endsWith(".test.ts")) filters.add(path);
+  }
+  if (!packages.size || filters.size > 12) return null;
+  // Expo web consumes web components and both clients share the API contract.
+  if (packages.has("web")) packages.add("mobile");
+  return { packages: [...packages].sort(), filters: [...filters].sort() };
 }
 
 // A path list is iteration advice, never proof of prose-only final acceptance.
@@ -120,17 +178,21 @@ export function classifyGitChanges(base, head, options = {}) {
     const raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, head, "--");
     const parts = raw.split("\0");
     if (parts.pop() !== "" || !parts.length || parts.length % 2) return fullScope();
+    const paths = [];
     for (let i = 0; i < parts.length; i += 2) {
       const match = parts[i].match(/^:(\d{6}) (\d{6}) [a-f0-9]{40} [a-f0-9]{40} ([AM])$/u);
       if (
         match?.[2] !== "100644" ||
         match[1] !== (match[3] === "A" ? "000000" : "100644") ||
-        !safePath(parts[i + 1]) ||
-        !isDocumentation(parts[i + 1])
+        !safePath(parts[i + 1])
       )
         return fullScope();
+      paths.push(parts[i + 1]);
     }
-    return options.forceFull ? fullScope() : { ...emptyScope(), prose_only: true, repo: true };
+    if (options.forceFull) return fullScope();
+    if (paths.every(isDocumentation)) return { ...emptyScope(), prose_only: true, repo: true };
+    if (featurePlan(paths)) return { ...emptyScope(), repo: true, node: true };
+    return fullScope();
   } catch {
     return fullScope();
   }
@@ -330,14 +392,22 @@ export function expectedJobs(scope) {
       scopeKeys.some((key) => !["prose_only", "repo"].includes(key) && scope[key]))
   )
     return null;
-  // Final CI accepts only the Git classifier's two canonical states. The
+  // Only the Git classifier can authorize a canonical final scope. The
   // package/path planner's partial scopes are not final acceptance evidence.
   if (scope.changed_packages.length) return null;
   if (scope.full && scopeKeys.every((key) => key === "full" || scope[key] === false))
     return [...jobIds];
   if (scope.prose_only) return ["changes", "repository"];
+  if (
+    scope.repo &&
+    scope.node &&
+    scopeKeys.every((key) => ["node", "repo"].includes(key) || !scope[key])
+  )
+    return ["changes", "repository", "lint-and-format", "focused"];
   return null;
 }
+
+export const aggregateJobs = [...jobIds, "focused"];
 
 export function requiredGate(results, scope) {
   const selected = expectedJobs(scope);
@@ -346,10 +416,10 @@ export function requiredGate(results, scope) {
     !results ||
     typeof results !== "object" ||
     Array.isArray(results) ||
-    Object.keys(results).sort().join() !== [...jobIds].sort().join()
+    Object.keys(results).sort().join() !== [...aggregateJobs].sort().join()
   )
     return false;
-  return jobIds.every((job) =>
+  return aggregateJobs.every((job) =>
     selected.includes(job)
       ? results[job] === "success"
       : ["success", "skipped"].includes(results[job]),

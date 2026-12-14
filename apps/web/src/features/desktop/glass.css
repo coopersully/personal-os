@@ -135,7 +135,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     --workspace-inline-padding: 1.125rem;
   }
   .mac-glass .app-shell[data-sidebar-state="expanded"]:not([data-workspace="settings"]) {
-    --sidebar-expanded-width: clamp(13rem, 19vw, 16rem);
+    --sidebar-expanded-width: min(clamp(13rem, 19vw, 16rem), max(256px, 24vw));
   }
   .mac-glass .app-shell[data-rail-collapsed="true"] .workspace > .sidebar {
     background: transparent;

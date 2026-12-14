@@ -120,10 +120,13 @@ async function loadDecision(
     );
     if (!review) throw Error("This transaction review is no longer open.");
     const tx = review.transaction;
-    const { transfer, category, protectedBreakdown } = transactionReviewChoice(review);
-    if (protectedBreakdown)
+    const { transfer, category, protectedBreakdown, requiresContext } =
+      transactionReviewChoice(review);
+    if (requiresContext)
       return {
-        title: "Add context · Keep breakdown",
+        title: protectedBreakdown
+          ? "Add context · Keep breakdown"
+          : `Add context · ${review.reason.replaceAll("_", " ")}`,
         transactions: [tx],
         proposal: [],
         reason: review.rationale,

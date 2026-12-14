@@ -20,7 +20,6 @@ import {
 } from "@/components/icons";
 import { PageSearchIcon } from "@/components/page-search";
 import { Badge } from "@/components/ui/badge";
-import { Button as CompactSearchButton } from "@/components/ui/button";
 import {
   Combobox,
   ComboboxContent,
@@ -400,7 +399,7 @@ function FinderInput({
               role="button"
               tabIndex={0}
               className="workspace-finder-trigger"
-              render={<CompactSearchButton size="icon" variant="secondary" aria-label={label} />}
+              render={<Button size="icon" variant="secondary" aria-label={label} />}
             >
               <SearchIcon aria-hidden="true" />
             </ComboboxTrigger>

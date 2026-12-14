@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
+import { ActionButton as Button } from "@/components/action-button";
 import {
   ArrowRightIcon,
   CalendarIcon,
@@ -13,7 +14,6 @@ import {
   SearchIcon,
   SettingsIcon,
 } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { workspaceDefinitions } from "@/navigation/manifest";
 import { parseCalendarDateQuery } from "../calendar/search-date";

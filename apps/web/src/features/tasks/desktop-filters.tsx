@@ -15,6 +15,7 @@ import { WorkspaceHeaderControls } from "@/components/workspace-header-controls"
 import { dateTimeLocalToIso, toDateTimeLocal } from "./page";
 import { datePresets, identifyPreset, presetBounds } from "./task-filter-presets";
 import { WorkspaceGrouping, WorkspaceSort } from "./workspace-controls";
+import { isTaskResultView } from "./workspace-query";
 
 type Update = (values: Record<string, string>) => void;
 
@@ -221,7 +222,7 @@ export function DesktopTaskFilters({
       setParams(next);
     },
   });
-  const global = !!params.get("view");
+  const global = isTaskResultView(params.get("view"));
   const history = params.get("view") === "history";
   const statusDefault = history || params.get("view") === "trash" ? "all" : "open";
   const filters: FilterControl[] = [];

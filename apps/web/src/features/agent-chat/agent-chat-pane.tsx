@@ -12,10 +12,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ActionTooltip, ActionButton as Button } from "@/components/action-button";
 import { AgentAvatar } from "@/components/agent-identity";
 import { CommentIcon, DockChatIcon, FloatChatIcon, PanelLeftIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { hasGlass, onWindowCommand } from "@/features/desktop/glass";
 import { LiveConversation } from "@/features/texting/conversation";
@@ -158,7 +158,9 @@ export function AgentChatPane({
   useEffect(() => {
     if (glass && !compact)
       return onWindowCommand((command) => {
-        if (command === "chat") toggle();
+        if (command !== "chat") return false;
+        toggle();
+        return true;
       });
   });
   const conversation = (
@@ -265,17 +267,19 @@ export function AgentChatPane({
                     }}
                   />
                   {floating ? (
-                    <button
-                      type="button"
-                      className="pip-move"
-                      aria-label="Move agent chat"
-                      title="Drag to a corner or use arrow keys"
-                      {...pip.move}
-                    >
-                      {title}
-                    </button>
+                    <ActionTooltip label="Drag to a corner or use arrow keys">
+                      <button
+                        type="button"
+                        className="pip-move"
+                        aria-label="Move agent chat"
+                        data-action-tooltip=""
+                        {...pip.move}
+                      >
+                        {title}
+                      </button>
+                    </ActionTooltip>
                   ) : (
-                    title
+                    <span className="truncate">{title}</span>
                   )}
                 </h2>
                 <div ref={setInfoSlot}>{(demo || content) && <ChatInfo />}</div>
@@ -299,13 +303,15 @@ export function AgentChatPane({
                 <ChatInfoSlot.Provider value={infoSlot}>{conversation}</ChatInfoSlot.Provider>
               </ComposerReviews.Provider>
               {floating && (
-                <button
-                  type="button"
-                  className="pip-resize"
-                  aria-label="Resize floating chat"
-                  title="Drag or use arrow keys to resize"
-                  {...pip.resize}
-                />
+                <ActionTooltip label="Drag or use arrow keys to resize">
+                  <button
+                    type="button"
+                    className="pip-resize"
+                    aria-label="Resize floating chat"
+                    data-action-tooltip=""
+                    {...pip.resize}
+                  />
+                </ActionTooltip>
               )}
             </div>
           </Activity>

@@ -98,6 +98,9 @@ it("shares the Mac corner, size and visibility between workspaces and after remo
   const move = screen.getByRole("button", { name: "Move agent chat" });
   expect(move.closest("aside")).toHaveAttribute("data-corner", "bottom-right");
   move.focus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "Drag to a corner or use arrow keys",
+  );
   await browser.keyboard("{ArrowLeft}{ArrowUp}");
   screen.getByRole("button", { name: "Resize floating chat" }).focus();
   await browser.keyboard("{ArrowRight}");

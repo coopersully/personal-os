@@ -1,8 +1,8 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
+import { ActionButton as Button } from "@/components/action-button";
 import { InfoIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export const ChatInfoSlot = createContext<HTMLElement | null>(null);

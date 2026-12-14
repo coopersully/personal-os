@@ -10,6 +10,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { ActionButton as Button } from "@/components/action-button";
 import { FilterChip, FilterTrigger } from "@/components/data-view-controls";
 import {
   ChevronRightIcon,
@@ -42,7 +43,6 @@ import {
   TaskItemTitle,
 } from "@/components/task-item";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {

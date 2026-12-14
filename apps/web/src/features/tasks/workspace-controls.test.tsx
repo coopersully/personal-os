@@ -286,3 +286,32 @@ it("keeps Upcoming's deadline independent of its reserved time and rejects inver
   expect(location).toHaveTextContent("dueAfter=");
   expect(location).not.toHaveTextContent("due=dated");
 });
+
+it("keeps Today for a today deadline but moves an explicit custom range to All", async () => {
+  const user = userEvent.setup();
+  mount(<TaskViewFilters />, "/tasks?view=today&due=overdue&task=1&list=a&list=b");
+  const location = screen.getByLabelText("location");
+  const open = async () => user.click(screen.getByRole("button", { name: /^Date/ }));
+  await open();
+  await user.click(screen.getByRole("option", { name: "Today" }));
+  expect(location).toHaveTextContent("/tasks?view=today&list=a&list=b");
+  await open();
+  fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2026-12-23T12:30" } });
+  await user.click(screen.getByRole("button", { name: "Apply range" }));
+  expect(location).toHaveTextContent("view=all&list=a&list=b&dueBefore=2026-12-23");
+  expect(location).not.toHaveTextContent("dueAfter");
+});
+it.each(["history", "trash"])("preserves a one-sided time window and tag in %s", async (view) => {
+  const user = userEvent.setup();
+  mount(<TaskViewFilters />, "/tasks?view=" + view);
+  const location = screen.getByLabelText("location");
+  await user.click(screen.getByRole("button", { name: /^Reserved time/ }));
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-22T12:30" } });
+  await user.click(screen.getByRole("button", { name: "Apply range" }));
+  expect(location).toHaveTextContent("scheduledAfter=2026-12-22");
+  expect(location).not.toHaveTextContent("scheduledBefore");
+  await user.click(screen.getByRole("button", { name: "Tag" }));
+  await user.type(screen.getByRole("textbox", { name: "Tag" }), "project{Enter}");
+  expect(location).toHaveTextContent("tag=project");
+  expect(location).toHaveTextContent("view=" + view);
+});

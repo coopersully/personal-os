@@ -21,3 +21,7 @@ export function withWorkspaceOption(
   else next.set(key, value);
   return workspacePath(next);
 }
+
+export function isTaskResultView(view: string | null | undefined) {
+  return !!view && view !== "lists" && view !== "projects";
+}

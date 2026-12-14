@@ -472,6 +472,11 @@ function LegacyFinanceActions({
       <MutationFeedback feedback={mutation.feedback} />
       {choice?.protectedBreakdown ? (
         <p>This transaction has a breakdown. Review its allocations before changing categories.</p>
+      ) : choice?.requiresContext && review ? (
+        <>
+          <TransactionSummary transaction={review.transaction} />
+          <p>{review.rationale || review.reason.replaceAll("_", " ")}</p>
+        </>
       ) : review ? (
         <>
           <TransactionSummary

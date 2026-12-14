@@ -159,12 +159,13 @@ function findInWorkspace() {
 const modal = '[role="dialog"], [role="alertdialog"]';
 const compose = 'button[data-mac-action="Compose"]:enabled';
 
-export function onWindowCommand(run: (command: string) => void) {
+export function onWindowCommand(run: (command: string) => boolean) {
   const receive = (event: Event) => {
     if (!hasGlass() || document.querySelector(modal) || !(event instanceof CustomEvent)) return;
-    if (typeof event.detail === "string") {
+    // AppKit treats cancellation as acknowledgement. Ignore commands whose
+    // owner disappeared after the last availability update.
+    if (!event.defaultPrevented && typeof event.detail === "string" && run(event.detail)) {
       event.preventDefault();
-      run(event.detail);
     }
   };
   window.addEventListener("nohmi-command", receive);
@@ -216,8 +217,12 @@ export function installGlass() {
       });
   };
   const releaseCommands = onWindowCommand((command) => {
-    if (command === "find") findInWorkspace();
-    if (command === "compose") document.querySelector<HTMLButtonElement>(compose)?.click();
+    if (command === "find") return !!findInWorkspace();
+    if (command !== "compose") return false;
+    const button = document.querySelector<HTMLButtonElement>(compose);
+    if (!button || button.closest(unavailable)) return false;
+    button.click();
+    return true;
   });
   // Preserve authored and Radix tooltips. Supply the platform hover label for
   // icon-only controls, including those mounted later in a dialog or menu.
@@ -233,7 +238,11 @@ export function installGlass() {
         : null;
     if (hint && hint.element === target) return;
     clearHint();
-    if (!target || target.matches("[title],[data-slot=tooltip-trigger],[aria-describedby]")) return;
+    if (
+      !target ||
+      target.matches("[title],[data-action-tooltip],[data-slot=tooltip-trigger],[aria-describedby]")
+    )
+      return;
     if (
       !target.matches('[data-size^="icon"],[data-sidebar="menu-action"]') &&
       (!target.querySelector("svg,img") || target.innerText?.trim())

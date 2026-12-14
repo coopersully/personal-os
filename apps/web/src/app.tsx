@@ -1518,14 +1518,16 @@ function AuthenticatedApp({ user }: { user: User }) {
     if (!hasGlass()) return;
     return onWindowCommand((command) => {
       if (command === "rail" && !isMobileWorkspaceDock) updateRailCollapsed(!railCollapsed);
-      else if (command === "sidebar") toggleSidebar();
+      else if (command === "sidebar" && sidebarMode && !isMobileWorkspaceDock) toggleSidebar();
       else if (command === "task" || command === "reminder" || command === "event")
         desktopCapture(command);
       else if (command === "automations" && automationsPath) navigate(automationsPath);
       else {
         const destination = workspaceShortcuts.find((item) => item.id === command);
-        if (destination) navigate(workspaceLanding(destination.path));
+        if (!destination) return false;
+        navigate(workspaceLanding(destination.path));
       }
+      return true;
     });
   });
 
@@ -1877,7 +1879,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           createPortal(
             <>
               {automationsPath && (
-                <ShadcnButton
+                <ActionButton
                   data-workspace-automations
                   size="icon"
                   variant="ghost"
@@ -1886,7 +1888,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                   onClick={() => navigate(automationsPath)}
                 >
                   <SparklesIcon aria-hidden />
-                </ShadcnButton>
+                </ActionButton>
               )}
               <GlobalSearch
                 key={user.id}
@@ -3099,14 +3101,14 @@ function TodayPage({
             >
               <h2>{hasGlass() ? "Schedule" : "schedule"}</h2>
               <ShadcnCollapsibleTrigger asChild>
-                <ShadcnButton
+                <ActionButton
                   variant="ghost"
                   size="icon-sm"
                   className="today-schedule-toggle"
                   aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
                 >
                   <ChevronDownIcon aria-hidden />
-                </ShadcnButton>
+                </ActionButton>
               </ShadcnCollapsibleTrigger>
             </div>
           </TodayCardHeader>

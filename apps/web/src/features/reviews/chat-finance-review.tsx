@@ -117,19 +117,20 @@ function FinanceChoice({
   });
   const options = (categories.data ?? []).filter((c) => !transfer || !isTransferCategory(c));
   const chosen = options.find((c) => c.id === category);
-  const split = choice?.protectedBreakdown;
+  const requiresContext = choice?.requiresContext;
   const existing = choice?.category;
-  const proposed = split
+  const proposed = requiresContext
     ? null
     : (existing ?? options.find((c) => c.id === suggested?.categoryId)?.name);
-  const binary = !split && (transfer || !!proposed);
+  const binary = !requiresContext && (transfer || !!proposed);
   const editor = editing || !binary;
-  const classify = !split && (!!legacy || !!suggested || inbox?.reason === "category_ambiguity");
+  const classify =
+    !requiresContext && (!!legacy || !!suggested || inbox?.reason === "category_ambiguity");
   const save = useFeedbackMutation({
     feedback: { action: "save this finance decision", safeToRetry: false, form: false },
     retry: false,
     mutationFn: async () => {
-      if (legacy && !split) {
+      if (legacy && !requiresContext) {
         if (editor && !chosen) throw Error("Check this category.");
         await applyTransactionReview(
           api,
@@ -189,12 +190,13 @@ function FinanceChoice({
     (classify
       ? !!chosen && !categories.isError && (!transfer || !!facts.direction)
       : !!note.trim());
-  const title = split
+  const title = choice?.protectedBreakdown
     ? "Add context · Keep breakdown"
     : editor
       ? classify
         ? "Choose a category"
-        : (inbox?.prompt ?? "Add context")
+        : (inbox?.prompt ??
+          (legacy ? `Add context · ${legacy.reason.replaceAll("_", " ")}` : "Add context"))
       : transfer
         ? "Between your accounts?"
         : `Use ${proposed}?`;

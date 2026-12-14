@@ -452,7 +452,8 @@ p {
   --accent-soft: color-mix(in srgb, var(--primary) 17%, var(--paper));
   --acid: var(--primary);
   --chrome-height: 3.25rem;
-  --sidebar-expanded-width: 16rem;
+  /* At larger text sizes keep room for content between both sidebars. */
+  --sidebar-expanded-width: min(16rem, max(256px, 24vw));
   --workspace-rail-width: 4rem;
   --workspace-inline-padding: 0.75rem;
   background: var(--paper-deep);

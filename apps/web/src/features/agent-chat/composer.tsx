@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import { ActionButton as Button } from "@/components/action-button";
 import { ApprovalHandIcon, ArrowUpIcon, ChevronDownIcon, XIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 
 export const ComposerReviews = createContext<ReactNode>(null);

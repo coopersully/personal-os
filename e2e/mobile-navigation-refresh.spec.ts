@@ -19,11 +19,23 @@ for (const width of [320, 390, 1100]) {
     if (width < 768) {
       await expect(page.getByRole("button", { name: "Expand schedule" })).toBeVisible();
       const schedule = page.getByRole("region", { name: "Today's calendar", exact: true });
-      await expect(schedule.locator(".today-calendar-grid")).toBeVisible();
-      await expect(schedule.locator(".calendar-timeline-event")).toHaveCount(1);
+      const preview = schedule.locator(".today-schedule-preview");
+      await expect(preview).toHaveCount(1);
+      await expect(preview).toBeVisible();
+      await expect(preview.locator("time")).toHaveAttribute("datetime", /.+/);
+      await expect(preview.locator("strong")).toHaveText(/\S/);
+      const title = await preview.locator("strong").innerText();
+      await expect(schedule.locator(".today-calendar-grid")).toHaveCount(0);
       await page.getByRole("button", { name: "Expand schedule" }).click();
       await expect(page.getByRole("button", { name: "Collapse schedule" })).toBeVisible();
+      await expect(preview).toHaveCount(0);
+      await expect(schedule.locator(".today-calendar-grid")).toBeVisible();
+      await expect(
+        schedule.locator(".today-calendar-grid").getByText(title, { exact: true }).first(),
+      ).toBeVisible();
       await page.getByRole("button", { name: "Collapse schedule" }).click();
+      await expect(preview).toBeVisible();
+      await expect(schedule.locator(".today-calendar-grid")).toHaveCount(0);
     } else await expect(page.getByRole("button", { name: "Collapse schedule" })).toBeVisible();
     await page.screenshot({ path: `.context/today-refresh-${width}.png` });
     await page.goto("/settings?page=appearance");

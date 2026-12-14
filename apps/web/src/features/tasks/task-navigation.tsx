@@ -19,7 +19,7 @@ import {
   TrashIcon,
   XIcon,
 } from "@/components/icons";
-import { useSidebarCards } from "@/components/sidebar-cards";
+import { SidebarIconAction, useSidebarCards } from "@/components/sidebar-cards";
 import { SidebarCollection } from "@/components/sidebar-collection";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import {
@@ -35,7 +35,6 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -50,6 +49,7 @@ import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { TaskListDialog } from "./task-list-dialog";
 import { getTaskListIcon } from "./task-list-icons";
 import { TaskProjectDialog } from "./task-project-dialog";
+import { isTaskResultView } from "./workspace-query";
 
 export const taskViews: Array<{ icon: Icon; label: string; value: TaskSystemView }> = [
   { icon: CalendarIcon, label: "Today", value: "today" },
@@ -111,11 +111,9 @@ export function taskPath(
   }
   // In a global view lists and projects are filters. A container or directory
   // navigation changes their meaning, so never carry them into that route.
-  const globalView = (view: string | null | undefined) =>
-    view === "today" || view === "all" || view === "upcoming";
   if (
-    globalView(current.get("view")) &&
-    globalView(selection.view) &&
+    isTaskResultView(current.get("view")) &&
+    isTaskResultView(selection.view) &&
     !selection.list &&
     !selection.project
   ) {
@@ -151,7 +149,7 @@ export function TaskContainerActions({
     <>
       {project ? (
         sidebar ? (
-          <SidebarMenuAction
+          <SidebarIconAction
             aria-label={`Edit ${project.name}`}
             title={`Edit ${project.name}`}
             onClick={() => setDialog("edit")}
@@ -159,7 +157,7 @@ export function TaskContainerActions({
             className="[@media(hover:none)]:opacity-100"
           >
             <EditIcon aria-hidden="true" />
-          </SidebarMenuAction>
+          </SidebarIconAction>
         ) : (
           <Button
             aria-label={`Edit ${project.name}`}
@@ -175,14 +173,14 @@ export function TaskContainerActions({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {sidebar ? (
-              <SidebarMenuAction
+              <SidebarIconAction
                 aria-label={label}
                 title={label}
                 className="[@media(hover:none)]:opacity-100"
                 showOnHover
               >
                 <MoreHorizontalIcon aria-hidden="true" />
-              </SidebarMenuAction>
+              </SidebarIconAction>
             ) : (
               <Button aria-label={label} title={label} size="icon-sm" variant="ghost">
                 <MoreHorizontalIcon aria-hidden="true" />

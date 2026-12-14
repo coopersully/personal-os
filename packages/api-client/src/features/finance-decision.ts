@@ -185,22 +185,37 @@ export function transactionReviewChoice(review: FinanceReviewCase) {
     );
   const category = tx.categoryId ? tx.category : review.suggestedCategory?.name;
   const transfer = review.reason === "possible_transfer";
-  return { protectedBreakdown, transfer, category: protectedBreakdown ? null : category };
+  const categoryReview = [
+    "ambiguous_merchant",
+    "card_purpose_mismatch",
+    "low_confidence",
+    "unknown_merchant",
+  ].includes(review.reason);
+  const requiresContext = protectedBreakdown || (!transfer && !categoryReview);
+  return {
+    protectedBreakdown,
+    requiresContext,
+    transfer,
+    category: requiresContext ? null : category,
+  };
 }
 
 export async function applyTransactionReview(
-  api: Pick<PersonalOsApiClient, "resolveFinanceReview">,
+  api: Pick<
+    PersonalOsApiClient,
+    "resolveFinanceReview" | "getFinanceReviewHistoryItem" | "getFinanceTransaction"
+  >,
   review: FinanceReviewCase,
   replacement?: { categoryId: string; direction?: "expense" | "income" | undefined },
 ) {
   const { transaction: tx } = review;
-  const { protectedBreakdown, transfer, category } = transactionReviewChoice(review);
+  const { requiresContext, transfer, category } = transactionReviewChoice(review);
   const categoryId = replacement
     ? replacement.categoryId
     : (tx.categoryId ?? review.suggestedCategory?.id);
   if (
     review.status === "resolved" ||
-    protectedBreakdown ||
+    requiresContext ||
     (replacement
       ? !categoryId || (transfer && !replacement.direction)
       : !transfer && (!category || !categoryId))
@@ -208,22 +223,47 @@ export async function applyTransactionReview(
     throw Error("Refresh this decision.");
   }
   const action = replacement ? "recategorize" : transfer ? "confirm_transfer" : "approve";
-  const result = await api.resolveFinanceReview(review.id, {
-    action,
-    expectedTransactionUpdatedAt: tx.updatedAt,
-    learnMerchant: "never",
-    rationale: null,
-    ...(replacement ? { categoryId: replacement.categoryId } : {}),
-    ...(transfer && replacement?.direction ? { nonTransferDirection: replacement.direction } : {}),
-  });
-  if (
-    !("applied" in result) ||
-    !result.applied ||
-    result.transaction.id !== tx.id ||
-    (transfer && result.transaction.direction !== (replacement?.direction ?? "transfer")) ||
-    (action !== "confirm_transfer" && result.transaction.categoryId !== categoryId)
-  ) {
-    throw Error("Couldn’t confirm this transaction change.");
+  const matches = (saved: FinanceReviewCase["transaction"]) =>
+    saved.id === tx.id &&
+    saved.direction === (transfer ? (replacement?.direction ?? "transfer") : tx.direction) &&
+    (action === "confirm_transfer" || saved.categoryId === categoryId);
+  const result = await api
+    .resolveFinanceReview(review.id, {
+      action,
+      expectedTransactionUpdatedAt: tx.updatedAt,
+      learnMerchant: "never",
+      rationale: null,
+      ...(replacement ? { categoryId: replacement.categoryId } : {}),
+      ...(transfer && replacement?.direction
+        ? { nonTransferDirection: replacement.direction }
+        : {}),
+    })
+    .catch(() => null);
+  if (result && "applied" in result && result.applied && matches(result.transaction)) {
+    return result.transaction;
   }
-  return result.transaction;
+  // A transport failure is not permission to retry a write. Check the exact owned
+  // review and the current transaction, never infer success from queue absence.
+  if (result === null) {
+    try {
+      const history = await api.getFinanceReviewHistoryItem(review.id);
+      if (
+        !history.archived &&
+        history.id === review.id &&
+        history.status === "resolved" &&
+        history.transactionId === tx.id
+      ) {
+        const fresh = await api.getFinanceTransaction(tx.id);
+        if (
+          fresh.outcome === "completed" &&
+          fresh.data.updatedAt !== tx.updatedAt &&
+          matches(fresh.data)
+        )
+          return fresh.data;
+      }
+    } catch {
+      // Unavailable or incomplete evidence leaves the decision unconfirmed.
+    }
+  }
+  throw Error("Couldn’t confirm this transaction change.");
 }

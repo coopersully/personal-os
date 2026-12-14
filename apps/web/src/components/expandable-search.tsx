@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ActionButton as Button } from "@/components/action-button";
 import { useDesktopFilters } from "./data-view-controls";
 import { SearchIcon, XIcon } from "./icons";
-import { Button } from "./ui/button";
 
 /** Keep the real input mounted, including its URL state, composition and popup anchor. */
 export function ExpandableSearch({

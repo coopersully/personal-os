@@ -444,8 +444,11 @@ it("keeps the title bar usable while rendering is paused and restores the web fa
     const compose = vi.fn();
     document.querySelector("button")?.addEventListener("click", compose);
     await vi.waitFor(() => expect(document.documentElement).toHaveClass("mac-titlebar"));
-    const command = new CustomEvent("nohmi-command", { detail: "compose", cancelable: true });
-    expect(window.dispatchEvent(command)).toBe(false);
+    const deliver = (detail: string) =>
+      !window.dispatchEvent(new CustomEvent("nohmi-command", { detail, cancelable: true }));
+    expect(deliver("chat")).toBe(false);
+    expect(deliver("find")).toBe(false);
+    expect(deliver("compose")).toBe(true);
     expect(compose).toHaveBeenCalledOnce();
     const failure = vi.spyOn(toast, "error").mockReturnValue("error");
     postMessage.mockClear();
@@ -459,6 +462,8 @@ it("keeps the title bar usable while rendering is paused and restores the web fa
     expect(compose).toHaveBeenCalledOnce();
     postMessage.mockRejectedValueOnce(new Error("unloaded"));
     document.body.replaceChildren();
+    expect(deliver("compose")).toBe(false);
+    expect(compose).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(document.documentElement).not.toHaveClass("mac-titlebar"));
     expect(postMessage).toHaveBeenLastCalledWith({
       controls: expect.objectContaining({ ready: false, chat: false, sidebar: false }),
@@ -508,5 +513,51 @@ it("re-measures floating action clearance on return without moving a chat being 
   } finally {
     dispose?.();
     document.elementFromPoint = original;
+  }
+});
+
+it("adds only missing icon hints and respects authored changes during a hover", () => {
+  vi.stubGlobal("webkit", {
+    messageHandlers: { nohmiGlass: { postMessage: vi.fn().mockResolvedValue(true) } },
+  });
+  vi.stubGlobal("requestAnimationFrame", vi.fn().mockReturnValue(1));
+  const dispose = installGlass();
+  const hover = (element: EventTarget) =>
+    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
+  try {
+    document.body.innerHTML = `<button data-size="icon" aria-label="Compose"></button>
+ <button><svg></svg><span class="sr-only">Archive</span></button>
+ <button><img alt="Profile"></button>
+ <button title="Custom" aria-label="Other"></button>
+ <button data-action-tooltip data-size="icon" aria-label="Search"></button>
+ <button>Plain</button><button><svg></svg></button>`;
+    const [compose, archive, profile, custom, ...others] = Array.from(
+      document.querySelectorAll("button"),
+    );
+    if (!compose || !archive || !profile || !custom) throw Error("Missing controls");
+    hover(compose);
+    hover(compose);
+    expect(compose.title).toBe("Compose");
+    hover(archive);
+    expect(compose).not.toHaveAttribute("title");
+    expect(archive.title).toBe("Archive");
+    archive.title = "Changed";
+    hover(profile);
+    expect(archive.title).toBe("Changed");
+    expect(profile.title).toBe("Profile");
+    hover(custom);
+    expect(custom.title).toBe("Custom");
+    for (const button of others) {
+      hover(button);
+      expect(button).not.toHaveAttribute("title");
+    }
+    hover(compose);
+    hover(document);
+    expect(compose).not.toHaveAttribute("title");
+    hover(profile);
+    document.dispatchEvent(new Event("pointerleave"));
+    expect(profile).not.toHaveAttribute("title");
+  } finally {
+    dispose?.();
   }
 });

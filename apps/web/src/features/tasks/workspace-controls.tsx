@@ -47,7 +47,12 @@ import { formatMaterialDateTime } from "../../lib/date-format";
 import { dateTimeLocalToIso, toDateTimeLocal } from "./page";
 import { useSaveTaskPresentation } from "./presentation-preferences";
 import { type DatePreset, datePresets, identifyPreset, presetBounds } from "./task-filter-presets";
-import { withWorkspaceOption, workspaceFilterKeys, workspacePath } from "./workspace-query";
+import {
+  isTaskResultView,
+  withWorkspaceOption,
+  workspaceFilterKeys,
+  workspacePath,
+} from "./workspace-query";
 
 export const sortOptions = [
   ["default", "Recommended"],
@@ -285,7 +290,7 @@ export function WorkspaceFilters({
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const count = workspaceFilterKeys.filter((key) => routeParams.has(key)).length;
-  const global = Boolean(params.get("view"));
+  const global = isTaskResultView(params.get("view"));
   const history = params.get("view") === "history";
   const set = (key: string, value: string) =>
     setDraft((old) => {

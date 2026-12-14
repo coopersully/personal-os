@@ -957,3 +957,46 @@ Decisions and evidence
   17 fixture. These covered title bar commands, old finance and chat links,
   collapsed sidebars and search across six destinations, repeated filters
   and profile menu behavior. WebKit was not rerun for this change.
+
+### December 14 · Review and CI corrections
+
+- [x] Followed up the earlier Chromium pass with the same five WebKit
+  scenarios. All five passed in 1.1 minutes on the intermediate revision.
+- [x] Investigated [the full run on the second candidate](https://github.com/coopersully/personal-os/actions/runs/49327244288).
+  Six Node shards passed. The combined report covered 80,999 of 86,225
+  branches (93.93% against 94%). Keep every configured threshold and add
+  regression tests for keyboard, navigation, chat, filters and recovery.
+- [x] Share one task result-view predicate for navigation and both filter
+  layouts. Round-trip repeated filters through History and Trash. Acknowledge
+  a native command only when a current handler acts on it. Use the shared
+  tooltip for icon actions, including floating chat controls.
+- [x] Restrict category approval to categorization cases. Route unrelated
+  decisions to context and leave any sibling review and the transaction's
+  attention flag intact. After a lost response, read the exact owned review
+  and changed transaction. Never retry a write or count absence as success.
+  The focused API client suite passed 29 tests. Three PostgreSQL integration
+  cases passed, including the duplicate alongside a category review. The
+  local Testcontainers health check failed before setup, so these three used
+  a fresh isolated PostgreSQL 17.5 instance with the same tests and migrations.
+- [x] Passed 179 focused tests and 17 Mac app tests. Subsequent runs passed
+  67 tests covering Calendar, Today, financial receipts, keyboard filters
+  and desktop commands, and 49 tests for task filters and review surfaces.
+  Counts overlap. They are separate runs.
+- [x] Reproduced the large-text Memory overflow. With 200% text on the
+  desktop fixture, a 140.4 px tab exceeded the 128.2 px tab strip. Bound
+  the expanded sidebar, wrap actions and tabs, and keep the chat title
+  clear of its controls. Recheck the actual bounds in both browser projects.
+- [x] Check one readable schedule preview when collapsed, then verify that
+  appointment in the expanded timeline. Wait for sidebar grid transitions
+  before comparing the divider, page and header geometry.
+- [ ] Require fresh aggregate coverage, both browser projects, native jobs,
+  independent acceptance and the protected merge receipt on the final head.
+  The current PR checks and review record supersede earlier pending CI entries.
+- [x] Passed API, API client, shared features, web, mobile and Playwright
+  type checks. Repository lint passed with 513 warnings. Both desktop
+  and mobile Chromium passed the Memory and sidebar geometry checks.
+  The first expanded schedule assertion expected an event. The fixture
+  also puts scheduled tasks first, so match the displayed title inside
+  the timeline for either kind of entry.
+- [ ] Recheck the final Apple Silicon job. The intermediate unsigned Intel
+  package passed, but GitHub could not allocate the macOS 15 arm64 runner.

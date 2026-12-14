@@ -99,6 +99,14 @@ it("preserves repeated global filters across scopes without converting a contain
   expect(taskPath(filters, { view: "today" })).toBe(
     "/tasks?priority=high&priority=low&list=a&list=b&project=x&project=y&view=today",
   );
+  for (const view of ["trash", "history"] as const) {
+    const url = new URL(taskPath(filters, { view }), "https://example.test");
+    expect(url.searchParams.getAll("list")).toEqual(["a", "b"]);
+    expect(url.searchParams.getAll("project")).toEqual(["x", "y"]);
+    expect(taskPath(url.searchParams, { view: "today" })).toBe(
+      taskPath(filters, { view: "today" }),
+    );
+  }
   expect(taskPath(filters, { list: "c" })).toBe("/tasks?priority=high&priority=low&list=c");
   expect(taskPath(filters, { view: "projects" })).toBe("/tasks?view=projects");
   expect(taskPath(new URLSearchParams("list=a&project=x"), { view: "upcoming" })).toBe(

@@ -26,15 +26,16 @@ const board = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const method of Object.values(api)) method.mockReset();
   api.getTodayDashboard.mockResolvedValue(board);
   api.getTodayGlance.mockResolvedValue(null);
 });
-async function start() {
+async function start(weather?: import("@personal-os/domain").WeatherSnapshot) {
   const user = userEvent.setup();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
-      <MacDashboard owner="test" zone="America/New_York" weather={undefined} ritual={null}>
+      <MacDashboard owner="test" zone="America/New_York" weather={weather} ritual={null}>
         {{
           schedule: (
             <TodayCardHeader>
@@ -53,7 +54,7 @@ async function start() {
   );
   const edit = screen.getByRole("button", { name: "Edit cards" });
   await waitFor(() => expect(edit).toBeEnabled());
-  return { user, edit, client };
+  return { user, edit, client, unmount: view.unmount };
 }
 it("moves by keyboard with the current revision and protects the newly pinned slot", async () => {
   api.updateTodayPreference.mockResolvedValue({
@@ -111,6 +112,14 @@ it("allows a drag only in edit mode and saves the targeted slot once", async () 
   fireEvent.dragOver(source, { dataTransfer });
   expect(source).not.toHaveAttribute("data-target");
   fireEvent.dragOver(target, { dataTransfer });
+  expect(target).toHaveAttribute("data-target", "true");
+  fireEvent(
+    target,
+    new MouseEvent("dragleave", {
+      bubbles: true,
+      relatedTarget: within(target).getByRole("heading"),
+    }),
+  );
   expect(target).toHaveAttribute("data-target", "true");
   fireEvent.dragLeave(target);
   expect(target).not.toHaveAttribute("data-target");
@@ -183,4 +192,109 @@ it("exposes the edit shortcut on keyboard focus and reports a summary outage wit
   expect(screen.queryByText(/refresh today/)).toBeNull();
   edit.focus();
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Edit cards");
+});
+
+it("keeps the verdict and weather forecast together without duplicating the placeholder", async () => {
+  api.getTodayGlance.mockResolvedValueOnce({
+    timeZone: "UTC",
+    verdict: { kind: "needs_you", count: 1, uncheckedWorkspace: null, lastCheckedAt: null },
+  });
+  await start({
+    condition: "Cloudy",
+    alerts: [{ kind: "rain", label: "Rain by noon" }],
+    observedAt: "2026-12-14T10:00:00Z",
+    temperatureF: 44.7,
+    usAqi: 27,
+    location: {
+      shortLabel: "Portland",
+      label: "Portland",
+      source: "saved",
+      city: "Portland",
+      region: "OR",
+      country: "US",
+      coordinates: { latitude: 45, longitude: -122 },
+      mapUrl: "https://example.com",
+    },
+  });
+  expect(await screen.findByRole("heading", { name: "1 thing needs you" })).toBeVisible();
+  expect(screen.getByText("Portland · 45° · Cloudy")).toBeVisible();
+  const weather = within(screen.getByRole("region", { name: "Weather" }));
+  expect(weather.getByText("Rain by noon")).toBeVisible();
+  expect(weather.getByText("Air quality · 27")).toBeVisible();
+  expect(screen.queryByText("Forecast")).toBeNull();
+});
+it.each([
+  "Unpin",
+  "Hide for today",
+  "Move and pin",
+])("writes the exact revision for the Schedule menu action %s", async (action) => {
+  api.getTodayDashboard.mockResolvedValueOnce({ ...board, preferences: { schedule: { pin: 0 } } });
+  api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
+  const { user } = await start();
+  await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
+  if (action === "Move and pin") {
+    (await screen.findByRole("menuitem", { name: /2.*Weather/ })).focus();
+    await user.keyboard("{Enter}");
+  }
+  await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
+  expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
+    revision: 8,
+    date: board.date,
+    card: "schedule",
+    ...(action === "Move and pin"
+      ? { action: "pin", slot: 1 }
+      : { action: action === "Unpin" ? "unpin" : "hide" }),
+  });
+});
+it.each([
+  "Unpin",
+  "Automatic",
+])("keeps daily visibility distinct from permanently hidden cards and supports %s", async (choice) => {
+  api.getTodayDashboard.mockResolvedValueOnce({
+    ...board,
+    preferences: {
+      schedule: { pin: 0, daily: { date: board.date, visible: true } },
+      weather: { daily: { date: board.date, visible: false } },
+      tasks: { always: true },
+    },
+  });
+  api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
+  const { user } = await start();
+  await user.click(screen.getByRole("button", { name: "Cards" }));
+  expect(await screen.findByRole("menuitem", { name: /Weather.*Hide today/ })).toBeVisible();
+  await user.click(screen.getByRole("menuitem", { name: /Tasks.*Always hide/ }));
+  expect(await screen.findByRole("menuitemradio", { name: "Show today" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await user.click(screen.getByRole("menuitem", { name: /Schedule.*Show today/ }));
+  (
+    await screen.findByRole(choice === "Unpin" ? "menuitem" : "menuitemradio", { name: choice })
+  ).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
+  expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
+    revision: 8,
+    date: board.date,
+    card: "schedule",
+    action: choice === "Unpin" ? "unpin" : "auto",
+  });
+});
+it.each([
+  true,
+  false,
+])("dismisses a pending layout toast after leaving the workspace (success %s)", async (success) => {
+  const pending = Promise.withResolvers<typeof board>();
+  api.updateTodayPreference.mockReturnValueOnce(pending.promise);
+  const { user, unmount } = await start();
+  await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Pin here" }));
+  expect(api.updateTodayPreference).toHaveBeenCalledOnce();
+  unmount();
+  if (success) pending.resolve({ ...board, revision: 9 });
+  else pending.reject(Error("offline"));
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith(1));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
 });

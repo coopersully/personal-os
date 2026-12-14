@@ -729,6 +729,12 @@ for (const width of [390, 1100, 1440]) {
               expect(chat.y).toBe(0);
               for (const state of ["expanded", "collapsed"]) {
                 await expect(sidebar).toHaveAttribute("data-state", state);
+                // The disclosure state updates before the two grid columns finish moving.
+                await page.locator(".app-shell > .workspace").evaluate(async (workspace) => {
+                  await Promise.allSettled(
+                    workspace.getAnimations().map((animation) => animation.finished),
+                  );
+                });
                 const panel = (await sidebar.boundingBox())!;
                 expect(panel.x).toBe(collapsed ? 0 : 64);
                 expect(panel.y).toBe(0);

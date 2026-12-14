@@ -147,3 +147,9 @@ it("remembers icon choices per account and restores the default", async () => {
   await user.click(option("Default"));
   expect(option("Default")).toHaveAttribute("aria-pressed", "true");
 });
+
+it("labels a mail list pin on keyboard focus", async () => {
+  render(frame("a", "one", true));
+  screen.getByRole("button", { name: "Pin Private d" }).focus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Pin Private d");
+});

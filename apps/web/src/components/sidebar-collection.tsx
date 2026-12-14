@@ -2,6 +2,8 @@ import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { currentApiOrigin } from "@/api-origin";
+import { ActionButton as Button } from "@/components/action-button";
+import { SidebarIconAction } from "@/components/sidebar-cards";
 import { collectionIconOptions } from "./collection-icons";
 import {
   ChevronDownIcon,
@@ -14,12 +16,10 @@ import {
   ProjectIcon,
 } from "./icons";
 import { SidebarOwner } from "./sidebar-cards";
-import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import {
   SidebarGroup,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -227,13 +227,13 @@ function Collection({
               {kind !== "lists" && !compact && (
                 <Popover>
                   <PopoverTrigger asChild>
-                    <SidebarMenuAction
+                    <SidebarIconAction
                       showOnHover
                       className="collection-icon-trigger"
                       aria-label={`Choose icon for ${label}`}
                     >
                       <GridIcon aria-hidden />
-                    </SidebarMenuAction>
+                    </SidebarIconAction>
                   </PopoverTrigger>
                   <PopoverContent side="right" align="start" className="w-fit p-2">
                     <fieldset className="grid grid-cols-3 gap-1" aria-label={`Icon for ${label}`}>
@@ -262,7 +262,7 @@ function Collection({
                 </Popover>
               )}
               {kind === "mail" ? (
-                <SidebarMenuAction
+                <SidebarIconAction
                   showOnHover
                   aria-label={`${pinned ? "Unpin" : "Pin"} ${label}`}
                   onClick={() =>
@@ -273,7 +273,7 @@ function Collection({
                   }
                 >
                   <PinIcon aria-hidden weight={pinned ? "Filled" : "Outline"} />
-                </SidebarMenuAction>
+                </SidebarIconAction>
               ) : (
                 action
               )}

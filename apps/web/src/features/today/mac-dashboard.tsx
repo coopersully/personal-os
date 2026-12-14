@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
+import { ActionButton } from "@/components/action-button";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -25,7 +26,6 @@ import {
   MoreHorizontalIcon,
   PinIcon,
 } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { useErrorToast } from "@/lib/settings-feedback";
 
 const CardActions = createContext<ReactNode>(null);
 
@@ -89,6 +90,15 @@ export function MacDashboard({
     retry: false,
   });
   const board = query.data;
+  const canArrange = !!board && !query.isError;
+  useErrorToast(
+    query.error,
+    board
+      ? "Couldn’t refresh your cards. The last saved layout is shown."
+      : "Couldn’t load your layout. The default cards are shown.",
+    query.refetch,
+  );
+  useErrorToast(glance.error, "Couldn’t refresh today’s summary.", glance.refetch);
   const { slots, pinned, supported } = todayLayout(board);
   const [moving, setMoving] = useState<{ card: TodayCard; revision: number; date: string }>();
   const [over, setOver] = useState<number>();
@@ -104,11 +114,12 @@ export function MacDashboard({
   const [editing, setEditing] = useState(false);
   const now = new Date();
   const sky = ritualSkyPresentation(now.getTime(), zone, weather);
-  const verdict = glance.data
-    ? todayGlanceVerdictLine(glance.data.verdict, glance.data.timeZone, now)
-    : "Today at a Glance";
+  const verdict =
+    glance.data && !glance.isError
+      ? todayGlanceVerdictLine(glance.data.verdict, glance.data.timeZone, now)
+      : "Today at a Glance";
   async function save(change: CardChange) {
-    if (!board || saving.current) return;
+    if (!canArrange || saving.current) return;
     saving.current = true;
     setBusy(true);
     endDrag();
@@ -126,10 +137,13 @@ export function MacDashboard({
       toast.success("Layout saved", { id });
     } catch {
       if (!mounted.current) return void toast.dismiss(id);
-      toast.error("Couldn’t confirm the layout change. Check the latest order and try again.", {
-        id,
-      });
-      await query.refetch();
+      const recovered = await query.refetch();
+      // A failed recovery already has a persistent retry toast from the query.
+      if (!mounted.current || recovered.isError) toast.dismiss(id);
+      else
+        toast.error("Couldn’t confirm the layout change. Check the latest order and try again.", {
+          id,
+        });
     } finally {
       saving.current = false;
       setBusy(false);
@@ -151,30 +165,30 @@ export function MacDashboard({
             const to = visible[index + direction];
             const Icon = direction < 0 ? ArrowLeftIcon : ArrowRightIcon;
             return (
-              <Button
+              <ActionButton
                 key={direction}
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Move ${title} ${direction < 0 ? "earlier" : "later"} and pin`}
-                disabled={!to || pinned.has(to.slot) || busy}
+                disabled={!canArrange || !to || pinned.has(to.slot) || busy}
                 onClick={() => to && void save({ card, action: "pin", slot: to.slot })}
               >
                 <Icon aria-hidden />
-              </Button>
+              </ActionButton>
             );
           })}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
+            <ActionButton
               size="icon-sm"
               variant="ghost"
               aria-label={`Arrange ${title}`}
               title={`Arrange ${title}`}
               className="board-options"
-              disabled={!board || busy}
+              disabled={!canArrange || busy}
             >
               {fixed ? <PinIcon aria-hidden weight="Filled" /> : <MoreHorizontalIcon aria-hidden />}
-            </Button>
+            </ActionButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52" aria-label={`${title} options`}>
             <DropdownMenuItem
@@ -221,10 +235,10 @@ export function MacDashboard({
   return (
     <div className="mac-board" data-page="today">
       <WorkspaceHeaderControls label="Today cards">
-        <Button
+        <ActionButton
           size="icon"
           variant="ghost"
-          disabled={!board || busy}
+          disabled={!canArrange || busy}
           aria-pressed={editing}
           aria-label={editing ? "Finish editing cards" : "Edit cards"}
           onClick={() => {
@@ -233,15 +247,15 @@ export function MacDashboard({
           }}
         >
           {editing ? <CheckIcon aria-hidden /> : <EditIcon aria-hidden />}
-        </Button>
+        </ActionButton>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon" variant="ghost" aria-label="Cards">
+            <ActionButton size="icon" variant="ghost" aria-label="Cards">
               <GridIcon aria-hidden />
-            </Button>
+            </ActionButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" aria-label="Dashboard cards" className="w-64">
-            {board ? (
+            {canArrange ? (
               supported.map((card) => {
                 const pref = board.preferences[card];
                 const value = pref?.always
@@ -330,9 +344,9 @@ export function MacDashboard({
             aria-label={todayCardLabels[card]}
             data-card={card}
             data-editing={editing || undefined}
-            draggable={editing && !!board && !busy}
+            draggable={editing && canArrange && !busy}
             onDragStart={(e) => {
-              if (!editing || !board || busy) {
+              if (!editing || !canArrange || busy) {
                 e.preventDefault();
                 return;
               }
@@ -356,7 +370,7 @@ export function MacDashboard({
             onDrop={(e) => {
               e.preventDefault();
               endDrag();
-              if (!moving || !board || pinned.has(slot) || moving.card === card) return;
+              if (!moving || !canArrange || pinned.has(slot) || moving.card === card) return;
               if (moving.revision !== board.revision || moving.date !== board.date) {
                 toast.error("The layout changed. Move the card again.");
                 return;

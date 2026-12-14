@@ -61,6 +61,7 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   profile: "/settings/profile",
   setup: "/settings/profile",
   connections: "/settings/connections",
+  "agent-settings": "/settings/agents",
   "agent-connections": "/settings/agents/connected",
   security: "/settings/security",
   sessions: "/settings/security",

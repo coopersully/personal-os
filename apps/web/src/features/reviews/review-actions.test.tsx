@@ -305,12 +305,22 @@ it.each([
   "recategorize",
 ])("guards the transaction revision when choosing %s", async (action) => {
   const transfer = action !== "approve";
+  mocks.resolveFinanceReview.mockResolvedValue({
+    applied: true,
+    transaction: {
+      id: "source",
+      categoryId: "business",
+      direction: action === "confirm_transfer" ? "transfer" : "income",
+    },
+  });
   mocks.getFinanceReviewQueue.mockResolvedValue([
     {
       id: "older",
       reason: transfer ? "possible_transfer" : "unknown_merchant",
       rationale: "Check this deposit",
       transaction: {
+        id: "source",
+        category: transfer ? null : "Business",
         merchant: "Print store",
         amount: 40,
         currencyCode: "USD",

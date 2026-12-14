@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 import { hasGlass, installGlass, showGlassMenu } from "./glass";
 
@@ -443,7 +444,18 @@ it("keeps the title bar usable while rendering is paused and restores the web fa
     const compose = vi.fn();
     document.querySelector("button")?.addEventListener("click", compose);
     await vi.waitFor(() => expect(document.documentElement).toHaveClass("mac-titlebar"));
-    window.dispatchEvent(new CustomEvent("nohmi-command", { detail: "compose" }));
+    const command = new CustomEvent("nohmi-command", { detail: "compose", cancelable: true });
+    expect(window.dispatchEvent(command)).toBe(false);
+    expect(compose).toHaveBeenCalledOnce();
+    const failure = vi.spyOn(toast, "error").mockReturnValue("error");
+    postMessage.mockClear();
+    window.dispatchEvent(new Event("nohmi-command-failed"));
+    expect(document.documentElement).not.toHaveClass("mac-titlebar");
+    expect(failure).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledWith({
+      controls: expect.objectContaining({ ready: true, compose: true }),
+    });
+    await vi.waitFor(() => expect(document.documentElement).toHaveClass("mac-titlebar"));
     expect(compose).toHaveBeenCalledOnce();
     postMessage.mockRejectedValueOnce(new Error("unloaded"));
     document.body.replaceChildren();

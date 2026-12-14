@@ -6,6 +6,30 @@ import XCTest
 final class GlassTests: XCTestCase {
   private let bounds = CGRect(x: 0, y: 0, width: 1100, height: 800)
 
+  func testCommandAvailabilityTracksTheActiveWindow() {
+    let ready = ["ready": true]
+    XCTAssertEqual(
+      WindowCommandPolicy.destinations, ["Today", "Calendar", "Tasks", "Mail", "Finances"])
+    for command in ["today", "calendar", "tasks", "mail", "finances", "task", "event", "reminder"] {
+      XCTAssertTrue(WindowCommandPolicy.enabled(command, flags: ready))
+      XCTAssertFalse(WindowCommandPolicy.enabled(command, flags: [:]))
+    }
+    for command in ["rail", "sidebar", "chat", "find", "compose", "automations"] {
+      XCTAssertFalse(WindowCommandPolicy.enabled(command, flags: ready))
+      XCTAssertFalse(WindowCommandPolicy.enabled(command, flags: [command: true]))
+      XCTAssertTrue(WindowCommandPolicy.enabled(command, flags: ["ready": true, command: true]))
+    }
+    XCTAssertFalse(
+      WindowCommandPolicy.enabled("messages", flags: ["ready": true, "messages": true]))
+  }
+
+  func testRejectedOrUnobservedCommandsNeedFreshControls() {
+    XCTAssertTrue(WindowCommandPolicy.delivered(.success(true)))
+    XCTAssertFalse(WindowCommandPolicy.delivered(.success(false)))
+    XCTAssertFalse(WindowCommandPolicy.delivered(.success(NSNull())))
+    XCTAssertFalse(WindowCommandPolicy.delivered(.failure(CancellationError())))
+  }
+
   func testAllowsOnlyTheBundledOriginAndDebugDevelopmentServer() throws {
     XCTAssertTrue(GlassOrigin.allows(try XCTUnwrap(URL(string: "tauri://localhost/tasks"))))
     for url in [

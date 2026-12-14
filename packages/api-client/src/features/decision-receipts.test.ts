@@ -1,9 +1,12 @@
+import type { FinanceReviewCase } from "@personal-os/domain";
 import { expect, it, vi } from "vitest";
 import {
   answerFinanceDecisionReply,
   applyFinanceDecision,
   applyScheduleDecision,
+  applyTransactionReview,
   readFinanceDecisions,
+  transactionReviewChoice,
 } from "./finance-decision.js";
 
 it("checks the authoritative schedule receipt after a lost or contradictory answer", async () => {
@@ -92,4 +95,79 @@ it("presents only actionable finance proposals with existing categories and veri
   expect(await applyFinanceDecision(writer, card, "accept")).toBe("stale");
   writer.getFinanceReviewHistoryItem.mockRejectedValue(Error("Lost receipt"));
   expect(await applyFinanceDecision(writer, card, "decline")).toBe("unconfirmed");
+});
+
+const source = { id: "t", amount: 12, categoryId: "c", category: "Lunch", updatedAt: "v3" };
+const review = {
+  id: "r",
+  status: "open",
+  reason: "unknown_merchant",
+  transaction: source,
+} as FinanceReviewCase;
+const allocation = { state: "active", treatment: "personal", amount: 12, categoryId: "c" };
+it.each([
+  [[allocation], false],
+  [[allocation, { ...allocation, state: "invalidated" }], false],
+  [
+    [
+      { ...allocation, amount: 5 },
+      { ...allocation, amount: 7 },
+    ],
+    true,
+  ],
+  [[{ ...allocation, treatment: "reimbursable" }], true],
+  [[{ ...allocation, categoryId: "other" }], true],
+  [[{ ...allocation, amount: 10 }], true],
+] as const)("protects nontrivial allocations across quick decision surfaces %j", async (allocations, protectedBreakdown) => {
+  const row = {
+    ...review,
+    transaction: { ...source, allocations: [...allocations] },
+  } as FinanceReviewCase;
+  const api = {
+    resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true, transaction: source }),
+  };
+  expect(transactionReviewChoice(row).protectedBreakdown).toBe(protectedBreakdown);
+  if (protectedBreakdown) {
+    await expect(applyTransactionReview(api, row)).rejects.toThrow("Refresh");
+    await expect(applyTransactionReview(api, row, { categoryId: "other" })).rejects.toThrow(
+      "Refresh",
+    );
+    expect(api.resolveFinanceReview).not.toHaveBeenCalled();
+  } else {
+    await expect(applyTransactionReview(api, row)).resolves.toEqual(source);
+    expect(api.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
+      "r",
+      expect.objectContaining({ action: "approve", expectedTransactionUpdatedAt: "v3" }),
+    );
+  }
+});
+
+it("refuses uncertain transfer corrections, retired reviews and empty categories before sending", async () => {
+  const api = { resolveFinanceReview: vi.fn() };
+  await expect(
+    applyTransactionReview(api, { ...review, reason: "possible_transfer" }, { categoryId: "c" }),
+  ).rejects.toThrow("Refresh");
+  await expect(applyTransactionReview(api, { ...review, status: "resolved" })).rejects.toThrow(
+    "Refresh",
+  );
+  await expect(applyTransactionReview(api, review, { categoryId: "" })).rejects.toThrow("Refresh");
+  await expect(
+    applyTransactionReview(api, {
+      ...review,
+      transaction: { ...review.transaction, categoryId: null },
+      suggestedCategory: null,
+    }),
+  ).rejects.toThrow("Refresh");
+  expect(api.resolveFinanceReview).not.toHaveBeenCalled();
+});
+
+it.each([
+  { deferred: true },
+  { applied: false, transaction: source },
+  { applied: true, transaction: { ...source, id: "another" } },
+  { applied: true, transaction: { ...source, categoryId: "wrong" } },
+])("rejects a transaction receipt that does not confirm this approval %j", async (receipt) => {
+  const api = { resolveFinanceReview: vi.fn().mockResolvedValue(receipt) };
+  await expect(applyTransactionReview(api, review)).rejects.toThrow("confirm");
+  expect(api.resolveFinanceReview).toHaveBeenCalledOnce();
 });

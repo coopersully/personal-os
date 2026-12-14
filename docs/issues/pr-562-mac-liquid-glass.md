@@ -833,7 +833,8 @@ titles and no sidebar heading.
 - [x] Web type checking and repository lint passed before integration with
   513 lint warnings. The merged header, Reviews and E2E files passed Biome
   with 30 warnings and three suggestions.
-- [ ] Rerun the six-page sidebar case when Docker can start the test database.
+- [x] The six-page sidebar case passed in the protected merge follow-up.
+  Earlier attempts were blocked before database startup.
   A fresh fixture also stopped before startup with HTTP 409. Neither retry ran
   browser assertions. No shared Docker resources were changed.
 - [x] On the integrated tree, web and Playwright type checks passed, as
@@ -862,8 +863,8 @@ Source and acceptance criteria from the desktop walkthrough for
 
 Decisions and evidence
 
-- The Mac profile opens the active chat pane. Agent Settings opens Connected
-  Agents, matching the mobile directory. Today uses Rituals for its settings.
+- The Mac profile opens the active chat pane. Agent Settings groups connected
+  agents, setup, reviews, workspace access and review policy. Today uses Rituals for its settings.
   Existing links to conversation pages open the corresponding workspace and
   reveal chat. Other clients retain their routes.
 - Project and Mail list icons persist per account and server on this device.
@@ -915,3 +916,44 @@ Decisions and evidence
   the current date and Follow Today enabled. Left the active window with
   the user. The final ritual adjustment has component test coverage only.
 - [ ] Verify the current GitHub checks and independent review before merge.
+
+### Protected merge follow-up
+
+- [x] Confirm the existing [PR #562 — Refine Mac workspaces with native Liquid Glass](https://github.com/coopersully/personal-os/pull/562)
+  targets main and includes the committed Mac changes through `097e2659`.
+- [ ] Inspect the draft checks and repair coverage or test failures with
+  regression tests. Preserve the repository coverage thresholds.
+- [ ] Reconcile independent product, architecture, correctness and operations
+  reviews, including review threads and any affected consumer checks.
+- [ ] Verify the final source against main with complete hosted checks and
+  the required metadata gate. Record the protected merge result in the PR.
+
+- [x] Reproduced the hosted sidebar failure. Check the All Lists link and
+  user entries separately. All 10 sidebar and dashboard tests passed in
+  the first focused run. The other five hosted Node shards and build passed.
+- [x] Preserve repeated priorities on view changes and global list/project
+  filters between Today, All and Upcoming. Preserve the requested finance
+  message, question or batch when revealing chat from an older link.
+- [x] Read one owner-scoped review by ID and check that it remains actionable.
+  Keep the independent post-write read. Share transaction decision guards
+  across quick review surfaces. Never replace splits or reimbursements.
+  The review, navigation, sidebar and task run passed 90 tests in six files.
+- [x] Recheck native title bar recovery, agent settings, stale dashboard
+  recovery, finance feedback, keyboard hints and the expanded ritual.
+- [ ] Release owners must verify the signed macOS 26 build with Swift 6.2+
+  and the macOS 26 SDK, installed controls and VoiceOver, earlier system
+  fallback and the mobile build with actual two-device layout propagation.
+  CI packaging alone cannot establish these outcomes. No production writes,
+  signing or deployment are part of this merge request.
+
+- [x] Six native Glass tests and Swift formatting passed. All 14 client
+  receipt tests passed. Settings, Glass and the shared destination suites
+  passed 312 tests. All seven dashboard, 20 ritual and three Mail pane
+  checks passed, plus 17 Mac app tests across the focused reruns. The
+  complete hosted job remains the source of aggregate coverage evidence.
+- [x] Type checks passed for API client, shared features, mobile, web and
+  Playwright. Repository lint passed with 513 warnings. Five Chromium
+  scenarios passed in 1.5 minutes with one worker and an isolated PostgreSQL
+  17 fixture. These covered title bar commands, old finance and chat links,
+  collapsed sidebars and search across six destinations, repeated filters
+  and profile menu behavior. WebKit was not rerun for this change.

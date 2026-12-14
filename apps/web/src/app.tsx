@@ -343,6 +343,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
+import { embeddedFinanceChatPath } from "@/features/finances/automation-recovery";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -413,6 +414,7 @@ import { ReviewFlowHost } from "./features/reviews/flow.js";
 import { ReviewNavigation, ReviewsInChat } from "./features/reviews/navigation.js";
 import { AccountIdentity, AccountOverview } from "./features/settings/account-overview.js";
 import {
+  AgentSettings,
   ConnectedAgentsSettings,
   useWorkspaceSettingsActions,
   WorkspaceAccessSettings,
@@ -2052,7 +2054,11 @@ function WorkspaceRoutes({
       return (
         <Navigate
           replace
-          to={workspaceLanding(destination?.path ?? "/today")}
+          to={
+            destination?.id === "finances"
+              ? embeddedFinanceChatPath(params, location.hash)
+              : workspaceLanding(destination?.path ?? "/today")
+          }
           state={{ revealChat: true }}
         />
       );
@@ -2528,21 +2534,20 @@ function MacProfile({
           },
         ]
       : []),
-    { label: "Agent Settings", to: settingsPath("agent-connections"), Icon: TargetIcon },
+    { label: "Agent Settings", to: settingsPath("agent-settings"), Icon: TargetIcon },
   ];
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <ShadcnButton
+          <ActionButton
             className="mac-account"
             size="icon"
             variant="ghost"
             aria-label="Account menu"
-            title="Account menu"
           >
             <UserIcon aria-hidden="true" />
-          </ShadcnButton>
+          </ActionButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           aria-label="Account menu"
@@ -2551,15 +2556,13 @@ function MacProfile({
           sideOffset={8}
           className="mac-profile-menu"
         >
-          <DropdownMenuItem asChild>
-            <Link to={settingsPath("profile")} aria-label="Profile">
-              <UserIcon aria-hidden="true" />
-              <span className="min-w-0" data-user-content>
-                <strong className="block truncate">{user.displayName}</strong>
-                <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
-              </span>
-            </Link>
-          </DropdownMenuItem>
+          <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
+            <UserIcon aria-hidden="true" />
+            <span className="min-w-0" data-user-content>
+              <strong className="block truncate">{user.displayName}</strong>
+              <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+            </span>
+          </div>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event("nohmi-reveal-chat"))}>
             <ReplyIcon aria-hidden /> Agent Chat
@@ -6664,6 +6667,7 @@ type SettingsSectionId =
   | "security"
   | "setup"
   | "activity"
+  | "agent-settings"
   | "agent-connections"
   | "calendar"
   | "connections"
@@ -6696,6 +6700,7 @@ const secondarySettings: Array<{
   { icon: ActivityIcon, id: "ritual-history", label: "History", parent: "rituals" },
   { icon: CheckIcon, id: "completed-outcomes", label: "Completed Outcomes", parent: "goals" },
   { icon: SparklesIcon, id: "setup", label: "Setup", parent: "profile" },
+  { icon: TargetIcon, id: "agent-settings", label: "Agent Settings", parent: "connections" },
   { icon: PlugIcon, id: "agent-connections", label: "Connected Agents", parent: "connections" },
   { icon: ShieldCheckIcon, id: "workspace-access", label: "Workspace Access", parent: "security" },
   { icon: LockIcon, id: "sessions", label: "Signed-In Devices", parent: "security" },
@@ -7049,6 +7054,7 @@ function SettingsPageContent({
           />
         </div>
       ) : null}
+      {section === "agent-settings" ? <AgentSettings /> : null}
       {section === "agent-connections" ? <ConnectedAgentsSettings /> : null}
       {section === "workspace-access" ? <WorkspaceAccessSettings /> : null}
       {section === "activity" ? <ActivityPage /> : null}

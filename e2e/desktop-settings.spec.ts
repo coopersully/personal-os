@@ -1446,10 +1446,10 @@ for (const width of [390, 1100, 1440]) {
           );
           await expect(page.getByRole("menuitem", { name: "Agent Settings" })).toHaveAttribute(
             "href",
-            "/settings?page=connections&subpage=agent-connections",
+            "/settings?page=connections&subpage=agent-settings",
           );
+          await expect(page.getByRole("menuitem", { name: "Profile", exact: true })).toHaveCount(0);
           for (const name of [
-            "Profile",
             "Agent Chat",
             "Settings",
             "Tasks Settings",

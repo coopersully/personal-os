@@ -162,7 +162,10 @@ const compose = 'button[data-mac-action="Compose"]:enabled';
 export function onWindowCommand(run: (command: string) => void) {
   const receive = (event: Event) => {
     if (!hasGlass() || document.querySelector(modal) || !(event instanceof CustomEvent)) return;
-    if (typeof event.detail === "string") run(event.detail);
+    if (typeof event.detail === "string") {
+      event.preventDefault();
+      run(event.detail);
+    }
   };
   window.addEventListener("nohmi-command", receive);
   return () => window.removeEventListener("nohmi-command", receive);
@@ -420,6 +423,12 @@ export function installGlass() {
     "focusout",
   ];
   for (const event of events) window.addEventListener(event, schedule, true);
+  const commandFailed = () => {
+    root.classList.remove("mac-titlebar");
+    toast.error("Couldn’t deliver the window command. Try again.", { id: "window-command" });
+    resume();
+  };
+  window.addEventListener("nohmi-command-failed", commandFailed);
   const returns = ["focus", "pageshow", "nohmi-window-visible"];
   for (const event of returns) window.addEventListener(event, resume);
   document.addEventListener("visibilitychange", resume);
@@ -431,6 +440,7 @@ export function installGlass() {
     sizes.disconnect();
     for (const event of events) window.removeEventListener(event, schedule, true);
     for (const event of returns) window.removeEventListener(event, resume);
+    window.removeEventListener("nohmi-command-failed", commandFailed);
     document.removeEventListener("visibilitychange", resume);
     window.removeEventListener("keydown", focusSearch);
     current = undefined;

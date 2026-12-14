@@ -105,8 +105,23 @@ export function taskPath(
       key !== "q"
     )
       continue;
-    const value = current.get(key);
-    if (value) params.set(key, value);
+    for (const value of current.getAll(key)) {
+      if (value) params.append(key, value);
+    }
+  }
+  // In a global view lists and projects are filters. A container or directory
+  // navigation changes their meaning, so never carry them into that route.
+  const globalView = (view: string | null | undefined) =>
+    view === "today" || view === "all" || view === "upcoming";
+  if (
+    globalView(current.get("view")) &&
+    globalView(selection.view) &&
+    !selection.list &&
+    !selection.project
+  ) {
+    for (const key of ["list", "project"]) {
+      for (const value of current.getAll(key)) if (value) params.append(key, value);
+    }
   }
   if (preserveTask && current.get("task")) params.set("task", current.get("task") as string);
   if (selection.view) params.set("view", selection.view);

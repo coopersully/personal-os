@@ -40,6 +40,8 @@ on hover alone. The avatar sits at the bottom of the rail and moves to the
 trailing app bar when the rail is hidden. It replaces the window pin.
 The account menu shows identity, Agent Chat, Settings and confirmed logout.
 Indent the named workspace settings and Agent Settings under Settings.
+Agent Settings groups connected agents, setup, reviews, workspace access and
+review policy. Keep account identity separate from the menu actions.
 Agent Chat reveals the pane for the current workspace. Keep identity text
 inside the web view. Use an AppKit pop-up for the compact switcher with the
 mobile workspace icons, manifest order, current checkmark and Show workspace

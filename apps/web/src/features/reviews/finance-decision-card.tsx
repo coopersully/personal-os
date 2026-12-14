@@ -1,3 +1,4 @@
+import { applyTransactionReview, transactionReviewChoice } from "@personal-os/api-client/decisions";
 import {
   type AgentAccessWorkItem,
   type FinanceReviewResolution,
@@ -35,7 +36,7 @@ type Decision = {
   reason?: string | null | undefined;
   accept?: (key: string) => Promise<unknown>;
   decline?: (key: string) => Promise<unknown>;
-  editor?: "category" | "answer";
+  editor?: "category" | "answer" | "note";
 };
 
 async function transactions(ids: (string | null | undefined)[]) {
@@ -119,10 +120,16 @@ async function loadDecision(
     );
     if (!review) throw Error("This transaction review is no longer open.");
     const tx = review.transaction;
-    const transfer = review.reason === "possible_transfer";
-    const category = tx.categoryId ? tx.category : review.suggestedCategory?.name;
-    const split = Boolean(tx.allocations?.length);
-    const ready = transfer || (category && !split);
+    const { transfer, category, protectedBreakdown } = transactionReviewChoice(review);
+    if (protectedBreakdown)
+      return {
+        title: "Add context · Keep breakdown",
+        transactions: [tx],
+        proposal: [],
+        reason: review.rationale,
+        editor: "note",
+      };
+    const ready = transfer || !!category;
     return {
       title: transfer
         ? "Mark as a transfer?"
@@ -138,17 +145,7 @@ async function loadDecision(
       reason: review.rationale,
       editor: "category",
       decline,
-      ...(ready
-        ? {
-            accept: () =>
-              api.resolveFinanceReview(id, {
-                action: transfer ? "confirm_transfer" : "approve",
-                expectedTransactionUpdatedAt: tx.updatedAt,
-                learnMerchant: "never",
-                rationale: null,
-              }),
-          }
-        : {}),
+      ...(ready ? { accept: () => applyTransactionReview(api, review) } : {}),
     };
   }
   const inbox = await client.fetchQuery({
@@ -289,7 +286,10 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         primary={
           decision?.accept
             ? { label: "Accept", run: () => mutation.mutate("accept") }
-            : { label: editorLabel, run: () => setEditing("editor") }
+            : {
+                label: editorLabel,
+                run: () => setEditing(decision?.editor === "note" ? "note" : "editor"),
+              }
         }
         primaryOnly={!decision?.decline}
         secondary={
@@ -378,7 +378,11 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
                 <Button disabled={!note.trim() || saveNote.isPending}>Save note</Button>
               </form>
             ) : (
-              <ReviewActions item={item} onChanged={refresh} editor={decision?.editor} />
+              <ReviewActions
+                item={item}
+                onChanged={refresh}
+                editor={decision?.editor === "note" ? undefined : decision?.editor}
+              />
             )}
           </ResponsiveDialogBody>
         </ResponsiveDialogContent>

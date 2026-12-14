@@ -92,6 +92,20 @@ it("parses bounded destinations and preserves presentation filters", () => {
   expect(getTaskListIcon("unknown" as never)).toBe(getTaskListIcon(null));
 });
 
+it("preserves repeated global filters across scopes without converting a container into a filter", () => {
+  const filters = new URLSearchParams(
+    "view=all&priority=high&priority=low&list=a&list=b&project=x&project=y",
+  );
+  expect(taskPath(filters, { view: "today" })).toBe(
+    "/tasks?priority=high&priority=low&list=a&list=b&project=x&project=y&view=today",
+  );
+  expect(taskPath(filters, { list: "c" })).toBe("/tasks?priority=high&priority=low&list=c");
+  expect(taskPath(filters, { view: "projects" })).toBe("/tasks?view=projects");
+  expect(taskPath(new URLSearchParams("list=a&project=x"), { view: "upcoming" })).toBe(
+    "/tasks?view=upcoming",
+  );
+});
+
 it("opens the contextual list and project management surfaces", async () => {
   const user = userEvent.setup();
   const list = {

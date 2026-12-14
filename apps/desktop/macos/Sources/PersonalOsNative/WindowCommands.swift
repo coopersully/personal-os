@@ -1,6 +1,25 @@
 import AppKit
 import WebKit
 
+enum WindowCommandPolicy {
+  static let destinations = ["Today", "Calendar", "Tasks", "Mail", "Finances"]
+
+  static func enabled(_ command: String, flags: [String: Bool]) -> Bool {
+    guard flags["ready"] == true else { return false }
+    switch command {
+    case "rail", "sidebar", "chat", "find", "compose", "automations":
+      return flags[command] == true
+    case "task", "event", "reminder": return true
+    default: return destinations.contains { $0.lowercased() == command }
+    }
+  }
+
+  static func delivered(_ result: Result<Any, Error>) -> Bool {
+    guard case .success(let value) = result else { return false }
+    return value as? Bool == true
+  }
+}
+
 #if compiler(>=6.2)
   private final class PaneButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -113,7 +132,7 @@ import WebKit
       add("sidebar", "Sidebar", to: view, key: "s", modifiers: [.command, .control], at: 1)
       add("chat", "Agent Chat", to: view, key: "a", modifiers: [.command, .option], at: 2)
       let go = menu("Go", after: "View")
-      for (index, destination) in ["Today", "Calendar", "Tasks", "Mail", "Finances"]
+      for (index, destination) in WindowCommandPolicy.destinations
         .enumerated()
       {
         add(destination.lowercased(), destination, to: go, key: String(index + 1))
@@ -152,12 +171,7 @@ import WebKit
     }
 
     private func enabled(_ command: String) -> Bool {
-      guard state["ready"] == true else { return false }
-      switch command {
-      case "rail", "sidebar", "chat", "find", "compose", "automations":
-        return state[command] == true
-      default: return items[command] != nil
-      }
+      WindowCommandPolicy.enabled(command, flags: state)
     }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -185,8 +199,14 @@ import WebKit
         return
       }
       web.callAsyncJavaScript(
-        "window.dispatchEvent(new CustomEvent('nohmi-command', {detail: command}))",
-        arguments: ["command": command], in: nil, in: .page, completionHandler: nil)
+        "return !window.dispatchEvent(new CustomEvent('nohmi-command', {detail: command, cancelable: true}))",
+        arguments: ["command": command], in: nil, in: .page
+      ) { [weak web] result in
+        // Never replay a command that may have reached the old page. Ask the
+        // active shell to restore web controls until it has a fresh handshake.
+        guard !WindowCommandPolicy.delivered(result), let web, web.url == url else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('nohmi-command-failed'))")
+      }
     }
   }
 #endif

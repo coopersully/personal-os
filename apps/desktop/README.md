@@ -13,11 +13,11 @@ Closing the red window button hides the window and Dock icon. The menu-bar item 
 ## Mac controls
 
 With the macOS 26 SDK and Swift 6.2 or later, the main window on macOS 26 and
-later uses AppKit Liquid Glass for navigation and controls. Command-F focuses
-the current workspace search when available. Use the sidebar button to make
+later uses AppKit Liquid Glass for navigation and controls. Command-F opens
+Search nohmi across workspaces. Press / to search a supported page. Use the sidebar button to make
 room or double-click the rail divider to switch to a compact workspace menu.
-Choose **Show workspace rail** there to restore the rail. Calendar, Mail and
-Settings start with chat closed and remember individual choices on this device.
+Choose **Show workspace rail** there to restore the rail. All workspaces share
+the same chat position, size and visibility on this Mac.
 
 Earlier systems retain the standard interface. A browser preview cannot show
 the native material, menu tracking or window activation. Use the packaged app

@@ -1,3 +1,4 @@
+import { applyTransactionReview, transactionReviewChoice } from "@personal-os/api-client/decisions";
 import type { AgentAccessWorkItem, MailRuleAction, MailRulePreview } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
@@ -447,22 +448,20 @@ function LegacyFinanceActions({
     queryFn: api.getFinanceCategories,
   });
   const [category, setCategory] = useState("");
-  const review = query.data?.find((item) => item.id === id);
-  const transfer = review?.reason === "possible_transfer";
-  const facts = useTransferFacts(transfer ? review.transaction : undefined);
+  const review = query.data?.find((item) => item.id === id && item.status !== "resolved");
+  const choice = review && transactionReviewChoice(review);
+  const transfer = choice?.transfer;
+  const facts = useTransferFacts(transfer ? review?.transaction : undefined);
   const { direction } = facts;
   const mutation = useFeedbackMutation({
     feedback: { action: "resolve this transaction review", safeToRetry: false, form: false },
     mutationFn: (action: "approve" | "confirm_transfer" | "recategorize") => {
       if (!review) throw new Error("Reload this decision.");
-      return api.resolveFinanceReview(id, {
-        action,
-        ...(action === "recategorize" ? { categoryId: category } : {}),
-        ...(action === "recategorize" && direction ? { nonTransferDirection: direction } : {}),
-        expectedTransactionUpdatedAt: review.transaction.updatedAt,
-        learnMerchant: "never",
-        rationale: null,
-      });
+      return applyTransactionReview(
+        api,
+        review,
+        action === "recategorize" ? { categoryId: category, direction } : undefined,
+      );
     },
     onSuccess: onChanged,
   });
@@ -471,7 +470,9 @@ function LegacyFinanceActions({
       <QueryFeedback query={query} title="Couldn’t load this transaction." />
       <QueryFeedback query={categories} title="Couldn’t load categories." />
       <MutationFeedback feedback={mutation.feedback} />
-      {review ? (
+      {choice?.protectedBreakdown ? (
+        <p>This transaction has a breakdown. Review its allocations before changing categories.</p>
+      ) : review ? (
         <>
           <TransactionSummary
             transaction={
@@ -532,7 +533,7 @@ function LegacyFinanceActions({
               >
                 Confirm transfer
               </Button>
-            ) : review.transaction.categoryId ? (
+            ) : choice?.category ? (
               <Button
                 disabled={mutation.isPending || query.isError}
                 onClick={() => mutation.mutate("approve")}

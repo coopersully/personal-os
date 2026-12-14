@@ -3724,6 +3724,139 @@ describe("Personal OS web app", () => {
     expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
   });
 
+  function macWindow(path: string) {
+    const postMessage = vi.fn(async ({ workspaces }: { workspaces: string[] }) =>
+      workspaces.indexOf("calendar"),
+    );
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+    const view = setup(path);
+    return {
+      ...view,
+      postMessage,
+      command: (detail: string) =>
+        act(() => {
+          window.dispatchEvent(new CustomEvent("nohmi-command", { detail }));
+        }),
+    };
+  }
+
+  it("opens the Mac account menu with workspace-specific settings and restores chat", async () => {
+    const browser = userEvent.setup();
+    const reveal = vi.fn();
+    const { location } = macWindow("/tasks?view=all");
+    window.addEventListener("nohmi-reveal-chat", reveal);
+    try {
+      const account = await screen.findByRole("button", { name: "Account menu" });
+      await browser.click(account);
+      const menu = within(await screen.findByRole("menu", { name: "Account menu" }));
+      expect(menu.queryByRole("menuitem", { name: "Messages" })).toBeNull();
+      expect(menu.getByRole("menuitem", { name: "Tasks Settings" })).toHaveAttribute(
+        "href",
+        "/settings?page=tasks",
+      );
+      expect(menu.getByRole("menuitem", { name: "Agent Settings" })).toHaveAttribute(
+        "href",
+        "/settings?page=connections&subpage=agent-settings",
+      );
+      await browser.click(menu.getByRole("menuitem", { name: "Agent Chat" }));
+      expect(reveal).toHaveBeenCalledOnce();
+      expect(location.value).toBe("/tasks?view=all");
+    } finally {
+      window.removeEventListener("nohmi-reveal-chat", reveal);
+    }
+  });
+  it("keeps Mac agent setup, permissions, reviews and policy reachable in one directory", async () => {
+    const browser = userEvent.setup();
+    macWindow("/tasks?view=today");
+    await browser.click(await screen.findByRole("button", { name: "Account menu" }));
+    expect(screen.queryByRole("menuitem", { name: "Profile" })).toBeNull();
+    await browser.click(await screen.findByRole("menuitem", { name: "Agent Settings" }));
+    expect(await screen.findByRole("link", { name: "Open Connected Agents" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections&subpage=agent-connections",
+    );
+    expect(screen.getByRole("link", { name: "Open Reviews" })).toHaveAttribute(
+      "href",
+      "/settings?page=reviews",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
+    expect(screen.getByText("Agent review policy")).toBeVisible();
+    await browser.click(screen.getByRole("button", { name: "Setup protocol details" }));
+    expect(await screen.findByText("Agent setup request")).toBeVisible();
+  });
+
+  it("uses Mac workspace defaults from the picker and stops following today after selecting a date", async () => {
+    const browser = userEvent.setup();
+    localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+    const { command, location, postMessage } = macWindow("/tasks?view=all");
+    await browser.click(await screen.findByRole("button", { name: "Switch workspace" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaces: expect.arrayContaining(["tasks", "calendar", "mail", "finances"]),
+      }),
+    );
+    await waitFor(() => expect(location.value).toBe("/calendar?view=day&follow=1"));
+    const filters = within(await screen.findByRole("group", { name: "Calendar filters" }));
+    await browser.click(filters.getByRole("button", { name: /View.*Day/i }));
+    const search = await screen.findByRole("combobox", { name: "Search View" });
+    await browser.type(search, "week{Enter}");
+    await waitFor(() => expect(location.value).toContain("view=week"));
+    await browser.click(filters.getByRole("button", { name: /Date:/ }));
+    const picker = within(await screen.findByLabelText("Calendar date picker"));
+    const days = picker
+      .getAllByRole("gridcell")
+      .flatMap((cell) => within(cell).queryAllByRole("button"));
+    const day = days.find((button) => button.textContent === "12");
+    if (!day) throw Error("Missing date button");
+    await browser.click(day);
+    await waitFor(() => expect(location.value).toContain("follow=0"));
+    expect(location.value).toMatch(/date=\d{4}-\d\d-12/);
+    expect(screen.queryByLabelText("Calendar date picker")).toBeNull();
+    command("tasks");
+    await waitFor(() => expect(location.value).toBe("/tasks?view=today"));
+    command("rail");
+    expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+  });
+
+  it.each([
+    ["mail", "/mail?managed=setup"],
+    ["finances", "/finances/automations"],
+  ])("opens Mac workspace automations for %s", async (workspace, destination) => {
+    const { command, location } = macWindow("/tasks?view=all");
+    await screen.findByRole("navigation", { name: "Workspace navigation" });
+    command("automations");
+    expect(location.value).toBe("/tasks?view=all");
+    command(workspace);
+    await waitFor(() => expect(location.value).toBe(`/${workspace}`));
+    command("automations");
+    await waitFor(() => expect(location.value).toBe(destination));
+    expect(
+      await screen.findByText("Workspace Automations", {
+        selector: '[data-slot="workspace-app-bar-title"] *',
+      }),
+    ).toBeVisible();
+  });
+  it.each([
+    ["/messages?workspace=tasks", "/tasks?view=today"],
+    ["/finances/chat", "/finances"],
+    [
+      "/finances/chat?message=source%2Bitem&review=old#source",
+      "/finances?message=source%2Bitem#source",
+    ],
+    ["/finances/assistant?view=Conversation&question=q", "/finances?question=q"],
+    ["/messages?workspace=finances&batch=b", "/finances?batch=b"],
+    ["/finances/chat?message=%0Aalert", "/finances"],
+    ["/finances/assistant?view=Conversation", "/finances"],
+    ["/finances/profile#details", "/settings?page=finances&financeSection=profile#details"],
+    ["/finances/setup?section=accounts", "/settings?page=finances&financeSection=accounts"],
+  ])("redirects Mac legacy destination %s without losing the intended workspace", async (path, destination) => {
+    const { location } = macWindow(path);
+    await waitFor(() => expect(location.value).toBe(destination));
+  });
+
   it("keeps the Mac sidebar keyboard handle reachable with the workspace rail hidden", async () => {
     vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
     localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");

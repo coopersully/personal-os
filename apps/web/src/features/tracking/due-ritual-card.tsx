@@ -227,10 +227,16 @@ export function DueRitualCard({
       className="due-ritual-card"
       data-ritual-kind={phase}
     >
+      {externalHeading && (
+        <header className="board-card-header">
+          <h2>{occurrence.definition.title}</h2>
+        </header>
+      )}
       {open ? (
         <RitualChecklist
           key={occurrence.id}
           panel
+          externalHeading={externalHeading}
           state={snapshot.state}
           minimizeLabel="Close"
           onMinimize={() => {
@@ -246,60 +252,53 @@ export function DueRitualCard({
           }
         />
       ) : (
-        <>
-          {externalHeading && (
-            <header className="board-card-header">
-              <h2>{occurrence.definition.title}</h2>
-            </header>
-          )}
-          <Card size="sm">
-            <CardHeader>
-              <p className="due-ritual-card__owner text-xs text-muted-foreground">
-                Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
-              </p>
-              {!externalHeading && (
-                <CardTitle>
-                  <h2>{occurrence.definition.title}</h2>
-                </CardTitle>
-              )}
-              <CardDescription id={details}>
-                {done
-                  ? `${done} of ${total} steps done`
-                  : `${total} ${total === 1 ? "step" : "steps"} · about two minutes`}
-                {streak ? (
-                  <span className="due-ritual-card__streak">
-                    {" · "}
-                    <FireIcon aria-hidden="true" className="size-3.5" />
-                    <span aria-hidden="true">{streak}</span>
-                    <span className="sr-only">{`${streak}-day streak`}</span>
-                  </span>
-                ) : null}
-              </CardDescription>
-              <CardAction className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={action.isPending}
-                  onClick={() => void skip()}
-                >
-                  Skip
-                </Button>
-                <Button
-                  ref={openButton}
-                  size="sm"
-                  aria-label={`Start ${occurrence.definition.title}`}
-                  aria-describedby={details}
-                  onClick={() => setExpanded(occurrence.id)}
-                >
-                  {done ? "Continue" : "Start"}
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <Progress value={total ? (done / total) * 100 : 0} aria-hidden="true" />
-            </CardContent>
-          </Card>
-        </>
+        <Card size="sm">
+          <CardHeader>
+            <p className="due-ritual-card__owner text-xs text-muted-foreground">
+              Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
+            </p>
+            {!externalHeading && (
+              <CardTitle>
+                <h2>{occurrence.definition.title}</h2>
+              </CardTitle>
+            )}
+            <CardDescription id={details}>
+              {done
+                ? `${done} of ${total} steps done`
+                : `${total} ${total === 1 ? "step" : "steps"} · about two minutes`}
+              {streak ? (
+                <span className="due-ritual-card__streak">
+                  {" · "}
+                  <FireIcon aria-hidden="true" className="size-3.5" />
+                  <span aria-hidden="true">{streak}</span>
+                  <span className="sr-only">{`${streak}-day streak`}</span>
+                </span>
+              ) : null}
+            </CardDescription>
+            <CardAction className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={action.isPending}
+                onClick={() => void skip()}
+              >
+                Skip
+              </Button>
+              <Button
+                ref={openButton}
+                size="sm"
+                aria-label={`Start ${occurrence.definition.title}`}
+                aria-describedby={details}
+                onClick={() => setExpanded(occurrence.id)}
+              >
+                {done ? "Continue" : "Start"}
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <Progress value={total ? (done / total) * 100 : 0} aria-hidden="true" />
+          </CardContent>
+        </Card>
       )}
     </section>
   );

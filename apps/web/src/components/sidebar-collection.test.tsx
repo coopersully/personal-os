@@ -20,11 +20,11 @@ const items = ["a", "b", "c", "d", "e"].map((id) => ({
   unread: id === "d",
 }));
 
-function frame(selected: string | null, owner = "one", mail = false) {
+function frame(selected: string | null, owner = "one", mail = false, compact = false) {
   return (
     <MemoryRouter>
       <TooltipProvider>
-        <SidebarProvider>
+        <SidebarProvider open={!compact}>
           <SidebarCards enabled ownerId={owner}>
             <SidebarCollection
               selected={selected}
@@ -48,7 +48,9 @@ afterEach(() => {
 it("deduplicates pinned items and marks up to three last visits without persisting titles", () => {
   const { rerender } = render(frame("b"));
   for (const id of ["a", "d", "e", "c", "d"]) rerender(frame(id));
-  const rows = screen.getAllByRole("link");
+  const [directory, ...rows] = screen.getAllByRole("link");
+  expect(directory).toHaveAccessibleName("All Lists");
+  expect(directory).toHaveAttribute("href", "/tasks?view=lists");
   expect(rows.map((link) => link.textContent)).toEqual([
     "Private b",
     "Private d",
@@ -83,9 +85,12 @@ it("keeps mail pins and disclosure specific to the account and collection", asyn
   rerender(frame(null, "one", true));
   expect(toggle()).toHaveAttribute("aria-expanded", "false");
   await user.click(toggle());
-  expect(screen.getAllByRole("link")[0]).toHaveAttribute("aria-description", "Pinned, Unread");
+  expect(screen.getByRole("link", { name: "Private d" })).toHaveAttribute(
+    "aria-description",
+    "Pinned, Unread",
+  );
   await user.click(screen.getByRole("button", { name: "Unpin Private d" }));
-  expect(screen.getAllByRole("link")[0]).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Private d" })).toHaveAttribute(
     "aria-description",
     "Recently opened, Unread",
   );
@@ -103,4 +108,42 @@ it("recovers from corrupt storage and reports a failed change through Sonner onl
   await user.click(screen.getByRole("button", { name: "Lists" }));
   expect(error).toHaveBeenCalledOnce();
   expect(screen.queryByText(/save sidebar preferences/)).toBeNull();
+});
+
+it("keeps the Mail directory reachable when only pinned lists are shown", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(frame("d", "one", true));
+  await user.click(screen.getByRole("button", { name: "Pinned mail lists only" }));
+  expect(screen.getByText("No pinned lists")).toBeVisible();
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  const directory = screen.getByRole("link", { name: "All Lists" });
+  expect(directory).toHaveAttribute("href", "/mail?managed=lists");
+  await user.click(directory);
+  expect(directory).toHaveAttribute("aria-current", "page");
+  rerender(frame("d", "one", true, true));
+  expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "All Lists",
+    "Private d",
+  ]);
+  expect(screen.queryByRole("button", { name: "Choose icon for Private d" })).toBeNull();
+});
+
+it("remembers icon choices per account and restores the default", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(frame(null, "one", true));
+  const open = () => user.click(screen.getByRole("button", { name: "Choose icon for Private a" }));
+  const option = (name: string) => screen.getByRole("button", { name });
+  await open();
+  await user.click(option("Star"));
+  expect(option("Star")).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("{Escape}");
+  rerender(frame(null, "two", true));
+  await open();
+  expect(option("Default")).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("{Escape}");
+  rerender(frame(null, "one", true));
+  await open();
+  expect(option("Star")).toHaveAttribute("aria-pressed", "true");
+  await user.click(option("Default"));
+  expect(option("Default")).toHaveAttribute("aria-pressed", "true");
 });

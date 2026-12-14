@@ -16,8 +16,8 @@ covers both rail states.
   sidebar when present and agent chat. These commands also appear in View.
   Drag across plain rail icons and release to switch. Check native pointer
   feedback, keyboard focus and the selected workspace highlight.
-- In Go, use Command-1 through Command-6 for Today, Calendar, Tasks, Mail,
-  Finances and Messages. Use Search nohmi beside chat, Edit or Command-F.
+- In Go, use Command-1 through Command-5 for Today, Calendar, Tasks, Mail
+  and Finances. Use Search nohmi beside chat, Edit or Command-F.
   Check that the modal opens on All, scope it to the current workspace,
   and reopen on All. Compare the search pills on Tasks, Mail, Accounts
   and Transactions. Clear structured transaction filters and check that
@@ -39,13 +39,16 @@ covers both rail states.
   two priorities. Verify that the date still reads Today.
   Collapse each contextual sidebar, including Settings.
   Check full keyboard labels and that icons stay centered as counts change.
-  Confirm that Reminders selects only its own row.
+  In Tasks, filter All by reminders. Change between Today and Upcoming
+  and verify both selected priorities survive.
   File offers task, event and reminder editors and a message draft
   where Mail exposes Compose. Opening an editor never submits anything.
   The [Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars)
   informs the leading and trailing groups and their menu equivalents.
-- Open the avatar at the bottom. Check Profile, Messages, Agent chat, Settings,
-  contextual workspace settings, Agent settings and Log out. Dismiss the menu.
+- Open the avatar at the bottom. Check that the identity is plain text.
+  Try Agent Chat, Settings, the named workspace settings and Agent Settings.
+  Check that the directory exposes connected agents, setup, reviews, access
+  and review policy. Dismiss the menu without logging out.
   Minimize the rail and check the avatar in the trailing toolbar. The compact
   picker at the leading edge uses a native pop-up and the mobile icon set.
 - Switch away and return, including after hiding the window. Without

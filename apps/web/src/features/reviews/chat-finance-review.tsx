@@ -1,4 +1,8 @@
-import { recordFinanceChoice } from "@personal-os/api-client/decisions";
+import {
+  applyTransactionReview,
+  recordFinanceChoice,
+  transactionReviewChoice,
+} from "@personal-os/api-client/decisions";
 import {
   type AgentAccessWorkItem,
   type FinanceInboxCase,
@@ -37,9 +41,15 @@ export function ChatFinanceReview({ item, userId, ...props }: Props) {
             (r) => r.id === id && r.status !== "resolved",
           ) ?? null
         );
-      const result = await api.getFinanceInbox();
-      if (result.outcome === "failed") throw Error("Finance inbox unavailable");
-      return result.data.find((r) => r.id === id && r.status !== "resolved") ?? null;
+      const row = await api.getFinanceReviewHistoryItem(id);
+      if (
+        row.id !== id ||
+        row.archived ||
+        !row.economicEventId ||
+        (row.status !== "open" && row.status !== "deferred")
+      )
+        return null;
+      return { ...row, economicEventId: row.economicEventId };
     },
     staleTime: 30000,
     retry: false,
@@ -79,7 +89,8 @@ function FinanceChoice({
   const legacy = "transaction" in review ? review : null;
   const inbox = "economicEventId" in review ? review : null;
   const tx = legacy?.transaction ?? inbox?.context;
-  const transfer = legacy?.reason === "possible_transfer";
+  const choice = legacy && transactionReviewChoice(legacy);
+  const transfer = choice?.transfer ?? false;
   const facts = useTransferFacts(legacy?.transaction);
   const accounts = useQuery({
     queryKey: ["finance-accounts"],
@@ -106,20 +117,8 @@ function FinanceChoice({
   });
   const options = (categories.data ?? []).filter((c) => !transfer || !isTransferCategory(c));
   const chosen = options.find((c) => c.id === category);
-  // A full personal allocation is the usual result of saving one category.
-  // Never replace an actual split or reimbursement with one chat choice.
-  const active = legacy?.transaction.allocations?.filter((row) => row.state === "active") ?? [];
-  const split =
-    active.length > 1 ||
-    active.some(
-      (row) =>
-        row.treatment !== "personal" ||
-        row.amount !== legacy?.transaction.amount ||
-        row.categoryId !== legacy?.transaction.categoryId,
-    );
-  const existing = legacy?.transaction.categoryId
-    ? legacy.transaction.category
-    : legacy?.suggestedCategory?.name;
+  const split = choice?.protectedBreakdown;
+  const existing = choice?.category;
   const proposed = split
     ? null
     : (existing ?? options.find((c) => c.id === suggested?.categoryId)?.name);
@@ -131,31 +130,12 @@ function FinanceChoice({
     retry: false,
     mutationFn: async () => {
       if (legacy && !split) {
-        const transaction = legacy.transaction;
-        if (editor && (!chosen || (transfer && !facts.direction)))
-          throw Error("Check this category.");
-        const action = editor ? "recategorize" : transfer ? "confirm_transfer" : "approve";
-        const result = await api.resolveFinanceReview(legacy.id, {
-          action,
-          expectedTransactionUpdatedAt: transaction.updatedAt,
-          learnMerchant: "never",
-          rationale: null,
-          ...(editor && chosen ? { categoryId: chosen.id } : {}),
-          ...(editor && transfer && facts.direction
-            ? { nonTransferDirection: facts.direction }
-            : {}),
-        });
-        if (
-          !("applied" in result) ||
-          !result.applied ||
-          result.transaction.id !== transaction.id ||
-          (transfer && result.transaction.direction !== (editor ? facts.direction : "transfer")) ||
-          (editor && result.transaction.categoryId !== chosen?.id) ||
-          (action === "approve" &&
-            result.transaction.categoryId !==
-              (transaction.categoryId ?? legacy.suggestedCategory?.id))
-        )
-          throw Error("Couldn’t confirm this transaction change.");
+        if (editor && !chosen) throw Error("Check this category.");
+        await applyTransactionReview(
+          api,
+          legacy,
+          editor && chosen ? { categoryId: chosen.id, direction: facts.direction } : undefined,
+        );
         return;
       }
       // A multi-category or reimbursable breakdown can receive context,
@@ -163,6 +143,7 @@ function FinanceChoice({
       const target = inbox ?? (await api.getFinanceReviewHistoryItem(review.id));
       if (
         target.id !== review.id ||
+        ("archived" in target && target.archived) ||
         target.status === "resolved" ||
         !target.revision ||
         !target.context?.revision ||

@@ -97,7 +97,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-it("places the Mac ritual heading outside the card until its checklist opens", async () => {
+it("places the Mac ritual heading outside the card while its checklist is open", async () => {
   mocks.read.mockResolvedValue(state());
   setup(true);
   const title = await screen.findByRole("heading", { name: "Good morning" });
@@ -106,7 +106,8 @@ it("places the Mac ritual heading outside the card until its checklist opens", a
     screen.getByRole("button", { name: "Start Good morning" }),
   );
   await openRitual();
-  expect(title).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Good morning" })).toBe(title);
+  expect(title).toBeVisible();
 });
 it("is a card in the page that never floats and opens its steps in place", async () => {
   mocks.read.mockResolvedValue(state());

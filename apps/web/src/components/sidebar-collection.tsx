@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { currentApiOrigin } from "@/api-origin";
-import { taskListIconOptions } from "@/features/tasks/task-list-icons";
+import { collectionIconOptions } from "./collection-icons";
 import {
   ChevronDownIcon,
   ClockIcon,
@@ -188,9 +188,10 @@ function Collection({
         )}
         {visible.map(({ id, label, icon: DefaultIcon, to, action, unread, paused }) => {
           const active = id === current;
-          const Glyph =
-            taskListIconOptions.find((option) => option.value === preferences.icons[id])?.icon ??
-            DefaultIcon;
+          const chosen = collectionIconOptions.find(
+            (option) => option.value === preferences.icons[id],
+          );
+          const Glyph = chosen?.icon ?? DefaultIcon;
           const pinned = pins.includes(id);
           const used = !pinned && recent.includes(id);
           const description = [
@@ -238,14 +239,14 @@ function Collection({
                     <fieldset className="grid grid-cols-3 gap-1" aria-label={`Icon for ${label}`}>
                       {[
                         { icon: DefaultIcon, label: "Default", value: "" },
-                        ...taskListIconOptions,
+                        ...collectionIconOptions,
                       ].map(({ icon: Icon, label: option, value }) => (
                         <Button
                           key={value}
                           variant="ghost"
                           size="icon"
                           aria-label={option}
-                          aria-pressed={(preferences.icons[id] ?? "") === value}
+                          aria-pressed={(chosen?.value ?? "") === value}
                           onClick={() =>
                             setPreferences((old) => ({
                               ...old,

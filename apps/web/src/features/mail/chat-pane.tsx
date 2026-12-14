@@ -53,7 +53,6 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
   const scroll = useChatScroll<HTMLDivElement>(messages[0]?.id, messages.at(-1)?.id, sending);
   return (
     <section aria-label="Mail chat" className="flex min-h-0 flex-1 flex-col gap-3">
-      <h2 className="mail-chat-heading font-semibold">Mail chat</h2>
       <div ref={scroll} className="chat-scroll flex min-h-0 flex-1 flex-col gap-3" role="log">
         {history.hasNextPage && (
           <Button

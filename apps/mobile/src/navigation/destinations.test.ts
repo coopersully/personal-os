@@ -100,6 +100,7 @@ describe("nativeDestination", () => {
     ["/settings?section=agents", "/settings/agents/access", {}],
     ["/automations", "/settings/agents/access", {}],
     ["/settings?page=security&subpage=invitations", "/settings/security/invitations", {}],
+    ["/settings?page=connections&subpage=agent-settings", "/settings/agents", {}],
     ["/settings?page=connections&subpage=agent-connections", "/settings/agents/connected", {}],
     ["/settings?section=connections", "/settings/connections", {}],
     ["/settings?page=profile&subpage=setup", "/settings/profile", {}],

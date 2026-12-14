@@ -354,9 +354,6 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   .mac-glass .agent-chat-preview {
     box-shadow: inset 1px 0 color-mix(in srgb, var(--foreground) 10%, transparent);
   }
-  .mac-glass .agent-chat-preview .mail-chat-heading {
-    display: none;
-  }
   .mac-glass .agent-chat-preview .chat-scroll > [data-slot="empty"] {
     padding: 1rem 0.25rem;
   }

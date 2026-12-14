@@ -161,18 +161,14 @@ it("uses recorded direction immediately and never advances on a deferred write",
   expect(changed).not.toHaveBeenCalled();
 });
 it("answers an inbox category question with both current revisions", async () => {
-  mocks.getFinanceInbox.mockResolvedValue({
-    outcome: "user_input_required",
-    data: [
-      {
-        id: "r",
-        economicEventId: "event",
-        reason: "category_ambiguity",
-        context: { ...tx, revision: "4", direction: "expense", accountName: "Checking" },
-        transactionId: "t",
-        revision: "12",
-      },
-    ],
+  mocks.getFinanceReviewHistoryItem.mockResolvedValueOnce({
+    id: "r",
+    status: "open",
+    economicEventId: "event",
+    reason: "category_ambiguity",
+    context: { ...tx, revision: "4", direction: "expense", accountName: "Checking" },
+    transactionId: "t",
+    revision: "12",
   });
   mocks.answerFinanceReview.mockRejectedValue(Error("Response lost"));
   mocks.getFinanceReviewHistoryItem.mockResolvedValue({
@@ -185,6 +181,8 @@ it("answers an inbox category question with both current revisions", async () =>
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "food" } });
   await click("Save category");
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(mocks.getFinanceInbox).not.toHaveBeenCalled();
+  expect(mocks.getFinanceReviewHistoryItem.mock.calls).toEqual([["r"], ["r"]]);
   expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
     "r",
     expect.objectContaining({
@@ -260,5 +258,52 @@ it.each([
 
     expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
   }
+  expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
+});
+
+it.each([
+  { id: "different" },
+  { archived: true },
+  { economicEventId: null },
+  { status: "resolved" },
+  { status: "unknown" },
+])("refuses an unavailable inbox decision %o and reloads only its ID", async (change) => {
+  const row = {
+    id: "r",
+    economicEventId: "event",
+    status: "deferred",
+    reason: "category_ambiguity",
+    context: { ...tx, direction: "income", revision: "4", accountName: "Checking" },
+    transactionId: "t",
+    revision: "12",
+  };
+  mocks.getFinanceReviewHistoryItem
+    .mockResolvedValueOnce({ ...row, ...change })
+    .mockResolvedValueOnce(row);
+  setup(false);
+  await screen.findByRole("button", { name: "Refresh" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  await click("Refresh");
+  expect(await screen.findByText("Money in")).toBeVisible();
+  expect(await screen.findByRole("combobox")).toBeVisible();
+  expect(mocks.getFinanceReviewHistoryItem.mock.calls).toEqual([["r"], ["r"]]);
+  expect(mocks.getFinanceInbox).not.toHaveBeenCalled();
+  expect(mocks.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+it("recovers an unavailable category list without exposing a transfer action", async () => {
+  mocks.getFinanceReviewQueue.mockResolvedValue([
+    {
+      id: "r",
+      status: "open",
+      reason: "low_confidence",
+      transaction: { ...tx, direction: "expense", currencyCode: "USD" },
+    },
+  ]);
+  mocks.getFinanceCategories.mockRejectedValueOnce(Error("offline"));
+  setup();
+  await click("Retry categories");
+  expect(await screen.findByRole("option", { name: "Food" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
   expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
 });

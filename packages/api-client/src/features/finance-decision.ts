@@ -1,5 +1,6 @@
 import {
   type FinanceInboxCase,
+  type FinanceReviewCase,
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
   normalizeReplyCommand,
@@ -167,4 +168,62 @@ export async function applyScheduleDecision(
   } catch {
     return "unconfirmed";
   }
+}
+
+// A single full personal allocation is the ordinary result of categorization.
+// A quick decision must never replace a breakdown or a reimbursement.
+export function transactionReviewChoice(review: FinanceReviewCase) {
+  const tx = review.transaction;
+  const active = tx.allocations?.filter((row) => row.state === "active") ?? [];
+  const protectedBreakdown =
+    active.length > 1 ||
+    active.some(
+      (row) =>
+        row.treatment !== "personal" ||
+        row.amount !== tx.amount ||
+        row.categoryId !== tx.categoryId,
+    );
+  const category = tx.categoryId ? tx.category : review.suggestedCategory?.name;
+  const transfer = review.reason === "possible_transfer";
+  return { protectedBreakdown, transfer, category: protectedBreakdown ? null : category };
+}
+
+export async function applyTransactionReview(
+  api: Pick<PersonalOsApiClient, "resolveFinanceReview">,
+  review: FinanceReviewCase,
+  replacement?: { categoryId: string; direction?: "expense" | "income" | undefined },
+) {
+  const { transaction: tx } = review;
+  const { protectedBreakdown, transfer, category } = transactionReviewChoice(review);
+  const categoryId = replacement
+    ? replacement.categoryId
+    : (tx.categoryId ?? review.suggestedCategory?.id);
+  if (
+    review.status === "resolved" ||
+    protectedBreakdown ||
+    (replacement
+      ? !categoryId || (transfer && !replacement.direction)
+      : !transfer && (!category || !categoryId))
+  ) {
+    throw Error("Refresh this decision.");
+  }
+  const action = replacement ? "recategorize" : transfer ? "confirm_transfer" : "approve";
+  const result = await api.resolveFinanceReview(review.id, {
+    action,
+    expectedTransactionUpdatedAt: tx.updatedAt,
+    learnMerchant: "never",
+    rationale: null,
+    ...(replacement ? { categoryId: replacement.categoryId } : {}),
+    ...(transfer && replacement?.direction ? { nonTransferDirection: replacement.direction } : {}),
+  });
+  if (
+    !("applied" in result) ||
+    !result.applied ||
+    result.transaction.id !== tx.id ||
+    (transfer && result.transaction.direction !== (replacement?.direction ?? "transfer")) ||
+    (action !== "confirm_transfer" && result.transaction.categoryId !== categoryId)
+  ) {
+    throw Error("Couldn’t confirm this transaction change.");
+  }
+  return result.transaction;
 }

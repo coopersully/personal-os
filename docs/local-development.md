@@ -52,6 +52,8 @@ branch keeps its name and advances only by fast-forward. Setup never resets, sta
 work. Tracked changes, untracked files, active Git operations, and commits outside `origin/main`
 stop setup with recovery guidance. For an existing feature branch that must retain its commits,
 use `bash .codex/scripts/environment.sh setup-dependencies` to install its current revision.
+Both setup paths check required files and script syntax. Run `pnpm check:repo` separately for
+the repository test suites, including the CI coverage fixtures.
 Start and Restart continue to run the current source without fetching or switching revisions.
 
 Fetching requires the configured `origin` and existing Git credentials, using that remote's

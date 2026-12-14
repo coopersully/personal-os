@@ -11,7 +11,7 @@ Policy version: read `VERSION` and record it as `policyVersion` before acting.
 Start with the repository [handoff](../handoff/SKILL.md) ownership procedure, then use this delivery
 engine. Carry one authorized Nohmi outcome through verified squash merge, production acceptance
 and tracker reconciliation. Invocation authorizes in-scope edits, tests, commits, non-force pushes, handled
-thread resolution, PR metadata, bounded Nohmi Linear writes, factual review replies and review
+thread resolution, PR metadata, factual review replies and review
 requests needed for this PR, and normal protected merge. It does not authorize scope expansion,
 force pushes, protection changes, administrator bypass, deferred auto-merge, or other Projects.
 
@@ -43,10 +43,10 @@ Do not report completion when merely waiting or after enabling some external ope
 
 1. **Collect.** Run `python3 .agents/skills/ship-it/scripts/collect_evidence.py --repo <owner/repo> --pr <number> --output
    .context/ship-it/github.json`. Use `resolve-pr-comments` to collect all review surfaces,
-   including resolved/outdated threads. Inspect live Linear, current workflow scope, rules,
+   including resolved/outdated threads. Inspect the linked task record, current workflow scope, rules,
    dependencies, acceptance criteria, and actual diff. Collection gaps remain unknown.
-2. **Reconcile.** Use `create-pr` and `linear-work-sync` for title/body, docs, Nohmi Work map,
-   direct issue eligibility, statuses, and structured backlinks. Batch necessary metadata edits
+2. **Reconcile.** Use `create-pr` for title/body, docs, Work map and task scope.
+   Verify the linked record. Linear is optional. Batch necessary metadata edits
    before final hosted checks. Their non-merging phases do not remove this invocation's merge
    authority. Necessary in-scope protected-surface fixes already in this PR inherit this direction.
 3. **Repair.** Use `catchup` if the fetched base is not contained in the head, and
@@ -61,8 +61,9 @@ Do not report completion when merely waiting or after enabling some external ope
    Obtain current independent deep-review acceptance and collect eligible approvals. CodeRabbit is
    optional advisory feedback; missing, skipped or rate-limited coverage does not block delivery.
    Inspect its actual findings through the common feedback gate; preserve any live GitHub-required check.
-   Only the canonical Git-verified prose exception may omit full stages; use its `prose` readiness
-   mode and actual source-run receipts. Otherwise obtain one complete verification set: `pnpm verify` through the shared runner, or evidenced
+   Use the Git classifier and current source receipts. For `prose` or `feature` evidence follow
+   references/readiness-state.md. Do not wait for unselected or background jobs. Use `ci:full`
+   for elevated risk before pushing. For full scope obtain one complete verification set: `pnpm verify` through the shared runner, or evidenced
    equivalent current-candidate hosted stages under the delivery-verification contract. Diagnose
    any local failures; green CI never excuses an unexplained defect. Do not edit a running verifier’s
    checkout. If a new finding requires a change, stop the owned run, retire that candidate, fix it,
@@ -94,11 +95,14 @@ On a failed final gate, wait, cancellation, or closed PR, reconcile any pending 
 the base claim before yielding; reacquire it for the next final collection. On merged resumption,
 release a leftover base claim after reconciling the merge. Retain the PR claim while delivery is active.
 Freeze the candidate. Re-read PR head/base, rules, selected current check attempts, reviews, every
-thread, independent deep-review acceptance, Linear eligibility/acceptance, and dependencies. Rebuild the complete
+thread, independent deep-review acceptance, task acceptance, and dependencies. Rebuild the complete
 state and evaluate it again; any changed input requires re-auditing the affected gate.
 
-Require normal actor authority and live server enforcement of up-to-date required checks and
-conversation resolution for the normal merge path. Never invoke an administrator bypass. Every selected scoped job must pass;
+Require normal actor authority and GitHub enforcement of CI required and conversation
+resolution, including for administrators. Strict branch updates and a second human approval
+are optional. Use the existing merge grant without another prompt. Serialize the final base
+and head check, then match the head on merge. Recollect if either revision changes and
+verify the actual main push before deployment. Never invoke an administrator bypass. Every selected scoped job must pass;
 missing jobs do not disappear from the expected inventory. Every thread must be resolved, including
 outdated threads. Independent deep-review acceptance is mandatory; bot review is optional and never substitutes for it.
 The evaluator checks supplied evidence; it cannot authenticate it or make this multi-service read
@@ -122,14 +126,17 @@ Follow [production delivery](references/production-delivery.md) before releasing
 `TERMINAL` from the merge evaluator means do not merge again, not delivery completion. Keep the
 reviewed source candidate and merge receipt distinct.
 
-Checkpoint `reconcile`. Use `linear-work-sync` to mark a direct issue Done only when its acceptance
-criteria are satisfied; preserve honest partial completion and parent dependency status. Retry a
-failed tracker update independently of merge. Record the verified commit and at most one material
-completion comment. Complete the checkpoint only after production acceptance and required reconciliation succeed, then
+Checkpoint `reconcile`. Compare the verified commit with the linked task. Keep remaining
+criteria and owners in the shared Markdown checklist through the owning change. Record any
+post-merge gaps in the private checkpoint for the next checklist update. For an issue-only
+map use the reviewed PR, specification and retained acceptance evidence. If scope cannot be
+established, keep acceptance pending and record the missing evidence. Never repeat a merge
+or mark a shared effort complete after one slice. No Linear access required.
+Complete the checkpoint only after production acceptance and required reconciliation succeed, then
 release ownership and pause this PR's dedicated heartbeat. Never pause a shared network heartbeat.
 
 Use the PR workflow output contract: PR purpose/link, merge commit, verification, independent review,
-advisory bot feedback when present, issue/backlink/status results, private evidence/checkpoint locations, and exact blockers.
+advisory bot feedback when present, task status, private evidence/checkpoint locations, and exact blockers.
 Notify on meaningful changes or required action; unchanged waiting remains quiet. Merged is not
 production deployment evidence; the handoff remains active until the reviewed production plan is proven. Read [pressure scenarios](references/pressure-scenarios.md) when
 modifying this skill.

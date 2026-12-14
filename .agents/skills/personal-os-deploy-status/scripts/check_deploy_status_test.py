@@ -4,12 +4,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_deploy_status import verdict
+from check_deploy_status import regression_status, verdict
 
 HEALTHY = {"app": {"ok": True}, "api": {"ok": True}, "mcp": {"ok": True}}
 
 
 class DeployStatusTest(unittest.TestCase):
+    def test_regressions_are_distinct_from_deployment(self):
+        failed = dict(event="schedule", status="completed", conclusion="failure", headSha="abc", url="run")
+        self.assertEqual(regression_status([dict(failed, status="queued"), failed]),
+                         {"status": "investigate", "headSha": "abc", "url": "run"})
+        self.assertEqual(regression_status([dict(failed, conclusion="success"), failed])["status"], "passed")
+        self.assertEqual(regression_status([dict(failed, event="push")])["status"], "unobserved")
+        self.assertEqual(regression_status({"collectionError": "offline"})["status"], "unknown")
+
     def test_live(self):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "success"}]
         self.assertEqual(verdict("abc", runs, {"deployed": "abc", "phase": "idle"}, HEALTHY), "live")

@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardOptions } from "../../components/dashboard-ui";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -82,21 +82,23 @@ export function BriefingBoard({ schedule, tasks }: { schedule: ReactNode; tasks:
     if (!board.data || !owner || saving.current) return;
     saving.current = true;
     setBusy(true);
-    const id = toast.loading("Saving layout…");
+    const id = actionToast("Saving layout…").loading();
     try {
       await client.cancelQueries({ queryKey: key });
       const updated = await saveTodayLayout(board.data, change, (input) => {
         if (!mounted.current) throw Error("Dashboard closed");
         return api.updateTodayPreference(input);
       });
-      if (!mounted.current) return void toast.dismiss(id);
+      if (!mounted.current) return void dismissToast(id);
       await client.cancelQueries({ queryKey: key });
-      if (!mounted.current) return void toast.dismiss(id);
+      if (!mounted.current) return void dismissToast(id);
       client.setQueryData(key, updated);
-      toast.success("Layout saved", { id });
+      actionToast("Layout saved").success({ id });
     } catch {
-      if (!mounted.current) return void toast.dismiss(id);
-      toast.error("Couldn’t confirm the layout change. Check the latest order and try again.", {
+      if (!mounted.current) return void dismissToast(id);
+      actionToast(
+        "Couldn’t confirm the layout change. Check the latest order and try again.",
+      ).error({
         id,
       });
       await refetch();

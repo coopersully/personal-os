@@ -3,7 +3,7 @@ import type { FinanceActivityEntry, FinanceActivityEvidencePage } from "@persona
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -104,10 +104,10 @@ export function ActivityEvidence({
   async function loadMore() {
     if (!cursor || pending) return;
     setPending(true);
-    const id = toast.loading("Loading more evidence…");
+    const id = actionToast("Loading more evidence…").loading();
     try {
       const page = await api.getFinanceActivityEvidence(entry.id, { cursor });
-      if (!alive.current) return toast.dismiss(id);
+      if (!alive.current) return dismissToast(id);
       // A page that does not continue exactly where this one stopped describes other evidence.
       if (
         page.entryId !== entry.id ||
@@ -116,11 +116,11 @@ export function ActivityEvidence({
       )
         throw new Error("Evidence page changed");
       setMore((current) => [...current, page]);
-      toast.success("Evidence loaded", { id });
+      actionToast("Evidence loaded").success({ id });
     } catch (error) {
-      if (!alive.current) return toast.dismiss(id);
+      if (!alive.current) return dismissToast(id);
       if (error instanceof ApiClientError && [401, 403, 404].includes(error.status)) setMore([]);
-      toast.error("Could not load more evidence. Try again.", { id });
+      actionToast("Could not load more evidence. Try again.").error({ id });
     } finally {
       if (alive.current) setPending(false);
     }

@@ -8,7 +8,7 @@ import { router } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
@@ -251,7 +251,7 @@ export function TaskListScreen({
     if (!archivedFailed || !mainSettled || reportedArchivedError.current === archivedErrorAt)
       return;
     reportedArchivedError.current = archivedErrorAt;
-    if (!mainFailed) toast.error(errorMessage(archivedError));
+    if (!mainFailed) actionToast(errorMessage(archivedError)).error();
   }, [archivedFailed, mainSettled, mainFailed, archivedErrorAt, archivedError]);
   const matches = uniqueItems(page.data?.pages.flatMap((result) => result.items) ?? []);
   // Archived matches follow the complete set of other matches, never interleave with a page.

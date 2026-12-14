@@ -5,7 +5,7 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
@@ -131,7 +131,7 @@ export function BudgetScope({ month }: { month: string }) {
     if (lock.current) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(message);
+    const id = actionToast(message).loading();
     try {
       await step(id);
     } finally {
@@ -142,7 +142,7 @@ export function BudgetScope({ month }: { month: string }) {
 
   const prepare = () =>
     run("Preparing scope preview…", async (id) => {
-      if (!ready || !version || !timezone) return void toast.dismiss(id);
+      if (!ready || !version || !timezone) return void dismissToast(id);
       const sent = selection;
       try {
         const result = await api.prepareFinanceBudgetBaselineQualification({
@@ -153,7 +153,7 @@ export function BudgetScope({ month }: { month: string }) {
           month,
           timezone,
         });
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         const scope = result.snapshot;
         if (
           scope.budgetVersionId !== version ||
@@ -163,71 +163,72 @@ export function BudgetScope({ month }: { month: string }) {
           sorted(scope.accountIds) !== sorted(accountIds)
         ) {
           attempt.current = null;
-          toast.error("The preview did not match your selection. Nothing was confirmed.", { id });
+          actionToast("The preview did not match your selection. Nothing was confirmed.").error({
+            id,
+          });
           return;
         }
-        if (sent !== selectionNow.current) return void toast.dismiss(id);
+        if (sent !== selectionNow.current) return void dismissToast(id);
         setPreview(result);
-        toast.success("Preview ready. Review it before confirming.", { id });
+        actionToast("Preview ready. Review it before confirming.").success({ id });
       } catch (error) {
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         const failure = writeFailure(error);
         if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
-        toast.error(
+        actionToast(
           failure === "conflict"
             ? "That version or those accounts can’t be previewed for this month. Check your selection."
             : failure === "unknown" || failure === "in_progress"
               ? "Couldn’t confirm the preview was prepared. Try again; it won’t be prepared twice."
               : "Couldn’t prepare the preview. Nothing was confirmed.",
-          { id },
-        );
+        ).error({ id });
       }
     });
 
   const confirm = () =>
     run("Confirming budget scope…", async (id) => {
       const reviewed = preview;
-      if (!reviewed || attempt.current?.selection !== selection) return void toast.dismiss(id);
+      if (!reviewed || attempt.current?.selection !== selection) return void dismissToast(id);
       try {
         const result = await api.confirmFinanceBudgetBaselineQualification({
           reviewId: reviewed.id,
           expectedFingerprint: reviewed.fingerprint,
           idempotencyKey: attempt.current.confirm,
         });
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (result.state !== "qualified") {
           attempt.current = null;
           setPreview(null);
           void read.refetch();
-          toast.error("The scope was not confirmed. Preview it again before confirming.", { id });
+          actionToast("The scope was not confirmed. Preview it again before confirming.").error({
+            id,
+          });
           return;
         }
         attempt.current = null;
         setPreview(null);
         await client.invalidateQueries({ queryKey: ["finances", owner] });
-        if (!current()) return void toast.dismiss(id);
-        toast.success(`Budget scope confirmed for ${monthName(month)}`, { id });
+        if (!current()) return void dismissToast(id);
+        actionToast(`Budget scope confirmed for ${monthName(month)}`).success({ id });
       } catch (error) {
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         const failure = writeFailure(error);
         if (failure === "unknown" || failure === "in_progress") {
           // The scope may be recorded: show what the server has now, and keep the same key.
           void read.refetch();
-          toast.error(
+          actionToast(
             "Couldn’t confirm the scope was recorded. Confirming again won’t record it twice.",
-            { id },
-          );
+          ).error({ id });
           return;
         }
         attempt.current = null;
         setPreview(null);
         void read.refetch();
-        toast.error(
+        actionToast(
           failure === "conflict"
             ? "The scope changed since this preview. Preview it again before confirming."
             : "Couldn’t confirm this scope. Nothing was recorded.",
-          { id },
-        );
+        ).error({ id });
       }
     });
 

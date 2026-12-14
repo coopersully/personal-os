@@ -2,7 +2,7 @@ import type { ApiClientError } from "@personal-os/api-client";
 import type { MailThread, MailThreadSummary } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
 import { useMail, useMailAccounts } from "./data";
@@ -274,13 +274,13 @@ export function useMailTriage() {
   async function send(action: Action, step: Step, undoable = true) {
     if (!owner || busy.current.has(step.thread.id)) return;
     const current = asked();
-    const id = toast.loading(copy[action].loading);
+    const id = actionToast(copy[action].loading).loading();
     const result = await write(action, step, current);
-    if (result.state === "skipped" || !current()) return void toast.dismiss(id);
+    if (result.state === "skipped" || !current()) return void dismissToast(id);
     if (result.state === "failed") {
       const limited =
         mailWriteRejected(result.error) && (result.error as ApiClientError).status === 429;
-      toast.error(failure(action, result.error), {
+      actionToast(failure(action, result.error)).error({
         id,
         ...(limited
           ? {
@@ -300,9 +300,9 @@ export function useMailTriage() {
     const undo = undoable ? inverse(action, [{ before: step.thread, after: result.after }]) : null;
     const back = undo?.steps[0];
     let undone = false;
-    toast.success(
+    actionToast(
       action === "snooze" ? `Snoozed${snoozedUntil(step.change.snoozedUntil)}` : copy[action].done,
-      // Only the changes that take the conversation out of sight offer Undo.
+    ).success(
       undo && back
         ? {
             id,
@@ -337,14 +337,14 @@ export function useMailTriage() {
     const current = asked();
     bulking.current = true;
     setPending(true);
-    const id = toast.loading(copy[action].many.replace("{n}", conversations(steps.length)));
+    const id = actionToast(copy[action].many.replace("{n}", conversations(steps.length))).loading();
     const confirmed: { before: MailThreadSummary; after: MailThreadSummary }[] = [];
     const failed: string[] = [];
     let rejected = true;
     try {
       for (const step of steps) {
         const result = await write(action, step, current);
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (result.state === "done") confirmed.push({ before: step.thread, after: result.after });
         else {
           failed.push(step.thread.id);
@@ -377,19 +377,17 @@ export function useMailTriage() {
           },
         }
       : { id };
-    if (!failed.length) toast.success(`${conversations(confirmed.length)} ${state}`, options);
+    if (!failed.length) actionToast(`${conversations(confirmed.length)} ${state}`).success(options);
     else if (confirmed.length)
-      toast.error(
+      actionToast(
         `${conversations(confirmed.length)} ${state}; ${failed.length} not confirmed. Check Mail before trying again.`,
-        options,
-      );
+      ).error(options);
     else
-      toast.error(
+      actionToast(
         rejected
           ? `Couldn’t change ${steps.length === 1 ? "this conversation. It was" : "these conversations. They were"} not ${state}.`
           : `Couldn’t confirm ${steps.length === 1 ? "this conversation was" : "these conversations were"} ${state}. Check Mail before trying again.`,
-        { id },
-      );
+      ).error({ id });
     refresh();
     if (!rejected) recheck(current);
   }
@@ -422,7 +420,7 @@ export function useMailTriage() {
       const result = await write("read", { thread, change: { unread: false } }, current);
       if (!current() || result.state === "skipped") return;
       if (result.state === "failed") {
-        toast.error(failure("read", result.error));
+        actionToast(failure("read", result.error)).error();
         if (!mailWriteRejected(result.error)) recheck(current);
       }
       refresh();

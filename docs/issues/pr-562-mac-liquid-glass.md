@@ -604,3 +604,27 @@ See [Mac walkthrough](../engineering/mac-liquid-glass.md) and
 - [ ] Repeat on a signed build with VoiceOver and an older macOS fallback.
   A real cross-device data change during suspension was not exercised.
   Vite and updater warnings remain. Full verification and review are pending.
+
+### Desktop navigation above the sidebar
+
+- [x] Apply the desktop follow-up to the shared workspace layout. Keep
+  the rail and docked chat full height. Show the title and breadcrumbs
+  once above the contextual sidebar, resize handle and main pane. Leave
+  collection controls over the records. Reserve the leading picker slot
+  when the rail collapses. Preserve the phone dock.
+- [x] Verify Tasks, Mail and Finances with the independent rail and sidebar
+  states. At 1100 × 844 the 64 px rail kept its full height. The Mac header
+  started at x=64 or x=0 and ended at the docked chat. The sidebar and
+  divider started at y=64 and reached the viewport bottom in all 12 cases.
+- [x] Seven Chromium checks passed with one worker, including the non-native
+  fallback, keyboard and drag resizing, compact Mail, chat and independent
+  scrolling at 1280 × 480. Inspected six screenshots with the rail shown and
+  hidden. The Finances content was still loading in those captures, with
+  the header and navigation already visible.
+- [x] Four application tests plus 25 layout, glass and chat tests passed.
+  Repository lint, web and E2E type checks and the Work map check passed.
+  The 69.02 MiB debug build reopened signed in. In Mail, the accessibility
+  tree placed top navigation and breadcrumbs before Mail Sidebar, whose
+  first group was Mailboxes. Chat remained hidden. Vite and updater warnings
+  remain. The [draft verification gate](https://github.com/coopersully/personal-os/actions/runs/49186885358/job/151312553918)
+  on the preceding head requires full source verification before merge.

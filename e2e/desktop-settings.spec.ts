@@ -159,6 +159,75 @@ for (const width of [390, 1100, 1440]) {
           await expect(shell).not.toHaveAttribute("data-sidebar-state");
         });
 
+        test("Mac navigation spans the sidebar without moving the rail or the chat", async ({
+          page,
+        }, testInfo) => {
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          const command = (detail: string) =>
+            page.evaluate(
+              (detail) => window.dispatchEvent(new CustomEvent("nohmi-command", { detail })),
+              detail,
+            );
+          for (const route of ["tasks", "mail", "finances"]) {
+            await page.goto(`/${route}`);
+            const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
+            const sidebar = page.locator("#app-sidebar");
+            await expect(bar).toBeVisible();
+            await expect(sidebar.locator('[data-slot="sidebar-header"]')).toHaveCount(0);
+            await expect(
+              bar.locator(`.workspace-page-breadcrumbs a[href="/${route}"]`),
+            ).toBeVisible();
+            for (const collapsed of [false, true]) {
+              if (collapsed) await command("rail");
+              await expect
+                .poll(async () => page.locator(".workspace-rail-container").boundingBox())
+                .toEqual({
+                  x: 0,
+                  y: 0,
+                  width: collapsed ? 0 : 64,
+                  height: page.viewportSize()?.height,
+                });
+              const header = (await bar.boundingBox())!;
+              expect(header.x).toBe(collapsed ? 0 : 64);
+              expect(header.y).toBe(0);
+              const picker = page.getByRole("button", { name: "Switch workspace" });
+              if (collapsed) {
+                await expect(picker).toBeVisible();
+                const icon = (await picker.boundingBox())!;
+                expect(
+                  (await bar.locator(".workspace-app-bar__page-title").boundingBox())!.x,
+                ).toBeGreaterThan(icon.x + icon.width);
+              }
+              const chat = (await page.locator("#agent-chat-pane").boundingBox())!;
+              expect(header.x + header.width).toBeCloseTo(chat.x, 0);
+              expect(chat.y).toBe(0);
+              for (const state of ["expanded", "collapsed"]) {
+                await expect(sidebar).toHaveAttribute("data-state", state);
+                const panel = (await sidebar.boundingBox())!;
+                expect(panel.x).toBe(header.x);
+                expect(panel.y).toBe(header.height);
+                expect(panel.y + panel.height).toBe(page.viewportSize()?.height);
+                const edge = (await page
+                  .getByRole("separator", { name: "Collapse or show sidebar" })
+                  .boundingBox())!;
+                expect(edge.y).toBe(panel.y);
+                expect(edge.height).toBe(panel.height);
+                expect((await page.locator("#main-content").boundingBox())!.x).toBeCloseTo(
+                  edge.x + edge.width,
+                  0,
+                );
+                expect(await bar.boundingBox()).toEqual(header);
+                if (state === "expanded")
+                  await page.screenshot({
+                    path: testInfo.outputPath(`${route}-${collapsed ? "compact" : "rail"}.png`),
+                  });
+                await command("sidebar");
+              }
+            }
+            await command("rail");
+          }
+        });
+
         test("Mac headers share a collapsed switcher and keep search in the title row", async ({
           page,
         }) => {

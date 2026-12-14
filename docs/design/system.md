@@ -1404,8 +1404,10 @@ padding, leading semantic icons, and divided groups. Omit redundant scope prose.
 Result-type choices stay within that menu so choosing a type cannot dismiss discovery.
 
 
-Desktop app bars and contextual sidebar headers share `--chrome-height` and center
-content vertically. Phones retain the shared two-row header. All compact action
+The desktop primary app bar spans the contextual sidebar and content. Show
+the workspace breadcrumb and page title there once. Sidebar groups start below
+the bar without a second heading. The full-height rail and docked chat keep
+their own columns. Phones retain the shared two-row header. All compact action
 counts, including Reviews, use the shared badge's bottom-right anchor.
 Tasks view counts represent each destination's unfiltered scope; collections count
 visible containers and history/trash count their actual records. Mail counts represent

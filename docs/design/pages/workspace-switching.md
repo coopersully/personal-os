@@ -14,9 +14,12 @@ mistaking temporary content for a committed destination.
 | Workspace menu | Choice | Lists every destination in manifest order using its unframed identity icon and label. |
 | Destination surface | Primary material | Appears only after the person selects a workspace and navigation commits. |
 
-On desktop above 900 px, a 64 px rail precedes the contextual sidebar (or the
-content on Today and Calendar). The shell fills the viewport: both navigation
-columns run from top to bottom, and long content scrolls inside its own pane.
+Above 900 px, the 64 px workspace rail keeps its full viewport height.
+The primary navigation spans the remaining workspace up to any docked chat.
+Show the workspace breadcrumb and page title once in this header. Start the
+contextual sidebar and its resize handle immediately below it. Keep collection
+controls aligned with the content column. The sidebar and content scroll
+independently. Today and Calendar have no contextual sidebar.
 Each 48 px link has an accessible workspace name and a tooltip on hover or keyboard focus. The selected workspace uses a filled glyph and a colored control surface, with
 no icon frame or inner border. Inactive workspaces use neutral outline glyphs. Today uses the same icon and target dimensions
 as the other workspaces. Settings is a separate neutral link pinned
@@ -131,7 +134,7 @@ For the shared web selector:
 
 All desktop contextual sidebars share one collapse control at their trailing edge. Drag inward to collapse to a 48px icon rail and outward to restore the fixed 256px sidebar; arbitrary width expansion is unavailable. Arrow keys, Home/End, and Enter/Space provide keyboard equivalents. The shared preference persists across workspaces. The sidebar, primary app bar, and secondary app bar share the sidebar surface token, without a resting divider at the sidebar edge. The workspace rail uses a slightly lighter semantic surface in each theme.
 
-The desktop workspace rail can also be minimized by dragging its trailing edge inward (or using Home/ArrowLeft on its handle). A compact workspace picker then occupies the leading header slot: contextual sidebars reserve that slot in their header, while Today and Calendar reserve it in the primary app bar. The picker includes Show workspace rail. Outside Mac glass mode it also includes Settings. The minimized preference persists across routes and reloads; mobile navigation is unchanged.
+The desktop workspace rail can also be minimized by dragging its trailing edge inward (or using Home/ArrowLeft on its handle). The compact picker then occupies the leading slot in the primary app bar. Reserve space for it independently of the contextual sidebar state. The picker includes Show workspace rail. Outside Mac glass mode it also includes Settings. The minimized preference persists across routes and reloads; mobile navigation is unchanged.
 
 Rail and sidebar width changes, header space reservation, and the compact picker slide use the shared fast motion duration (140ms) and spatial easing. Layout moves with the controls; hidden navigation is inert. Reduced-motion users receive the same final layout immediately.
 

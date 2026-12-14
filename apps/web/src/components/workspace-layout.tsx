@@ -27,18 +27,28 @@ export function WorkspaceLayout({
   banner,
   children,
   primaryNavigation,
+  sidebar,
   contentMode = "page",
 }: {
   contentMode?: "page" | "panes";
   banner?: ReactNode;
   children: ReactNode;
   primaryNavigation: ReactNode;
+  sidebar?: ReactNode;
 }) {
   const [secondarySlot, setSecondarySlot] = useState<HTMLDivElement | null>(null);
   const [leadingSlot, setLeadingSlot] = useState<HTMLDivElement | null>(null);
   const [workspaceSlot, setWorkspaceSlot] = useState<HTMLDivElement | null>(null);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  // Collection controls stay aligned with their records below the shared header.
+  const secondary = (
+    <div
+      className="workspace-secondary-slot"
+      data-slot="workspace-layout-secondary-navigation"
+      ref={setSecondarySlot}
+    />
+  );
   return (
     <WorkspaceHeaderSlotContext.Provider
       value={{
@@ -57,12 +67,10 @@ export function WorkspaceLayout({
           <div className="workspace-chrome">
             {banner}
             {primaryNavigation}
-            <div
-              className="workspace-secondary-slot"
-              data-slot="workspace-layout-secondary-navigation"
-              ref={setSecondarySlot}
-            />
+            {!sidebar && secondary}
           </div>
+          {sidebar}
+          {sidebar && secondary}
           {children}
         </div>
       </WorkspaceSecondarySlotContext.Provider>

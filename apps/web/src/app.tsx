@@ -321,7 +321,6 @@ import {
   SidebarGroup as ShadcnSidebarGroup,
   SidebarGroupContent as ShadcnSidebarGroupContent,
   SidebarGroupLabel as ShadcnSidebarGroupLabel,
-  SidebarHeader as ShadcnSidebarHeader,
   SidebarMenu as ShadcnSidebarMenu,
   SidebarMenuButton as ShadcnSidebarMenuButton,
   SidebarMenuItem as ShadcnSidebarMenuItem,
@@ -1467,7 +1466,8 @@ function AuthenticatedApp({ user }: { user: User }) {
     const normalized = normalizeSidebarWidth(width);
     if (
       normalized === collapsedSidebarWidth &&
-      document.getElementById("app-sidebar")?.contains(document.activeElement)
+      (document.getElementById("app-sidebar")?.contains(document.activeElement) ||
+        document.activeElement?.matches('button[aria-controls="app-sidebar"]'))
     ) {
       document
         .querySelector<HTMLElement>('.sidebar-collapse-handle[aria-controls="app-sidebar"]')
@@ -1564,72 +1564,6 @@ function AuthenticatedApp({ user }: { user: User }) {
             />
           </div>
         ) : null}
-        {!isMobileWorkspaceDock && sidebarMode ? (
-          <ShadcnSidebar
-            collapsible="none"
-            role="complementary"
-            aria-label={
-              navigationOwner.kind !== "workspace"
-                ? "Account utility navigation"
-                : sidebarMode
-                  ? `${sidebarMode.charAt(0).toUpperCase()}${sidebarMode.slice(1)} Sidebar`
-                  : "Today Sidebar"
-            }
-            className={`sidebar${sidebarMode ? " sidebar--context" : ""}`}
-            data-state={sidebarState}
-            data-workspace={sidebarMode}
-            id="app-sidebar"
-          >
-            <ShadcnSidebarHeader className="workspace-sidebar__header">
-              <span className="truncate text-sm font-semibold">
-                {sidebarMode === "settings" ? "Settings" : activeWorkspace?.label}
-              </span>
-              {hasGlass() && !(railCollapsed && sidebarState === "collapsed") && (
-                <ActionButton
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
-                  aria-controls="app-sidebar"
-                  aria-expanded={sidebarState === "expanded"}
-                  onClick={toggleSidebar}
-                >
-                  <PanelLeftIcon aria-hidden="true" />
-                </ActionButton>
-              )}
-            </ShadcnSidebarHeader>
-            <ShadcnSidebarContent
-              className={`sidebar__content${sidebarMode ? " sidebar__content--context" : " sidebar__content--app"}`}
-              key={sidebarMode ?? "application-navigation"}
-              data-direction={routeDirection}
-            >
-              <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
-              {sidebarMode === "settings" ? (
-                <SettingsSidebarNavigation
-                  canManageInvitations={user.canManageInvitations === true}
-                  onNavigate={closeMobileMenu}
-                  section={activeSettingsSection}
-                  workspaceActions={workspaceSettingsActions}
-                  counts={settingsCounts}
-                />
-              ) : sidebarMode === "finances" ? (
-                <FinanceSidebarNavigation
-                  ownerId={user.id}
-                  sessionKey={financeUnreadSessionKey}
-                  onNavigate={closeMobileMenu}
-                  reviewCount={financeInbox.data?.remainingWork.count ?? 0}
-                  section={activeFinanceSection}
-                />
-              ) : sidebarMode === "tasks" ? (
-                <TasksSidebar onNavigate={closeMobileMenu} />
-              ) : sidebarMode === "mail" ? (
-                <MailFeatureSidebar onNavigate={closeMobileMenu} />
-              ) : null}
-            </ShadcnSidebarContent>
-          </ShadcnSidebar>
-        ) : null}
-        {!isMobileWorkspaceDock && sidebarMode ? (
-          <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
-        ) : null}
         {hasMobileAppBar ? (
           <MobileWorkspaceDock
             pages={sectionPages}
@@ -1659,6 +1593,55 @@ function AuthenticatedApp({ user }: { user: User }) {
           }
         >
           <WorkspaceLayout
+            sidebar={
+              !isMobileWorkspaceDock && sidebarMode ? (
+                <>
+                  <ShadcnSidebar
+                    collapsible="none"
+                    role="complementary"
+                    aria-label={
+                      navigationOwner.kind !== "workspace"
+                        ? "Account utility navigation"
+                        : `${sidebarMode.charAt(0).toUpperCase()}${sidebarMode.slice(1)} Sidebar`
+                    }
+                    className="sidebar sidebar--context"
+                    data-state={sidebarState}
+                    data-workspace={sidebarMode}
+                    id="app-sidebar"
+                  >
+                    <ShadcnSidebarContent
+                      className="sidebar__content sidebar__content--context"
+                      key={sidebarMode}
+                      data-direction={routeDirection}
+                    >
+                      <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
+                      {sidebarMode === "settings" ? (
+                        <SettingsSidebarNavigation
+                          canManageInvitations={user.canManageInvitations === true}
+                          onNavigate={closeMobileMenu}
+                          section={activeSettingsSection}
+                          workspaceActions={workspaceSettingsActions}
+                          counts={settingsCounts}
+                        />
+                      ) : sidebarMode === "finances" ? (
+                        <FinanceSidebarNavigation
+                          ownerId={user.id}
+                          sessionKey={financeUnreadSessionKey}
+                          onNavigate={closeMobileMenu}
+                          reviewCount={financeInbox.data?.remainingWork.count ?? 0}
+                          section={activeFinanceSection}
+                        />
+                      ) : sidebarMode === "tasks" ? (
+                        <TasksSidebar onNavigate={closeMobileMenu} />
+                      ) : sidebarMode === "mail" ? (
+                        <MailFeatureSidebar onNavigate={closeMobileMenu} />
+                      ) : null}
+                    </ShadcnSidebarContent>
+                  </ShadcnSidebar>
+                  <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
+                </>
+              ) : null
+            }
             contentMode={
               !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
                 ? "panes"
@@ -1836,6 +1819,23 @@ function AuthenticatedApp({ user }: { user: User }) {
             </main>
           </WorkspaceLayout>
         </ReviewsInChat.Provider>
+        {hasGlass() &&
+          !isMobileWorkspaceDock &&
+          sidebarMode &&
+          chatTriggerTarget &&
+          createPortal(
+            <ActionButton
+              size="icon-sm"
+              variant="ghost"
+              aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
+              aria-controls="app-sidebar"
+              aria-expanded={sidebarState === "expanded"}
+              onClick={toggleSidebar}
+            >
+              <PanelLeftIcon aria-hidden="true" />
+            </ActionButton>,
+            chatTriggerTarget,
+          )}
         {hasGlass() &&
           chatTriggerTarget &&
           createPortal(

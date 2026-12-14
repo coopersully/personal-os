@@ -463,14 +463,8 @@ p {
   --workspace-inline-padding: 0.75rem;
   background: var(--paper-deep);
   display: grid;
-  grid-template-columns: var(--workspace-rail-width) var(--sidebar-expanded-width) minmax(0, 1fr);
-  min-height: 100vh;
-}
-.app-shell--calendar {
   grid-template-columns: var(--workspace-rail-width) minmax(0, 1fr);
-}
-.app-shell[data-sidebar-state] {
-  grid-template-columns: var(--workspace-rail-width) var(--sidebar-width, var(--sidebar-expanded-width)) 1px minmax(0, 1fr);
+  min-height: 100vh;
 }
 .app-shell[data-sidebar-state="collapsed"] .sidebar {
   padding-inline: 8px;
@@ -525,9 +519,6 @@ p {
 .sidebar-collapse-handle:focus-visible {
   width: 3px;
 }
-.app-shell--full-width {
-  grid-template-columns: var(--workspace-rail-width) minmax(0, 1fr);
-}
 .workspace-rail {
   align-items: center;
   background: var(--workspace-rail-background);
@@ -573,8 +564,7 @@ p {
     min-height: 0;
     overflow: hidden;
   }
-  .app-shell > .workspace-rail,
-  .app-shell > .sidebar {
+  .workspace > .sidebar {
     height: 100%;
     min-height: 0;
   }
@@ -819,19 +809,6 @@ p {
 .sidebar .wordmark > span:last-child {
   overflow: hidden;
   width: 112px;
-}
-.workspace-sidebar__header {
-  height: var(--chrome-height);
-  flex-shrink: 0;
-  justify-content: center;
-  padding-inline: 1rem;
-}
-.app-shell[data-sidebar-state="collapsed"] .workspace-sidebar__header > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 .sidebar__content {
   overscroll-behavior: contain;
@@ -6938,14 +6915,11 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   align-items: center;
   z-index: 47;
 }
-.app-shell[data-rail-collapsed="true"] .workspace-sidebar__header {
+/* The compact switcher sits in the upper row, whether or not a sidebar is present. */
+.app-shell[data-rail-collapsed="true"] .workspace-app-bar:not([data-header-layout="sentence"]) {
   padding-inline-start: 3rem;
 }
-/* A floating workspace icon needs room only in the upper search row. */
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]) {
-  padding-inline-start: 3rem;
-}
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) > .workspace-app-bar__context {
+.app-shell[data-rail-collapsed="true"] .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) > .workspace-app-bar__context {
   margin-inline-start: calc(3rem - var(--workspace-inline-padding));
 }
 
@@ -6967,10 +6941,10 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   transform: translateX(0);
 }
 @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
-  .app-shell {
+  .app-shell, .app-shell[data-sidebar-state] > .workspace {
     transition: grid-template-columns var(--motion-duration-fast) var(--motion-ease-spatial);
   }
-  .workspace-sidebar__header, .workspace-app-bar {
+  .workspace-app-bar {
     transition: padding-inline-start var(--motion-duration-fast) var(--motion-ease-spatial);
   }
   .workspace-rail-container > .workspace-rail, .workspace-switcher-floating {
@@ -7091,20 +7065,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   .settings-bento { grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); }
   .settings-bento[data-primary-first="true"] { grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); }
 }
-.workspace-sidebar__header:has(.settings-search-trigger) {
-  align-items: center;
-  flex-direction: row;
-  justify-content: space-between;
-}
 .settings-search-trigger { flex-shrink: 0; }
-.app-shell[data-sidebar-state="collapsed"] .workspace-sidebar__header:has(.settings-search-trigger) {
-  padding-inline: 0;
-  justify-content: center;
-}
-.app-shell[data-rail-collapsed="true"][data-sidebar-state="collapsed"] .workspace-sidebar__header:has(.settings-search-trigger) {
-  height: calc(var(--chrome-height) * 2);
-  padding-block-start: var(--chrome-height);
-}
 .settings-search-results { max-height: min(55dvh, 28rem); overflow-y: auto; }
 .settings-search-result {
   align-items: start;
@@ -8899,6 +8860,23 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
     grid-auto-flow: column;
     grid-template-rows: auto;
   }
+  /* The rail and chat retain independent full-height columns. Only the
+     contextual navigation shares the workspace's intrinsic header row. */
+  .app-shell[data-sidebar-state] > .workspace {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) 1px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "header header header"
+      "sidebar divider tools"
+      "sidebar divider content";
+    min-height: 0;
+  }
+  .workspace > .workspace-chrome { grid-area: header; min-width: 0; }
+  .workspace > .sidebar { grid-area: sidebar; }
+  .workspace > .sidebar-collapse-handle { grid-area: divider; }
+  .workspace > .workspace-secondary-slot { grid-area: tools; }
+  .workspace > .content { grid-area: content; }
   /* Keep workspace-fixed controls anchored to the preview as the chat rail resizes. */
   .app-shell > .workspace {
     contain: layout;

@@ -3391,7 +3391,7 @@ describe("Personal OS web app", () => {
     await screen.findByRole("heading", { name: "Tasks" });
     const taskSidebar = screen.getByRole("complementary", { name: "Tasks Sidebar" });
     expect(taskSidebar).toHaveAttribute("data-slot", "sidebar");
-    expect(taskSidebar.querySelector('[data-slot="sidebar-header"]')).toHaveTextContent("Tasks");
+    expect(taskSidebar.querySelector('[data-slot="sidebar-header"]')).toBeNull();
     expect(within(taskSidebar).getByText("Views")).toBeVisible();
     const taskHeader = screen.getByRole("navigation", { name: "Top navigation" });
     expect(
@@ -6186,7 +6186,12 @@ describe("Personal OS web app", () => {
     ] as const) {
       const view = setup(path);
       const sidebar = await screen.findByRole("complementary", { name: "Finances Sidebar" });
-      expect(within(sidebar).getByText("Finances")).toBeInTheDocument();
+      expect(within(sidebar).queryByText("Finances")).toBeNull();
+      const header = screen.getByRole("navigation", { name: "Top navigation" });
+      expect(within(header).getByRole("link", { name: "Finances" })).toHaveAttribute(
+        "href",
+        "/finances",
+      );
       await waitFor(() =>
         expect(within(sidebar).getByRole("link", { name: title })).toHaveAttribute(
           "aria-current",

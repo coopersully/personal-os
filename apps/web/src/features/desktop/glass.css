@@ -52,19 +52,8 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   .mac-glass .app-shell[data-sidebar-state="expanded"]:not([data-workspace="settings"]) {
     --sidebar-expanded-width: clamp(13rem, 19vw, 16rem);
   }
-  .mac-glass .app-shell[data-rail-collapsed="true"] > .sidebar {
+  .mac-glass .app-shell[data-rail-collapsed="true"] .workspace > .sidebar {
     background: transparent;
-  }
-  .mac-glass .sidebar .workspace-sidebar__header {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding-inline-end: 0.5rem;
-    height: 4rem;
-  }
-  .mac-glass .app-shell[data-sidebar-state="collapsed"] .workspace-sidebar__header {
-    padding: 0;
-    justify-content: center;
   }
   .mac-glass .sidebar [data-slot="sidebar-group"] {
     padding-block: 0.25rem;
@@ -91,9 +80,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     width: 1.125rem;
     height: 1.125rem;
   }
-  .mac-glass
-    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
-    .workspace-app-bar[data-header-layout] {
+  .mac-glass .app-shell[data-rail-collapsed="true"] .workspace-app-bar[data-header-layout] {
     padding-inline-start: 3.25rem;
   }
   .mac-glass .workspace-chrome {
@@ -120,7 +107,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     flex: 1 1 6rem;
   }
   .mac-glass
-    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .app-shell[data-rail-collapsed="true"]
     .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
     > .workspace-app-bar__context {
     margin-inline-start: 0;
@@ -490,13 +477,13 @@ html.mac-glass
   padding: 0;
 }
 /* Keep the accessible web controls until the window acknowledges its title bar. */
-.mac-titlebar .app-shell .workspace-sidebar__header > button[aria-controls="app-sidebar"],
+.mac-titlebar .workspace-app-bar__actions > button[aria-controls="app-sidebar"],
 .mac-titlebar .app-shell:has(> #agent-chat-pane) .workspace-app-bar__actions .chat-panel-toggle {
   display: none;
 }
 .mac-titlebar
   .workspace-app-bar__actions:has(> .mac-profile-slot[inert]):not(
-    :has(> button:not(.chat-panel-toggle, [data-nohmi-search]))
+    :has(> button:not(.chat-panel-toggle, [data-nohmi-search], [aria-controls="app-sidebar"]))
   ) {
   display: none;
 }

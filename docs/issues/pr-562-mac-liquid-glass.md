@@ -1010,3 +1010,13 @@ Decisions and evidence
   The screenshot also showed the time rule over the labels. Use the same
   gutter and layer order in both renderers and verify the labels stay above
   the rule.
+- [x] The six Node test shards and aggregate coverage passed on
+  `898d4080`. Branches reached 94.02% (81,201 of 86,357), functions
+  95.14% and lines and statements 97.57%. The final revision still
+  needs its own hosted verification.
+- [x] Reproduced a 1/64 CSS pixel discrepancy in WebKit on Mail. The grid,
+  sidebar and divider shared the same bottom edge. Verify alignment
+  in device pixels and hit-test the bottom CSS pixel row across Tasks,
+  Mail and Finances with either rail and sidebar state. The other 11
+  WebKit scenarios passed. The revised geometry case passed in WebKit
+  and both Chromium projects. Playwright types and Biome passed.

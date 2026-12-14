@@ -746,7 +746,21 @@ for (const width of [390, 1100, 1440]) {
                     .boundingBox())!;
                   expect(first.y).toBeGreaterThanOrEqual(icon.y + icon.height);
                 }
-                expect(panel.y + panel.height).toBe(page.viewportSize()?.height);
+                // WebKit can round the Mail grid down by 1/64 CSS px. Check the rendered
+                // edge in device pixels and hit-test the last whole CSS pixel row.
+                const { scale, reachesBottom } = await sidebar.evaluate((element) => {
+                  const scale = window.devicePixelRatio;
+                  const x = element.getBoundingClientRect().left + element.clientWidth / 2;
+                  const lastRow = window.innerHeight - 1;
+                  return {
+                    scale,
+                    reachesBottom: element.contains(document.elementFromPoint(x, lastRow)),
+                  };
+                });
+                expect(Math.round((panel.y + panel.height) * scale)).toBe(
+                  Math.round((page.viewportSize()?.height ?? 0) * scale),
+                );
+                expect(reachesBottom).toBe(true);
                 const edge = (await page
                   .getByRole("separator", { name: "Collapse or show sidebar" })
                   .boundingBox())!;

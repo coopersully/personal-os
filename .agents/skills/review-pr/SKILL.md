@@ -18,10 +18,10 @@ to ordinary reviews too; do not claim AC-03 from author self-review or a bot alo
    review threads through the GitHub app or `gh`.
 2. Read the full patch and surrounding code for every possible finding.
 3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
-   `../linear-context/SKILL.md`, `../personal-os-knowledge-base/SKILL.md`, the current docs it routes to,
+   `../personal-os-knowledge-base/SKILL.md`, the current docs it routes to,
    and applicable implementation/testing skills.
-4. Build a concise context: intent, linked Nohmi issue acceptance/status, Work map and reciprocal
-   structured backlink coverage, changed surfaces, public contracts, migration/deployment impact,
+4. Build a concise context: intent, linked task acceptance and Work map scope,
+   changed surfaces, public contracts, migration/deployment impact,
    existing feedback, and CI state.
 
 Do not review from the diff alone when behavior depends on neighboring abstractions or composition.
@@ -43,7 +43,7 @@ Check in this order:
    weakened thresholds.
 6. **Operations and compatibility** — migration order, rollout, health, recovery, observability,
    environment contracts, and backward compatibility.
-7. **Scope and docs** — diff matches title/body/direct Linear issues, the Work map and backlinks
+7. **Scope and docs** — diff matches title/body/task scope, the Work map and checklist
    agree, the diff excludes churn, and current docs remain true.
 
 Treat bot findings and resolved threads as signals, not proof. Verify the pushed head.
@@ -59,7 +59,7 @@ Report only actionable, evidence-backed findings:
 - smallest sound remediation.
 
 Block only for correctness, security/privacy, data loss, architecture, accessibility, broken
-design-system contracts, migration/rollback, verification, required Nohmi Linear coverage, or
+design-system contracts, migration/rollback, verification, task traceability, or
 durable-doc gaps that should not merge. Separate pre-existing issues unless this PR worsens or
 depends on them. Drop style nits without material user or maintenance value.
 
@@ -79,6 +79,6 @@ show the exact inline body and target before posting.
 ## Output
 
 Use the PR workflow output contract in `docs/engineering/pr-rubric.md`. Lead with findings ordered by
-priority, then open questions, Linear coverage, verification performed, and residual risk. Say
+priority, then open questions, task coverage, verification performed, and residual risk. Say
 clearly when no actionable finding exists. Review remains read-only unless the user separately
 authorizes a GitHub review post; never mutate Linear during review.

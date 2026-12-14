@@ -21,6 +21,8 @@ export function browserApiOrigin(
 export function createBrowserSession(options: {
   origin: string;
   fetch?: typeof globalThis.fetch;
+  /** `desktop-bridge` inside the Mac app, where the native host holds the session. */
+  kind?: "browser-cookie" | "desktop-bridge";
   onChange: (state: SessionState) => void;
 }) {
   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -87,7 +89,11 @@ export function createBrowserSession(options: {
     },
     transport: (): ClientTransport => {
       if (!signedIn) throw new Error("Sign in to continue.");
-      return { kind: "browser-cookie", origin: options.origin, fetch: owned(epoch) };
+      return {
+        kind: options.kind ?? "browser-cookie",
+        origin: options.origin,
+        fetch: owned(epoch),
+      };
     },
     /** Reads the cookie session: signed in, signed out on 401, else unavailable (and throws). */
     restore: () => (busy ? Promise.resolve() : exclusive(() => read(true))),

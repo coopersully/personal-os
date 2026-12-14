@@ -605,3 +605,85 @@ it("clears the web cache when another account signs in", async () => {
   });
   await waitFor(() => expect(h.webClear).toHaveBeenCalled());
 });
+
+it("drives the Mac title bar and menus, and reports which panes are open", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  const posted: { controls: Record<string, boolean> }[] = [];
+  Object.assign(window, {
+    webkit: {
+      messageHandlers: {
+        nohmiGlass: {
+          postMessage: async (message: { controls: Record<string, boolean> }) => {
+            posted.push(message);
+            return true;
+          },
+        },
+      },
+    },
+  });
+  const send = (command: string) => {
+    const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  try {
+    h.me = () => json(200, { user: account() });
+    shell();
+    await screen.findByRole("navigation", { name: "tasks pages" });
+    await waitFor(() =>
+      expect(posted.at(-1)?.controls).toMatchObject({
+        ready: true,
+        railOpen: true,
+        sidebarOpen: true,
+        chatOpen: true,
+      }),
+    );
+    expect(send("sidebar")).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "tasks pages" })).toBeNull();
+    expect(send("rail")).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+    expect(window.localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
+    expect(send("chat")).toBe(true);
+    expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+    await waitFor(() =>
+      expect(posted.at(-1)?.controls).toMatchObject({
+        railOpen: false,
+        sidebarOpen: false,
+        chatOpen: false,
+      }),
+    );
+    expect(send("mail")).toBe(true);
+    expect(h.push).toHaveBeenLastCalledWith("/mail");
+    expect(send("reminder")).toBe(true);
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/task-editor",
+      params: { kind: "reminder" },
+    });
+    // Search and compose stay with AppKit's fallbacks until the frame owns them.
+    expect(send("compose")).toBe(false);
+    expect(send("unknown")).toBe(false);
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});
+
+it("withholds pane commands on a narrow window", async () => {
+  Object.assign(window, {
+    webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => true } } },
+  });
+  try {
+    h.me = () => json(200, { user: account() });
+    h.width = 390;
+    shell();
+    await screen.findByText("routed screen");
+    for (const command of ["rail", "sidebar", "chat"]) {
+      const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});

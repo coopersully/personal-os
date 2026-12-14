@@ -25,6 +25,7 @@ import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { MobileDataProvider } from "../tasks/data";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
+import { desktopHostFetch, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
 import { shellGate, type WrittenLocation } from "./gate";
 import { ManagerPaneProvider } from "./manager-pane";
@@ -301,6 +302,7 @@ export function ExpoBrowserShell({
   const [session] = useState(() =>
     createBrowserSession({
       origin: browserApiOrigin(),
+      ...(isDesktopHost() ? { fetch: desktopHostFetch, kind: "desktop-bridge" as const } : {}),
       onChange: (next) => {
         // Leaving an account resets what it left behind: its manager draft, recovery state and
         // the web host's cache, so another account never sees the previous one's web reads.

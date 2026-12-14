@@ -54,6 +54,11 @@ For a narrow change, combine lanes with explicit coverage reasons; do not skip a
 because the first reviewer found nothing. If independent delegation is unavailable, report useful
 self-review but leave AC-03 incomplete for shipping. Honor no-delegation requests.
 
+Check whether a scoped path contains unanticipated security, data integrity, financial,
+or external effects. Require the full lane for those risks. For routine feature work verify
+the selected suite exercises the changed behavior and affected consumers. Review in parallel
+with the hosted checks when the candidate is stable.
+
 Assign one verification owner. Reuse valid current-candidate check receipts. Other reviewers request
 only a named missing check; they do not each rerun types, coverage or E2E. Follow
 `docs/engineering/verification-efficiency.md`. Use focused execution only for an unresolved question.

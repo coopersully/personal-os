@@ -7,6 +7,7 @@ required_files=(
   "AGENTS.md"
   ".codex/environments/environment.toml"
   ".codex/scripts/check-pr-body.sh"
+  ".codex/scripts/work_map.py"
   ".agents/skills/create-pr/SKILL.md"
   ".agents/skills/linear-work-sync/SKILL.md"
   ".agents/skills/ship-it/SKILL.md"
@@ -42,6 +43,11 @@ for file in ./.codex/scripts/*.mjs; do
   node --check "$file"
 done
 
+# Worktree setup only needs the required files and valid scripts. pnpm check:repo runs the suites.
+if [[ "${1:-}" == --setup ]]; then
+  exit 0
+fi
+
 node --test \
   ./.codex/scripts/worktree-runtime.test.mjs \
   ./.codex/scripts/compose-runtime-manager.test.mjs
@@ -53,12 +59,7 @@ for scripts in ship-it personal-os-deploy-status pr-shepherd resolve-pr-comments
   PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "./.agents/skills/$scripts/scripts" -p '*_test.py'
 done
 
-grep -Eq '^## Work map$' .github/pull_request_template.md &&
-  grep -Eq '^- Project: \[Nohmi\]\(https://linear\.app/nohmi/project/nohmi-33f2fc085b2f\)' .github/pull_request_template.md &&
-  grep -Eq '^- Task: \[NOH-000\]' .github/pull_request_template.md || {
-  echo "Pull request template is missing the required Work map fields" >&2
-  exit 1
-}
+PYTHONDONTWRITEBYTECODE=1 python3 .codex/scripts/work_map_test.py
 
 grep -Fq 'types: [edited, ready_for_review]' .github/workflows/pr-metadata.yml &&
   grep -Fq 'run: node .github/scripts/wait-source-ci.mjs --gate' .github/workflows/ci.yml || {

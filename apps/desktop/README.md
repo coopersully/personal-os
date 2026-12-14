@@ -68,6 +68,8 @@ pnpm --filter @personal-os/desktop exec tauri build --debug --bundles app --ci
 
 The export runs with `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest; the build fails if any appear. The renderer's Expo features use the `desktop-bridge` transport: requests cross Tauri IPC, the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node --test apps/desktop/scripts/*.test.mjs` guards these invariants.
 
+The demo export also sets `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`, so the window opens in the Expo-native shell rather than the compatibility web host. The shell sends its requests through the same `desktop_request` command, and speaks the title bar contract from the Liquid Glass work: it posts which panes exist and are open through the `nohmiGlass` handler, and runs the `nohmi-command` events for the rail, sidebar, agent chat, Find, Go (Command-1 to 5) and File (new task, reminder, event). Compose and Workspace Automations stay disabled until the shell owns them.
+
 ## Signed releases
 
 `pnpm --filter @personal-os/desktop bundle:dmg` runs `macos/scripts/release.sh`. Release CI supplies:

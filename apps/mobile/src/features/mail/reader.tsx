@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
@@ -154,7 +154,7 @@ function ConversationReader({
     if (!marksFailed) return;
     const retry = () =>
       void retryMailRead(async () => ({ isError: !(await retryMarks.current()) }));
-    toast.error("Couldn’t load mail.", {
+    actionToast("Couldn’t load mail.").error({
       id: "mail-read-retry",
       action: { label: "Retry", onClick: retry },
     });
@@ -245,7 +245,7 @@ function ConversationReader({
           .forOwner(owner)
           .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
       ) {
-        toast.info("Finish sending your Mail chat message first.");
+        actionToast("Finish sending your Mail chat message first.").info();
         return;
       }
       close();
@@ -379,7 +379,7 @@ function ConversationReader({
                 accessibilityRole="button"
                 accessibilityLabel="Seen by agent"
                 onPress={() =>
-                  toast.info(`Seen by agent · ${new Date(agentSeenAt).toLocaleString()}`)
+                  actionToast(`Seen by agent · ${new Date(agentSeenAt).toLocaleString()}`).info()
                 }
                 style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
               >
@@ -468,7 +468,7 @@ function ConversationReader({
                         try {
                           setComposing(mailtoStart(thread.accountId, url));
                         } catch {
-                          toast.error("Couldn’t open this email address.");
+                          actionToast("Couldn’t open this email address.").error();
                         }
                       }
                     : undefined

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -140,42 +140,44 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
     lock.current = true;
     setPending(true);
     setChoosing(null);
-    const id = toast.loading("Saving splits…");
+    const id = actionToast("Saving splits…").loading();
     try {
       const result = await api.setFinanceTransactionBreakdown(snapshot.id, {
         allocations,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
         rationale: splitRationale,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (!appliedTransaction(result)) {
         setSubmitted(true);
-        toast.info("Submitted for review. The splits have not been applied.", { id });
+        actionToast("Submitted for review. The splits have not been applied.").info({ id });
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success(allocations.length > 1 ? "Splits saved" : "Saved as one category", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast(allocations.length > 1 ? "Splits saved" : "Saved as one category").success({
+        id,
+      });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (error instanceof ApiClientError && error.status === 409) {
-        toast.error(
+        actionToast(
           unconfirmed
             ? "This transaction has changed, and your earlier save may be why. Close and reopen it to check its splits; your draft is still here."
             : "Nothing was saved. This transaction changed, or a reimbursement depends on its splits. Close and reopen it to see the latest; your draft is still here.",
-          { id },
-        );
+        ).error({ id });
       } else if (confirmedRejection(error)) {
-        toast.error("Couldn’t save these splits. Nothing was changed; your draft is still here.", {
+        actionToast(
+          "Couldn’t save these splits. Nothing was changed; your draft is still here.",
+        ).error({
           id,
         });
       } else {
         setUnconfirmed(true);
-        toast.error(
+        actionToast(
           "Couldn’t confirm the save. Check the transaction’s splits before trying again; your draft is still here.",
-          { id },
-        );
+        ).error({ id });
       }
       // Rejected or unknown, the transaction on the page behind may be out of date.
       void refresh();

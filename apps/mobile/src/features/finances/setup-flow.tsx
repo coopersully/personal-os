@@ -1,8 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
-  deriveFinanceOnboardingReadiness,
+  type ConfirmFinanceSetupDraftInput,
   type FinanceBudgetVersion,
-  type FinanceOnboardingBlocker,
   type FinanceProfile,
   type FinanceProfileVersion,
   type FinanceSetupBill,
@@ -42,6 +41,7 @@ import {
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
+import { reviewedTakeHome, SetupPayReview, SetupPaySummary } from "./setup-pay";
 import {
   Chips,
   Choice,
@@ -56,7 +56,6 @@ import {
   Question,
   Stack,
   TextButton,
-  YesNo,
 } from "./setup-pieces";
 
 import { SetupReview } from "./setup-review";
@@ -84,12 +83,6 @@ type Step =
 type Decision = { keep: boolean; amountCents?: number; nextDate?: string };
 type Decisions = Record<string, Decision>;
 
-const blockerCopy: Partial<Record<FinanceOnboardingBlocker, string>> = {
-  source_required: "Link a bank in Accounts to finish setup.",
-  ownership_required: "Confirm which accounts are yours to finish setup.",
-  source_unavailable: "Your bank connection needs attention before setup can finish.",
-};
-
 /** One line for money moves left out of spending, or nothing when none were found. */
 function notSpendingLine(moves: FinanceSetupDraft["notSpending"]) {
   const count = moves.transferCount + moves.cardPaymentCount + moves.refundCount;
@@ -114,7 +107,7 @@ const money = (cents: number | null, currency: string | null) =>
  * Guided Finances setup: nohmi shows what it found in synced accounts and the person confirms it.
  * Every ask is yes/no with nohmi's answer filled in; a fix edits a found value, never a blank one.
  */
-export function FinanceSetupFlow() {
+export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const current = useCurrentSession();
@@ -142,7 +135,7 @@ export function FinanceSetupFlow() {
     (api) => api.getFinanceMailAccounts(),
     !!draftQuery.data,
   );
-  const [step, setStep] = useState<Step | null>(null);
+  const [step, setStep] = useState<Step | null>(payOnly ? "pay" : null);
   /**
    * The accounts this visit walks through, fixed once they first load so confirming one doesn't
    * pull it out from under the person. Accounts linked later in the visit are added at the end.
@@ -211,11 +204,25 @@ export function FinanceSetupFlow() {
     });
     return () => listener.remove();
   }, [refetchBudget]);
+  const [review, setReview] = useState(false);
   const [finished, setFinished] = useState<FinishedSummary | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const keys = useRef(new Map<string, string>());
-  const draft = confirmed ?? draftQuery.data;
+  const loadedDraft = confirmed ?? draftQuery.data;
+  // Older API releases can return a draft built from inferred or bulk-approved pay.
+  const draft: typeof loadedDraft =
+    loadedDraft && !loadedDraft.pay.some((row) => row.reviewed && row.status === "active")
+      ? {
+          ...loadedDraft,
+          verdict:
+            loadedDraft.verdict.state === "estimate"
+              ? { state: "unknown", reason: "no_payday" }
+              : loadedDraft.verdict,
+          plan: { ...loadedDraft.plan, incomeMonthlyCents: null },
+        }
+      : loadedDraft;
+  const [showPay, setShowPay] = useState(payOnly);
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
   if (draftQuery.data === null && onboarding.data) {
@@ -260,8 +267,8 @@ export function FinanceSetupFlow() {
     ...(asks.about ? (["about"] as const) : []),
     ...(asks.goals ? (["goals"] as const) : []),
     ...(asks.keep ? (["keep"] as const) : []),
+    ...(showPay || draft.pay.some((row) => !row.reviewed) ? (["pay"] as const) : []),
     "draft",
-    ...(draft.pay.length ? (["pay"] as const) : []),
     // Shown with no bills found too, so a missed one can be added from a charge.
     ...(draft.bills.length || draft.source !== "none" ? (["bills"] as const) : []),
     ...(draft.notSpending.items.length ? (["moves"] as const) : []),
@@ -274,7 +281,7 @@ export function FinanceSetupFlow() {
   const active = step && steps.includes(step) ? step : (steps[0] as Step);
   const index = steps.indexOf(active);
   const go = (offset: number) => setStep(steps[index + offset] ?? active);
-  const back = index === 0 ? leave : () => go(-1);
+  const back = payOnly || index === 0 ? leave : () => go(-1);
   const backLabel = index === 0 ? "Later" : "Back";
 
   const keyFor = (slot: string) => {
@@ -283,19 +290,47 @@ export function FinanceSetupFlow() {
     return key;
   };
 
-  /** Saves every pay and bill answer at once; resolves the saved draft only when confirmed. */
-  async function confirm(source: FinanceSetupDraft): Promise<FinanceSetupDraft | null> {
+  async function confirm(
+    source: FinanceSetupDraft,
+    payReview?: ConfirmFinanceSetupDraftInput["payReview"],
+  ): Promise<FinanceSetupDraft | null> {
+    const transition = payReview?.transition;
+    const payRows = [
+      ...source.pay,
+      ...(source.pastPay ?? []).filter(
+        (row) =>
+          pay[row.id]?.keep ||
+          row.id === transition?.previousId ||
+          row.id === transition?.currentId,
+      ),
+    ];
     const input = {
-      pay: source.pay.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        ...(pay[row.id] ?? { keep: true }),
-      })),
-      bills: source.bills.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        ...(bills[row.id] ?? { keep: true }),
-      })),
+      pay: payReview
+        ? payRows.map((row) => {
+            const decision = pay[row.id] ?? {
+              keep: row.status === "active" && row.reviewed === true,
+            };
+            const keep =
+              row.id === transition?.currentId
+                ? true
+                : row.id === transition?.previousId
+                  ? transition.kind === "concurrent" || transition.kind === "split_deposit"
+                  : decision.keep;
+            return {
+              id: row.id,
+              revision: row.revision,
+              ...(keep ? { ...decision, keep } : { keep: false }),
+            };
+          })
+        : [],
+      ...(payReview ? { payReview } : {}),
+      bills: payReview
+        ? []
+        : source.bills.map((row) => ({
+            id: row.id,
+            revision: row.revision,
+            ...(bills[row.id] ?? { keep: true }),
+          })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
     const id = toast.loading("Saving what you confirmed…");
@@ -309,9 +344,19 @@ export function FinanceSetupFlow() {
         toast.dismiss(id);
         return null;
       }
-      setConfirmed(result.draft);
-      client.setQueryData(["finances", owner, "setup-draft"], result.draft);
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      const draftKey = ["finances", owner, "setup-draft"];
+      await client.cancelQueries({ queryKey: draftKey, exact: true });
+      if (!current()) {
+        toast.dismiss(id);
+        return null;
+      }
+      setConfirmed(payReview ? null : result.draft);
+      if (payReview) setPay({});
+      client.setQueryData(draftKey, result.draft);
+      void client.invalidateQueries({
+        queryKey: ["finances", owner],
+        predicate: ({ queryKey }) => queryKey[2] !== "setup-draft",
+      });
       toast.success("Saved what you confirmed", { id });
       return result.draft;
     } catch (error) {
@@ -329,7 +374,7 @@ export function FinanceSetupFlow() {
         toast.error("Something changed since this was shown. Nothing was saved; check again.", {
           id,
         });
-        setStep("draft");
+        setStep(payReview ? "pay" : "draft");
       } else
         toast.error(
           rejected
@@ -360,75 +405,34 @@ export function FinanceSetupFlow() {
   const forward = () =>
     steps[index + 1] === "rules" ? void run(() => confirmAndGo("rules")) : go(1);
 
-  async function finish() {
-    const id = toast.loading("Finishing setup…");
-    try {
-      const snapshot = await api.getFinanceOnboarding();
-      let next = snapshot;
-      if (snapshot.completedAt === null) {
-        const answers = snapshot.questions.flatMap((question) =>
-          question.disposition === "unreviewed"
-            ? [{ questionId: question.questionId, disposition: "unknown" as const }]
-            : [],
-        );
-        const saveSlot = `${owner}:save:${snapshot.revision}`;
-        next = await api.saveFinanceOnboardingAnswers({
-          expectedRevision: snapshot.revision,
-          idempotencyKey: keyFor(saveSlot),
-          answers,
-          displayPreferencesReviewed: true,
-          automationChoice: "later",
-        });
-        keys.current.delete(saveSlot);
-        const readiness = deriveFinanceOnboardingReadiness(next);
-        if (!readiness.canComplete) {
-          if (!current()) return void toast.dismiss(id);
-          client.setQueryData(["finances", owner, "onboarding"], next);
-          const reason = readiness.blockers.map((blocker) => blockerCopy[blocker]).find(Boolean);
-          toast.error(reason ?? "Setup isn’t finished yet. Check your accounts and try again.", {
-            id,
-          });
-          return;
-        }
-        const finishSlot = `${owner}:complete:${next.revision}`;
-        next = await api.completeFinanceOnboarding({
-          expectedRevision: next.revision,
-          idempotencyKey: keyFor(finishSlot),
-          automationChoice: "later",
-        });
-        keys.current.delete(finishSlot);
-      }
-      if (!current()) return void toast.dismiss(id);
-      client.setQueryData(["finances", owner, "onboarding"], next);
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!next.completedAt) {
-        toast.info("Setup is still pending", { id });
-        return;
-      }
-      toast.success("Setup finished", { id });
-      const latest = confirmed ?? (draft as FinanceSetupDraft);
-      setFinished({
-        verdict: latest.verdict,
-        currencyCode: latest.currencyCode,
-        payCount: latest.pay.filter((row) => (pay[row.id] ?? { keep: true }).keep).length,
-        billCount: latest.bills.filter((row) => (bills[row.id] ?? { keep: true }).keep).length,
-        planApproved: approved,
-      });
-    } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
-        confirmedRejection(error)
-          ? `Setup not finished.${rejectionReason(error)}`
-          : "Couldn’t confirm setup finished. Try again.",
-        { id },
-      );
-    }
+  function showFinished() {
+    const latest = draft as FinanceSetupDraft;
+    setFinished({
+      verdict: latest.verdict,
+      currencyCode: latest.currencyCode,
+      payCount: latest.pay.filter((row) => row.reviewed && row.status === "active").length,
+      billCount: latest.bills.filter((row) => (bills[row.id] ?? { keep: true }).keep).length,
+      planApproved: approved,
+    });
   }
+  function finish() {
+    if (onboarding.data?.completedAt) showFinished();
+    else setReview(true);
+  }
+  if (review)
+    return (
+      <SetupReview
+        key={owner}
+        initial={onboarding.data}
+        refetch={onboarding.refetch}
+        onComplete={showFinished}
+      />
+    );
 
   /** Called only inside `run`, so it finishes directly instead of starting another run. */
   async function afterPlan() {
     if (steps.includes("notify")) setStep("notify");
-    else await finish();
+    else finish();
   }
 
   const common = {
@@ -480,28 +484,63 @@ export function FinanceSetupFlow() {
         {...common}
         title="Finances"
         secondary={() => void run(() => confirmAndGo("rules"))}
-        secondaryLabel="Looks right, skip"
+        secondaryLabel="Skip bill review"
         next={forward}
-        nextLabel="Check these"
+        nextLabel="Review bills"
       >
+        <SetupPaySummary
+          gross={known.payroll?.grossAnnualIncome ?? null}
+          monthlyCents={reviewedTakeHome(draft)}
+          currency={draft.currencyCode}
+        />
         <Verdict draft={draft} />
+        <TextButton
+          label="Review pay"
+          onPress={() => {
+            setShowPay(true);
+            setStep("pay");
+          }}
+        />
       </Page>
     );
 
   if (active === "pay")
     return (
-      <Page {...common} title="Pay" next={forward} nextLabel="Continue">
-        <Lead>{draft.pay.length === 1 ? "Is this your pay?" : "Are these your pay?"}</Lead>
-        {draft.pay.map((row) => (
+      <SetupPayReview
+        key={owner}
+        page={{
+          ...common,
+          secondary: payOnly ? leave : () => go(1),
+          secondaryLabel: "Review pay later",
+        }}
+        draft={draft}
+        payroll={known.payroll}
+        onSalarySaved={(value) => known.remember({ payroll: value })}
+        decisions={pay}
+        onDecision={(id, decision) => setPay((prior) => ({ ...prior, [id]: decision }))}
+        confirm={(payReview) => {
+          if (!payReview.transition && !payReview.manual && !Object.keys(pay).length) {
+            if (payOnly) leave();
+            else go(1);
+          } else
+            void run(async () => {
+              if (await confirm(draft, payReview)) {
+                if (payOnly) leave();
+                else setStep("draft");
+              }
+            });
+        }}
+        renderPay={(row) => (
           <PayCard
             key={row.id}
             row={row}
             currency={draft.currencyCode}
-            decision={pay[row.id] ?? { keep: true }}
-            change={(next) => setPay({ ...pay, [row.id]: next })}
+            asOf={draft.asOf}
+            decision={pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined)}
+            change={(next) => setPay((prior) => ({ ...prior, [row.id]: next }))}
           />
-        ))}
-      </Page>
+        )}
+      />
     );
 
   if (active === "bills") {
@@ -695,12 +734,12 @@ export function FinanceSetupFlow() {
     <Page
       {...common}
       title="Notifications"
-      secondary={() => void run(() => finish())}
+      secondary={finish}
       secondaryLabel="Not now"
       next={() =>
         void run(async () => {
           push?.change(true);
-          await finish();
+          finish();
         })
       }
       nextLabel="Yes, tell me"
@@ -915,7 +954,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const verdict = draft.verdict;
   const currency = draft.currencyCode;
   const reasons: Record<string, string> = {
-    no_payday: "nohmi hasn’t found a regular payday yet.",
+    no_payday: "Confirm your current pay and an upcoming payday to see what’s left.",
     no_balance: "Your checking balance isn’t available yet.",
     no_spending_account: "nohmi can’t tell which account you spend from yet.",
     mixed_currency: "Your accounts use more than one currency.",
@@ -924,14 +963,6 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const assumptions = verdict.state === "estimate" ? verdict.assumptions : [];
   const counted = assumptions.filter((row) => row.assumption === "counted_as_spending");
   const found = [
-    draft.pay.length
-      ? `Pay: ${draft.pay
-          .slice(0, 2)
-          .map(
-            (row) => `${row.name}, ${money(row.amountCents, currency)} ${cadenceCopy[row.cadence]}`,
-          )
-          .join("; ")}`
-      : "No pay found yet",
     verdict.state === "estimate"
       ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} before payday, ${money(verdict.billsBeforePaydayCents, currency)}`
       : `${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found`,
@@ -1020,18 +1051,20 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
 function PayCard({
   row,
   currency,
+  asOf,
   decision,
   change,
 }: {
   row: FinanceSetupPay;
   currency: string | null;
-  decision: Decision;
+  asOf: string;
+  decision?: Decision;
   change: (next: Decision) => void;
 }) {
   const t = useTheme();
   const [fixing, setFixing] = useState(false);
-  const amount = decision.amountCents ?? row.amountCents;
-  const date = decision.nextDate ?? row.nextDate;
+  const amount = decision?.amountCents ?? row.amountCents;
+  const date = decision?.nextDate ?? row.nextDate;
   return (
     <View style={[card(t), { gap: spacing.md }]}>
       <View style={{ gap: 4 }}>
@@ -1040,16 +1073,43 @@ function PayCard({
           {`${money(amount, currency)} ${cadenceCopy[row.cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {date ? `Next payday ${formatLocalDate(date)}` : "Next payday: can’t tell yet"}
+          {date && date > asOf
+            ? `Expected payday ${formatLocalDate(date)}`
+            : "Upcoming payday unknown"}
         </Text>
       </View>
-      <YesNo
-        yes="Yes, my pay"
-        no="Not pay"
-        value={decision.keep}
-        change={(keep) => change(keep ? { ...decision, keep } : { keep })}
-      />
-      {decision.keep &&
+      {!!(row.lastDate || row.accountLabel) && (
+        <Hint>
+          {[row.lastDate ? `Last deposit ${formatLocalDate(row.lastDate)}` : null, row.accountLabel]
+            .filter(Boolean)
+            .join(" · ")}
+        </Hint>
+      )}
+      {row.transition && (
+        <Hint>
+          {
+            {
+              payroll_switch: "Payroll provider change confirmed",
+              job_change: "Job change confirmed",
+              concurrent: "Separate current jobs confirmed",
+              split_deposit: "Split paycheck confirmed",
+            }[row.transition.kind]
+          }
+        </Hint>
+      )}
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <Choice
+          label="Current pay"
+          selected={decision?.keep === true}
+          onPress={() => change({ ...decision, keep: true })}
+        />
+        <Choice
+          label="Exclude from forecast"
+          selected={decision?.keep === false}
+          onPress={() => change({ keep: false })}
+        />
+      </View>
+      {decision?.keep &&
         (fixing ? (
           <Fixes
             amountLabel="Amount"

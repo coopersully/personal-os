@@ -10,6 +10,7 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -307,7 +308,10 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
                     value={accountId ?? null}
                     valueLabel={accountId ? undefined : "Choose"}
                     disabled={locked || manual.length === 1}
-                    options={manual.map((item) => ({ value: item.id, label: item.name }))}
+                    options={byDisplayName(manual, (item) => item.name).map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                    }))}
                     onChange={edit(setChosenAccount)}
                   />
                   <SettingsAccentProvider workspace="finances">

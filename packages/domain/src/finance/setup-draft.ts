@@ -27,6 +27,23 @@ export const financeSetupBillCadenceSchema = z.enum([
   "irregular",
 ]);
 
+export const financePayrollChangeSchema = z.enum([
+  "payroll_switch",
+  "job_change",
+  "concurrent",
+  "split_deposit",
+]);
+export type FinancePayrollChange = z.infer<typeof financePayrollChangeSchema>;
+
+const payrollTransitionSchema = z
+  .object({
+    previousId: idSchema,
+    currentId: idSchema,
+    kind: financePayrollChangeSchema,
+  })
+  .strict();
+export type FinancePayrollTransition = z.infer<typeof payrollTransitionSchema>;
+
 export const financeSetupPaySchema = z.object({
   id: idSchema,
   revision: z.number().int().positive(),
@@ -36,7 +53,12 @@ export const financeSetupPaySchema = z.object({
   nextDate: isoDateSchema.nullable(),
   /** Regular cadence observed with high confidence; irregular pay never counts as steady. */
   steady: z.boolean(),
-  status: z.enum(["active", "needs_review"]),
+  status: z.enum(["active", "needs_review", "paused"]),
+  reviewed: z.boolean().optional(),
+  lastDate: isoDateSchema.nullable().optional(),
+  accountLabel: z.string().nullable().optional(),
+  jobId: idSchema.nullable().optional(),
+  transition: payrollTransitionSchema.nullable().optional(),
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
@@ -109,6 +131,7 @@ export const financeSetupDraftSchema = z.object({
   verdict: financeSetupVerdictSchema,
   pay: z.array(financeSetupPaySchema),
   bills: z.array(financeSetupBillSchema),
+  pastPay: z.array(financeSetupPaySchema).optional(),
   notSpending: z.object({
     items: z.array(financeSetupNotSpendingSchema),
     transferCount: z.number().int().nonnegative(),
@@ -182,7 +205,7 @@ export const financeSetupDraftResponseSchema = z.object({ draft: financeSetupDra
 
 const fixSchema = z
   .object({
-    amountCents: z.number().int().positive().max(10_000_000_000).optional(),
+    amountCents: z.number().int().positive().max(2_147_483_647).optional(),
     nextDate: isoDateSchema.optional(),
   })
   .strict();
@@ -191,15 +214,45 @@ const decisionSchema = z
   .extend(fixSchema.shape)
   .strict();
 
+const manualSetupPaySchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    amountCents: z.number().int().positive().max(2_147_483_647),
+    cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
+    nextDate: isoDateSchema,
+  })
+  .strict();
+export type ManualFinanceSetupPay = z.infer<typeof manualSetupPaySchema>;
+
 /** The person's answers to the draft: keep or remove each found item, with optional fixes. */
 export const confirmFinanceSetupDraftInputSchema = z
   .object({
     idempotencyKey: z.string().min(8).max(200),
     pay: z.array(decisionSchema).max(50),
+    payReview: z
+      .object({
+        transition: payrollTransitionSchema.optional(),
+        manual: manualSetupPaySchema.optional(),
+      })
+      .strict()
+      .optional(),
     bills: z.array(decisionSchema).max(200),
   })
   .strict()
   .superRefine((value, context) => {
+    const change = value.payReview?.transition;
+    if (change) {
+      const from = value.pay.find((row) => row.id === change.previousId);
+      const to = value.pay.find((row) => row.id === change.currentId);
+      const both = change.kind === "concurrent" || change.kind === "split_deposit";
+      if (!from || !to?.keep || from.keep !== both || from.id === to.id)
+        context.addIssue({
+          code: "custom",
+          message: "Review both pay sources for this change.",
+          path: ["payReview", "transition"],
+        });
+    }
+
     for (const [field, rows] of [
       ["pay", value.pay],
       ["bills", value.bills],
@@ -266,6 +319,11 @@ export interface FinanceSetupDraftInput {
     cadence: z.infer<typeof financeSetupPayCadenceSchema>;
     expectedAmountCents: number;
     nextExpectedDate: string | null;
+    lastObservedDate?: string | null;
+    accountLabel?: string | null;
+    reviewed?: boolean;
+    jobId?: string | null;
+    transition?: FinancePayrollTransition | null;
     confidenceBasisPoints: number;
     status: "active" | "needs_review" | "paused";
   }[];
@@ -497,6 +555,7 @@ export interface FinanceLeftToSpend {
   source: FinanceSetupDraft["source"];
   currencyCode: string | null;
   pay: FinanceSetupPay[];
+  pastPay: FinanceSetupPay[];
   bills: FinanceSetupBill[];
   verdict: FinanceSetupVerdict;
 }
@@ -513,8 +572,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     : synced.some((account) => account.syncCurrent)
       ? "ready"
       : "syncing";
-  const pay: FinanceSetupPay[] = input.incomeStreams
-    .filter((row) => row.status !== "paused")
+  const payRows: FinanceSetupPay[] = input.incomeStreams
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -523,9 +581,16 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       cadence: row.cadence,
       nextDate: row.nextExpectedDate,
       steady: row.cadence !== "irregular" && row.confidenceBasisPoints >= steadyConfidence,
-      status: row.status === "active" ? ("active" as const) : ("needs_review" as const),
+      status: row.status,
+      reviewed: row.reviewed,
+      lastDate: row.lastObservedDate,
+      accountLabel: row.accountLabel,
+      jobId: row.jobId,
+      transition: row.transition,
     }))
     .sort((a, b) => b.amountCents - a.amountCents || a.name.localeCompare(b.name));
+  const pay = payRows.filter((row) => row.status !== "paused");
+  const pastPay = payRows.filter((row) => row.status === "paused");
   const bills: FinanceSetupBill[] = input.obligations
     .filter((row) => row.status === "active" || row.status === "needs_review")
     .map((row) => ({
@@ -558,7 +623,14 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   );
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   const payday = pay
-    .filter((row) => row.cadence !== "irregular" && row.nextDate && row.nextDate > input.asOf)
+    .filter(
+      (row) =>
+        row.reviewed &&
+        row.status === "active" &&
+        row.cadence !== "irregular" &&
+        row.nextDate &&
+        row.nextDate > input.asOf,
+    )
     .map((row) => row.nextDate as string)
     .sort()[0];
   let verdict: FinanceSetupVerdict;
@@ -593,18 +665,18 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       assumptions,
     };
   }
-  return { source, currencyCode, pay, bills, verdict };
+  return { source, currencyCode, pay, pastPay, bills, verdict };
 }
 
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
-  const { source, currencyCode, pay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
   const keptObligations = input.obligations.filter(
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
   const steadyMonthly = pay
-    .filter((row) => row.steady)
+    .filter((row) => row.reviewed && row.status === "active" && row.steady)
     .map((row) => financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0);
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
@@ -723,6 +795,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     },
     verdict,
     pay,
+    pastPay,
     bills,
     notSpending: {
       items: notSpending.slice(0, 20),

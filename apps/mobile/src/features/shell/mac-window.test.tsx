@@ -113,6 +113,14 @@ it("resends the flags when AppKit asks again or a command fails", async () => {
   });
   expect(toastError).toHaveBeenCalledWith("Couldn’t deliver the window command. Try again.");
   expect(posted).toHaveLength(6);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+  await act(async () => {
+    window.dispatchEvent(new Event("nohmi-command-failed"));
+  });
+  expect(toastError).toHaveBeenCalledTimes(1);
+  expect(posted).toHaveLength(7);
 });
 
 it("publishes once AppKit installs its handler after the page", async () => {

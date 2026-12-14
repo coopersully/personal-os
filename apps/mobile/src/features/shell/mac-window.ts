@@ -102,7 +102,9 @@ export function useMacWindowControls(controls: MacWindowControls) {
     };
     const failed = () => {
       setAccepted(false);
-      actionToast("Window command").error("Couldn’t deliver the window command. Try again.");
+      // A dialog holds the keyboard and the page ignores commands on purpose; no error then.
+      if (!modalOpen())
+        actionToast("Window command").error("Couldn’t deliver the window command. Try again.");
       resume();
     };
     for (const event of resumeEvents) window.addEventListener(event, resume);

@@ -374,3 +374,14 @@ The account selector distinguishes selecting no accounts from following all elig
 persisted change. These view preferences never modify planning inclusion or account meanings.
 Finance notification settings show inherited/effective policy and support resetting an existing
 workspace override to global preferences using its current revision.
+
+### Hypothetical goal exploration
+
+Wealth offers a session-only goal explorer with explicit target, currency, progress, contribution,
+and local-date inputs. Saved goal progress and legacy zero values do not establish confirmed
+progress or currency. Users can compare a baseline and up to three alternatives without changing
+any goal, budget or allocation. Results assume fixed monthly contributions and zero growth, preserve
+month-end anchors, and stop at 1200 periods. Unsupported currencies, unknown progress, nonpositive
+contributions, completed targets and dates beyond the bounded horizon stay explicit. Confirming an
+input in this explorer confirms only that session's hypothetical assumption; it creates no canonical
+financial evidence. Connected saved-goal progress and approval-backed apply remain separate work.

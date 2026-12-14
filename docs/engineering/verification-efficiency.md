@@ -183,6 +183,27 @@ installation and before type checking. An audit failure fails that job within se
 `Node quality`. Other parallel jobs are not canceled, so earlier detection does not lower
 whole-workflow runner cost.
 
+### Accepted audit exceptions
+
+The audit command, its `--prod` scope and its default severity threshold stay unchanged. An
+advisory may be ignored only by its exact GHSA id in `auditConfig.ignoreGhsas` in
+`pnpm-workspace.yaml`, only after Cooper approves that advisory explicitly, and only with a record
+here. `pnpm audit --prod` still counts and reports an ignored advisory as `(1 ignored)`. Any other
+advisory fails the job as before. Remove the entry and close its record when the exit condition is
+met; do not widen an entry to cover another advisory.
+
+| Field | AUDIT-EX-01 |
+| --- | --- |
+| Advisory | [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), high severity ReDoS through single-branch repeated extglobs |
+| Package and range | `picomatch` <= 4.0.7; the lockfile resolves 2.3.2 and 4.0.5 |
+| Scope | That one GHSA id in `pnpm audit`. No other advisory, package, severity or CI step |
+| Reason | No fixed release exists. On 2026-11-17 npm `latest` was 4.0.7 and the advisory listed no patched version, so an override cannot fix it. pnpm prints `>=4.0.8` as the patched range, but 4.0.8 is not published |
+| Exposure | Production paths reach `picomatch` only from `apps/mobile`, through the Expo CLI and Metro build tooling (`tinyglobby`, `fdir`, `micromatch`, `jest-util`, `@expo/metro-config`). `apps/api`, `apps/mcp`, `apps/web`, `apps/desktop` and `packages/*` have no production path to it, and no first-party source imports a glob matcher. The patterns come from checked-in build configuration, not from request or user input |
+| Containment | The ignore is one exact id. Revalidate this record if a server or package runtime gains a path to `picomatch`, or if first-party code starts passing outside input to a glob matcher |
+| Owner | Cooper. Tracking issue: [COO-265](https://linear.app/coopersully/issue/COO-265), open until the entry is removed |
+| Approval | Cooper, repository owner, 2026-11-17: "Yes, add exception" in answer to "Allow a tracked, temporary audit exception for the picomatch advisory until a fix is released?" |
+| Exit | A fixed `picomatch` release ships. Then update or override to it, remove the `ignoreGhsas` entry, confirm `pnpm audit --prod` passes with nothing ignored, and close COO-265. The approval set no calendar expiry |
+
 ## Coordination and trustworthy reuse
 
 The normal repair loop is inspect the owner/contract/consumers, edit, run the smallest behavioral

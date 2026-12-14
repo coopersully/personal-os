@@ -26,6 +26,14 @@ overrides:
   "@modelcontextprotocol/core>zod": "4.6.6"
   "@modelcontextprotocol/server>zod": "4.6.6"
 
+# Tracked, temporary audit exception AUDIT-EX-01 (COO-265). Ignores only
+# GHSA-fc5q-39xc-vjpf (picomatch <= 4.0.7), which has no fixed release.
+# Remove it when a fixed picomatch ships. Record, owner and exit condition:
+# docs/engineering/verification-efficiency.md#accepted-audit-exceptions
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fc5q-39xc-vjpf
+
 allowBuilds:
   '@biomejs/biome': true
   '@playwright/browser-chromium': true

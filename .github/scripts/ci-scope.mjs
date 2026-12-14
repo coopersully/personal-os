@@ -409,8 +409,9 @@ export function expectedJobs(scope) {
 
 export const aggregateJobs = [...jobIds, "focused"];
 
-export function requiredGate(results, scope) {
-  const selected = expectedJobs(scope);
+export function requiredGate(results, scope, lane = "full") {
+  const selected =
+    lane === "merge" ? laneJobs(scope, "merge") : lane === "full" ? expectedJobs(scope) : null;
   if (
     !selected ||
     !results ||
@@ -430,20 +431,25 @@ export function requiredGate(results, scope) {
 // matrices until the PR is ready for review; `ci:full` opts a draft back in.
 // A fast-lane run never reports Source verification, so it can never satisfy
 // the protected gate: the canonical scope and its expected jobs are unchanged.
+//
+// A ready pull request takes the merge lane: the same matrices run after merge, on the
+// push to main, whose full-lane Source verification gates production deployment. Pull
+// request CI therefore stays within its five-minute budget. `ci:full` restores them.
 export const deferredDraftJobs = ["browser", "desktop"];
+export const deferredMergeJobs = deferredDraftJobs;
+export const sourceLanes = ["fast", "merge", "full"];
 
 export function sourceLane(scope, options = {}) {
   const selected = expectedJobs(scope);
-  return options.draft === true &&
-    options.forceFull !== true &&
-    selected?.some((job) => deferredDraftJobs.includes(job))
-    ? "fast"
-    : "full";
+  if (options.forceFull === true || !selected?.some((job) => deferredDraftJobs.includes(job)))
+    return "full";
+  if (options.draft === true) return "fast";
+  return options.pullRequest === true ? "merge" : "full";
 }
 
 export function laneJobs(scope, lane) {
   const selected = expectedJobs(scope);
-  if (!selected || lane !== "fast") return selected;
+  if (!selected || !["fast", "merge"].includes(lane)) return selected;
   return selected.filter((job) => !deferredDraftJobs.includes(job));
 }
 
@@ -513,7 +519,11 @@ function runCli() {
   }
 
   if (options?.githubOutput) {
-    const lane = sourceLane(scope, { draft: process.env.CI_DRAFT === "true", forceFull });
+    const lane = sourceLane(scope, {
+      draft: process.env.CI_DRAFT === "true",
+      forceFull,
+      pullRequest: process.env.CI_PULL_REQUEST === "true",
+    });
     appendFileSync(options.githubOutput, `${githubOutputs(scope, lane)}\n`);
   }
   if (options?.json || !options?.githubOutput) {

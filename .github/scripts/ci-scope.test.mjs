@@ -20,6 +20,7 @@ import {
   classifyGitChanges,
   classifyPushChanges,
   deferredDraftJobs,
+  deferredMergeJobs,
   expectedJobs,
   featurePlan,
   jobIds,
@@ -349,8 +350,8 @@ test("browser shards retain both complete matrices and coverage is merged before
   // branches. No job may use it, weaken thresholds or tolerate a failure.
   for (const job of [quality, tests, build])
     assert.doesNotMatch(job, /merge-reports|reporter=blob|thresholds|continue-on-error/);
-  assert.match(tests, /shard: \[1, 2, 3, 4, 5, 6\]/);
-  assert.match(tests, /run: pnpm test:coverage:shard --shard=\$\{\{ matrix.shard \}\}\/6\n/);
+  assert.match(tests, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
+  assert.match(tests, /run: pnpm test:coverage:shard --shard=\$\{\{ matrix.shard \}\}\/8\n/);
   assert.match(tests, /fail-fast: false/);
   const scripts = JSON.parse(
     readFileSync(resolve(scriptDirectory, "../../package.json"), "utf8"),
@@ -395,26 +396,37 @@ function workflowSteps(job) {
   });
 }
 
-// Node quality is the canonical result. Node tests and Node build are its inputs:
-// it needs both, so neither can fail, be cancelled or go missing without Node
+// Node quality is the canonical result. Node tests, Node types and Node build are its
+// inputs: it needs all three, so none can fail, be cancelled or go missing without Node
 // quality being skipped, which the required gate rejects.
 function assertNodeFailureContract(workflow) {
   const jobs = workflowJobBlocks(workflow);
   const job = (id) => jobs.find((block) => block.startsWith(`  ${id}:\n`));
-  const [quality, tests, build] = ["quality", "tests", "build"].map(job);
-  assert.ok(quality && tests && build);
+  const [quality, tests, types, build] = ["quality", "tests", "types", "build"].map(job);
+  assert.ok(quality && tests && types && build);
   const gate =
     /^ {4}if: \$\{\{ contains\(fromJSON\(needs.changes.outputs.required_jobs \|\| '\[\]'\), 'quality'\) \}\}$/m;
   const sourceSteps = (block, ids) =>
     workflowSteps(block).filter(({ fields }) => ids.includes(fields.id));
-  for (const block of [quality, tests, build]) {
+  for (const block of [quality, tests, types, build]) {
     // Neither a job nor any step may turn a failure into a successful job result.
     assert.doesNotMatch(block, /continue-on-error/);
     assert.match(block, gate, "Inputs are selected exactly when Node quality is.");
   }
-  assert.match(quality, /^ {4}needs: \[changes, tests, build\]$/m);
+  assert.match(quality, /^ {4}needs: \[changes, tests, types, build\]$/m);
   assert.match(tests, /^ {4}needs: changes$/m);
+  assert.match(types, /^ {4}needs: changes$/m);
   assert.match(build, /^ {4}needs: changes$/m);
+
+  const typesSource = sourceSteps(types, ["install", "typecheck"]);
+  assert.deepEqual(
+    typesSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
+    [
+      ["install", "pnpm install --frozen-lockfile", undefined],
+      ["typecheck", "pnpm typecheck", "5"],
+    ],
+  );
+  assert.match(types, /^ {4}timeout-minutes: 10$/m);
 
   const builtNaming = "node scripts/check-public-brand-contract.mjs --build-output";
   const buildSource = sourceSteps(build, [
@@ -429,7 +441,6 @@ function assertNodeFailureContract(workflow) {
     [
       ["install", "pnpm install --frozen-lockfile", undefined],
       ["audit", "pnpm audit --prod", undefined],
-      ["typecheck", "pnpm typecheck", "5"],
       ["build", "pnpm build", "10"],
       ["built-naming", builtNaming, undefined],
     ],
@@ -441,11 +452,11 @@ function assertNodeFailureContract(workflow) {
     testSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
     [
       ["install", "pnpm install --frozen-lockfile", undefined],
-      ["node", "pnpm test:coverage:shard --shard=${{ matrix.shard }}/6", "15"],
+      ["node", "pnpm test:coverage:shard --shard=${{ matrix.shard }}/8", "15"],
     ],
   );
   assert.match(tests, /^ {4}timeout-minutes: 20$/m);
-  assert.match(tests, /^ {8}shard: \[1, 2, 3, 4, 5, 6\]$/m);
+  assert.match(tests, /^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
   // A shard that exported nothing must fail rather than leave the merge short.
   const shardUpload = workflowSteps(tests).filter(({ fields }) =>
     fields.uses?.startsWith("actions/upload-artifact@"),
@@ -467,7 +478,7 @@ function assertNodeFailureContract(workflow) {
       ["node", "pnpm test:coverage:merge", "10"],
     ],
   );
-  // Only this attempt's shards are merged; the merge itself checks all six are present.
+  // Only this attempt's shards are merged; the merge itself checks all eight are present.
   assert.match(
     source[1].block,
     /pattern: coverage-shard-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}-\*/,
@@ -480,11 +491,11 @@ function assertNodeFailureContract(workflow) {
     packageJson.scripts["check:node"],
     `pnpm typecheck && pnpm test:coverage && pnpm build && ${builtNaming}`,
   );
-  for (const { fields } of [...buildSource, ...testSource, ...source]) {
+  for (const { fields } of [...typesSource, ...buildSource, ...testSource, ...source]) {
     // Omitted conditions retain GitHub's default success() blocking semantics.
     assert.equal(fields.if, undefined, `${fields.id} must stop after an earlier failure.`);
   }
-  for (const block of [tests, build])
+  for (const block of [tests, types, build])
     assert.deepEqual(
       workflowSteps(block).filter(({ fields }) => fields.if !== undefined),
       [],
@@ -498,9 +509,10 @@ function assertNodeFailureContract(workflow) {
     collector[0].fields.run,
     /^node \.github\/scripts\/collect-node-coverage\.mjs collect /,
   );
-  // Types, audit and builds are reported from the build job this job waited for.
-  for (const name of ["AUDIT", "TYPECHECK", "BUILD"])
+  // Types, audit and builds are reported from the input jobs this job waited for.
+  for (const name of ["AUDIT", "BUILD"])
     assert.ok(collector[0].block.includes(`${name}_OUTCOME: \${{ needs.build.result }}`));
+  assert.ok(collector[0].block.includes("TYPECHECK_OUTCOME: ${{ needs.types.result }}"));
   assert.ok(collector[0].block.includes("COVERAGE_OUTCOME: ${{ steps.node.outcome }}"));
   assert.ok(collector[0].block.includes("INSTALL_OUTCOME: ${{ steps.install.outcome }}"));
   assert.equal(collector[0].fields.if, "always()");
@@ -520,7 +532,8 @@ function assertNodeFailureContract(workflow) {
   assert.match(required, /^ {6}- quality$/m);
   assert.match(required, /NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}/);
   assert.match(required, /\[name, job\.result\]/);
-  assert.match(required, /if \(!requiredGate\(results, JSON\.parse\(scope\)\)\) \{/);
+  assert.match(required, /const lane = needs\.changes\?\.outputs\?\.lane \?\? "";/);
+  assert.match(required, /if \(!requiredGate\(results, JSON\.parse\(scope\), lane\)\) \{/);
   assert.match(required, /process\.exit\(1\)/);
 }
 
@@ -564,19 +577,20 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       "shard command",
       (text) =>
         text.replace(
-          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6",
-          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6 --passWithNoTests",
+          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/8",
+          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/8 --passWithNoTests",
         ),
     ],
     [
       "source order",
       (text) =>
         text
-          .replace("id: audit\n        run: pnpm audit", "id: typecheck\n        run: pnpm audit")
-          .replace(
-            "id: typecheck\n        run: pnpm typecheck",
-            "id: audit\n        run: pnpm typecheck",
-          ),
+          .replace("id: audit\n        run: pnpm audit", "id: build\n        run: pnpm audit")
+          .replace("id: build\n        run: pnpm build", "id: audit\n        run: pnpm build"),
+    ],
+    [
+      "typecheck moved into the build",
+      (text) => text.replace("      - id: typecheck\n", "      - id: typecheck-elsewhere\n"),
     ],
     ...["install", "audit", "typecheck", "node", "build"].flatMap((id) => [
       [
@@ -606,7 +620,7 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       (text) =>
         text.replace("always() && steps.coverage.outputs.artifact_ready == 'true'", "always()"),
     ],
-    ...["quality", "tests", "build"].map((id) => [
+    ...["quality", "tests", "types", "build"].map((id) => [
       `${id} job ignored failure`,
       (text) => text.replace(`  ${id}:\n`, `  ${id}:\n    continue-on-error: true\n`),
     ]),
@@ -625,11 +639,26 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
     // Node quality must wait for, and so depend on, both of its inputs.
     [
       "merge without the build",
-      (text) => text.replace("needs: [changes, tests, build]", "needs: [changes, tests]"),
+      (text) =>
+        text.replace("needs: [changes, tests, types, build]", "needs: [changes, tests, types]"),
     ],
     [
       "merge without the shards",
-      (text) => text.replace("needs: [changes, tests, build]", "needs: [changes, build]"),
+      (text) =>
+        text.replace("needs: [changes, tests, types, build]", "needs: [changes, types, build]"),
+    ],
+    [
+      "merge without the type check",
+      (text) =>
+        text.replace("needs: [changes, tests, types, build]", "needs: [changes, tests, build]"),
+    ],
+    [
+      "type check diagnostic",
+      (text) =>
+        text.replace(
+          `TYPECHECK_OUTCOME: \${{ needs.types.result }}`,
+          `TYPECHECK_OUTCOME: \${{ needs.build.result }}`,
+        ),
     ],
     [
       "input selected independently",
@@ -639,7 +668,10 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
           "  build:\n    name: Node build\n    needs: changes\n    if: ${{ false }}",
         ),
     ],
-    ["fewer shards", (text) => text.replace("shard: [1, 2, 3, 4, 5, 6]", "shard: [1, 2, 3, 4, 5]")],
+    [
+      "fewer shards",
+      (text) => text.replace("shard: [1, 2, 3, 4, 5, 6, 7, 8]", "shard: [1, 2, 3, 4, 5, 6, 7]"),
+    ],
     [
       "tolerated empty shard export",
       (text) =>
@@ -668,7 +700,15 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
     ["aggregate result", (text) => text.replace("[name, job.result]", "[name, 'success']")],
     [
       "aggregate rejection",
-      (text) => text.replace("if (!requiredGate(results, JSON.parse(scope)))", "if (false)"),
+      (text) => text.replace("if (!requiredGate(results, JSON.parse(scope), lane))", "if (false)"),
+    ],
+    [
+      "aggregate ignores the lane",
+      (text) =>
+        text.replace(
+          "requiredGate(results, JSON.parse(scope), lane)",
+          'requiredGate(results, JSON.parse(scope), "merge")',
+        ),
     ],
   ];
   for (const [name, mutate] of mutations) {
@@ -756,7 +796,7 @@ test("Git proof broadens executable/generated/mixed/unknown paths and special mo
 test("workflow derives selection and aggregate from one scope contract", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
   assert.match(workflow, /--base "\$BASE_SHA" --head "\$HEAD_SHA"/);
-  assert.match(workflow, /requiredGate\(results, JSON.parse\(scope\)\)/);
+  assert.match(workflow, /requiredGate\(results, JSON.parse\(scope\), lane\)/);
   assert.match(workflow, /required_jobs: \$\{\{ steps.scope.outputs.required_jobs \}\}/);
   assertFullScopeJobGates(workflow);
 });
@@ -993,8 +1033,8 @@ test("readiness full-source inventory matches workflow names and both complete m
       assert.equal(match[1], "CI required");
       continue;
     }
-    if (/^ {2}(tests|build):\n/.test(block)) {
-      assert.match(workflow, /^ {4}needs: \[changes, tests, build\]$/m);
+    if (/^ {2}(tests|types|build):\n/.test(block)) {
+      assert.match(workflow, /^ {4}needs: \[changes, tests, types, build\]$/m);
       continue;
     }
     // The web release candidate is an input of Browser acceptance, which needs it, and the
@@ -1068,6 +1108,87 @@ test("a fast-lane selection can never satisfy the required gate", () => {
   // The canonical scope is unchanged, so the deferred matrices remain required.
   assert.deepEqual(expectedJobs(full), jobIds);
   assert.equal(requiredGate(resultsFor(fast), full), false);
+});
+
+test("a ready pull request defers the acceptance matrices to the push to main", () => {
+  const full = scope({ full: true });
+  const prose = scope({ prose_only: true, repo: true });
+  assert.deepEqual(deferredMergeJobs, ["browser", "desktop"]);
+  assert.equal(sourceLane(full, { pullRequest: true }), "merge");
+  assert.equal(sourceLane(full, { pullRequest: true, forceFull: true }), "full");
+  // A draft keeps the fast lane, which never reports Source verification.
+  assert.equal(sourceLane(full, { pullRequest: true, draft: true }), "fast");
+  // Pushes, schedules and anything but the exact boolean take the full lane.
+  for (const pullRequest of [false, "true", 1, null, undefined])
+    assert.equal(sourceLane(full, { pullRequest }), "full");
+  // Prose-only scope selects neither matrix, so nothing is deferred.
+  assert.equal(sourceLane(prose, { pullRequest: true }), "full");
+  assert.deepEqual(laneJobs(full, "merge"), laneJobs(full, "fast"));
+});
+
+test("the merge lane satisfies the gate only with its own selection", () => {
+  const full = scope({ full: true });
+  const merge = laneJobs(full, "merge");
+  assert.equal(requiredGate(resultsFor(merge), full, "merge"), true);
+  // The full lane, used on main, still requires both matrices.
+  assert.equal(requiredGate(resultsFor(merge), full, "full"), false);
+  assert.equal(requiredGate(resultsFor(merge), full), false);
+  // A merge-lane run must still pass everything it selected.
+  for (const job of merge)
+    if (job !== "changes")
+      assert.equal(requiredGate({ ...resultsFor(merge), [job]: "failure" }, full, "merge"), false);
+  // A deferred matrix that ran anyway must not have failed.
+  assert.equal(requiredGate({ ...resultsFor(merge), browser: "failure" }, full, "merge"), false);
+  for (const lane of ["fast", "", "other", null])
+    assert.equal(requiredGate(resultsFor(jobIds), full, lane), false);
+});
+
+test("a merge-lane observation names exactly the jobs that lane ran", () => {
+  const full = scope({ full: true });
+  assert.deepEqual(selectedJobNames(full, "merge"), [
+    "Classify changes",
+    "Repository contracts",
+    "Lint and format",
+    "Node quality",
+    "Source verification",
+  ]);
+  assert.equal(selectedJobNames(full).length, 19);
+  assert.throws(() => selectedJobNames(scope({ repo: true }), "merge"));
+});
+
+test("CLI selects the merge lane only for a ready pull request", (t) => {
+  const root = mkdtempSync(resolve(tmpdir(), "nohmi-merge-lane-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const emit = (env, name) => {
+    const outputFile = resolve(root, name);
+    execFileSync(
+      process.execPath,
+      [
+        resolve(scriptDirectory, "ci-scope.mjs"),
+        "--base",
+        "",
+        "--head",
+        "",
+        "--github-output",
+        outputFile,
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, CI_FULL: "", CI_DRAFT: "", CI_PULL_REQUEST: "", ...env },
+      },
+    );
+    return readFileSync(outputFile, "utf8");
+  };
+  const merge = emit({ CI_PULL_REQUEST: "true" }, "merge");
+  assert.ok(merge.includes("lane=merge\n"));
+  assert.ok(
+    merge.includes(`required_jobs=${JSON.stringify(laneJobs(scope({ full: true }), "merge"))}\n`),
+  );
+  assert.ok(emit({ CI_PULL_REQUEST: "true", CI_DRAFT: "true" }, "draft").includes("lane=fast\n"));
+  assert.ok(emit({ CI_PULL_REQUEST: "true", CI_FULL: "true" }, "label").includes("lane=full\n"));
+  assert.ok(emit({ CI_PULL_REQUEST: "false" }, "push").includes("lane=full\n"));
+  const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
+  assert.match(workflow, /CI_PULL_REQUEST: \$\{\{ github.event_name == 'pull_request' \}\}/);
 });
 
 test("CLI emits the lane and its selection from the exact draft flag", (t) => {

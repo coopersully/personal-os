@@ -25,7 +25,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { SheetHeader } from "../../components/sheet-header";
 import { radius, spacing, useTheme } from "../../theme";
@@ -74,14 +74,14 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   refetch.current = query.refetch;
   useEffect(() => {
     if (failed)
-      toast.error("Couldn’t check your check-in", {
+      actionToast("Couldn’t check your check-in").error({
         id: feedbackId,
         description: "Today will try again shortly.",
         action: { label: "Retry", onClick: () => void refetch.current() },
       });
-    else toast.dismiss(feedbackId);
+    else dismissToast(feedbackId);
   }, [failed, feedbackId]);
-  useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
+  useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
   // Answers, Done and Skip run one at a time so each write carries the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -128,7 +128,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   async function act(kind: Extract<RitualActionInput["kind"], "skip" | "complete">) {
     if (busy) return;
     setBusy(true);
-    const id = toast.loading(kind === "skip" ? "Skipping check-in…" : "Finishing check-in…");
+    const id = actionToast(
+      kind === "skip" ? "Skipping check-in…" : "Finishing check-in…",
+    ).loading();
     try {
       const outcome = await enqueue(async () => {
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -145,22 +147,24 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         return "changed";
       });
       if (outcome === "applied" && kind === "skip") {
-        toast.success(`${name} skipped`, {
+        actionToast(`${name} skipped`).success({
           id,
           duration: ritualSkipUndoMs,
           action: { label: "Undo", onClick: () => void undoSkip() },
         });
         setOpen(false);
       } else if (outcome === "applied") {
-        toast.success(`${name} complete`, { id });
+        actionToast(`${name} complete`).success({ id });
         setOpen(false);
       } else
-        toast.error("This check-in changed", { id, description: "Open it again to continue." });
+        actionToast("This check-in changed").error({
+          id,
+          description: "Open it again to continue.",
+        });
     } catch (error) {
-      toast.error(
+      actionToast(
         kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
-        { id, description: errorMessage(error) },
-      );
+      ).error({ id, description: errorMessage(error) });
     } finally {
       setBusy(false);
     }
@@ -168,7 +172,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
 
   /** Reopens the skipped occurrence while its window is still open. */
   async function undoSkip() {
-    const id = toast.loading("Reopening the ritual…");
+    const id = actionToast("Reopening the ritual…").loading();
     try {
       const outcome = await enqueue(async () => {
         const target = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
@@ -180,10 +184,10 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         accept(result.state);
         return result.outcome;
       });
-      if (outcome === "applied") toast.success(`${name} is open again`, { id });
-      else toast.error("This ritual can no longer be reopened.", { id });
+      if (outcome === "applied") actionToast(`${name} is open again`).success({ id });
+      else actionToast("This ritual can no longer be reopened.").error({ id });
     } catch (error) {
-      toast.error("This ritual can no longer be reopened.", {
+      actionToast("This ritual can no longer be reopened.").error({
         id,
         description: errorMessage(error),
       });
@@ -204,7 +208,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       // The last answer finishes the ritual on the server, like Done.
       if (next.current?.id === target.id && next.current.status === "completed") {
         setOpen(false);
-        toast.success(`${name} complete`);
+        actionToast(`${name} complete`).success();
       }
     };
     void enqueue(async () => {
@@ -217,7 +221,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           await save();
         }
       } catch (error) {
-        toast.error("Couldn’t save this answer", { description: errorMessage(error) });
+        actionToast("Couldn’t save this answer").error({ description: errorMessage(error) });
       }
     });
   }

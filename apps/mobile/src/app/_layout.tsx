@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { toast } from "sonner-native";
+import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
 import { AuthProvider, useAuth } from "../features/auth/context";
@@ -46,7 +46,7 @@ function AuthenticatedLayout() {
             onPress={() =>
               void session
                 .restore()
-                .catch(() => toast.error("Couldn’t check your session. Please try again."))
+                .catch(() => actionToast("Couldn’t check your session. Please try again.").error())
             }
             style={{ padding: 20 }}
           >

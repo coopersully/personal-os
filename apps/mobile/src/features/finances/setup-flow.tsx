@@ -14,7 +14,7 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
@@ -283,7 +283,7 @@ export function FinanceSetupFlow() {
       })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
-    const id = toast.loading("Saving what you confirmed…");
+    const id = actionToast("Saving what you confirmed…").loading();
     try {
       const result = await api.confirmFinanceSetupDraft({
         ...input,
@@ -291,19 +291,19 @@ export function FinanceSetupFlow() {
       });
       keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       setConfirmed(result.draft);
       client.setQueryData(["finances", owner, "setup-draft"], result.draft);
       void client.invalidateQueries({ queryKey: ["finances", owner] });
-      toast.success("Saved what you confirmed", { id });
+      actionToast("Saved what you confirmed").success({ id });
       return result.draft;
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       if (rejected && error.status === 409) {
@@ -311,17 +311,18 @@ export function FinanceSetupFlow() {
         setPay({});
         setBills({});
         void draftQuery.refetch();
-        toast.error("Something changed since this was shown. Nothing was saved; check again.", {
+        actionToast(
+          "Something changed since this was shown. Nothing was saved; check again.",
+        ).error({
           id,
         });
         setStep("draft");
       } else
-        toast.error(
+        actionToast(
           rejected
             ? `Not saved.${rejectionReason(error)}`
             : "Couldn’t confirm this was saved. Try again; it won’t be saved twice.",
-          { id },
-        );
+        ).error({ id });
       return null;
     }
   }
@@ -346,7 +347,7 @@ export function FinanceSetupFlow() {
     steps[index + 1] === "rules" ? void run(() => confirmAndGo("rules")) : go(1);
 
   async function finish() {
-    const id = toast.loading("Finishing setup…");
+    const id = actionToast("Finishing setup…").loading();
     try {
       const snapshot = await api.getFinanceOnboarding();
       let next = snapshot;
@@ -367,10 +368,12 @@ export function FinanceSetupFlow() {
         keys.current.delete(saveSlot);
         const readiness = deriveFinanceOnboardingReadiness(next);
         if (!readiness.canComplete) {
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           client.setQueryData(["finances", owner, "onboarding"], next);
           const reason = readiness.blockers.map((blocker) => blockerCopy[blocker]).find(Boolean);
-          toast.error(reason ?? "Setup isn’t finished yet. Check your accounts and try again.", {
+          actionToast(
+            reason ?? "Setup isn’t finished yet. Check your accounts and try again.",
+          ).error({
             id,
           });
           return;
@@ -383,14 +386,14 @@ export function FinanceSetupFlow() {
         });
         keys.current.delete(finishSlot);
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       client.setQueryData(["finances", owner, "onboarding"], next);
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (!next.completedAt) {
-        toast.info("Setup is still pending", { id });
+        actionToast("Setup is still pending").info({ id });
         return;
       }
-      toast.success("Setup finished", { id });
+      actionToast("Setup finished").success({ id });
       const latest = confirmed ?? (draft as FinanceSetupDraft);
       setFinished({
         verdict: latest.verdict,
@@ -400,13 +403,12 @@ export function FinanceSetupFlow() {
         planApproved: approved,
       });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? `Setup not finished.${rejectionReason(error)}`
           : "Couldn’t confirm setup finished. Try again.",
-        { id },
-      );
+      ).error({ id });
     }
   }
 
@@ -661,7 +663,7 @@ export function FinanceSetupFlow() {
             if (!latest) return;
             const ok =
               claude === "continue" && fromClaude
-                ? await approveVersion(fromClaude, toast.loading("Approving your budget…"))
+                ? await approveVersion(fromClaude, actionToast("Approving your budget…").loading())
                 : await approvePlan(latest, flexibleCents);
             if (ok) {
               setApproved(true);
@@ -718,16 +720,16 @@ export function FinanceSetupFlow() {
       allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
-    const id = toast.loading("Approving your budget…");
+    const id = actionToast("Approving your budget…").loading();
     try {
       const created = await api.createFinanceBudget({ ...input, idempotencyKey: keyFor(slot) });
       if (created.outcome !== "completed" || !created.data) {
         if (created.outcome === "failed") keys.current.delete(slot);
         if (!current()) {
-          toast.dismiss(id);
+          dismissToast(id);
           return false;
         }
-        toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
+        actionToast(created.communication.headline || "Your budget wasn’t saved.").error({ id });
         return false;
       }
       keys.current.delete(slot);
@@ -750,15 +752,15 @@ export function FinanceSetupFlow() {
       });
       keys.current.delete(approveSlot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return false;
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (result.data?.status !== "active" || result.data.id !== version.id) {
-        toast.error("Your budget was saved but not approved. Approve it from Plan.", { id });
+        actionToast("Your budget was saved but not approved. Approve it from Plan.").error({ id });
         return false;
       }
-      toast.success("Your budget is approved", { id });
+      actionToast("Your budget is approved").success({ id });
       return true;
     } catch (error) {
       return failedApproval(error, id);
@@ -767,15 +769,14 @@ export function FinanceSetupFlow() {
 
   function failedApproval(error: unknown, id: string | number) {
     if (!current()) {
-      toast.dismiss(id);
+      dismissToast(id);
       return false;
     }
-    toast.error(
+    actionToast(
       confirmedRejection(error)
         ? `Budget not approved.${rejectionReason(error)}`
         : "Couldn’t confirm your budget was approved. Check Plan before trying again.",
-      { id },
-    );
+    ).error({ id });
     return false;
   }
 }

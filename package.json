@@ -31,7 +31,7 @@
     "fixtures:list": "tsx scripts/qa-fixtures.ts list",
     "fixtures:load": "bash ./.codex/scripts/environment.sh fixtures",
     "format": "biome format --write .",
-    "lint": "biome check . && pnpm lint:imports && node scripts/check-frontend-theme-contract.mjs && node scripts/check-icon-contract.mjs && node scripts/check-theme-token-contract.mjs && node scripts/check-provider-network-contract.mjs && node scripts/check-agent-skill-release-contract.mjs && node --test scripts/check-public-brand-contract.test.mjs && node scripts/check-public-brand-contract.mjs",
+    "lint": "biome check . && pnpm lint:imports && node scripts/check-frontend-theme-contract.mjs && node scripts/check-icon-contract.mjs && node scripts/check-mobile-feedback-contract.mjs && node scripts/check-theme-token-contract.mjs && node scripts/check-provider-network-contract.mjs && node scripts/check-agent-skill-release-contract.mjs && node --test scripts/check-public-brand-contract.test.mjs && node scripts/check-public-brand-contract.mjs",
     "lint:imports": "node --test scripts/check-import-boundaries.test.mjs && node scripts/check-import-boundaries.mjs",
     "lint:domain": "node scripts/check-import-boundaries.mjs --domain",
     "test": "vitest run",

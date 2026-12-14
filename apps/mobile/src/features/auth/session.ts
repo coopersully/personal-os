@@ -132,7 +132,9 @@ export function createSession(options: {
         : exclusive(async () => {
             options.onChange({ status: "checking", user: null });
             try {
-              token = await options.storage.read();
+              const stored = await options.storage.read();
+              if (token !== stored) epoch += 1;
+              token = stored;
               if (!token) {
                 options.onChange({ status: "signedOut", user: null });
                 return;

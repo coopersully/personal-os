@@ -3443,6 +3443,7 @@ export function createFinanceService({
           .where(
             and(
               eq(financeReviewCases.id, options.requiredReviewId),
+              eq(financeReviewCases.transactionId, before.id),
               eq(financeReviewCases.userId, context.principal.userId),
             ),
           )
@@ -3517,23 +3518,24 @@ export function createFinanceService({
       if (!current.pending) {
         await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
       }
-      const outstandingReviews = batchScope
-        ? await tx
-            .select({ id: financeReviewCases.id })
-            .from(financeReviewCases)
-            .where(
-              and(
-                eq(financeReviewCases.userId, context.principal.userId),
-                eq(financeReviewCases.transactionId, before.id),
-                inArray(financeReviewCases.status, ["deferred", "open"]),
-              ),
-            )
-            .orderBy(financeReviewCases.id)
-            .for("update")
-        : [];
-      const preserveReviewFlag = outstandingReviews.some(
-        (review) => review.id !== batchScope?.reviewId,
-      );
+      // A decision about one review must not clear other evidence on the same transaction.
+      const targetReviewId = options.requiredReviewId;
+      const outstandingReviews =
+        batchScope || targetReviewId
+          ? await tx
+              .select({ id: financeReviewCases.id })
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.userId, context.principal.userId),
+                  eq(financeReviewCases.transactionId, before.id),
+                  inArray(financeReviewCases.status, ["deferred", "open"]),
+                ),
+              )
+              .orderBy(financeReviewCases.id)
+              .for("update")
+          : [];
+      const preserveReviewFlag = outstandingReviews.some((review) => review.id !== targetReviewId);
       const [updated] = await tx
         .update(financeTransactions)
         .set({
@@ -3599,11 +3601,11 @@ export function createFinanceService({
           and(
             eq(financeReviewCases.transactionId, before.id),
             eq(financeReviewCases.userId, context.principal.userId),
-            batchScope
-              ? batchScope.reviewId
-                ? eq(financeReviewCases.id, batchScope.reviewId)
-                : sql`false`
-              : undefined,
+            targetReviewId
+              ? eq(financeReviewCases.id, targetReviewId)
+              : batchScope
+                ? sql`false`
+                : undefined,
             inArray(financeReviewCases.status, ["deferred", "open"]),
           ),
         );

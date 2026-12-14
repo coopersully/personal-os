@@ -928,6 +928,7 @@ describe("Finance section states", () => {
         name: "Transfers",
         slug: "transfers",
       },
+      { color: null, group: "Income", id: "pay", isSystem: true, name: "Pay", slug: "pay" },
     ]);
     api.getFinanceReviewQueue.mockResolvedValue([
       {
@@ -964,9 +965,15 @@ describe("Finance section states", () => {
       await screen.findByRole("dialog", { name: /Categorize Account movement/ }),
     ).toBeVisible();
     expect(screen.getByText(/possible transfer/i)).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Treat this transaction as"), {
-      target: { value: "expense" },
-    });
+    expect(screen.queryByLabelText("Treat this transaction as")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
+    fireEvent.change(
+      within(screen.getByRole("dialog", { name: /Categorize Account movement/ })).getByLabelText(
+        "Category",
+      ),
+      { target: { value: "Pay" } },
+    );
+    expect(screen.getByText("Money in")).toBeVisible();
     fireEvent.click(screen.getByRole("switch", { name: /Always use this category/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save category" }));
     await waitFor(() =>
@@ -975,7 +982,7 @@ describe("Finance section states", () => {
         expect.objectContaining({
           action: "recategorize",
           learnMerchant: "always",
-          nonTransferDirection: "expense",
+          nonTransferDirection: "income",
         }),
       ),
     );
@@ -2352,4 +2359,13 @@ it.each([
     expect(await within(detail).findByText(/Meals & groceries/)).toBeVisible();
     expect(within(detail).queryByText(/Loading category…/)).not.toBeInTheDocument();
   }
+});
+
+it("distinguishes an empty transaction search from an empty ledger", async () => {
+  renderPage("/finances/transactions?search=Coffee");
+  expect(await screen.findByText("No matching transactions")).toBeVisible();
+  expect(screen.queryByText("No transactions yet")).not.toBeInTheDocument();
+  expect(api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ search: "Coffee" }),
+  );
 });

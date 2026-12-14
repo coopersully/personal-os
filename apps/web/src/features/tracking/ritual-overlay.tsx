@@ -287,6 +287,7 @@ export function RitualChecklist({
   act,
   preview = false,
   panel = false,
+  externalHeading = false,
   onMinimize,
   minimizeLabel = "Minimize",
   onPreviewDateChange,
@@ -298,6 +299,7 @@ export function RitualChecklist({
   preview?: boolean;
   /** Shown in place inside a page (the web Today card): no sky, logo or full-window layout. */
   panel?: boolean;
+  externalHeading?: boolean;
   /** Returns an opened ritual to its resting card; the ritual stays due. */
   onMinimize?: (() => void) | undefined;
   minimizeLabel?: string;
@@ -670,7 +672,7 @@ export function RitualChecklist({
           <PersonalOsBrandMark symbol />
         </div>
       )}
-      {panel ? (
+      {externalHeading ? null : panel ? (
         <h2 className="sr-only">{occurrence.definition.title}</h2>
       ) : (
         <h1 className="sr-only">{occurrence.definition.title}</h1>

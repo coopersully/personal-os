@@ -10,6 +10,19 @@ Requests use the selected origin through native HTTP. Session credentials stay i
 
 Closing the red window button hides the window and Dock icon. The menu-bar item remains available with Open nohmi, Quick access, Settings and Quit. Beside its icon it shows the Today needs-you count (nothing when clear, a dash when the briefing is stale), alongside Calendar’s countdown. A due ritual keeps its dot and first row. The briefing includes the verdict, up to five needs-you rows that open their records, the next event, the money line, the handled count, each source's last check and Open Today. The menu bar is not a lock-screen surface, so it shows titles from every workspace; finance rows and the money line appear only when Finances is among the widget workspaces, the same `financesVisible` gate the Finance widgets use. It refreshes with the resident loop, on wake and when nohmi comes forward. Finder/Dock reopening restores the existing window; Command-comma opens Settings. Quit and Command-Q exit. Release preferences enable Open at login; debug builds leave it off. The actual macOS registration/approval state appears in settings.
 
+## Mac controls
+
+With the macOS 26 SDK and Swift 6.2 or later, the main window on macOS 26 and
+later uses AppKit Liquid Glass for navigation and controls. Command-F opens
+Search nohmi across workspaces. Press / to search a supported page. Use the sidebar button to make
+room or double-click the rail divider to switch to a compact workspace menu.
+Choose **Show workspace rail** there to restore the rail. All workspaces share
+the same chat position, size and visibility on this Mac.
+
+Earlier systems retain the standard interface. A browser preview cannot show
+the native material, menu tracking or window activation. Use the packaged app
+for the [Mac walkthrough and acceptance checks](../../docs/engineering/mac-liquid-glass.md).
+
 ## Pet, widgets and notifications
 
 Settings → Desktop pet controls the animated creature, color, position reset and visible workspaces. The pet follows macOS Reduce Motion, can be dragged between displays, and opens a native Today menu with completion, meeting joins and quick capture. Finance summaries are opt-in. Widget workspace selection is independent of the pet.

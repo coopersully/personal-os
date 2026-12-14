@@ -58,6 +58,7 @@ const names = [
   "History",
   "Inbox",
   "Grid",
+  "PanelLeft",
   "Reorder",
   "FileText",
   "Wallet",

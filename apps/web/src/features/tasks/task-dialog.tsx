@@ -1,5 +1,11 @@
 import type { Task, TaskMovePreview, User } from "@personal-os/domain";
-import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
+import {
+  addLocalDays,
+  localDateAt,
+  localDateTimeToUtc,
+  localDateToIso,
+  parseLocalDate,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useEffect, useId, useState } from "react";
@@ -31,12 +37,14 @@ import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { invalidateMaterial } from "../../lib/material-queries.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { hasGlass } from "../desktop/glass";
 import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { taskCaptureList } from "./capture-default";
 import { TaskCreationProgress } from "./creation-progress";
 import { restoreTaskFocusReturn } from "./focus-return";
 import { listAllTaskLists, listAllTaskProjects } from "./page.js";
 import { useTaskCompletion } from "./task-completion";
+import { recordTaskMotion } from "./task-motion";
 
 type TaskFields = {
   dueAt: string | null;
@@ -68,6 +76,15 @@ export function TaskDialog({
 }) {
   const [searchParams] = useSearchParams();
   const formId = useId();
+  const desktop = hasGlass();
+  const [defaultDue] = useState(() => {
+    if (task || !desktop) return toDateTimeLocal(task?.dueAt, user.planningTimezone);
+    const day = localDateAt(new Date(), user.planningTimezone);
+    return (
+      localDateToIso(searchParams.get("view") === "upcoming" ? addLocalDays(day, 1) : day) +
+      "T23:59"
+    );
+  });
   const queryClient = useQueryClient();
   const preferences = useWorkspacePreferences("tasks");
   const lists = useQuery({ queryFn: listAllTaskLists, queryKey: ["task-lists"] });
@@ -227,7 +244,10 @@ export function TaskDialog({
       if (action === "trash") return api.trashTask(persistedTask.id, input);
       return api.reopenTask(persistedTask.id, input);
     },
-    onSuccess: (_result, action) => finish(taskActionResult(action)),
+    onSuccess: (result, action) => {
+      if (action !== "cancel") recordTaskMotion(queryClient, `task:${result.id}`, action);
+      return finish(taskActionResult(action));
+    },
   });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -373,9 +393,12 @@ export function TaskDialog({
                 </FieldGroup>
                 <FieldGroup className="grid gap-5 sm:grid-cols-2">
                   <Field>
-                    <FieldLabel htmlFor="task-due-at">Deadline</FieldLabel>
+                    <FieldLabel htmlFor="task-due-at">
+                      {desktop ? "Due date" : "Deadline"}
+                    </FieldLabel>
                     <Input
-                      defaultValue={toDateTimeLocal(task?.dueAt, user.planningTimezone)}
+                      defaultValue={defaultDue}
+                      required={desktop && !task}
                       id="task-due-at"
                       name="dueAt"
                       type="datetime-local"

@@ -162,7 +162,7 @@ test("desktop navigation fills the viewport while long content scrolls independe
         .click();
       const sidebar = page.getByRole("complementary", { name: `${workspace} Sidebar` });
       await expect(sidebar).toHaveAttribute("data-slot", "sidebar");
-      await expect(sidebar.locator('[data-slot="sidebar-header"]')).toHaveText(workspace);
+      await expect(sidebar.locator('[data-slot="sidebar-header"]')).toHaveCount(0);
       const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
       const breadcrumbs = header.getByRole("navigation", { name: "Page breadcrumbs" });
       const owner = breadcrumbs.getByRole("link", { name: workspace, exact: true });
@@ -336,11 +336,15 @@ test("desktop navigation fills the viewport while long content scrolls independe
     await expect(
       page.getByRole("heading", { name: "Profile", exact: true, level: 2 }),
     ).toBeVisible();
-    for (const selector of [".workspace-rail", ".sidebar"]) {
-      const bounds = await page.locator(selector).boundingBox();
-      expect(bounds?.y).toBe(0);
-      expect(bounds?.height).toBe(480);
-    }
+    await expect(page.locator(".workspace-rail")).toHaveCSS("height", "480px");
+    const top = await page.locator(".workspace-app-bar").boundingBox();
+    const sidebar = await page.locator(".sidebar").boundingBox();
+    expect((await page.locator(".workspace-rail").boundingBox())?.y).toBe(0);
+    expect(top?.y).toBe(0);
+    expect(sidebar?.x).toBe(64);
+    expect(top?.x).toBeCloseTo(sidebar!.x + sidebar!.width + 1, 0);
+    expect(sidebar?.y).toBe(0);
+    expect(sidebar!.y + sidebar!.height).toBe(480);
     const layout = await page.locator("main").evaluate((main) => ({
       documentHeight: document.documentElement.scrollHeight,
       viewport: innerHeight,

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
 import { PageBreadcrumbs } from "@/components/workspace-breadcrumbs";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { desktopPageTitle } from "@/navigation/desktop-title";
 import { SettingsDataStateNotice } from "./dev/data-state-preview";
 import { SettingsFieldFocus } from "./settings-field-focus.js";
 
@@ -39,7 +40,7 @@ export function SettingsPageLayout({
             ]}
           />
           <h1 className="workspace-app-bar__title" tabIndex={-1} id="settings-page-title">
-            {title}
+            {desktopPageTitle("settings", title)}
           </h1>
         </div>
       </WorkspaceHeaderControls>

@@ -40,18 +40,31 @@ it("queues an attached decision only in Mail and displays the saved delivery sta
 
 it("retries history, pages to an older reply and reuses the message ID after unconfirmed delivery", async () => {
   const first = {
-    messages: [{ id: "recent", text: "Schedule ready", direction: "outbound" }],
+    messages: [
+      {
+        id: "recent",
+        text: "Schedule ready",
+        direction: "outbound",
+      },
+    ],
     queued: 1,
     before: "previous",
     upkeepConnected: false,
   };
-  h.history
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockImplementation(async (_zone, before) =>
-      before
-        ? { messages: [{ id: "old", text: "First review", direction: "outbound" }], before: null }
-        : first,
-    );
+  h.history.mockRejectedValueOnce(new Error("offline")).mockImplementation(async (_zone, before) =>
+    before
+      ? {
+          messages: [
+            {
+              id: "old",
+              text: "First review",
+              direction: "outbound",
+            },
+          ],
+          before: null,
+        }
+      : first,
+  );
   h.post.mockClear().mockRejectedValueOnce(new Error("unconfirmed")).mockResolvedValueOnce({});
   render(
     <QueryClientProvider
@@ -64,6 +77,7 @@ it("retries history, pages to an older reply and reuses the message ID after unc
   expect(await screen.findByText(/Add an agent to get replies/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Earlier messages" }));
   expect(await screen.findByText("First review")).toBeVisible();
+  expect(document.querySelector(".chat-history time")).toBeNull();
   const input = screen.getByRole("textbox", { name: "Message Mail" });
   fireEvent.change(input, { target: { value: " Check Tuesday " } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -80,7 +94,7 @@ it("retries history, pages to an older reply and reuses the message ID after unc
   });
 });
 
-it("stacks the composer's Send row under a full-width message field", async () => {
+it("uses the common composer with one trailing Send button", async () => {
   h.history.mockResolvedValue({ messages: [], queued: 0, before: null });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -89,8 +103,8 @@ it("stacks the composer's Send row under a full-width message field", async () =
   );
   const field = await screen.findByRole("textbox", { name: "Message Mail" });
   const group = field.closest('[data-slot="input-group"]') as HTMLElement;
-  // A block-end addon is a full-width row; side by side it squeezed the field to one letter wide.
-  expect(group.className).toContain("has-[>[data-align=block-end]]:flex-col");
+  expect(group).toHaveClass("chat-composer");
+  expect(group.closest(".chat-dock")).toBeVisible();
   expect(group.querySelector('[data-align="block-end"]')).toContainElement(
     screen.getByRole("button", { name: "Send" }),
   );

@@ -34,6 +34,7 @@ import {
   DownloadIcon,
   MerchantIcon,
   ReceiptIcon,
+  SearchIcon,
 } from "@/components/icons";
 import { MaterialEmpty } from "@/components/material-state";
 import {
@@ -108,6 +109,7 @@ import {
 } from "@/components/ui/table";
 import { TooltipContent, TooltipTrigger, Tooltip as UiTooltip } from "@/components/ui/tooltip";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api.js";
 import { InlineError, QueryFeedback } from "../../components/async-state.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
@@ -140,6 +142,7 @@ import {
   TransactionDateEditor,
 } from "./transaction-interactions";
 import { FinanceTransactionItem } from "./transaction-item";
+import { isTransferCategory, TransferDirection, useTransferFacts } from "./transfer-facts";
 
 export { FinanceBudgetBucketManager } from "./bucket-manager.js";
 
@@ -190,6 +193,11 @@ export function FinancesPage() {
   );
   const transactionParams = new URLSearchParams(location.search);
   const transactionFilters = financeTransactionFilters(transactionParams);
+  const accountIds = repeatedValues(transactionParams, "accountId");
+  const categoryIds = repeatedValues(transactionParams, "categoryId");
+  if (accountIds) delete transactionFilters.accountId;
+  if (categoryIds) delete transactionFilters.categoryId;
+  const multi = accountIds || categoryIds ? { accountIds, categoryIds } : null;
   const spendingReference = financeSpendingReferenceFilter(transactionParams);
   const exactSpending = spendingReference.status !== "absent";
   const spendingRecoveryHref =
@@ -327,11 +335,13 @@ export function FinancesPage() {
     expectedTransactionUpdatedAt: string;
     id: string;
     merchant: string;
-    nonTransferDirection?: "expense" | "income";
     possibleTransfer?: boolean;
     reviewId?: string;
     transaction: FinanceTransaction;
   } | null>(null);
+  const transferFacts = useTransferFacts(
+    categorizing?.possibleTransfer ? categorizing.transaction : undefined,
+  );
   const [breakdownTransaction, setBreakdownTransaction] = useState<FinanceTransaction | null>(null);
   const [transactionPageSize, setTransactionPageSize] = useState(50);
   const [transactionCursor, setTransactionCursor] = useState<string | null>(null);
@@ -339,7 +349,7 @@ export function FinancesPage() {
     [],
   );
   const transactionFilterKey = JSON.stringify([
-    exactSpending ? spendingReference : transactionFilters,
+    exactSpending ? spendingReference : [transactionFilters, multi],
     transactionPageSize,
   ]);
   const [cursorFilterKey, setCursorFilterKey] = useState(transactionFilterKey);
@@ -363,20 +373,31 @@ export function FinancesPage() {
     });
   const ordinaryTransactionList = useQuery({
     enabled: section === "transactions" && !exactSpending && !importTaskOnly,
-    queryFn: () =>
-      api.listFinanceTransactions({
-        ...transactionFilters,
-        cursor: currentTransactionCursor ?? undefined,
-        limit: transactionPageSize,
-        sortBy: transactionSort.sortBy,
-        sortDirection: transactionSort.sortDirection,
-      }),
+    queryFn: ({ signal }) =>
+      filteredPage(
+        currentTransactionCursor,
+        (cursor) =>
+          api.listFinanceTransactions({
+            ...transactionFilters,
+            cursor: cursor ?? undefined,
+            limit: transactionPageSize,
+            sortBy: transactionSort.sortBy,
+            sortDirection: transactionSort.sortDirection,
+          }),
+        multi
+          ? (item) =>
+              (!accountIds || accountIds.includes(item.accountId)) &&
+              (!categoryIds || categoryIds.includes(item.categoryId ?? ""))
+          : null,
+        signal,
+      ),
     queryKey: [
       "finance-transactions",
       currentTransactionCursor,
       transactionSort,
       transactionFilters,
       transactionPageSize,
+      ...(multi ? [multi] : []),
     ],
   });
   const spendingTransactionQueryKey = [
@@ -1123,6 +1144,7 @@ export function FinancesPage() {
                   pageIndex={transactionCursorHistory.length}
                   pageSize={transactionPageSize}
                   onPageSizeChange={setTransactionPageSize}
+                  hasSearch={!exactSpending && !!(transactionFilters.search || multi)}
                   hasPreviousPage={transactionCursorHistory.length > 0}
                   isCategorizing={categorize.isPending}
                   isLoading={transactionList.isPending}
@@ -1150,13 +1172,13 @@ export function FinancesPage() {
                   onCategorize={(review) => {
                     setLearnMerchant(false);
                     setCategorizing({
-                      category: review.transaction.category ?? "",
+                      category:
+                        review.reason === "possible_transfer"
+                          ? ""
+                          : (review.transaction.category ?? ""),
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.transaction.id,
                       merchant: review.transaction.merchant,
-                      ...(review.transaction.providerDirection
-                        ? { nonTransferDirection: review.transaction.providerDirection }
-                        : {}),
                       possibleTransfer: review.reason === "possible_transfer",
                       reviewId: review.id,
                       transaction: review.transaction,
@@ -1552,8 +1574,8 @@ export function FinancesPage() {
               Categorize {categorizing?.merchant ?? "transaction"}
             </ShadcnDialogTitle>
             <ShadcnDialogDescription>
-              Categorize this charge. Future matching charges stay in review unless you explicitly
-              choose to make this a reusable merchant rule.
+              Categorize this transaction. Future matching transactions stay in review unless you
+              explicitly choose to make this a reusable merchant rule.
             </ShadcnDialogDescription>
           </ShadcnDialogHeader>
           <ResponsiveDialogBody>
@@ -1577,31 +1599,11 @@ export function FinancesPage() {
                     />
                   </ShadcnField>
                 ) : null}
-                {categorizing.possibleTransfer ? (
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-non-transfer-direction">
-                      Treat this transaction as
-                    </ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-non-transfer-direction"
-                      onChange={(event) =>
-                        setCategorizing({
-                          ...categorizing,
-                          nonTransferDirection: event.target.value as "expense" | "income",
-                        })
-                      }
-                      value={categorizing.nonTransferDirection ?? ""}
-                    >
-                      <NativeSelectOption value="">Choose income or expense</NativeSelectOption>
-                      <NativeSelectOption value="expense">Expense</NativeSelectOption>
-                      <NativeSelectOption value="income">Income</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                ) : null}
+                {categorizing.possibleTransfer && <TransferDirection facts={transferFacts} />}
                 {categorizing.reviewId ? (
                   <ShadcnFieldDescription>
-                    Leave this off for a one-time charge. Turn it on only when this merchant should
-                    reliably use the same category in the future.
+                    Leave this off for a one-time transaction. Turn it on only when this merchant
+                    should reliably use the same category in the future.
                   </ShadcnFieldDescription>
                 ) : null}
               </ShadcnFieldGroup>
@@ -1631,10 +1633,11 @@ export function FinancesPage() {
                 resolveReview.isPending ||
                 !categorizing?.category.trim() ||
                 (categorizing?.possibleTransfer === true &&
-                  categorizing.nonTransferDirection === undefined) ||
+                  transferFacts.direction === undefined) ||
                 (categorizing?.reviewId !== undefined &&
                   !categories.data?.some(
                     (item) =>
+                      (!categorizing.possibleTransfer || !isTransferCategory(item)) &&
                       item.name.toLowerCase() === categorizing.category.trim().toLowerCase(),
                   ))
               }
@@ -1651,8 +1654,8 @@ export function FinancesPage() {
                       expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
-                      ...(categorizing.nonTransferDirection
-                        ? { nonTransferDirection: categorizing.nonTransferDirection }
+                      ...(transferFacts.direction
+                        ? { nonTransferDirection: transferFacts.direction }
                         : {}),
                       rationale: "Reviewed and recategorized by the user.",
                     },
@@ -2846,6 +2849,7 @@ function FinanceTransactionsTable({
   categoryReadState,
   selectionDisabled = false,
   reloadQueryKey,
+  hasSearch,
   hasPreviousPage,
   isCategorizing,
   isLoading,
@@ -2866,6 +2870,7 @@ function FinanceTransactionsTable({
   categoryReadState: FinanceCategoryReadState;
   selectionDisabled?: boolean;
   reloadQueryKey?: QueryKey | undefined;
+  hasSearch: boolean;
   hasPreviousPage: boolean;
   isCategorizing: boolean;
   isLoading: boolean;
@@ -3026,6 +3031,31 @@ function FinanceTransactionsTable({
   );
 
   if (isLoading) return <ContentSkeleton label="Loading transactions" rows={5} />;
+
+  if (!transactions.length && (hasPreviousPage || nextCursor))
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <p>No matches on this page.</p>
+        <div className="flex gap-2">
+          {hasPreviousPage && (
+            <ShadcnButton variant="ghost" onClick={onPreviousPage}>
+              Previous page
+            </ShadcnButton>
+          )}
+          {nextCursor && (
+            <ShadcnButton variant="ghost" onClick={onNextPage}>
+              Next page
+            </ShadcnButton>
+          )}
+        </div>
+      </div>
+    );
+  if (transactions.length === 0 && hasSearch)
+    return (
+      <MaterialEmpty icon={<SearchIcon />} title="No matching transactions">
+        Try another search or adjust your filters.
+      </MaterialEmpty>
+    );
 
   if (transactions.length === 0)
     return (

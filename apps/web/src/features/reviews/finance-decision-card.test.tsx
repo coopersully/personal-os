@@ -27,6 +27,7 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
       reason,
       status: "open",
       transaction: {
+        id: "source",
         merchant: "Checking transfer credit",
         date: "2026-11-22",
         amount: 375,
@@ -61,12 +62,16 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
   );
   return changed;
 }
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => vi.resetAllMocks());
 it.each([
   "Accept",
   "Decline",
 ])("applies %s directly to the displayed transfer review", async (label) => {
   mocks.answerFinanceReview.mockResolvedValue({ outcome: "completed" });
+  mocks.resolveFinanceReview.mockResolvedValueOnce({
+    applied: true,
+    transaction: { id: "source", direction: "transfer" },
+  });
   const changed = setup("possible_transfer");
   expect(await screen.findByText("Checking transfer credit")).toBeVisible();
   expect(screen.getByText("$375.00")).toBeVisible();
@@ -263,26 +268,44 @@ it.each([
       id: "r",
       status: "open",
       reason: "unknown_merchant",
-      suggestedCategory: { name: "Business" },
+      suggestedCategory: { id: categoryId, name: "Business" },
       transaction: {
         ...transaction,
         updatedAt: "current-revision",
         categoryId: mode === "current" ? categoryId : null,
         category: "Supplies",
-        allocations: mode === "split" ? [{ categoryId }] : [],
+        allocations:
+          mode === "split"
+            ? [10, 10].map((amount) => ({
+                categoryId,
+                amount,
+                state: "active",
+                treatment: "personal",
+              }))
+            : mode === "current"
+              ? [{ categoryId, amount: transaction.amount, state: "active", treatment: "personal" }]
+              : [],
       },
     },
   ]);
-  setup("unknown_merchant");
+  mocks.resolveFinanceReview.mockResolvedValue({
+    applied: true,
+    transaction: { ...transaction, categoryId },
+  });
+  const changed = setup("unknown_merchant");
   if (mode === "split") {
-    expect(await screen.findByText("Which category fits?")).toBeVisible();
+    expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose category" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+    expect(await screen.findByRole("textbox")).toBeVisible();
   } else {
     expect(await screen.findByText("Use this category?")).toBeVisible();
     expect(
       screen.getAllByText(mode === "current" ? "Supplies" : "Business").length,
     ).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
         "r",

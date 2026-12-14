@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 import { useBankLink } from "./bank-link";
@@ -439,7 +440,10 @@ export function AccountStep({
         <Question title="Inside which account?" detail="Counted once, as part of it.">
           {parents.length ? (
             <Chips
-              options={parents.map((other) => ({ key: other.id, label: other.name }))}
+              options={byDisplayName(parents, (parent) => parent.name).map((other) => ({
+                key: other.id,
+                label: other.name,
+              }))}
               selected={answer.parentAccountId}
               onSelect={(parentAccountId) => set({ parentAccountId })}
             />

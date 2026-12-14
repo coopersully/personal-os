@@ -116,6 +116,7 @@ describe.sequential("Finances glance", () => {
       amountTolerance: 5_000,
       nextExpectedDate: "2026-12-11",
       confidence: 9_700,
+      setupPayReviewedAt: new Date("2026-12-04T12:00:00Z"),
       source: "user",
       status: "active",
     });

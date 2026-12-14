@@ -8,21 +8,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+
 import { toast } from "sonner-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { formBlock, formRow } from "../../components/forms/form-row";
-import { Action, Actions, Group, ToggleRow } from "../../components/forms/form-rows";
+
+import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
-import { Icon } from "../../components/icons";
+
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { SettingLabel } from "../../components/settings-row-content";
-import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, type useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
+import { DisplayQuestion, type DisplayStep, displayTitles } from "./setup-display";
 import { leaveFinanceSetup } from "./setup-navigation";
 import { Page } from "./setup-pieces";
+import { questionTitles, SetupQuestion } from "./setup-question";
 import { Card, Copy, FinanceRow, Section } from "./ui";
 
 const blockerCopy: Record<FinanceOnboardingBlocker, string> = {
@@ -52,18 +52,23 @@ const dispositions = (snapshot: FinanceOnboardingSnapshot): Answers =>
  */
 const requestKeys = new Map<string, string>();
 
-/** Production onboarding review for servers that predate the guided setup draft. */
+/** Resolve outstanding answers against the onboarding snapshot before completion. */
 export function SetupReview({
   initial,
   refetch,
+  onComplete,
 }: {
+  onComplete?: () => void;
   initial: FinanceOnboardingSnapshot;
   refetch: ReturnType<typeof useFinanceRead<FinanceOnboardingSnapshot>>["refetch"];
 }) {
-  const theme = useTheme();
-  const accent = workspaceColor(theme, "finances");
-  const [showReviewed, setShowReviewed] = useState(false);
-  const [showDisplay, setShowDisplay] = useState(false);
+  const [step, setStep] = useState<string | null>(() =>
+    initial.completedAt
+      ? null
+      : (initial.questions.find((q) => q.disposition === "unreviewed")?.questionId ??
+        (!initial.displayPreferences.reviewed ? "transactions" : null)),
+  );
+  const [visited, setVisited] = useState<Partial<Record<DisplayStep, boolean>>>({});
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const current = useCurrentSession();
@@ -95,7 +100,7 @@ export function SetupReview({
   // A newer server snapshot (say, after registering an automation) refreshes a review that has
   // no unsaved choices. It never replaces a draft, and never lifts the reload lock.
   const untouched = useRef(true);
-  untouched.current = !dirty && !pending && !mustReload;
+  untouched.current = !dirty && !pending && !mustReload && !step;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new snapshot is adopted.
   useEffect(() => {
     // Revisions only advance, so an older read that lands late is not a newer snapshot.
@@ -163,8 +168,10 @@ export function SetupReview({
       client.setQueryData(["finances", owner, "onboarding"], next);
       if (operation === "save") toast.success("Setup review saved", { id });
       // Only the server's completion timestamp is completion.
-      else if (next.completedAt) toast.success("Finance setup finished", { id });
-      else toast.info("Setup is still pending", { id });
+      else if (next.completedAt) {
+        toast.success("Finance setup finished", { id });
+        onComplete?.();
+      } else toast.info("Setup is still pending", { id });
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) requestKeys.delete(slot);
@@ -200,48 +207,44 @@ export function SetupReview({
     }
   }
 
-  const savedReviews = snapshot.questions.filter(
-    (question) => question.disposition !== "unreviewed",
-  );
   const questionsToReview = snapshot.questions.filter(
-    (question) => question.disposition === "unreviewed",
+    (q) => answers[q.questionId] === "unreviewed",
   );
-
-  function questionRow(question: FinanceOnboardingSnapshot["questions"][number]) {
-    const value = answers[question.questionId] ?? question.disposition;
-    const edited = value !== question.disposition;
-    const answer =
-      value === "answered" ? question.answerSummary : value === "none" ? "None" : "Not sure";
-    const status = edited ? "Unsaved" : "Reviewed";
-    const valueLabel =
-      value === "unreviewed" ? "Needs an answer" : [status, answer].filter(Boolean).join(" · ");
+  const question = snapshot.questions.find((q) => q.questionId === step);
+  const close = () => setStep(null);
+  if (question)
     return (
-      <EnumChoice
-        key={question.questionId}
-        stacked
-        label={question.label}
-        value={value}
-        valueLabel={valueLabel}
-        {...(value !== "unreviewed" && !edited && { icon: "check" as const })}
-        valueColor={value === "unreviewed" ? accent : theme.secondary}
-        disabled={locked}
-        options={[
-          ...(question.answerSummary !== null || question.disposition === "answered"
-            ? [{ value: "answered", label: question.answerSummary ?? "Answered" }]
-            : []),
-          ...(question.allowsNone ? [{ value: "none", label: "None" }] : []),
-          { value: "unknown", label: "Not sure" },
-        ]}
-        onChange={(next) =>
-          setAnswers((previous) => ({
-            ...previous,
-            [question.questionId]: next as FinanceOnboardingDisposition,
-          }))
-        }
-      />
+      <SettingsAccentProvider workspace="finances">
+        <SetupQuestion
+          key={question.questionId}
+          question={question}
+          step={snapshot.questions.indexOf(question)}
+          back={close}
+          next={(value) => {
+            setAnswers((previous) => ({ ...previous, [question.questionId]: value }));
+            const remaining = questionsToReview.find((q) => q.questionId !== question.questionId);
+            setStep(remaining?.questionId ?? (!displayReviewed ? "transactions" : null));
+          }}
+        />
+      </SettingsAccentProvider>
     );
-  }
-
+  if (step === "transactions" || step === "spending")
+    return (
+      <SettingsAccentProvider workspace="finances">
+        <DisplayQuestion
+          key={step}
+          kind={step}
+          step={snapshot.questions.length + (step === "spending" ? 1 : 0)}
+          back={close}
+          next={() => {
+            const seen = { ...visited, [step]: true };
+            setVisited(seen);
+            if (seen.transactions && seen.spending) setDisplayReviewed(true);
+            setStep(step === "transactions" ? "spending" : null);
+          }}
+        />
+      </SettingsAccentProvider>
+    );
   return (
     <Page
       title="Review your setup"
@@ -257,64 +260,53 @@ export function SetupReview({
       }
     >
       <SettingsAccentProvider workspace="finances">
-        {snapshot.questions.length > 0 && (
-          <Section title="Financial questions">
-            <Copy secondary>
-              {savedReviews.length} of {snapshot.questions.length} reviewed
-            </Copy>
-            {questionsToReview.length > 0 && <Group>{questionsToReview.map(questionRow)}</Group>}
-            {savedReviews.length > 0 && (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: showReviewed }}
-                  onPress={() => setShowReviewed(!showReviewed)}
-                  style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs }}
-                >
-                  <Text style={{ color: accent, fontSize: 16, fontWeight: "500" }}>
-                    {showReviewed ? "Hide" : "Show"} {savedReviews.length} saved{" "}
-                    {savedReviews.length === 1 ? "answer" : "answers"}
-                  </Text>
-                </Pressable>
-                {showReviewed && <Group>{savedReviews.map(questionRow)}</Group>}
-              </>
-            )}
-          </Section>
-        )}
-        <Section title="Preferences">
-          <Group>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showDisplay }}
-              onPress={() => setShowDisplay(!showDisplay)}
-              style={formRow}
-            >
-              <SettingLabel>
-                {displayReviewed ? "Display preferences reviewed" : "Review display preferences"}
-              </SettingLabel>
-              <View style={{ transform: [{ rotate: showDisplay ? "90deg" : "0deg" }] }}>
-                <Icon name="chevron" size={16} color={theme.secondary} />
-              </View>
-            </Pressable>
-            {showDisplay && (
-              <View>
-                {snapshot.displayPreferences.summary.length > 0 && (
-                  <View style={formBlock}>
-                    {snapshot.displayPreferences.summary.map((item) => (
-                      <Copy key={item} secondary>
-                        {item}
-                      </Copy>
-                    ))}
-                  </View>
-                )}
-                <ToggleRow
-                  label="I reviewed my display preferences"
-                  value={displayReviewed}
-                  disabled={locked}
-                  onChange={setDisplayReviewed}
+        <Section title="Financial questions">
+          <Copy secondary>
+            {snapshot.questions.length - questionsToReview.length} of {snapshot.questions.length}{" "}
+            reviewed
+          </Copy>
+          <Card rows>
+            {snapshot.questions.map((q) => {
+              const answer = answers[q.questionId];
+              const summary =
+                answer === "answered"
+                  ? (initial.questions.find((item) => item.questionId === q.questionId)
+                      ?.answerSummary ??
+                    q.answerSummary ??
+                    "Answered")
+                  : answer === "none"
+                    ? "None"
+                    : answer === "unknown"
+                      ? "Not sure"
+                      : "Needs an answer";
+              return (
+                <FinanceRow
+                  key={q.questionId}
+                  title={questionTitles[q.questionId] ?? q.label}
+                  subtitle={
+                    answer !== q.disposition && answer !== "answered"
+                      ? `Unsaved · ${summary}`
+                      : summary
+                  }
+                  icon={answer === "unreviewed" ? "edit" : "check"}
+                  {...(!locked && { onPress: () => setStep(q.questionId) })}
                 />
-              </View>
-            )}
+              );
+            })}
+          </Card>
+        </Section>
+        <Section title="Preferences">
+          <Card rows>
+            {(["transactions", "spending"] as const).map((kind) => (
+              <FinanceRow
+                key={kind}
+                title={displayTitles[kind]}
+                subtitle={displayReviewed || visited[kind] ? "Reviewed" : "Needs review"}
+                {...(!locked && { onPress: () => setStep(kind) })}
+              />
+            ))}
+          </Card>
+          <Group>
             <EnumChoice
               label="Automation"
               icon="agent"

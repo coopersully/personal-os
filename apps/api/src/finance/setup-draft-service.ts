@@ -18,6 +18,7 @@ import {
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
+  financeProvenanceSchema,
   financeSetupBillTolerance,
   financeSetupChargeIsBill,
   financeSetupMonthlyCents,
@@ -100,6 +101,7 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     balanceCents: account.balance,
     currencyCode: account.currencyCode,
   }));
+  const accountsById = new Map(accounts.map((row) => [row.id, row]));
   const incomeStreams = streams.map((row) => ({
     id: row.id,
     revision: row.revision,
@@ -107,6 +109,11 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     cadence: row.cadence,
     expectedAmountCents: row.expectedAmount,
     nextExpectedDate: row.nextExpectedDate,
+    lastObservedDate: row.lastObservedDate,
+    reviewed: Boolean(row.setupPayReviewedAt),
+    jobId: row.payrollJobId,
+    transition: row.payrollTransition,
+    accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
     confidenceBasisPoints: row.confidence,
     status: row.status,
   }));
@@ -551,6 +558,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       input: ConfirmFinanceSetupDraftInput,
       context: FinanceMutationContext,
     ): Promise<ConfirmFinanceSetupDraftResult> {
+      if (input.payReview && context.actorType !== "user")
+        throw new AppError("forbidden", "The account owner must confirm these pay sources.");
       return executeFinanceIdempotently(
         db,
         context,
@@ -607,16 +616,46 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   "Something changed since this was shown. Reload setup and check again.",
                 );
             }
+          const transition = input.payReview?.transition;
+          const previous = streams.find((stream) => stream.id === transition?.previousId);
+          const current = streams.find((stream) => stream.id === transition?.currentId);
+          const sameJob =
+            transition?.kind === "payroll_switch" || transition?.kind === "split_deposit";
+          const sharedJobId = previous?.payrollJobId ?? previous?.id;
           for (const decision of input.pay) {
             const before = streams.find((row) => row.id === decision.id);
             if (!before) continue;
+            if (!input.payReview && before.setupPayReviewedAt)
+              throw new AppError(
+                "conflict",
+                "Review these pay sources in the current version of setup.",
+              );
+            if (input.payReview && decision.nextDate && decision.nextDate <= asOf)
+              throw new AppError("invalid_request", "Choose an upcoming payday.");
+            const paired = before.id === previous?.id || before.id === current?.id;
+            const review = input.payReview
+              ? {
+                  setupPayReviewedAt: stamp,
+                  payrollJobId:
+                    sameJob && paired
+                      ? sharedJobId
+                      : paired && before.id === current?.id
+                        ? before.id
+                        : (before.payrollJobId ?? before.id),
+                  ...(before.id === current?.id ? { payrollTransition: transition } : {}),
+                }
+              : {};
             const [after] = await tx
               .update(financeIncomeStreams)
               .set({
                 source: "user",
+                ...review,
                 status: decision.keep ? "active" : "paused",
                 ...(decision.amountCents !== undefined
-                  ? { expectedAmount: decision.amountCents }
+                  ? {
+                      expectedAmount: decision.amountCents,
+                      ...(input.payReview ? { confidence: 10_000 } : {}),
+                    }
                   : {}),
                 ...(decision.nextDate !== undefined ? { nextExpectedDate: decision.nextDate } : {}),
                 revision: sql`${financeIncomeStreams.revision} + 1`,
@@ -637,8 +676,43 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   expectedAmount: after?.expectedAmount,
                   nextExpectedDate: after?.nextExpectedDate,
                   via: "finance_setup",
+                  reviewed: Boolean(input.payReview),
+                  jobId: after?.payrollJobId,
+                  transition: after?.payrollTransition,
                 },
                 entityId: before.id,
+                entityType: "finance_income_stream",
+                principal: context,
+                requestId: context.requestId,
+              }),
+            );
+          }
+          const manual = input.payReview?.manual;
+          if (manual) {
+            if (manual.nextDate <= asOf)
+              throw new AppError("invalid_request", "Choose an upcoming payday.");
+            const id = crypto.randomUUID();
+            await tx.insert(financeIncomeStreams).values({
+              id,
+              userId,
+              payer: `manual:${id}`,
+              displayName: manual.name,
+              cadence: manual.cadence,
+              expectedAmount: manual.amountCents,
+              amountTolerance: 0,
+              nextExpectedDate: manual.nextDate,
+              confidence: 10_000,
+              source: "user",
+              status: "active",
+              setupPayReviewedAt: stamp,
+              payrollJobId: id,
+            });
+            await tx.insert(auditEvents).values(
+              auditValues({
+                action: "finance.income_stream_updated",
+                before: null,
+                after: { status: "active", reviewed: true, via: "finance_setup" },
+                entityId: id,
                 entityType: "finance_income_stream",
                 principal: context,
                 requestId: context.requestId,
@@ -685,9 +759,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           }
 
           const { draft, reserveCents } = await readSetup(tx, userId);
-          const keptPay = draft.pay.filter((row) =>
-            input.pay.some((decision) => decision.id === row.id && decision.keep),
-          );
+          const keptPay = draft.pay.filter((row) => row.reviewed && row.status === "active");
           const keptBills = draft.bills.filter((row) =>
             input.bills.some((decision) => decision.id === row.id && decision.keep),
           );
@@ -714,38 +786,49 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             : null;
           const payday =
             keptPay
-              .filter((row) => row.cadence !== "irregular" && row.nextDate)
+              .filter((row) => row.cadence !== "irregular" && row.nextDate && row.nextDate > asOf)
               .map((row) => row.nextDate as string)
               .sort()[0] ?? null;
           const priorPlanning = prior?.planning
             ? financeSetupPlanningSchema.parse(prior.planning)
             : null;
+          const priorTakeHome = financeProvenanceSchema.safeParse(
+            prior?.provenance.expectedMonthlyTakeHome,
+          );
+          const updateTakeHome =
+            prior?.expectedMonthlyTakeHome == null ||
+            (priorTakeHome.success && priorTakeHome.data.evidence.source === "finance_setup");
           const changes = {
-            ...(keptPay.length
+            ...(input.payReview && keptPay.length
               ? {
                   incomeStability:
                     steady.length === keptPay.length ? ("stable" as const) : ("variable" as const),
                 }
               : {}),
-            ...(monthlyIncome !== null ? { expectedMonthlyTakeHome: monthlyIncome / 100 } : {}),
+            ...(input.payReview && updateTakeHome
+              ? { expectedMonthlyTakeHome: monthlyIncome === null ? null : monthlyIncome / 100 }
+              : {}),
             // Reserves are savings-like accounts, never checking, and never overwrite an answer.
             ...(reserveCents !== null && reserveCents >= 0 && prior?.liquidReserves == null
               ? { liquidReserves: reserveCents / 100 }
               : {}),
             planning: financeSetupPlanningSchema.parse({
               ...(priorPlanning ?? {}),
-              recurringIncome:
-                monthlyIncome !== null
-                  ? { amountCents: monthlyIncome, nextDate: payday, provenance }
-                  : (priorPlanning?.recurringIncome ?? null),
-              obligations: keptBills.map((row) => ({
-                id: row.id,
-                name: row.name,
-                amountCents: financeSetupMonthlyCents(row.amountCents, row.cadence),
-                dueDay: row.nextDate ? Number(row.nextDate.slice(8, 10)) : null,
-                provenance,
-                debtAccountId: null,
-              })),
+              recurringIncome: input.payReview
+                ? monthlyIncome === null
+                  ? null
+                  : { amountCents: monthlyIncome, nextDate: payday, provenance }
+                : (priorPlanning?.recurringIncome ?? null),
+              obligations: input.bills.length
+                ? keptBills.map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    amountCents: financeSetupMonthlyCents(row.amountCents, row.cadence),
+                    dueDay: row.nextDate ? Number(row.nextDate.slice(8, 10)) : null,
+                    provenance,
+                    debtAccountId: null,
+                  }))
+                : (priorPlanning?.obligations ?? []),
             }),
           } as const;
           const profile = await appendFinanceProfile(tx, { changes }, context, stamp, {

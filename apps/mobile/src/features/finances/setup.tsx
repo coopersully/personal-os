@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -128,6 +128,7 @@ function SetupBudget() {
  * completion screen instead of switching views underneath it.
  */
 export function FinanceSetupScreen() {
+  const { review } = useLocalSearchParams<{ review?: string }>();
   const { owner } = useFinance();
   useEffect(() => {
     if (owner) openedThisSession.add(owner);
@@ -139,6 +140,7 @@ export function FinanceSetupScreen() {
   useEffect(() => {
     if (mode === null && resolved !== null) setMode(resolved);
   }, [mode, resolved]);
+  if (review === "pay") return <FinanceSetupFlow key="pay" payOnly />;
   if (resolved === "flow") return <FinanceSetupFlow />;
   const header = (
     <Stack.Screen
@@ -159,6 +161,10 @@ export function FinanceSetupScreen() {
     <FinanceScreen title="Finance setup">
       {header}
       <Copy secondary>Setup is finished. Your budget and record upkeep live here.</Copy>
+      <Action
+        label="Review pay"
+        onPress={() => router.push({ pathname: "/finance-setup", params: { review: "pay" } })}
+      />
       <SetupBudget />
       <SetupMaintenance />
     </FinanceScreen>

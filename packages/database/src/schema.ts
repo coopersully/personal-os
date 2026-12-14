@@ -4290,6 +4290,10 @@ export const financeIncomeStreams = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     accountId: uuid("account_id").references(() => financeAccounts.id, { onDelete: "set null" }),
+    payrollJobId: uuid("payroll_job_id"),
+    setupPayReviewedAt: timestamp("setup_pay_reviewed_at", { withTimezone: true }),
+    payrollTransition:
+      jsonb("payroll_transition").$type<import("@personal-os/domain").FinancePayrollTransition>(),
     payer: text("payer").notNull(),
     displayName: text("display_name").notNull(),
     cadence: text("cadence")

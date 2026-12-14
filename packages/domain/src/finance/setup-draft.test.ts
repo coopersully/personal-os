@@ -37,7 +37,8 @@ const payroll = {
   expectedAmountCents: 200_000,
   nextExpectedDate: "2026-12-11",
   confidenceBasisPoints: 9_700,
-  status: "needs_review" as const,
+  status: "active" as const,
+  reviewed: true,
 };
 const rent = {
   id: id(20),
@@ -76,7 +77,7 @@ describe("projectFinanceSetupDraft", () => {
       cardBalancesExcluded: true,
       assumptions: [],
     });
-    expect(draft.pay[0]).toMatchObject({ steady: true, status: "needs_review" });
+    expect(draft.pay[0]).toMatchObject({ steady: true, status: "active" });
     expect(draft.plan).toEqual({
       period: "monthly",
       incomeMonthlyCents: 433_333,
@@ -85,6 +86,22 @@ describe("projectFinanceSetupDraft", () => {
       basisMonths: 0,
       categories: [],
       setAsides: [],
+    });
+  });
+
+  it("uses only explicitly reviewed current pay, never an older inferred or expired date", () => {
+    const legacy = { ...payroll, id: id(11), reviewed: false, nextExpectedDate: "2026-12-08" };
+    const pending = projectFinanceSetupDraft(base({ incomeStreams: [legacy] }));
+    expect(pending.verdict).toEqual({ state: "unknown", reason: "no_payday" });
+    expect(pending.plan.incomeMonthlyCents).toBeNull();
+
+    const confirmed = projectFinanceSetupDraft(base({ incomeStreams: [legacy, payroll] }));
+    expect(confirmed.verdict).toMatchObject({ state: "estimate", untilDate: "2026-12-11" });
+    expect(confirmed.plan.incomeMonthlyCents).toBe(433_333);
+
+    expect(projectFinanceSetupDraft(base({ asOf: "2026-12-12" })).verdict).toEqual({
+      state: "unknown",
+      reason: "no_payday",
     });
   });
 

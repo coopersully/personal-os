@@ -2,6 +2,7 @@ import { financeMonthSpendingBasis } from "@personal-os/api-client";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { OverviewMetric } from "./overview-metric";
@@ -36,7 +37,7 @@ export function FinanceOverviewScreen() {
       )}
       <Section title="Included accounts">
         <Card rows>
-          {accounts.data?.accounts
+          {byDisplayName(accounts.data?.accounts, (account) => account.name)
             .filter(
               (account) =>
                 account.includeInPlanning && (kind === "netWorth" || account.kind === "cash"),

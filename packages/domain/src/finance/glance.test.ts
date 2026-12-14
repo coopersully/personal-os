@@ -279,6 +279,7 @@ describe("Finances glance next bill and goal", () => {
         nextExpectedDate: "2026-12-11",
         confidenceBasisPoints: 9_700,
         status: "active",
+        reviewed: true,
       },
     ],
     obligations: [

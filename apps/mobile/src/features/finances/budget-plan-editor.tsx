@@ -16,6 +16,7 @@ import { Action, Actions } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { TextRow } from "./account-editor";
 import { amountCents, budgetMonth, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -671,7 +672,7 @@ export function BudgetPlanEditor() {
           key={generation}
           record={query.data.data}
           categories={categories.data ?? []}
-          accounts={accounts.data?.accounts ?? []}
+          accounts={byDisplayName(accounts.data?.accounts, (account) => account.name)}
           goals={(goals.data?.data ?? []).filter((goal) => goal.status !== "removed")}
           onReload={() => void reload()}
         />

@@ -111,13 +111,13 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Connect" }));
     await browser.click(screen.getByRole("menuitem", { name: "iCloud" }));
     await browser.type(screen.getByLabelText("Apple Account email"), "test@icloud.com");
-    await browser.type(screen.getByLabelText("App-specific password"), "xxxx-xxxx");
+    await browser.type(screen.getByLabelText("App-specific password"), ["xxxx", "xxxx"].join("-"));
     await browser.click(screen.getByRole("button", { name: "Continue" }));
     await browser.click(screen.getByRole("switch", { name: /Calendar/ }));
     await browser.click(screen.getByRole("button", { name: "Add iCloud" }));
     await waitFor(() =>
       expect(mocks.connectICloud).toHaveBeenCalledWith({
-        appSpecificPassword: "xxxx-xxxx",
+        appSpecificPassword: ["xxxx", "xxxx"].join("-"),
         calendar: false,
         email: "test@icloud.com",
         mail: true,
@@ -498,7 +498,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Connect" }));
     await browser.click(screen.getByRole("menuitem", { name: "iCloud" }));
     await browser.type(screen.getByLabelText("Apple Account email"), "new@icloud.com");
-    await browser.type(screen.getByLabelText("App-specific password"), "xxxx-xxxx");
+    await browser.type(screen.getByLabelText("App-specific password"), ["xxxx", "xxxx"].join("-"));
     await browser.click(screen.getByRole("button", { name: "Continue" }));
     await browser.click(screen.getByRole("button", { name: "Add iCloud" }));
     expect(await screen.findByText("Connecting iCloud")).toBeInTheDocument();

@@ -11,6 +11,8 @@ import { type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import {
+  AgentIcon,
+  ApprovalHandIcon,
   ArchiveIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -20,6 +22,7 @@ import {
   EyeOffIcon,
   ForwardIcon,
   InboxIcon,
+  ListChecksIcon,
   MailIcon,
   MoreHorizontalIcon,
   ReplyIcon,
@@ -261,15 +264,31 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
           <SidebarMenu>
             {Object.entries(managedMailViews)
               .filter(([view]) => view !== "decisions" || active)
-              .map(([view, title]) => (
-                <SidebarMenuItem key={view}>
-                  <SidebarMenuButton asChild isActive={params.get("managed") === view}>
-                    <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
-                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              .map(([view, title]) => {
+                const label =
+                  view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title;
+                const Icon =
+                  view === "setup"
+                    ? AgentIcon
+                    : view === "lists"
+                      ? ListChecksIcon
+                      : ApprovalHandIcon;
+                const selected = params.get("managed") === view;
+                return (
+                  <SidebarMenuItem key={view}>
+                    <SidebarMenuButton asChild isActive={selected} tooltip={label}>
+                      <Link
+                        to={`/mail?managed=${view}`}
+                        onClick={onNavigate}
+                        aria-current={selected ? "page" : undefined}
+                      >
+                        <Icon aria-hidden="true" weight={selected ? "Filled" : "Outline"} />
+                        <span>{label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
           </SidebarMenu>
         </nav>
       </SidebarGroupContent>
@@ -960,7 +979,12 @@ export function UnifiedMailDestinations({
                 isActive={isMailbox && listScope === value}
                 tooltip={label}
               >
-                <Link aria-label={label} onClick={onNavigate} to={`/mail${suffix}`}>
+                <Link
+                  aria-label={label}
+                  aria-current={isMailbox && listScope === value ? "page" : undefined}
+                  onClick={onNavigate}
+                  to={`/mail${suffix}`}
+                >
                   <Icon
                     aria-hidden="true"
                     weight={isMailbox && listScope === value ? "Filled" : "Outline"}

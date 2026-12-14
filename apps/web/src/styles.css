@@ -466,35 +466,92 @@ p {
   grid-template-columns: var(--workspace-rail-width) minmax(0, 1fr);
   min-height: 100vh;
 }
+/* Collapsed sidebar links keep their full accessible names and focusable
+   hit areas. Badges occupy the corners without moving the icon. */
 .app-shell[data-sidebar-state="collapsed"] .sidebar {
-  padding-inline: 8px;
+  padding-inline: 4px;
 }
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-group-label"],
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-sub"],
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-action"],
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-group-action"],
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-badge"] {
+.app-shell[data-sidebar-state="collapsed"] .sidebar :is(
+  [data-slot="sidebar-group-label"], [data-slot="sidebar-menu-sub"],
+  [data-slot="sidebar-menu-action"], [data-slot="sidebar-group-action"],
+  .sidebar-helper-text, .context-sidebar__empty,
+  [data-slot="sidebar-group"]:not(:has([data-slot="sidebar-menu-button"]))
+) {
   display: none;
 }
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-button"] > span,
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-button"] > b {
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-group"] {
+  padding: 4px 0;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu"] {
+  gap: 2px;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-button"] > :is(span, b) {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
 }
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-menu-button"] {
-  border-radius: var(--radius-md);
-  height: 2rem;
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-button"] {
+  border-radius: var(--radius-lg);
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   justify-content: center;
   margin-inline: auto;
-  min-height: 2rem;
-  padding-inline: 0;
-  width: 2rem;
+  padding: 0;
 }
-.app-shell[data-sidebar-state="collapsed"] [data-slot="sidebar-group"] {
-  padding-inline: 0;
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-button"] > svg {
+  width: 18px;
+  height: 18px;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-badge"] {
+  inset: auto -2px -2px auto;
+  transform: none;
+  z-index: 1;
+  justify-content: center;
+  gap: 0;
+  padding: 0 3px;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--foreground);
+  border: 1px solid var(--background);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta > span[aria-hidden],
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta > svg {
+  display: none;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta[data-compact-count]::after {
+  content: attr(data-compact-count);
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta:not([data-compact-count]):not(:has(.sidebar-item-meta__dot)) {
+  display: none;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta:has(.sidebar-item-meta__dot):not([data-compact-count]) {
+  min-width: 10px;
+  width: 10px;
+  height: 10px;
+  inset: 3px 2px auto auto;
+  background: var(--background);
+  padding: 0;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-meta[data-compact-count] .sidebar-item-meta__dot {
+  position: absolute;
+  bottom: 29px;
+  right: 4px;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-badge"].sidebar-item-lock {
+  inset: 0 -2px auto auto;
+  padding: 0;
+}
+.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-item-lock svg {
+  width: 10px;
+  height: 10px;
 }
 .sidebar-collapse-handle {
   background: var(--sidebar);
@@ -7875,9 +7932,24 @@ html.pet-window #root {
 .workspace-dock-menu [data-slot="sidebar-menu-sub-button"],
 .workspace-dock-menu [data-slot="item"] { min-height: 2.75rem; }
 .workspace-dock-menu .workspace-dock-sheet__navigation > [data-slot="sidebar-group"] + [data-slot="sidebar-group"] { margin-block-start: .25rem; }
-.workspace-finder-input {
-  --input-surface: color-mix(in oklab, var(--input) 20%, var(--background));
-  --input-surface-hover: color-mix(in oklab, var(--input) 35%, var(--background));
+.workspace-app-bar .page-search {
+  height: 2.25rem;
+  min-width: 0;
+  border-radius: 999px;
+}
+.workspace-app-bar .page-search > [data-align="inline-start"] {
+  padding-inline-start: .75rem;
+}
+.workspace-app-bar .page-search > [data-align="inline-end"]:empty {
+  display: none;
+}
+.workspace-app-bar .page-search input {
+  min-width: 0;
+  font-size: .875rem;
+}
+.workspace-app-bar .page-search input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 
 /* One compact mobile navigation density across every workspace/page. */
@@ -8629,39 +8701,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
   line-height: 1.5rem;
 }
 
-/* Collapsed destinations retain their glyph; metadata becomes a corner badge. */
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-button"] {
-  padding: 0;
-  min-width: 2rem;
-  max-width: 2rem;
-  overflow: visible;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar .sidebar-helper-text { display: none; }
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-badge"] {
-  display: flex;
-  position: absolute;
-  inset: auto -0.125rem -0.125rem auto;
-  transform: none;
-  min-width: .875rem;
-  height: .875rem;
-  max-width: 2rem;
-  gap: .125rem;
-  padding: 0 .125rem;
-  border-radius: 999px;
-  background: var(--secondary);
-  color: var(--foreground);
-  border: 1px solid var(--background);
-  font-size: .5625rem;
-  line-height: 1;
-  z-index: 1;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-badge"] svg {
-  width: .625rem;
-  height: .625rem;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-locked="true"] .sidebar-item-meta {
-  inset: -.125rem -.125rem auto auto;
-}
 /* Match the upper row's 6px inset + 44px track, independent of sidebar width. */
 .workspace-switcher-floating { height: 3.5rem; }
 .workspace-switcher-floating .sidebar__workspace-trigger[data-compact="true"] {
@@ -8671,27 +8710,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
   border-radius: 999px;
 }
 
-/* Reserve a separate badge lane below each collapsed navigation glyph. */
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-button"] {
-  height: 3rem;
-  min-height: 3rem;
-  padding-bottom: .75rem;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-slot="sidebar-menu-badge"] {
-  inset: auto 50% 1px auto;
-  transform: translateX(50%);
-  justify-content: center;
-  max-width: 2rem;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-locked="true"]:has(.sidebar-item-meta) .sidebar-item-lock {
-  inset: auto auto 1px -.25rem;
-  transform: none;
-}
-.app-shell[data-sidebar-state="collapsed"] .sidebar [data-locked="true"] .sidebar-item-meta {
-  inset: auto -.25rem 1px auto;
-  transform: none;
-  max-width: 1.75rem;
-}
 .sidebar__content, .workspace-rail { position: relative; isolation: isolate; }
 .navigation-highlight {
   position: absolute;

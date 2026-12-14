@@ -9,7 +9,6 @@ html.mac-glass:has(.app-shell),
     .app-shell,
     .workspace-app-bar,
     .workspace-finder-trigger,
-    .workspace-app-bar .workspace-finder-input,
     .workspace-chrome .segmented-control,
     .sidebar__workspace-trigger,
     .agent-chat-preview,
@@ -147,20 +146,8 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
       max-width: 100%;
     }
   }
-  .mac-glass .workspace-app-bar .workspace-page-breadcrumbs [data-slot="breadcrumb-list"] {
-    font-size: 0.75rem;
-    line-height: 1rem;
-    color: var(--muted-foreground);
-  }
-  .mac-glass .workspace-page-breadcrumbs [data-slot="breadcrumb-link"]::first-letter {
-    text-transform: uppercase;
-  }
   .mac-glass .workspace-app-bar .workspace-app-bar__actions [data-size^="icon"] {
     border-radius: 50%;
-  }
-  .mac-glass .workspace-app-bar .workspace-finder-input {
-    height: 2.25rem;
-    padding-inline: 0.25rem;
   }
   .mac-glass .workspace-app-bar .workspace-finder {
     container: mac-search / inline-size;
@@ -169,10 +156,6 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     .mac-glass .workspace-app-bar .workspace-finder-input input:placeholder-shown::placeholder {
       opacity: 0;
     }
-  }
-  .mac-glass .workspace-finder-input input::placeholder {
-    color: var(--muted-foreground);
-    opacity: 1;
   }
   .mac-glass .workspace-finder-results {
     width: max(18rem, var(--anchor-width));
@@ -287,7 +270,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
 .mac-glass .key-metrics-grid:has(> :nth-child(3):last-child) {
   grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
 }
-.mac-glass :is(.chat-composer, .workspace-finder-trigger, .workspace-finder-input) {
+.mac-glass :is(.chat-composer, .workspace-finder-trigger) {
   border-color: transparent;
   border-radius: 24px;
 }
@@ -300,7 +283,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
 .mac-glass .workspace-chrome .segmented-control {
   border-radius: 999px;
 }
-.mac-glass :is(.chat-composer, .workspace-finder-input):focus-within,
+.mac-glass :is(.chat-composer, .page-search):focus-within,
 .mac-glass .workspace-rail :focus-visible,
 .mac-glass .workspace-app-bar button:focus-visible {
   outline: 2px solid var(--foreground);

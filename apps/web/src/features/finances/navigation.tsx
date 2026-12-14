@@ -13,6 +13,7 @@ import {
   ReplyIcon,
   ShieldCheckIcon,
   TargetIcon,
+  TrendChartIcon,
   WalletIcon,
 } from "@/components/icons";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
@@ -71,7 +72,7 @@ const navigation: Array<{
     label: "Planning",
     items: [
       { icon: WalletIcon, id: "plan", label: "Budget" },
-      { icon: DollarIcon, id: "cashflow", label: "Cash flow" },
+      { icon: TrendChartIcon, id: "cashflow", label: "Cash flow" },
       { icon: TargetIcon, id: "wealth", label: "Wealth" },
     ],
   },
@@ -142,6 +143,7 @@ export function FinanceSidebarNavigation({
   const configuration = useFinanceConfiguration();
   const unread = useFinanceConversationUnread(ownerId, sessionKey);
   const unreadCount = BigInt(unread?.unreadCount ?? "0");
+  const compactUnread = unreadCount > 99n ? "99+" : unreadCount.toString();
   const readiness = useQuery({
     queryKey: ["finance-conversation-readiness", ownerId],
     queryFn: () => api.getFinanceConversationReadiness(),
@@ -249,14 +251,13 @@ export function FinanceSidebarNavigation({
                             role="group"
                             aria-label={`Chat: ${unreadCount} unread messages`}
                             className="sidebar-item-meta"
+                            data-compact-count={compactUnread}
                           >
                             <CircleAlertIcon
                               aria-label="Unread messages need attention"
                               className="size-3"
                             />
-                            <span aria-hidden="true">
-                              {unreadCount > 99n ? "99+" : unreadCount.toString()}
-                            </span>
+                            <span aria-hidden="true">{compactUnread}</span>
                           </SidebarMenuBadge>
                         ) : null}
                         <SidebarItemMeta

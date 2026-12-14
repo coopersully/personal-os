@@ -1343,7 +1343,7 @@ keep the page title start-aligned and its controls end-aligned. In the Mac app, 
 64-point header when space permits. Use a shorter calendar date range
 before moving controls to another row. On the web, desktop titles occupy
 the upper row with search and page controls below. Mobile reverses that order.
-Compact linked ancestor breadcrumbs sit above the page title within the existing
+In browsers, compact linked ancestor breadcrumbs sit above the page title within the existing
 44px title row. Show workspace and applicable section/parent destinations;
 the title identifies the current page without repeating it in the breadcrumb. Settings
 uses the same responsive title/search arrangement. Breadcrumbs use the tertiary content
@@ -1404,9 +1404,16 @@ padding, leading semantic icons, and divided groups. Omit redundant scope prose.
 Result-type choices stay within that menu so choosing a type cannot dismiss discovery.
 
 
-The desktop primary app bar spans the contextual sidebar and content. Show
-the workspace breadcrumb and page title there once. Sidebar groups start below
-the bar without a second heading. The full-height rail and docked chat keep
+The desktop primary app bar spans the contextual sidebar and content.
+Native desktop windows omit breadcrumbs. Hide the centered Mac window title
+while retaining its accessible name. Show one page title that identifies the
+destination on its own. Qualify shared labels by workspace, such as Tasks
+Inbox and Mail Inbox. Preserve user-named projects and lists. Sidebar groups
+start below the bar without a second heading. In a collapsed sidebar, center
+one icon per 40 px target, name it on hover and keyboard focus, and omit
+empty groups. Keep only one active item. Hide unknown and zero counts,
+cap positive counts at 99+ in the lower corner and reserve the upper
+corner for attention or lock state. Retain exact accessible counts. The full-height rail and docked chat keep
 their own columns. Phones retain the shared two-row header. All compact action
 counts, including Reviews, use the shared badge's bottom-right anchor.
 Tasks view counts represent each destination's unfiltered scope; collections count
@@ -1512,8 +1519,10 @@ for Calendar, Tasks, Mail, Finances and Settings. Results identify their
 source. Match synced records, decisions, dates, settings and destinations.
 Respect the signed-in person's available settings and archive preferences.
 Keep available results usable when a source fails. Selecting a shortcut
-opens its existing editor. Only Mail and Tasks retain local, content-only
-fields in the main header. In other desktop browsers, shared page titles
+opens its existing editor. Mail, Tasks, Financial Accounts and the standard
+Transactions view share the same 36 px search pill in the Mac header.
+Keep transaction text independent of structured filters. Preserve the exact
+record set on spending drilldowns. In other desktop browsers, shared page titles
 occupy the top header row and discovery follows below.
 The Reviews entry stays collapsed at every width, retaining its exact accessible count and tooltip.
 Its compact count badge grows horizontally for values such as `1.3k` and `12k`, including a collapsed sidebar.

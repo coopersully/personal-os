@@ -2360,3 +2360,12 @@ it.each([
     expect(within(detail).queryByText(/Loading category…/)).not.toBeInTheDocument();
   }
 });
+
+it("distinguishes an empty transaction search from an empty ledger", async () => {
+  renderPage("/finances/transactions?search=Coffee");
+  expect(await screen.findByText("No matching transactions")).toBeVisible();
+  expect(screen.queryByText("No transactions yet")).not.toBeInTheDocument();
+  expect(api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ search: "Coffee" }),
+  );
+});

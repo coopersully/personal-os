@@ -5,10 +5,10 @@ import { ActionButton as Button } from "@/components/action-button";
 import { type DataColumn, DataTable, DataTableActions } from "@/components/data-table";
 import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
 import { DataViewEmpty } from "@/components/data-view-state";
-import { CopyIcon, EditIcon, ReceiptIcon, SearchIcon } from "@/components/icons";
+import { CopyIcon, EditIcon, ReceiptIcon } from "@/components/icons";
 import { KeyMetrics } from "@/components/key-metrics";
+import { PageSearch } from "@/components/page-search";
 import { Badge } from "@/components/ui/badge";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import {
   accountTypeLabels,
@@ -357,16 +357,11 @@ export function FinanceAccountsView({
   return (
     <>
       <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
-        <InputGroup className="w-full min-w-0">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search accounts"
-            placeholder="Search accounts…"
-            value={value("accountSearch")}
-            onChange={(event) => change("accountSearch", event.target.value)}
-          />
+        <PageSearch
+          label="Search accounts"
+          value={value("accountSearch")}
+          onChange={(event) => change("accountSearch", event.target.value)}
+        >
           <SearchDataControls>
             <FilterBar
               collapsed
@@ -399,7 +394,7 @@ export function FinanceAccountsView({
               onChange={(next) => change("accountSort", next)}
             />
           </SearchDataControls>
-        </InputGroup>
+        </PageSearch>
       </WorkspaceHeaderControls>
       {cards.length ? (
         <FinanceSection title="Cards" label="Card accounts">

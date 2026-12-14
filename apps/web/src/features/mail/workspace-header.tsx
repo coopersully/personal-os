@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
+import { desktopPageTitle, usesDesktopTitles } from "@/navigation/desktop-title";
 import { ExpoWorkspaceContext } from "../../components/expo-workspace";
 import { MailLayoutControl } from "./layout-control";
 import { isMailListScope, mailListScopeFromSearch, mailListScopeParams } from "./mail";
@@ -79,9 +80,20 @@ export function MailAppBarTitle() {
     drafts: "Drafts",
   };
   const managed = params.get("managed");
+  const mailboxId = params.get("mailbox");
+  const mailboxes = useQuery({
+    queryKey: ["mailboxes"],
+    queryFn: api.listMailboxes,
+    enabled: !!mailboxId && usesDesktopTitles(),
+  });
+  const mailbox =
+    mailboxId && usesDesktopTitles()
+      ? mailboxes.data?.find((item) => item.id === mailboxId)
+      : undefined;
   const label =
     Object.entries(managedMailViews).find(([view]) => view === managed)?.[1] ??
     (params.has("mailbox") ? "Mailbox" : views[scope]);
+  const title = mailbox && !managed ? `Mail · ${mailbox.name}` : desktopPageTitle("mail", label);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -89,9 +101,9 @@ export function MailAppBarTitle() {
           variant="ghost"
           size="sm"
           className="workspace-app-bar__title"
-          aria-label={`Mail view: ${label}`}
+          aria-label={title === label ? `Mail view: ${label}` : title}
         >
-          {label}
+          {title}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

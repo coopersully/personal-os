@@ -215,7 +215,7 @@ it("shows canonical unread count and an attention icon while Chat remains locked
   );
   expect(
     await screen.findByRole("group", { name: "Chat: 9007199254740993 unread messages" }),
-  ).toBeInTheDocument();
+  ).toHaveAttribute("data-compact-count", "99+");
   expect(screen.getByText("99+")).toBeInTheDocument();
   expect(screen.getByLabelText("Unread messages need attention")).toBeInTheDocument();
   expect(screen.getByLabelText("Chat verification required")).toBeInTheDocument();

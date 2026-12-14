@@ -333,3 +333,34 @@ it("keeps a linked source with loading taxonomy distinct from uncategorized", as
 });
 
 vi.spyOn(toast, "error");
+
+it("keeps desktop transaction search independent from filters and clears stale details", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/finances/transactions?transactionId=source&sortBy=amount&pending=posted",
+        ]}
+      >
+        <FinanceTransactionControls accounts={[]} categories={[]} />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+    const input = screen.getByRole("textbox", { name: "Search transactions" });
+    const location = screen.getByLabelText("Location");
+    await user.type(input, "groceries");
+    await waitFor(() => expect(location).toHaveTextContent("search=groceries"));
+    expect(location).not.toHaveTextContent("transactionId");
+    expect(location).toHaveTextContent("pending=posted");
+    await user.click(screen.getByRole("button", { name: "Filters (1 active)" }));
+    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(location).toHaveTextContent("?sortBy=amount&search=groceries");
+    await user.clear(input);
+    await waitFor(() => expect(location).not.toHaveTextContent("search="));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

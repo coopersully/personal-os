@@ -21,7 +21,7 @@ import {
 vi.mock("../workspace-settings/preferences", () => ({
   useWorkspacePreferences: () => ({
     isSuccess: true,
-    data: { preferences: { pinnedListIds: ["work"], pinnedProjectIds: ["launch"] } },
+    data: { preferences: { pinnedListIds: ["work", "inbox"], pinnedProjectIds: ["launch"] } },
   }),
 }));
 
@@ -145,11 +145,12 @@ it("normalizes reminder, history, scheduled, archive, and project destinations",
   ] as TaskList[];
   const projects = [{ id: "launch", listId: "work", name: "Launch" }] as TaskProject[];
   const cases = [
-    ["/reminders?view=completed", "History"],
-    ["/reminders", "All"],
+    ["/reminders?view=completed", "Reminders"],
+    ["/reminders", "Reminders"],
     ["/tasks?view=scheduled", "All"],
     ["/tasks?view=cancelled", "History"],
     ["/tasks?archive=all", "Archive"],
+    ["/tasks", "Inbox"],
     ["/tasks?list=work&project=launch", "Launch"],
   ] as const;
 
@@ -164,6 +165,7 @@ it("normalizes reminder, history, scheduled, archive, and project destinations",
       </MemoryRouter>,
     );
     expect(screen.getByRole("link", { name: selected })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { current: "page" })).toHaveLength(1);
     unmount();
   }
 });

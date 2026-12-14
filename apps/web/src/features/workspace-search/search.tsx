@@ -17,6 +17,7 @@ import {
   SearchIcon,
   SettingsIcon,
 } from "@/components/icons";
+import { PageSearchIcon } from "@/components/page-search";
 import { Badge } from "@/components/ui/badge";
 import { Button as CompactSearchButton } from "@/components/ui/button";
 import {
@@ -29,7 +30,6 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@/components/ui/combobox";
-import { InputGroupAddon } from "@/components/ui/input-group";
 import { hasGlass } from "@/features/desktop/glass";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { parseCalendarDateQuery } from "../calendar/search-date";
@@ -351,15 +351,13 @@ function FinderInput({
     <ComboboxInput
       ref={registerInput}
       aria-label={label}
-      placeholder={local ? label : hasGlass() ? "Search" : ""}
+      placeholder={local ? `${label}…` : hasGlass() ? "Search" : ""}
       showTrigger={false}
-      className="workspace-finder-input w-full rounded-full"
+      className="workspace-finder-input page-search w-full rounded-full"
       onClick={() => setOpen(true)}
       maxLength={200}
     >
-      <InputGroupAddon align="inline-start">
-        <SearchIcon />
-      </InputGroupAddon>
+      <PageSearchIcon />
     </ComboboxInput>
   );
   return (

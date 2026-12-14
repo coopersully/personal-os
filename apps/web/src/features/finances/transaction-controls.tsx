@@ -5,7 +5,7 @@ import type {
   FinanceTransaction,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { ContentSkeleton } from "@/components/content-skeleton";
@@ -25,6 +25,7 @@ import {
   TagsIcon,
   UploadIcon,
 } from "@/components/icons";
+import { PageSearch } from "@/components/page-search";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -50,6 +51,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
+import { hasGlass } from "@/features/desktop/glass";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { api } from "../../api.js";
 import { InlineError } from "../../components/async-state.js";
@@ -65,6 +67,39 @@ import {
 } from "./transaction-category";
 import { transactionGroupingOptions } from "./transaction-groups";
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
+
+function TransactionSearch() {
+  const [params, setParams] = useSearchParams();
+  const query = params.get("search") ?? "";
+  const [value, setValue] = useState(query);
+  // The router can commit a search after the next keystroke. Only replace
+  // the draft for external navigation, never for our own delayed write.
+  const submitted = useRef<string | null>(null);
+  useEffect(() => {
+    if (submitted.current !== query) setValue(query);
+    submitted.current = null;
+  }, [query]);
+  useEffect(() => {
+    if (value === query || (!value.trim() && !query)) return;
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(params);
+      if (value.trim()) next.set("search", value);
+      else next.delete("search");
+      next.delete("transactionId");
+      submitted.current = next.get("search") ?? "";
+      setParams(next, { replace: true });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [params, query, setParams, value]);
+  return (
+    <PageSearch
+      label="Search transactions"
+      value={value}
+      maxLength={160}
+      onChange={(event) => setValue(event.target.value)}
+    />
+  );
+}
 
 export function FinanceTransactionControls({
   accounts,
@@ -98,9 +133,12 @@ export function FinanceTransactionControls({
   const reviewState =
     params.get("reviewState") ??
     (["all", "resolved", "needs_review"].includes(legacyReview ?? "") ? legacyReview : "all");
+  const headerSearch = hasGlass() && !compactHeader;
+  const filterKeys = ["accountId", "categoryId", "from", "to", "pending"];
+  if (!headerSearch) filterKeys.push("search");
   const activeFilters =
-    ["search", "accountId", "categoryId", "from", "to", "pending"].filter((key) => params.get(key))
-      .length + (reviewState && reviewState !== "all" ? 1 : 0);
+    filterKeys.filter((key) => params.get(key)).length +
+    (reviewState && reviewState !== "all" ? 1 : 0);
   const presentation = useFinancePresentationParams();
   const savePresentation = useSaveFinancePresentation();
   const view = presentation.get("view") === "cards" ? "cards" : "table";
@@ -197,6 +235,11 @@ export function FinanceTransactionControls({
   ) : null;
   return (
     <>
+      {headerSearch && (
+        <WorkspaceHeaderControls label="Transaction search" placement="workspace">
+          <TransactionSearch />
+        </WorkspaceHeaderControls>
+      )}
       {!compactHeader ? (
         <WorkspaceHeaderControls label="Transaction view" placement="leading">
           {viewControl}
@@ -223,20 +266,12 @@ export function FinanceTransactionControls({
             <form
               className="flex min-h-0 flex-col overflow-hidden"
               aria-label="Filter transactions"
-              key={params.toString()}
+              key={headerSearch ? undefined : params.toString()}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
                 const next = new URLSearchParams(params);
-                for (const key of [
-                  "search",
-                  "accountId",
-                  "categoryId",
-                  "from",
-                  "to",
-                  "pending",
-                  "reviewState",
-                ]) {
+                for (const key of [...filterKeys, "reviewState"]) {
                   const value = String(form.get(key) ?? "").trim();
                   if (value) next.set(key, value);
                   else next.delete(key);
@@ -249,18 +284,20 @@ export function FinanceTransactionControls({
               }}
             >
               <ResponsiveDialogBody>
-                <FieldGroup className="mb-5">
-                  <Field>
-                    <FieldLabel htmlFor="transaction-search">Search</FieldLabel>
-                    <Input
-                      id="transaction-search"
-                      name="search"
-                      maxLength={160}
-                      defaultValue={params.get("search") ?? ""}
-                      placeholder="Merchant or notes"
-                    />
-                  </Field>
-                </FieldGroup>
+                {!headerSearch && (
+                  <FieldGroup className="mb-5">
+                    <Field>
+                      <FieldLabel htmlFor="transaction-search">Search</FieldLabel>
+                      <Input
+                        id="transaction-search"
+                        name="search"
+                        maxLength={160}
+                        defaultValue={params.get("search") ?? ""}
+                        placeholder="Merchant or notes"
+                      />
+                    </Field>
+                  </FieldGroup>
+                )}
                 <FieldGroup className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   <Field>
                     <FieldLabel htmlFor="transaction-account">Account</FieldLabel>
@@ -340,16 +377,7 @@ export function FinanceTransactionControls({
                   variant="ghost"
                   onClick={() => {
                     const next = new URLSearchParams(params);
-                    for (const key of [
-                      "search",
-                      "accountId",
-                      "categoryId",
-                      "from",
-                      "to",
-                      "pending",
-                      "reviewState",
-                      "transactionId",
-                    ])
+                    for (const key of [...filterKeys, "reviewState", "transactionId"])
                       next.delete(key);
                     if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
                       next.delete("review");

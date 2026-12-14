@@ -34,6 +34,7 @@ import {
   DownloadIcon,
   MerchantIcon,
   ReceiptIcon,
+  SearchIcon,
 } from "@/components/icons";
 import { MaterialEmpty } from "@/components/material-state";
 import {
@@ -1126,6 +1127,7 @@ export function FinancesPage() {
                   pageIndex={transactionCursorHistory.length}
                   pageSize={transactionPageSize}
                   onPageSizeChange={setTransactionPageSize}
+                  hasSearch={!exactSpending && !!transactionFilters.search}
                   hasPreviousPage={transactionCursorHistory.length > 0}
                   isCategorizing={categorize.isPending}
                   isLoading={transactionList.isPending}
@@ -2830,6 +2832,7 @@ function FinanceTransactionsTable({
   categoryReadState,
   selectionDisabled = false,
   reloadQueryKey,
+  hasSearch,
   hasPreviousPage,
   isCategorizing,
   isLoading,
@@ -2850,6 +2853,7 @@ function FinanceTransactionsTable({
   categoryReadState: FinanceCategoryReadState;
   selectionDisabled?: boolean;
   reloadQueryKey?: QueryKey | undefined;
+  hasSearch: boolean;
   hasPreviousPage: boolean;
   isCategorizing: boolean;
   isLoading: boolean;
@@ -3010,6 +3014,13 @@ function FinanceTransactionsTable({
   );
 
   if (isLoading) return <ContentSkeleton label="Loading transactions" rows={5} />;
+
+  if (transactions.length === 0 && hasSearch)
+    return (
+      <MaterialEmpty icon={<SearchIcon />} title="No matching transactions">
+        Try another search or adjust your filters.
+      </MaterialEmpty>
+    );
 
   if (transactions.length === 0)
     return (

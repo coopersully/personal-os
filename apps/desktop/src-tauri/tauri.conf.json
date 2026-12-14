@@ -27,6 +27,7 @@
         "resizable": true,
         "transparent": false,
         "title": "nohmi",
+        "hiddenTitle": true,
         "visible": false,
         "width": 1100
       }

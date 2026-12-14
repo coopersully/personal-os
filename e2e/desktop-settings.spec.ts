@@ -159,6 +159,82 @@ for (const width of [390, 1100, 1440]) {
           await expect(shell).not.toHaveAttribute("data-sidebar-state");
         });
 
+        test("Mac sidebars center one icon per destination and share page search styling", async ({
+          page,
+        }) => {
+          await page.evaluate(() => {
+            sessionStorage.setItem("use-titlebar", "yes");
+            localStorage.setItem("agent-chat-hidden", "true");
+            localStorage.setItem("nohmi.sidebar-width.v1", "48");
+          });
+          let fill: string | undefined;
+          for (const route of [
+            "tasks",
+            "reminders",
+            "mail",
+            "finances/accounts",
+            "finances/transactions",
+            "settings?page=profile",
+          ]) {
+            await page.goto(`/${route}`);
+            const sidebar = page.locator("#app-sidebar");
+            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+            const rows = sidebar.locator('[data-slot="sidebar-menu-button"]');
+            await expect(rows.first()).toBeVisible();
+            await expect(
+              sidebar.locator('[data-slot="sidebar-menu-button"][data-active=true]'),
+            ).toHaveCount(1);
+            await expect(page.locator(".workspace-page-breadcrumbs")).toHaveCount(0);
+            await expect
+              .poll(() =>
+                rows.evaluateAll((items) =>
+                  items.every((row) => {
+                    const box = row.getBoundingClientRect();
+                    const icon = row.querySelector("svg")?.getBoundingClientRect();
+                    return (
+                      icon &&
+                      box.width === 40 &&
+                      box.height === 40 &&
+                      row.scrollWidth <= row.clientWidth &&
+                      Math.abs(box.x + box.width / 2 - icon.x - icon.width / 2) < 1 &&
+                      Math.abs(box.y + box.height / 2 - icon.y - icon.height / 2) < 1
+                    );
+                  }),
+                ),
+              )
+              .toBe(true);
+            if (route.startsWith("settings") || route === "reminders") continue;
+            const pill = page.locator(".workspace-app-bar .page-search");
+            await expect(pill.locator("input")).toBeVisible();
+            await expect(pill).toHaveCSS("height", "36px");
+            await expect(pill).toHaveCSS("border-radius", "999px");
+            fill ??= await pill.evaluate((el) => getComputedStyle(el).backgroundColor);
+            await expect(pill).toHaveCSS("background-color", fill);
+            if (route === "mail") {
+              await sidebar.getByRole("link", { name: "Managed lists" }).hover();
+              await expect(page.getByRole("tooltip", { name: "Managed lists" })).toBeVisible();
+            }
+          }
+        });
+
+        test("Mac transaction search retains focus through rapid URL changes", async ({ page }) => {
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          await page.goto("/finances/transactions");
+          const input = page.getByRole("textbox", { name: "Search transactions" });
+          for (const term of ["Coffee", "Coffeehouse", "Tea"]) {
+            await input.fill(term);
+            await expect(page).toHaveURL(new RegExp(`search=${term}$`));
+            await expect(input).toBeFocused();
+            await input.clear();
+            await expect(page).not.toHaveURL(/search=/);
+            await expect(input).toHaveValue("");
+            await expect(input).toBeFocused();
+          }
+          await input.fill("No matching merchant fixture");
+          await expect(page.getByText("No matching transactions", { exact: true })).toBeVisible();
+          await expect(input).toBeFocused();
+        });
+
         test("Mac navigation spans the sidebar without moving the rail or the chat", async ({
           page,
         }, testInfo) => {
@@ -168,15 +244,18 @@ for (const width of [390, 1100, 1440]) {
               (detail) => window.dispatchEvent(new CustomEvent("nohmi-command", { detail })),
               detail,
             );
-          for (const route of ["tasks", "mail", "finances"]) {
+          for (const [route, title] of Object.entries({
+            tasks: "Tasks Inbox",
+            mail: "Mail Inbox",
+            finances: "Financial Overview",
+          })) {
             await page.goto(`/${route}`);
             const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
             const sidebar = page.locator("#app-sidebar");
             await expect(bar).toBeVisible();
             await expect(sidebar.locator('[data-slot="sidebar-header"]')).toHaveCount(0);
-            await expect(
-              bar.locator(`.workspace-page-breadcrumbs a[href="/${route}"]`),
-            ).toBeVisible();
+            await expect(bar.locator(".workspace-page-breadcrumbs")).toHaveCount(0);
+            await expect(bar.locator(".workspace-app-bar__page-title")).toContainText(title);
             for (const collapsed of [false, true]) {
               if (collapsed) await command("rail");
               await expect

@@ -8,6 +8,7 @@ import {
   DemoConversation,
   isLocalChatDemo,
 } from "@/features/texting/demo-conversation";
+import { desktopPageTitle } from "@/navigation/desktop-title";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
@@ -153,6 +154,7 @@ import {
   AlertTriangleIcon,
   ArrowRightIcon,
   BankIcon,
+  BubblesIcon,
   CalendarIcon,
   CalendarPlusIcon,
   CheckIcon,
@@ -181,6 +183,7 @@ import {
   MapPinIcon,
   MonitorIcon,
   MoonIcon,
+  NotificationIcon,
   PaintBrushIcon,
   PanelLeftIcon,
   PauseIcon,
@@ -1673,7 +1676,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                   }
                   title={
                     <WorkspaceTitleSentence>
-                      <h1>{navigationSection.label}</h1>
+                      <h1>{desktopPageTitle(sectionOwner, navigationSection.label)}</h1>
                     </WorkspaceTitleSentence>
                   }
                   context={
@@ -2303,7 +2306,7 @@ function WorkspaceAppBarForRoute({
   const isReviewQueue = pathname.endsWith("/decisions");
   const isMessages = sharedChannel || pathname.endsWith("/messages");
   const identity = isReviewQueue ? (
-    <span className="workspace-app-bar__title">Needs review</span>
+    <span className="workspace-app-bar__title">{desktopPageTitle(workspace, "Needs review")}</span>
   ) : pathname === "/tasks" ? null : isSpatialCalendar ? (
     <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
   ) : pathname === "/today" ? (
@@ -2325,7 +2328,9 @@ function WorkspaceAppBarForRoute({
     <span className="workspace-app-bar__title">
       {/* Account routes always supply a page title, so the workspace registry
             covers the remaining identities. */}
-      {pageTitle ?? workspaceDefinitions.find((item) => item.id === workspace)?.label}
+      {pageTitle
+        ? desktopPageTitle(workspace, pageTitle)
+        : workspaceDefinitions.find((item) => item.id === workspace)?.label}
     </span>
   );
   const context =
@@ -6510,11 +6515,11 @@ const settingsNavigation: Array<{
     label: "App",
     items: [
       { icon: PaintBrushIcon, id: "appearance", label: "Appearance" },
-      { icon: PulseIcon, id: "notifications", label: "Notifications" },
+      { icon: NotificationIcon, id: "notifications", label: "Notifications" },
       { ...textingSettingsNavigationItem, id: "texting", label: "Texting" },
       { icon: ImageIcon, id: "wallpaper", label: "Wallpaper" },
       { icon: MonitorIcon, id: "desktop", label: "Desktop App" },
-      { icon: SparklesIcon, id: "pet", label: "Desktop Pet" },
+      { icon: BubblesIcon, id: "pet", label: "Desktop Pet" },
     ],
   },
 ];

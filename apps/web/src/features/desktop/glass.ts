@@ -57,7 +57,6 @@ const surfaces = [
   ".chat-composer:not([data-floating] .chat-composer)",
   "#finance-conversation-draft:not([data-floating] *)",
   ".workspace-finder-trigger",
-  ".workspace-app-bar .workspace-finder-input",
   ".workspace-chrome .segmented-control",
   ".workspace-switcher-floating:not([inert]) .sidebar__workspace-trigger",
   ".workspace-app-bar__identity .sidebar__workspace-trigger",

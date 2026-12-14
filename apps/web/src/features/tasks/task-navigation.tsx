@@ -5,6 +5,7 @@ import { ActionButton as Button } from "@/components/action-button";
 import {
   ArchiveIcon,
   CalendarIcon,
+  CheckSquareIcon,
   CircleCheckIcon,
   ClockIcon,
   EditIcon,
@@ -13,6 +14,7 @@ import {
   InboxIcon,
   ListTodoIcon,
   MoreHorizontalIcon,
+  NotificationIcon,
   ProjectIcon,
   TrashIcon,
   XIcon,
@@ -323,24 +325,24 @@ export function TaskNavigation({
   const messages = pathname === "/tasks/messages";
   const reminders = pathname === "/reminders";
   const rawView = params.get("view");
-  const selectedView = reminders
-    ? rawView === "completed"
-      ? "history"
-      : "all"
-    : rawView === "all" || rawView === "history" || rawView === "lists" || rawView === "projects"
-      ? rawView
-      : rawView === "scheduled"
-        ? "all"
-        : rawView === "completed" || rawView === "cancelled"
-          ? "history"
-          : taskViewFromParams(params);
-  const archive = !reminders && archiveScopeFromParams(params) !== null;
+  const taskPage = !reminders && !decisions && !messages;
+  const archive = taskPage && archiveScopeFromParams(params) !== null;
+  const selectedView =
+    !taskPage || archive
+      ? null
+      : rawView === "all" || rawView === "history" || rawView === "lists" || rawView === "projects"
+        ? rawView
+        : rawView === "scheduled"
+          ? "all"
+          : rawView === "completed" || rawView === "cancelled"
+            ? "history"
+            : taskViewFromParams(params);
   const selectedProject =
-    !reminders && !selectedView && !archive
+    taskPage && !selectedView && !archive
       ? projects.find((project) => project.id === params.get("project"))
       : undefined;
   const selectedListId =
-    decisions || messages || reminders || selectedView || archive
+    !taskPage || selectedView || archive
       ? null
       : (selectedProject?.listId ??
         params.get("list") ??
@@ -364,28 +366,27 @@ export function TaskNavigation({
           : value === "projects"
             ? { icon: ProjectIcon, label: "Projects" }
             : value === "all"
-              ? { icon: ListTodoIcon, label: "All" }
+              ? { icon: CheckSquareIcon, label: "All" }
               : value === "history"
                 ? { icon: HistoryIcon, label: "History" }
                 : taskViews.find((candidate) => candidate.value === value);
     if (!view) return null;
     const ViewIcon = view.icon;
+    const active = archive ? value === "archive" : selectedView === value;
     return (
       <SidebarMenuItem key={value}>
         <SidebarMenuButton
           asChild
-          isActive={selectedView === value || (archive && value === "archive")}
+          isActive={active}
           className="max-md:h-10 sidebar-item-with-meta"
           tooltip={view.label}
         >
           <Link
-            aria-current={
-              selectedView === value || (archive && value === "archive") ? "page" : undefined
-            }
+            aria-current={active ? "page" : undefined}
             onClick={onNavigate}
             to={value === "archive" ? "/tasks?archive=all" : taskPath(taskParams, { view: value })}
           >
-            <ViewIcon aria-hidden="true" weight={selectedView === value ? "Filled" : "Outline"} />
+            <ViewIcon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
             <span>{view.label}</span>
           </Link>
         </SidebarMenuButton>
@@ -422,8 +423,12 @@ export function TaskNavigation({
                 {renderView("projects")}
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild isActive={reminders} tooltip="Reminders">
-                    <Link to="/reminders" onClick={onNavigate}>
-                      <ClockIcon aria-hidden="true" />
+                    <Link
+                      to="/reminders"
+                      aria-current={reminders ? "page" : undefined}
+                      onClick={onNavigate}
+                    >
+                      <NotificationIcon aria-hidden="true" />
                       <span>Reminders</span>
                     </Link>
                   </SidebarMenuButton>
@@ -441,7 +446,11 @@ export function TaskNavigation({
             <nav aria-label="Pinned lists and projects">
               <SidebarMenu>
                 {lists
-                  .filter((list) => pins.data?.preferences.pinnedListIds?.includes(list.id))
+                  .filter(
+                    (list) =>
+                      (navigationSection || list.kind !== "inbox") &&
+                      pins.data?.preferences.pinnedListIds?.includes(list.id),
+                  )
                   .map((list) => (
                     <TaskListBranch
                       key={list.id}

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
+import { desktopPageTitle } from "@/navigation/desktop-title";
 import { TaskContainerControls } from "./containers-page";
 import { listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
@@ -80,6 +81,10 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
           : scope === "trash"
             ? "Trash"
             : (project?.name ?? list?.name ?? "Tasks")));
+  const title =
+    scope === "container" || (archive && (project || list))
+      ? label
+      : desktopPageTitle("tasks", label);
   const selectedValue = archive
     ? "archive"
     : scope === "container"
@@ -121,8 +126,8 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
               variant="ghost"
               size="sm"
               className="tasks-header-view workspace-app-bar__title"
-              aria-label={`Tasks view: ${label}`}
-              title={label}
+              aria-label={title === label ? `Tasks view: ${label}` : title}
+              title={title}
             >
               <SelectedIcon aria-hidden="true" />
               <span
@@ -131,7 +136,7 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
                 }
                 className="truncate"
               >
-                {label}
+                {title}
               </span>
               <ChevronDownIcon aria-hidden="true" />
             </Button>

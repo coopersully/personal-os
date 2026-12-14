@@ -16,7 +16,9 @@ mistaking temporary content for a committed destination.
 
 Above 900 px, the 64 px workspace rail keeps its full viewport height.
 The primary navigation spans the remaining workspace up to any docked chat.
-Show the workspace breadcrumb and page title once in this header. Start the
+Show one distinctive page title in this header. The native desktop app omits
+breadcrumbs and qualifies shared destinations such as Mail Inbox and Tasks
+Inbox. Browser headers keep their ancestor links. Start the
 contextual sidebar and its resize handle immediately below it. Keep collection
 controls aligned with the content column. The sidebar and content scroll
 independently. Today and Calendar have no contextual sidebar.

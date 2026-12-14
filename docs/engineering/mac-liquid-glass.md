@@ -19,7 +19,14 @@ covers both rail states.
 - In Go, use Command-1 through Command-6 for Today, Calendar, Tasks, Mail,
   Finances and Messages. Use Search nohmi beside chat, Edit or Command-F.
   Check that the modal opens on All, scope it to the current workspace,
-  and reopen on All. Only Tasks and Mail retain local record search.
+  and reopen on All. Compare the search pills on Tasks, Mail, Accounts
+  and Transactions. Clear structured transaction filters and check that
+  the typed search remains. Clear the field to restore the broader view.
+- Check that the Mac title bar hides the app name and each desktop page
+  shows its own title without a breadcrumb trail. Compare Tasks Inbox
+  with Mail Inbox. Collapse each contextual sidebar, including Settings.
+  Check full keyboard labels and that icons stay centered as counts change.
+  Confirm that Reminders selects only its own row.
   File offers task, event and reminder editors and a message draft
   where Mail exposes Compose. Opening an editor never submits anything.
   The [Apple toolbar guidance](https://developer.apple.com/design/human-interface-guidelines/toolbars)

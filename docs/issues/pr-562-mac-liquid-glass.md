@@ -628,3 +628,45 @@ See [Mac walkthrough](../engineering/mac-liquid-glass.md) and
   first group was Mailboxes. Chat remained hidden. Vite and updater warnings
   remain. The [draft verification gate](https://github.com/coopersully/personal-os/actions/runs/49186885358/job/151312553918)
   on the preceding head requires full source verification before merge.
+
+## Desktop titles, compact sidebars and local search
+
+Source is the desktop refinement request on [PR #562 — Mac Liquid Glass](https://github.com/coopersully/personal-os/pull/562).
+The [design system](../design/system.md) and [walkthrough](../engineering/mac-liquid-glass.md)
+describe the current behavior. Earlier breadcrumb and search notes above are historical.
+
+- [x] Hide the visible Mac window title, preserve the window name, omit
+  native desktop breadcrumbs and distinguish built-in pages by workspace.
+- [x] Compare all four contextual sidebars. Managed Mail links previously
+  wrapped into clipped text. Use centered icons, tooltips and independent
+  count and attention indicators. Hide empty groups and zero counts.
+- [x] Use the Accounts pill for Tasks, Mail and Transactions. Reuse the
+  existing transaction query, leaving exact spending drilldowns unchanged.
+- [x] Run 135 focused tests across 13 suites. A repeat browser check
+  reproduced an immediate clear restoring the previous transaction query.
+  Preserve newer keystrokes during a pending URL change and show a separate
+  empty result for searches. Three focused finance tests passed after this
+  change, including two reruns and the new empty-result test.
+- [x] Inspect the local full fixture at 1100 × 844 and again at 950 × 660
+  with chat docked. The four search fields measured 36 px high with matching
+  radii and fills. A simulated 99+ badge prompted a 2 px spacing adjustment.
+  The unread test verified an exact accessible count above the safe integer limit.
+- [x] Eight Chromium tests passed with one worker, including the browser
+  fallback and compact sidebar selection and placement. The native bridge
+  is simulated in Chromium. Four focused application tests passed.
+- [x] The rapid-edit rerun also caught a lost keystroke when the Finance
+  route remounted on each search. Keep the page mounted for text and
+  linked-record changes. The table retains its own filter reset. Both final
+  Chromium cases passed, covering sidebar geometry and three consecutive
+  search and clear cycles with focus retained through an empty result.
+- [ ] Before merge, rerun full verification. [Node quality on the previous
+  head](https://github.com/coopersully/personal-os/actions/runs/49187776734/job/151318310464)
+  reported 93.93% branch coverage against the 94% requirement. No thresholds
+  changed. VoiceOver and older macOS hardware remain unverified.
+- [x] Web and E2E type checks, formatting, repository lint and Work map
+  validation passed. The 69.02 MiB Mac debug package reopened with the
+  window name retained and no centered title. Existing Vite and updater
+  warnings remain.
+- [ ] Verify the final signed-in native window after macOS completes its
+  Keychain read. The last launch was waiting in SecItemCopyMatching.
+  Signed-in layout evidence for this change comes from the isolated fixture.

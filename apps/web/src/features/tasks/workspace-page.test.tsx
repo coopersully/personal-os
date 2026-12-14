@@ -966,3 +966,45 @@ it("names a task deleted elsewhere in the completion toast, not inline", async (
   expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
   error.mockRestore();
 });
+
+it.each([
+  ["/tasks", "Tasks Inbox"],
+  ["/tasks?view=history", "Task History"],
+  ["/tasks?view=upcoming", "Upcoming Tasks"],
+  ["/tasks?archive=all", "Task Archive"],
+  ["/tasks?list=work", "Today"],
+  ["/tasks?list=work&project=launch", "History"],
+])("distinguishes built-in desktop task pages and preserves custom names at %s", async (path, title) => {
+  vi.stubGlobal("isTauri", true);
+  try {
+    const client = authenticatedClient();
+    client.setQueryData(["task-lists"], {
+      items: [
+        { id: "inbox", kind: "inbox", name: "Inbox", availability: "active" },
+        { id: "work", kind: "standard", name: "Today", availability: "active" },
+      ],
+    });
+    client.setQueryData(["task-projects"], {
+      items: [
+        {
+          id: "launch",
+          listId: "work",
+          name: "History",
+          availability: "active",
+          lifecycle: "open",
+        },
+      ],
+    });
+    client.setDefaultOptions({ queries: { staleTime: Infinity } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <TasksAppBarControls search={null} timeZone="America/New_York" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTitle(title)).toHaveTextContent(title);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

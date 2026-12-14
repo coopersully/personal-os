@@ -92,7 +92,11 @@ function FinanceWorkspaceRoute({ ownerId }: { ownerId: string }) {
     case "health":
       return <Navigate replace to="/finances/transactions?checks=1&financeTask=correct" />;
     case "transactions":
-      return <FinancesPage key={`${section}:${location.search}`} />;
+      // The table resets its cursor and selection when filters change. Keep
+      // the search input mounted while typing or leaving a linked record.
+      params.delete("search");
+      params.delete("transactionId");
+      return <FinancesPage key={`${section}:${params}`} />;
     case "":
     case undefined:
     case "overview":

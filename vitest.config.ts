@@ -25,6 +25,8 @@ export default defineConfig({
         "apps/web/src/components/ui/**",
         "packages/database/src/schema.ts",
         "**/vite-env.d.ts",
+        // Shared setup for split test suites; it is test code, not product code.
+        "**/*.test-support.{ts,tsx}",
       ],
       include: [
         "apps/*/src/**/*.{ts,tsx}",

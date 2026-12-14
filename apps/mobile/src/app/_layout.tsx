@@ -74,6 +74,7 @@ function AuthenticatedLayout() {
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "today" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
+            <Stack.Screen name="memory" options={{ title: "Memory" }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"

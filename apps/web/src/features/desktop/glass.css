@@ -1225,3 +1225,118 @@ html.mac-glass
     border-color: var(--border);
   }
 }
+
+/* The button and the field use the same leading edge. Keep the popup outside the clip. */
+.mac-glass .workspace-app-bar[data-header-layout] .workspace-header-controls:has(.page-finder) {
+  justify-content: flex-start;
+  flex: 1 1 auto;
+}
+.mac-glass .page-finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 2.25rem;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+.mac-glass .page-finder[data-expanded="true"] {
+  width: 22rem;
+}
+.mac-glass .page-finder > * {
+  grid-area: 1 / 1;
+}
+.mac-glass .page-finder__field {
+  position: relative;
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+}
+.mac-glass .page-finder[data-expanded="true"] > [data-slot="button"],
+.mac-glass .page-finder[data-expanded="false"] .page-finder__field {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.mac-glass .page-finder__field > [data-slot="button"] {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 0;
+}
+.mac-glass .page-finder .page-search {
+  padding-right: 2rem;
+  width: 100%;
+}
+.mac-glass .page-finder .page-search input {
+  width: 0;
+  flex: 1;
+}
+.mac-glass .page-finder__field[inert] {
+  overflow: hidden;
+  border-radius: 999px;
+}
+.mac-glass .workspace-app-bar .mail-sync-control__action {
+  border-color: transparent;
+}
+.mac-glass .filter-bubbles .filter-bubble .filter-entity {
+  height: 0.875rem;
+  width: 0.875rem;
+  transform: none;
+}
+.mac-glass .filter-options {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.mac-glass .filter-options [role="listbox"] {
+  max-height: min(14rem, 38vh);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mac-glass .filter-options [role="option"] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  text-align: left;
+  border-radius: var(--radius-md);
+}
+.mac-glass .filter-options [role="option"] > :where(span) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.mac-glass .filter-options [role="option"] svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.mac-glass .filter-options [data-current="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mac-glass .page-finder {
+    transition: width 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+  .mac-glass .page-finder__field,
+  .mac-glass .page-finder > [data-slot="button"] {
+    transition:
+      opacity 140ms ease,
+      visibility 0s;
+  }
+  .mac-glass .page-finder[data-expanded="true"] > [data-slot="button"],
+  .mac-glass .page-finder[data-expanded="false"] .page-finder__field {
+    transition-delay: 0s, 140ms;
+  }
+}
+
+/* The global 0.01ms reduced-motion duration still delays visibility by a frame.
+   Focus must work in the same commit that reveals the input or trigger. */
+@media (prefers-reduced-motion: reduce) {
+  .mac-glass .page-finder,
+  .mac-glass .page-finder * {
+    transition: none;
+  }
+}

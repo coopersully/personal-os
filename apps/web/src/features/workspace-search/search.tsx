@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api } from "@/api";
 import { ActionButton as Button } from "@/components/action-button";
 import { FilterTrigger } from "@/components/data-view-controls";
+import { ExpandableSearch } from "@/components/expandable-search";
 import {
   ApprovalHandIcon,
   ArrowRightIcon,
@@ -109,14 +110,18 @@ function FinderInput({
   const anchorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (activation) {
-      inputRef.current?.focus();
+      const button = anchorRef.current
+        ?.closest(".page-finder[data-expanded=false]")
+        ?.querySelector<HTMLButtonElement>(":scope > button");
+      if (button) button.click();
+      else inputRef.current?.focus();
       setOpen(true);
     }
   }, [activation]);
   const [query, setQuery] = useState("");
   const [settled, setSettled] = useState("");
   const [offset, setOffset] = useState(0);
-  const local = hasGlass() && (workspace === "tasks" || workspace === "mail");
+  const local = hasGlass() && ["tasks", "mail", "calendar"].includes(workspace);
   const [selectedFilter, setFilter] = useState("all");
   const filter = local ? "content" : selectedFilter;
   const [choosingType, setChoosingType] = useState(false);
@@ -258,7 +263,9 @@ function FinderInput({
         {local && !query.trim()
           ? workspace === "tasks"
             ? "Search tasks and reminders"
-            : "Search mail"
+            : workspace === "calendar"
+              ? "Search events or enter a date"
+              : "Search mail"
           : query.trim() && needsRecords && (!current || records.isPending)
             ? "Searching…"
             : needsRecords && records.isError
@@ -361,48 +368,57 @@ function FinderInput({
     </ComboboxInput>
   );
   return (
-    <div className="min-w-0" ref={anchorRef}>
-      <Combobox<SearchOption>
-        items={orderedOptions}
-        filter={null}
-        value={null}
-        inputValue={query}
-        onInputValueChange={(value, details) => {
-          setQuery(value);
-          if (details.reason === "input-change") setOpen(true);
-        }}
-        itemToStringLabel={(item) => item?.title ?? ""}
-        itemToStringValue={(item) => (item ? `${item.kind}:${item.id}` : "")}
-        onValueChange={(item) => {
-          if (open && item) select(item);
-        }}
-        open={open}
-        onOpenChange={setOpen}
-        autoHighlight
-      >
-        {compact ? (
-          <ComboboxTrigger
-            role="button"
-            tabIndex={0}
-            className="workspace-finder-trigger"
-            render={<CompactSearchButton size="icon" variant="secondary" aria-label={label} />}
-          >
-            <SearchIcon aria-hidden="true" />
-          </ComboboxTrigger>
-        ) : (
-          searchInput
-        )}
-        <ComboboxContent
-          aria-label={compact ? label : undefined}
-          anchor={anchorRef}
-          collisionPadding={16}
-          align="center"
-          className="workspace-finder-results max-h-[65dvh] overflow-y-auto"
+    <ExpandableSearch
+      compact={compact}
+      label={label}
+      value={query}
+      onClear={() => setQuery("")}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+    >
+      <div className="min-w-0" ref={anchorRef}>
+        <Combobox<SearchOption>
+          items={orderedOptions}
+          filter={null}
+          value={null}
+          inputValue={query}
+          onInputValueChange={(value, details) => {
+            setQuery(value);
+            if (details.reason === "input-change") setOpen(true);
+          }}
+          itemToStringLabel={(item) => item?.title ?? ""}
+          itemToStringValue={(item) => (item ? `${item.kind}:${item.id}` : "")}
+          onValueChange={(item) => {
+            if (open && item) select(item);
+          }}
+          open={open && (!local || compact || !!query.trim())}
+          onOpenChange={setOpen}
+          autoHighlight
         >
-          {compact ? <div className="p-2">{searchInput}</div> : null}
-          {results}
-        </ComboboxContent>
-      </Combobox>
-    </div>
+          {compact ? (
+            <ComboboxTrigger
+              role="button"
+              tabIndex={0}
+              className="workspace-finder-trigger"
+              render={<CompactSearchButton size="icon" variant="secondary" aria-label={label} />}
+            >
+              <SearchIcon aria-hidden="true" />
+            </ComboboxTrigger>
+          ) : (
+            searchInput
+          )}
+          <ComboboxContent
+            aria-label={compact ? label : undefined}
+            anchor={anchorRef}
+            collisionPadding={16}
+            align="center"
+            className="workspace-finder-results max-h-[65dvh] overflow-y-auto"
+          >
+            {compact ? <div className="p-2">{searchInput}</div> : null}
+            {results}
+          </ComboboxContent>
+        </Combobox>
+      </div>
+    </ExpandableSearch>
   );
 }

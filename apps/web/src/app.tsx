@@ -2347,13 +2347,11 @@ function WorkspaceAppBarForRoute({
       <div className="calendar-header-context">
         <CalendarAppBarControls
           search={
-            !hasGlass() && (
-              <WorkspaceFinder
-                workspace="calendar"
-                timeZone={user.planningTimezone}
-                onAction={handleSearchAction}
-              />
-            )
+            <WorkspaceFinder
+              workspace="calendar"
+              timeZone={user.planningTimezone}
+              onAction={handleSearchAction}
+            />
           }
           accounts={<CalendarAccountsControl />}
           onToday={onCalendarToday}
@@ -2372,7 +2370,7 @@ function WorkspaceAppBarForRoute({
     ) : workspace === "mail" ? (
       <MailAppBarControls
         accounts={<MailAccountsControl />}
-        sync={<MailSyncButton />}
+        sync={<MailSyncButton variant={hasGlass() ? "ghost" : "outline"} />}
         search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
       />
     ) : workspace === "finances" && !hasGlass() ? (
@@ -3920,7 +3918,38 @@ function CalendarPage({
   );
 }
 
+function AccountFilterSearch({
+  label,
+  query,
+  setQuery,
+}: {
+  label: string;
+  query: string;
+  setQuery: (text: string) => void;
+}) {
+  return (
+    <ShadcnInput
+      type="search"
+      className="rounded-full"
+      placeholder={label}
+      aria-label={label}
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || !["Enter", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const first = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+          '[role="switch"]:not(:disabled)',
+        );
+        if (event.key === "Enter") first?.click();
+        else first?.focus();
+      }}
+    />
+  );
+}
 function CalendarAccountsControl() {
+  const desktop = useDesktopFilters();
+  const [query, setQuery] = useState("");
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: calendarQueryKeys.calendars });
   const accounts = useQuery({
     queryFn: api.listConnectors,
@@ -3929,6 +3958,9 @@ function CalendarAccountsControl() {
   });
   const enabledAccounts = (accounts.data ?? []).filter((account) => account.calendarEnabled);
   const records = calendars.data ?? [];
+  const matchingCalendars = records.filter((c) =>
+    c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
   const selectedCount = records.filter((calendar) => calendar.isSelected).length;
   const label = `${selectedCount} of ${records.length} calendars`;
   const attentionCount = enabledAccounts.filter(
@@ -3937,7 +3969,11 @@ function CalendarAccountsControl() {
   const needsAttention = attentionCount > 0 || accounts.isError || calendars.isError;
   const triggerLabel = `${label}${needsAttention ? ", attention required" : ""}`;
   return (
-    <ShadcnPopover>
+    <ShadcnPopover
+      onOpenChange={(open) => {
+        if (!open) setQuery("");
+      }}
+    >
       <ShadcnPopoverTrigger asChild>
         <AccountSelectionTrigger
           ariaLabel={triggerLabel}
@@ -3982,11 +4018,16 @@ function CalendarAccountsControl() {
         }
         title="Calendars"
       >
+        {desktop && (
+          <AccountFilterSearch label="Search calendars" query={query} setQuery={setQuery} />
+        )}
         {records.length === 0 ? (
           <p className="calendar-accounts-popover__empty">No calendars are available.</p>
+        ) : !matchingCalendars.length ? (
+          <p className="calendar-accounts-popover__empty">No matching calendars</p>
         ) : (
           <ShadcnFieldGroup className="calendar-accounts-popover__list">
-            {groupCalendarsByAccount(enabledAccounts, records).map((group) => (
+            {groupCalendarsByAccount(enabledAccounts, matchingCalendars).map((group) => (
               <div key={group.accountId} className="flex min-w-0 flex-col gap-3">
                 <ConnectedAccount
                   account={{
@@ -6141,6 +6182,7 @@ function MotivesPage() {
 }
 
 function MailAccountsControl() {
+  const [query, setQuery] = useState("");
   const [params, setParams] = useSearchParams();
   const bubbles = useDesktopFilters() && !params.has("managed");
   const mailboxActive = params.has("mailbox") || mailListScopeFromSearch(params) !== "all";
@@ -6155,6 +6197,12 @@ function MailAccountsControl() {
   const selectedIds = requestedIds.length
     ? new Set(requestedIds)
     : new Set(enabledAccounts.map((account) => account.id));
+  const matchingAccounts = enabledAccounts.filter((account) =>
+    [account.label, account.email, account.provider]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
   const allInboxes = selectedIds.size > 0 && selectedIds.size === enabledAccounts.length;
   const label = `${selectedIds.size} of ${enabledAccounts.length} mail accounts`;
   const attentionCount = enabledAccounts.filter(
@@ -6183,11 +6231,16 @@ function MailAccountsControl() {
   };
 
   const accountMenu = (
-    <ShadcnPopover>
+    <ShadcnPopover
+      onOpenChange={(open) => {
+        if (!open) setQuery("");
+      }}
+    >
       <ShadcnPopoverTrigger asChild>
         {bubbles ? (
           <FilterBubble
-            label={needsAttention ? "Inboxes · Check connection" : "Inboxes"}
+            label="Inboxes"
+            title={needsAttention ? "Inboxes · Check connection" : "Inboxes"}
             aria-label={`Inboxes, ${allInboxes ? "All, " : ""}${triggerLabel}`}
             active={selectedIds.size !== enabledAccounts.length}
             disabled={accounts.isPending}
@@ -6236,8 +6289,14 @@ function MailAccountsControl() {
         }
         title="Mail accounts"
       >
+        {bubbles && (
+          <AccountFilterSearch label="Search inboxes" query={query} setQuery={setQuery} />
+        )}
         <ShadcnFieldGroup className="mail-accounts-popover__list">
-          {enabledAccounts.map((account) => {
+          {query.trim() && !matchingAccounts.length && (
+            <p className="px-2 text-sm text-muted-foreground">No matching inboxes</p>
+          )}
+          {matchingAccounts.map((account) => {
             const health = connectionHealth(account);
             const accountLabel = account.label || account.email || "Connected account";
             const selected = selectedIds.has(account.id);
@@ -6277,6 +6336,7 @@ function MailAccountsControl() {
             id: "mailbox",
             label: "Mailbox",
             active: mailboxActive,
+            all: !mailboxActive,
             control: <MailAppBarTitle bubble />,
           },
           {

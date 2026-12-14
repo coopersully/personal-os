@@ -348,6 +348,7 @@ it("keeps desktop transaction search independent from filters and clears stale d
         <CurrentLocation />
       </MemoryRouter>,
     );
+    await user.click(screen.getByRole("button", { name: "Search transactions" }));
     const input = screen.getByRole("textbox", { name: "Search transactions" });
     const location = screen.getByLabelText("Location");
     await user.type(input, "groceries");
@@ -356,10 +357,15 @@ it("keeps desktop transaction search independent from filters and clears stale d
     expect(location).toHaveTextContent("pending=posted");
     await user.click(screen.getByRole("button", { name: "Posting state: Posted" }));
     expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("menuitemradio", { name: "Pending and posted" }));
+    await user.click(screen.getByRole("option", { name: "Pending and posted" }));
     expect(location).toHaveTextContent("?sortBy=amount&search=groceries");
     await user.clear(input);
     await waitFor(() => expect(location).not.toHaveTextContent("search="));
+    await user.click(screen.getByRole("button", { name: "From" }));
+    const date = screen.getByRole("combobox", { name: "Search From" });
+    expect(date).toHaveFocus();
+    await user.type(date, "yesterday{Enter}");
+    expect(location).toHaveTextContent(/from=\d{4}-\d{2}-\d{2}/);
   } finally {
     vi.unstubAllGlobals();
   }

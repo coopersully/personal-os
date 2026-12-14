@@ -968,7 +968,7 @@ it("names a task deleted elsewhere in the completion toast, not inline", async (
 });
 
 it.each([
-  ["/tasks", "Tasks Inbox"],
+  ["/tasks", "To Do List"],
   ["/tasks?view=history", "Task History"],
   ["/tasks?view=upcoming", "Upcoming Tasks"],
   ["/tasks?archive=all", "Task Archive"],
@@ -1007,4 +1007,22 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("matches all selected task dimensions across server pages without displaying other rows", async () => {
+  const filtered = {
+    ...task,
+    record: { ...task.record, projectId: "trip", listId: "work", priority: "low" },
+  };
+  mocks.listTaskWorkspace
+    .mockResolvedValueOnce({ items: [task, reminder], nextCursor: "later", total: 9 })
+    .mockResolvedValueOnce({ items: [filtered], nextCursor: null, total: 9 });
+  setup(
+    "/tasks?view=all&list=inbox&list=work&project=other&project=trip&priority=medium&priority=low",
+  );
+  expect(await screen.findByRole("button", { name: "Open Plan trip" })).toBeInTheDocument();
+  expect(screen.queryByText("Call Sam")).toBeNull();
+  const query = mocks.listTaskWorkspace.mock.lastCall?.[0];
+  expect(query.cursor).toBe("later");
+  for (const key of ["listId", "projectId", "priority"]) expect(query[key]).toBeUndefined();
 });

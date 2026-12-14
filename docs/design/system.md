@@ -1413,8 +1413,8 @@ The desktop primary app bar sits above the page body. The contextual sidebar
 and resize handle use the full height of the workspace beside it.
 Native desktop windows omit breadcrumbs. Hide the centered Mac window title
 while retaining its accessible name. Show one page title that identifies the
-destination on its own. Qualify shared labels by workspace, such as Tasks
-Inbox and Mail Inbox. Preserve user-named projects and lists. Sidebar groups
+destination on its own. Distinguish shared destinations, such as To Do List
+in Tasks and Conversations in Mail. Preserve user-named projects and lists. Sidebar groups
 start at the top without a heading. When the rail is hidden, leave room
 for the workspace switcher above the first group. In a collapsed sidebar, center
 one icon per 40 px target, name it on hover and keyboard focus, and omit
@@ -1546,10 +1546,18 @@ for Calendar, Tasks, Mail, Finances and Settings. Results identify their
 source. Match synced records, decisions, dates, settings and destinations.
 Respect the signed-in person's available settings and archive preferences.
 Keep available results usable when a source fails. Selecting a shortcut
-opens its existing editor. Mail, Tasks, Financial Accounts and the standard
-Transactions view share the same 36 px search pill in the Mac header.
-On Mac above 900 px, place one horizontally scrolling row of filters
-below the page title and search. Each filter opens its own anchored menu.
+opens its existing editor. On Mac above 900 px, label the primary Mail, Finances and Tasks inbox
+destinations Conversations, My Finances and To Do List. Local search, including
+Calendar, expands from an icon beside the title into a 36 px pill. Slash outside
+text fields or Command-Option-F focuses it. Escape clears it and returns focus.
+Respect reduced motion in both directions.
+Place one horizontally scrolling row of filters below the page title and
+search. Identify entity filters with icons and accessible names. Open a
+searchable picker anchored to each choice filter. Focus the query immediately.
+Arrows move through results. Enter selects and closes. For a multi-select,
+Shift-Enter or a click toggles a value and keeps the picker open. Match any
+selected value within one filter and require all applied filters across types.
+Keep Group immediately before Sort when available.
 Use 26 px pills in a 36 px header row. Put specific selections first,
 then filled filters labeled All for unrestricted choices. Leave empty
 inputs such as dates and tags outlined with dots. Choosing All clears

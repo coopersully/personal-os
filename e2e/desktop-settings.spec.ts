@@ -375,11 +375,14 @@ for (const width of [390, 1100, 1440]) {
               .toBe(true);
             if (route.startsWith("settings") || route === "reminders") continue;
             const pill = page.locator(".workspace-app-bar .page-search");
+            await page.locator(".workspace-app-bar .page-finder > button").click();
             await expect(pill.locator("input")).toBeVisible();
+            await expect(pill.locator("input")).toBeFocused();
             await expect(pill).toHaveCSS("height", "36px");
             await expect(pill).toHaveCSS("border-radius", "999px");
             fill ??= await pill.evaluate((el) => getComputedStyle(el).backgroundColor);
             await expect(pill).toHaveCSS("background-color", fill);
+            await page.keyboard.press("Escape");
             if (route === "mail") {
               await sidebar.getByRole("link", { name: "Managed lists" }).hover();
               await expect(page.getByRole("tooltip", { name: "Managed lists" })).toBeVisible();
@@ -387,9 +390,101 @@ for (const width of [390, 1100, 1440]) {
           }
         });
 
+        test("Mac local search expands, restores focus, and finds calendar dates", async ({
+          page,
+        }, testInfo) => {
+          test.setTimeout(90000);
+          await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+          for (const path of [
+            "tasks",
+            "mail",
+            "finances/accounts",
+            "finances/transactions",
+            "calendar",
+          ]) {
+            await page.goto("/" + path);
+            const host = page.locator(".workspace-app-bar .page-finder");
+            const trigger = host.locator(":scope > button");
+            const field = host.locator(".page-search input");
+            await expect(trigger).toBeVisible();
+            await expect(field).toBeHidden();
+            await expect(host).toHaveCSS("transition-property", "width");
+            if (path === "mail") await page.keyboard.press("/");
+            else if (path === "finances/accounts") await page.keyboard.press("Meta+Alt+f");
+            else await trigger.click();
+            await expect(field).toBeFocused();
+            await expect.poll(() => host.evaluate((el) => el.clientWidth)).toBeGreaterThan(95);
+            await host.evaluate((el) =>
+              Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null))),
+            );
+            await expect.poll(() => field.evaluate((el) => el.clientWidth)).toBeGreaterThan(40);
+            if (path === "calendar") {
+              await field.fill("tomorrow");
+              await expect(page.getByRole("option", { name: /Go to/ }).first()).toBeVisible();
+            }
+            await page.screenshot({
+              path: testInfo.outputPath(path.replace("/", "-") + "-finder.png"),
+              clip: { x: 0, y: 0, width: 1100, height: 170 },
+            });
+            await field.press("Escape");
+            await expect(trigger).toBeFocused();
+            await expect(field).toBeHidden();
+            await expect(host).toHaveCSS("width", "36px");
+          }
+        });
+
+        test("Mac searchable filters select several values and keep grouping before sort", async ({
+          page,
+        }, testInfo) => {
+          await page.goto("/tasks?view=today");
+          const strip = page.locator(".filter-bubbles__strip");
+          await expect(strip.getByRole("button", { name: "Date: Today" })).toHaveAttribute(
+            "data-active",
+            "true",
+          );
+          await expect(page.locator(".filter-bubbles__sort button").first()).toHaveAccessibleName(
+            "Group by",
+          );
+          await strip.getByRole("button", { name: /^Priority:/ }).click();
+          const field = page.getByRole("combobox", { name: "Search Priority" });
+          await expect(field).toBeFocused();
+          await field.fill("hi");
+          await field.press("Shift+Enter");
+          await expect(field).toBeFocused();
+          await expect(page).toHaveURL(/priority=high/);
+          await field.fill("med");
+          await field.press("Enter");
+          await expect(page).toHaveURL(/priority=high&priority=medium/);
+          await expect(strip.getByRole("button", { name: "Priority: 2 selected" })).toBeFocused();
+          const lists = strip.getByRole("button", { name: /^List:/ });
+          await expect(lists.locator(".filter-entity")).toHaveCount(1);
+          await lists.click();
+          await expect(page.getByRole("combobox", { name: "Search List" })).toBeFocused();
+          await page.screenshot({
+            path: testInfo.outputPath("tasks-filter.png"),
+            clip: { x: 0, y: 0, width: 1100, height: 410 },
+          });
+          await page.keyboard.press("Escape");
+          await page.goto("/mail");
+          await strip.getByRole("button", { name: /^Inboxes,/ }).click();
+          await expect(page.getByRole("searchbox", { name: "Search inboxes" })).toBeFocused();
+          await page.keyboard.press("Escape");
+          await strip.getByRole("button", { name: /^Mailbox:/ }).click();
+          const box = page.getByRole("combobox", { name: "Search Mailbox" });
+          await expect(box).toBeFocused();
+          await box.fill("Unread");
+          await box.press("Enter");
+          await expect(strip.getByRole("button", { name: "Mailbox: Unread" })).toHaveAttribute(
+            "data-active",
+            "true",
+          );
+        });
+
         test("Mac transaction search retains focus through rapid URL changes", async ({ page }) => {
           await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
           await page.goto("/finances/transactions");
+          await page.getByRole("button", { name: "Search transactions" }).click();
           const input = page.getByRole("textbox", { name: "Search transactions" });
           for (const term of ["Coffee", "Coffeehouse", "Tea"]) {
             await input.fill(term);
@@ -411,12 +506,7 @@ for (const width of [390, 1100, 1440]) {
           await page.goto("/finances/accounts");
           const pills = page.locator(".filter-bubbles__strip .filter-bubble");
           const sort = page.locator(".filter-bubbles__sort button");
-          await expect(pills).toHaveText([
-            "Account type · All",
-            "Institution · All",
-            "Connection · All",
-            "Planning · All",
-          ]);
+          await expect(pills).toHaveText(["All", "All", "Connection · All", "Planning · All"]);
           await expect(page.locator(".filter-bubble[data-active=true]")).toHaveCount(4);
           await expect(pills.first()).toHaveCSS("height", "26px");
           await expect(page.locator(".workspace-filter-slot")).toHaveCSS("height", "36px");
@@ -427,7 +517,7 @@ for (const width of [390, 1100, 1440]) {
           const fixed = await sort.boundingBox();
           const planning = pills.filter({ hasText: "Planning" });
           await planning.press("Enter");
-          await page.getByRole("menuitemradio", { name: "Included in planning" }).press("Enter");
+          await page.getByRole("option", { name: "Included in planning" }).press("Enter");
           await expect(page).toHaveURL(/planning=included/);
           await expect(pills.first()).toContainText("Included in planning");
           await expect(planning).toBeFocused();
@@ -446,8 +536,8 @@ for (const width of [390, 1100, 1440]) {
           await expect(pills.last()).toBeInViewport({ ratio: 0.95 });
           await expect(sort).toBeInViewport({ ratio: 1 });
           await planning.press("Enter");
-          await page.getByRole("menuitemradio", { name: "All accounts" }).press("Enter");
-          await expect(pills.first()).toHaveText("Account type · All");
+          await page.getByRole("option", { name: "All accounts" }).press("Enter");
+          await expect(pills.first()).toHaveText("All");
           await expect(planning).toHaveText("Planning · All");
           await expect(planning).toHaveAttribute("data-active", "true");
           await expect(page).not.toHaveURL(/planning=/);
@@ -465,13 +555,11 @@ for (const width of [390, 1100, 1440]) {
             ["tasks?view=all", "Type"],
           ] as const) {
             await page.goto(`/${path}`);
-            const all = strip.getByText(`${label} · All`, { exact: true });
+            const all = strip.getByRole("button", { name: new RegExp("^" + label + "[:,]") });
             await expect(all).toBeVisible();
-            await expect(
-              strip
-                .locator("button")
-                .filter({ has: page.getByText(`${label} · All`, { exact: true }) }),
-            ).toHaveAttribute("data-active", "true");
+            await expect(all).toHaveAttribute("data-active", "true");
+            await expect(all).toHaveText(label === "Type" ? "Type · All" : "All");
+            if (label !== "Type") await expect(all.locator(".filter-entity")).toBeVisible();
             if (path === "finances/transactions") {
               await expect(strip.getByText("From", { exact: true })).toBeVisible();
               await expect(strip.locator("button").filter({ hasText: "From" })).toHaveCSS(
@@ -496,9 +584,9 @@ for (const width of [390, 1100, 1440]) {
               detail,
             );
           for (const [route, title] of Object.entries({
-            tasks: "Tasks Inbox",
-            mail: "Mail Inbox",
-            finances: "Financial Overview",
+            tasks: "To Do List",
+            mail: "Conversations",
+            finances: "My Finances",
           })) {
             await page.goto(`/${route}`);
             const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
@@ -594,8 +682,10 @@ for (const width of [390, 1100, 1440]) {
             const bar = page.locator(`.workspace-app-bar[data-workspace="${route}"]`);
             await expect(bar).toBeVisible();
             const finder = bar.locator(".workspace-finder-input");
-            if (route === "mail" || route === "tasks") await expect(finder).toBeVisible();
-            else await expect(finder).toHaveCount(0);
+            if (["mail", "tasks", "calendar"].includes(route)) {
+              await expect(bar.locator(".page-finder > button")).toBeVisible();
+              await expect(finder).toBeHidden();
+            } else await expect(finder).toHaveCount(0);
             for (const size of [1100, 1440, 950]) {
               await page.setViewportSize({ width: size, height: 820 });
               await expect(picker).toHaveCount(1);

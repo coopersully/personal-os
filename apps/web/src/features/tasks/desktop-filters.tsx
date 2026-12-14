@@ -7,13 +7,14 @@ import {
   FilterBubbles,
   type FilterControl,
 } from "@/components/data-view-controls";
+import { FilterOptions, setChoices } from "@/components/filter-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { dateTimeLocalToIso, toDateTimeLocal } from "./page";
 import { datePresets, identifyPreset, presetBounds } from "./task-filter-presets";
-import { WorkspaceSort } from "./workspace-controls";
+import { WorkspaceGrouping, WorkspaceSort } from "./workspace-controls";
 
 type Update = (values: Record<string, string>) => void;
 
@@ -49,15 +50,17 @@ function TaskTimeFilter({
         ["none", "Not reserved"],
         ["scheduled", "Has reserved time"],
       ];
+  const today = deadline && params.get("view") === "today";
   const value =
     start || end
       ? identifyPreset({ after: start, before: end }, timeZone)
-      : (params.get(mode) ?? "any");
+      : (params.get(mode) ?? (today ? "today" : "any"));
   const name =
     options.find(([key]) => key === value)?.[1] ??
     datePresets.find((p) => p.value === value)?.label;
   function apply(value: string, from = "", to = "") {
     update({
+      ...(today ? { view: "all" } : {}),
       [mode]: deadline ? value : from || to ? "scheduled" : value,
       [after]: from,
       [before]: to,
@@ -72,33 +75,28 @@ function TaskTimeFilter({
         </FilterBubble>
       </PopoverTrigger>
       <PopoverContent align="start" className="grid gap-2">
-        <div className="grid grid-cols-2 gap-1">
-          {options.map(([id, text]) => (
-            <Button
-              key={id}
-              size="sm"
-              variant={value === id ? "secondary" : "ghost"}
-              onClick={() => apply(id)}
-            >
-              {text}
-            </Button>
-          ))}
-          {datePresets
-            .filter((preset) => preset.value !== "custom")
-            .map(({ value: id, label: text }) => (
-              <Button
-                key={id}
-                size="sm"
-                variant={value === id ? "secondary" : "ghost"}
-                onClick={() => {
-                  const range = presetBounds(id, timeZone);
-                  apply("", range.after, range.before);
-                }}
-              >
-                {text}
-              </Button>
-            ))}
-        </div>
+        <FilterOptions
+          label={label}
+          selected={[value]}
+          choices={[
+            ...datePresets
+              .filter((p) => p.value !== "custom")
+              .map((p) => [p.value, p.label] as const),
+            ...options,
+          ]}
+          choose={(id) => {
+            if (today && id === "today") {
+              update({ due: "", dueAfter: "", dueBefore: "" });
+              setOpen(false);
+              return;
+            }
+            const preset = datePresets.find((p) => p.value === id);
+            if (preset && preset.value !== "custom") {
+              const range = presetBounds(preset.value, timeZone);
+              apply("", range.after, range.before);
+            } else apply(id);
+          }}
+        />
         <form
           className="grid gap-2 text-xs"
           onSubmit={(event) => {
@@ -169,7 +167,7 @@ function TagFilter({ value, update }: { value: string; update: Update }) {
             setOpen(false);
           }}
         >
-          <Input name="tag" aria-label="Tag" placeholder="Tag" defaultValue={value} />
+          <Input name="tag" aria-label="Tag" placeholder="Search tags…" defaultValue={value} />
           <Button
             variant="ghost"
             size="sm"
@@ -212,6 +210,17 @@ export function DesktopTaskFilters({
     next.delete("reminder");
     setParams(next);
   };
+  const multiple = (key: string) => ({
+    values: params.getAll(key),
+    change: (values: string[]) => {
+      const next = new URLSearchParams(route);
+      setChoices(next, key, values);
+      if (key === "list") next.delete("project");
+      next.delete("task");
+      next.delete("reminder");
+      setParams(next);
+    },
+  });
   const global = !!params.get("view");
   const history = params.get("view") === "history";
   const statusDefault = history || params.get("view") === "trash" ? "all" : "open";
@@ -269,8 +278,10 @@ export function DesktopTaskFilters({
   const reminders = params.get("kind") === "reminder";
   for (const prefix of ["due", "scheduled"] as const) {
     if (reminders && prefix === "scheduled") continue;
-    const label = prefix === "due" ? "Deadline" : "Reserved time";
+    const label =
+      prefix === "due" ? (params.get("view") === "today" ? "Date" : "Due date") : "Reserved time";
     const active = !!(
+      (prefix === "due" && params.get("view") === "today") ||
       params.get(prefix === "due" ? "due" : "reserved") ||
       params.get(`${prefix}After`) ||
       params.get(`${prefix}Before`)
@@ -294,6 +305,8 @@ export function DesktopTaskFilters({
         ["low", "Low"],
       ],
       (priority) => update({ priority }),
+      "",
+      multiple("priority"),
     ),
   );
   if (!reminders) {
@@ -313,6 +326,8 @@ export function DesktopTaskFilters({
           list,
           [["", "Any list"], ...lists.map((r) => [r.id, r.name] as const)],
           (list) => update({ list, project: "" }),
+          "",
+          multiple("list"),
         ),
       );
       filters.push(
@@ -323,10 +338,12 @@ export function DesktopTaskFilters({
           [
             ["", "Any project"],
             ...projects
-              .filter((p) => !list || p.listId === list)
+              .filter((p) => !list || params.getAll("list").includes(p.listId))
               .map((r) => [r.id, r.name] as const),
           ],
           (project) => update({ project }),
+          "",
+          multiple("project"),
         ),
       );
     }
@@ -334,6 +351,7 @@ export function DesktopTaskFilters({
   return (
     <WorkspaceHeaderControls label="Task filters" placement="filters">
       <FilterBubbles filters={filters}>
+        <WorkspaceGrouping params={params} routeParams={route} />
         <WorkspaceSort params={params} routeParams={route} />
       </FilterBubbles>
     </WorkspaceHeaderControls>

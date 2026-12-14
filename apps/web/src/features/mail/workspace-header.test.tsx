@@ -60,7 +60,7 @@ it("names a desktop mailbox and switches back to an unambiguous inbox", async ()
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Mail · Travel" }));
     await user.click(screen.getByRole("menuitemradio", { name: "Inbox" }));
-    expect(screen.getByRole("button", { name: "Mail Inbox" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Conversations" })).toBeVisible();
   } finally {
     vi.unstubAllGlobals();
   }

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
 import { FilterBubble, useDesktopFilters } from "@/components/data-view-controls";
+import { FilterOptions } from "@/components/filter-options";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
 import { desktopPageTitle, usesDesktopTitles } from "@/navigation/desktop-title";
@@ -96,12 +98,26 @@ export function MailAppBarTitle({ bubble = false }: { bubble?: boolean } = {}) {
     Object.entries(managedMailViews).find(([view]) => view === managed)?.[1] ??
     (params.has("mailbox") ? "Mailbox" : views[scope]);
   const title = mailbox && !managed ? `Mail · ${mailbox.name}` : desktopPageTitle("mail", label);
-  if (bubbles && !bubble && !managed)
-    return <span className="workspace-app-bar__title">{title}</span>;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {bubble ? (
+  const [open, setOpen] = useState(false);
+  const selectScope = (value: string) => {
+    if (!isMailListScope(value)) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("managed");
+      next.delete("list");
+      next.delete("thread");
+      next.delete("mailbox");
+      for (const [key, entry] of Object.entries(mailListScopeParams(value))) {
+        if (entry) next.set(key, entry);
+        else next.delete(key);
+      }
+      return next;
+    });
+  };
+  if (bubble)
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
           <FilterBubble
             label="Mailbox"
             active={scope !== "all" || !!mailboxId}
@@ -109,35 +125,37 @@ export function MailAppBarTitle({ bubble = false }: { bubble?: boolean } = {}) {
           >
             {mailbox?.name ?? label}
           </FilterBubble>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="workspace-app-bar__title"
-            aria-label={title === label ? `Mail view: ${label}` : title}
-          >
-            {title}
-          </Button>
-        )}
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-64 p-2">
+          <FilterOptions
+            label="Mailbox"
+            choices={Object.entries(views)}
+            selected={mailboxId ? [] : [scope]}
+            choose={(key) => {
+              selectScope(key);
+              setOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  if (bubbles && !managed) return <span className="workspace-app-bar__title">{title}</span>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="workspace-app-bar__title"
+          aria-label={title === label ? `Mail view: ${label}` : title}
+        >
+          {title}
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuRadioGroup
           value={params.has("mailbox") || managed ? "" : scope}
-          onValueChange={(value) => {
-            if (!isMailListScope(value)) return;
-            setParams((current) => {
-              const next = new URLSearchParams(current);
-              next.delete("managed");
-              next.delete("list");
-              next.delete("thread");
-              next.delete("mailbox");
-              for (const [key, entry] of Object.entries(mailListScopeParams(value))) {
-                if (entry) next.set(key, entry);
-                else next.delete(key);
-              }
-              return next;
-            });
-          }}
+          onValueChange={selectScope}
         >
           {Object.entries(views).map(([value, name]) => (
             <DropdownMenuRadioItem key={value} value={value}>

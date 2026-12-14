@@ -778,3 +778,54 @@ titles and no sidebar heading.
   The preceding head measured 93.91% branches against 94%. Added coverage
   for task filtering from All and Upcoming. Full verification, independent
   review and the release accessibility checks above remain outstanding.
+
+### Title search, task deadlines and keyboard filters
+
+- [x] Use Conversations, My Finances and To Do List for the main destinations.
+  Give new Mac tasks a required editable due date. Keep existing dates intact
+  and show the Today scope as an applied filter including overdue and reserved work.
+- [x] Expand local search from a title icon, including Calendar. Preserve global
+  Command-F. Use an unoutlined Mail refresh action and place Group before Sort.
+- [ ] Verify filter search, autofocus, keyboard selection, entity icons,
+  multiple values, pagination, focus return and motion in both browser engines.
+- [ ] Recheck the debug application and publish on
+  [PR #562 — Mac Liquid Glass](https://github.com/coopersully/personal-os/pull/562).
+  The [previous Node quality run](https://github.com/coopersully/personal-os/actions/runs/49207322897/job/151380835949)
+  reported 93.93% branch coverage against 94%.
+- [x] Use icons with accessible labels for lists, projects, accounts, institutions,
+  categories, tags and mailboxes. Search choice lists on open. Enter selects,
+  Shift-Enter keeps multi-select open and Escape returns to the trigger.
+  Keep mutually exclusive scopes, ranges and sort orders single-valued.
+- [x] Preserve repeated URL values for priority, lists, projects, transaction
+  accounts and categories, account types, institutions and connection states.
+  Activity also supports multiple actors and object types. Keep account visibility
+  switches and the last-inbox safeguard. Selected values within a field form
+  a union. Different fields narrow the result together.
+- [x] Keep server order and avoid unbounded scans. When a server only accepts
+  one value, apply the remaining constraints across cursor pages. Pause after
+  four consecutive empty pages with continuation available. Omit misleading
+  totals and keep exact spending drilldowns isolated. Sparse filters can
+  require more paging. No API, schema or production data change.
+- [x] Checked fixture screenshots at 1100 × 844. Removed the empty popup over
+  filters, preserved rapid filter selections and traced a reduced-motion
+  focus failure to the one-frame visibility delay. Calendar resolved
+  “tomorrow” to the next day in Chromium and WebKit. A WebKit rapid-clear
+  test also exposed a late navigation restoring the prior transaction query.
+- [x] 171 of 172 tests initially passed across 15 files. The Activity case
+  exceeded its five-second budget under load. All 86 tests in the six-file
+  rerun passed with the same budget, including Activity and transaction search.
+  Web and Playwright type checks passed on the first candidate. Biome checked
+  34 changed files with 33 warnings and five suggestions. No formatting errors.
+- [x] Both browser engines passed the five-page animated search walkthrough,
+  searchable filters and three rapid transaction search and clear cycles.
+  Chromium also passed the compact filter, title and shared header cases.
+  Both six-page reduced-motion sidebar runs exceeded 45 seconds under load
+  after the visibility fix. The Chromium trace reached Settings after all
+  search focus assertions. The first separate retry lost its ephemeral
+  database container at startup with Docker HTTP 409.
+- [x] The 69.04 MiB Mac debug build reopened signed in. Verified To Do List,
+  local search focus and Escape, Date set to Today, Group before Sort and
+  immediate keyboard filtering of Priority to High. Closed the picker with
+  no change. The Vite and updater warnings remain.
+- [ ] Reconcile the latest main changes through 9ba68bc8, including system
+  appearance and the native widget routes. Recheck integration and delivery.

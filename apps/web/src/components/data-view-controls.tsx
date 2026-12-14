@@ -6,17 +6,26 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ActionButton as Button } from "./action-button";
+import { FilterOptions, type MultipleChoice } from "./filter-options";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  BankIcon,
   CalendarIcon,
   ChevronDownIcon,
   ClockIcon,
   FilterIcon,
   type Icon,
+  InboxIcon,
+  LayersIcon,
+  ListTodoIcon,
+  MailIcon,
   PlusIcon,
+  ProjectIcon,
   SearchIcon,
   SortIcon,
+  TagsIcon,
+  WalletIcon,
   XIcon,
 } from "./icons";
 import {
@@ -40,6 +49,7 @@ import {
 } from "./ui/dropdown-menu";
 import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
 const BubbleContext = createContext<Pick<FilterControl, "label" | "active" | "all"> | null>(null);
@@ -49,6 +59,18 @@ export function useDesktopFilters() {
   return !narrow && hasGlass();
 }
 
+const entityIcons: Record<string, Icon> = {
+  Workspace: LayersIcon,
+  List: ListTodoIcon,
+  Project: ProjectIcon,
+  Account: WalletIcon,
+  "Account type": LayersIcon,
+  Institution: BankIcon,
+  Category: TagsIcon,
+  Tag: TagsIcon,
+  Inboxes: InboxIcon,
+  Mailbox: MailIcon,
+};
 export function FilterBubble({
   label,
   active,
@@ -56,18 +78,30 @@ export function FilterBubble({
   ...props
 }: ComponentProps<typeof PlainButton> & { label: string; active: boolean }) {
   const all = useContext(BubbleContext)?.all;
+  const Glyph = entityIcons[label];
+  const selection = all ? "All" : active ? children : null;
   return (
     <PlainButton
       variant="ghost"
       size="sm"
       className="filter-bubble"
+      aria-label={selection ? `${label}: ${selection}` : label}
+      title={label}
       data-active={active || all}
       {...props}
     >
-      <span className="truncate">
-        {label}
-        {all ? " · All" : active && children ? <> · {children}</> : null}
-      </span>
+      {Glyph ? <Glyph className="filter-entity" aria-hidden /> : null}
+      {(!Glyph || selection) && (
+        <span className="truncate">
+          {Glyph ? null : label}
+          {selection && (
+            <>
+              {Glyph ? null : " · "}
+              {selection}
+            </>
+          )}
+        </span>
+      )}
       <ChevronDownIcon aria-hidden />
     </PlainButton>
   );
@@ -99,7 +133,26 @@ export function FilterBubbles({
     }
   }, [activeIds, reduced]);
   return (
-    <fieldset className="filter-bubbles" aria-label="Filters and sorting">
+    <fieldset
+      className="filter-bubbles"
+      aria-label="Filters and sorting"
+      onKeyDown={(event) => {
+        if (
+          !["ArrowRight", "ArrowLeft"].includes(event.key) ||
+          !(event.target instanceof HTMLButtonElement) ||
+          !event.currentTarget.contains(event.target)
+        )
+          return;
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+        );
+        const index = buttons.indexOf(event.target);
+        event.preventDefault();
+        buttons[
+          (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length
+        ]?.focus();
+      }}
+    >
       <div className="filter-bubbles__strip" ref={strip}>
         {ordered.map(({ id, label, active, all, control }) => (
           <div key={id}>
@@ -284,6 +337,7 @@ export function DataChoice({
   compact = false,
   ariaLabel,
   choiceIcons,
+  multiple,
 }: {
   label: string;
   value: string;
@@ -294,23 +348,63 @@ export function DataChoice({
   compact?: boolean;
   ariaLabel?: string | undefined;
   choiceIcons?: Readonly<Record<string, Icon>>;
+  multiple?: MultipleChoice | undefined;
 }) {
   const settingsRow = useContext(SettingsFilterControls);
   const bubble = useContext(BubbleContext);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string[] | null>(null);
   const selected = choices.find(([key]) => key === value)?.[1] ?? label;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {bubble ? (
+  if (bubble) {
+    const values = draft ?? multiple?.values ?? [];
+    const text = values.length > 1 ? `${values.length} selected` : selected;
+    return (
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setDraft(null);
+          setOpen(next);
+        }}
+      >
+        <PopoverTrigger asChild>
           <FilterBubble
             active={bubble.active}
             label={bubble.label}
-            aria-label={ariaLabel ?? `${bubble.label}: ${selected}`}
-            title={`${bubble.label}: ${selected}`}
+            aria-label={ariaLabel ?? `${bubble.label}: ${text}`}
+            title={`${bubble.label}: ${text}`}
           >
-            {selected}
+            {text}
           </FilterBubble>
-        ) : settingsRow ? (
+        </PopoverTrigger>
+        <PopoverContent className="w-64 p-2" align="start">
+          <FilterOptions
+            label={bubble.label}
+            choices={choices}
+            icons={choiceIcons}
+            multiple={!!multiple}
+            selected={values.length ? values : [value]}
+            choose={(key, finish) => {
+              const reset = !key || (key === "all" && choices[0]?.[0] === "all");
+              if (multiple) {
+                const next = reset
+                  ? []
+                  : values.includes(key)
+                    ? values.filter((item) => item !== key)
+                    : [...values, key];
+                setDraft(finish || reset ? null : next);
+                multiple.change(next);
+              } else onChange(key);
+              if (!multiple || finish || reset) setOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {settingsRow ? (
           <Button
             variant="ghost"
             className="h-8 max-w-full justify-end px-2.5 font-normal text-muted-foreground"
@@ -368,13 +462,22 @@ export function choiceFilter(
   choices: readonly (readonly [string, string])[],
   onChange: (next: string) => void,
   defaultValue = "",
+  multiple?: MultipleChoice,
 ): FilterControl {
   return {
     id,
     label,
     active: value !== defaultValue,
     all: value === "all" || value === "",
-    control: <DataChoice label={label} value={value} choices={choices} onChange={onChange} />,
+    control: (
+      <DataChoice
+        multiple={multiple}
+        label={label}
+        value={value}
+        choices={choices}
+        onChange={onChange}
+      />
+    ),
   };
 }
 

@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { SearchIcon } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { ExpandableSearch } from "./expandable-search";
 
 export function WorkspaceSearch({
   label,
@@ -25,18 +26,20 @@ export function WorkspaceSearch({
   };
 
   return (
-    <InputGroup className="workspace-topbar__search page-search">
-      <InputGroupAddon>
-        <SearchIcon aria-hidden="true" />
-      </InputGroupAddon>
-      <InputGroupInput
-        aria-label={label}
-        onChange={(event) => updateSearch(event.currentTarget.value)}
-        placeholder={placeholder}
-        type="search"
-        value={search}
-      />
-    </InputGroup>
+    <ExpandableSearch label={label} value={search} onClear={() => updateSearch("")}>
+      <InputGroup className="workspace-topbar__search page-search">
+        <InputGroupAddon>
+          <SearchIcon aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label={label}
+          onChange={(event) => updateSearch(event.currentTarget.value)}
+          placeholder={placeholder}
+          type="search"
+          value={search}
+        />
+      </InputGroup>
+    </ExpandableSearch>
   );
 }
 

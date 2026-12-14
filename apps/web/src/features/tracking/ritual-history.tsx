@@ -38,10 +38,10 @@ import {
   type Icon,
   MinusIcon,
   MoonIcon,
-  SearchIcon,
   SunIcon,
   XIcon,
 } from "@/components/icons";
+import { PageSearch, PageSearchHeader } from "@/components/page-search";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -53,7 +53,6 @@ import {
 } from "@/components/responsive-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { formatRelativeCalendarDate } from "@/lib/date-format";
@@ -398,24 +397,27 @@ export function RitualHistory() {
       ) : null}
     </FilterBar>
   );
+  const field = (
+    <PageSearch
+      label="Search history"
+      placeholder="Search questions or answers…"
+      value={search}
+      maxLength={200}
+      onClear={() => setSearch("")}
+      onChange={(event) => setSearch(event.target.value)}
+    >
+      {!bubbles && <SearchDataControls>{bubbleControls}</SearchDataControls>}
+    </PageSearch>
+  );
   return (
     <section className="flex flex-col gap-4" aria-label="Ritual history">
-      <search className="flex min-w-0 items-center gap-2" aria-label="Search ritual history">
-        <InputGroup className="page-search min-w-0 flex-1">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search history"
-            placeholder="Search questions or answers…"
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {!bubbles && <SearchDataControls>{bubbleControls}</SearchDataControls>}
-        </InputGroup>
-      </search>
-      {bubbles && bubbleControls}
+      {bubbles ? (
+        <PageSearchHeader label="History" search={field} filters={bubbleControls} />
+      ) : (
+        <search className="flex min-w-0 items-center gap-2" aria-label="Search ritual history">
+          {field}
+        </search>
+      )}
       <section aria-label="History results" className="flex min-w-0 flex-col gap-3">
         {!hasRows ? <div className="text-xs text-muted-foreground">{periodNavigation}</div> : null}
         {availability.isPending ? <DataViewLoading label="Loading ritual history" /> : null}

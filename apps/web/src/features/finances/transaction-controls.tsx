@@ -4,7 +4,8 @@ import type {
   FinancesWorkspacePreferences,
   FinanceTransaction,
 } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { addLocalDays, localDateAt, localDateToIso, type User } from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
@@ -19,6 +20,7 @@ import {
   useDesktopFilters,
 } from "@/components/data-view-controls";
 import { DateInput } from "@/components/date-input";
+import { FilterOptions, setChoices } from "@/components/filter-options";
 import {
   FloatingActionButton,
   FloatingActionRegion,
@@ -80,32 +82,42 @@ import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness"
 function TransactionSearch() {
   const [params, setParams] = useSearchParams();
   const query = params.get("search") ?? "";
-  const [value, setValue] = useState(query);
-  // The router can commit a search after the next keystroke. Only replace
-  // the draft for external navigation, never for our own delayed write.
-  const submitted = useRef<string | null>(null);
+  // A navigation can finish after the user has already cleared or edited
+  // the field. Only retire a draft when the URL acknowledges that exact text.
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? query;
+  const pending = useRef<string | null>(null);
   useEffect(() => {
-    if (submitted.current !== query) setValue(query);
-    submitted.current = null;
-  }, [query]);
-  useEffect(() => {
-    if (value === query || (!value.trim() && !query)) return;
-    const timer = window.setTimeout(() => {
+    if (pending.current === query) pending.current = null;
+    if (draft === null) return;
+    const text = draft.trim() ? draft : "";
+    if (text === query && pending.current === null) {
+      if (draft === text) setDraft(null);
+      return;
+    }
+    if (pending.current === text) return;
+    function commit() {
       const next = new URLSearchParams(params);
-      if (value.trim()) next.set("search", value);
+      if (text) next.set("search", text);
       else next.delete("search");
       next.delete("transactionId");
-      submitted.current = next.get("search") ?? "";
+      pending.current = text;
       setParams(next, { replace: true });
-    }, 200);
+    }
+    if (!text) {
+      commit();
+      return;
+    }
+    const timer = window.setTimeout(commit, 200);
     return () => window.clearTimeout(timer);
-  }, [params, query, setParams, value]);
+  }, [params, query, setParams, draft]);
   return (
     <PageSearch
       label="Search transactions"
+      onClear={() => setDraft("")}
       value={value}
       maxLength={160}
-      onChange={(event) => setValue(event.target.value)}
+      onChange={(event) => setDraft(event.target.value)}
     />
   );
 }
@@ -243,6 +255,45 @@ export function FinanceTransactionControls({
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
+  const grouping =
+    view === "cards" ? (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={bubbles ? "Group by" : "Display transactions"}
+            title="Group by"
+          >
+            {bubbles ? <LayersIcon /> : <EyeIcon />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Group by</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={presentation.get("group") ?? "none"}
+            onValueChange={(value) => {
+              savePresentation.mutate({
+                financeTransactionGroup:
+                  value as FinancesWorkspacePreferences["financeTransactionGroup"],
+              });
+              setParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set("group", value);
+                return next;
+              });
+            }}
+          >
+            {transactionGroupingOptions.map(([value, label]) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <LayersIcon />
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null;
   const sorting = onSort ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -269,6 +320,15 @@ export function FinanceTransactionControls({
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
+  const multiple = (key: string) => ({
+    values: params.getAll(key),
+    change: (values: string[]) => {
+      const next = new URLSearchParams(params);
+      setChoices(next, key, values);
+      next.delete("transactionId");
+      setParams(next);
+    },
+  });
   const change = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -290,6 +350,8 @@ export function FinanceTransactionControls({
                 params.get("accountId") ?? "",
                 [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as const)],
                 (v) => change("accountId", v),
+                "",
+                multiple("accountId"),
               ),
               choiceFilter(
                 "categoryId",
@@ -297,6 +359,8 @@ export function FinanceTransactionControls({
                 params.get("categoryId") ?? "",
                 [["", "All categories"], ...categories.map((a) => [a.id, a.name] as const)],
                 (v) => change("categoryId", v),
+                "",
+                multiple("categoryId"),
               ),
               choiceFilter(
                 "reviewState",
@@ -318,27 +382,7 @@ export function FinanceTransactionControls({
                   label,
                   active: !!value,
                   control: (
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <FilterBubble label={label} active={!!value}>
-                          {value}
-                        </FilterBubble>
-                      </PopoverTrigger>
-                      <PopoverContent align="start">
-                        <Field>
-                          <FieldLabel htmlFor={`transaction-${id}`}>{label}</FieldLabel>
-                          <DateInput
-                            id={`transaction-${id}`}
-                            name={id}
-                            value={value}
-                            onValueChange={(v) => change(id, v)}
-                          />
-                        </Field>
-                        <Button variant="ghost" size="sm" onClick={() => change(id, "")}>
-                          Clear date
-                        </Button>
-                      </PopoverContent>
-                    </Popover>
+                    <DateBubble id={id} label={label} value={value} change={(v) => change(id, v)} />
                   ),
                 };
               }),
@@ -355,6 +399,7 @@ export function FinanceTransactionControls({
               ),
             ]}
           >
+            {grouping}
             {sorting}
           </FilterBubbles>
         </WorkspaceHeaderControls>
@@ -521,39 +566,7 @@ export function FinanceTransactionControls({
         <WorkspaceHeaderOptions>
           {compactHeader ? viewControl : null}
           {!bubbles && sorting}
-          {view === "cards" ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="ghost" aria-label="Display transactions">
-                  <EyeIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel>Group by</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={presentation.get("group") ?? "none"}
-                  onValueChange={(value) => {
-                    savePresentation.mutate({
-                      financeTransactionGroup:
-                        value as FinancesWorkspacePreferences["financeTransactionGroup"],
-                    });
-                    setParams((current) => {
-                      const next = new URLSearchParams(current);
-                      next.set("group", value);
-                      return next;
-                    });
-                  }}
-                >
-                  {transactionGroupingOptions.map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
-                      <LayersIcon />
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+          {!bubbles && grouping}
           {exportAction}
         </WorkspaceHeaderOptions>
       </WorkspaceHeaderControls>
@@ -563,6 +576,57 @@ export function FinanceTransactionControls({
         </FloatingActionRegion>
       ) : null}
     </>
+  );
+}
+
+function DateBubble({
+  id,
+  label,
+  value,
+  change,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  change: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const zone =
+    client.getQueryData<User>(["me"])?.planningTimezone ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const day = open ? localDateAt(new Date(), zone) : null;
+  function apply(next: string) {
+    change(next);
+    setOpen(false);
+  }
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <FilterBubble label={label} active={!!value}>
+          {value}
+        </FilterBubble>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="grid gap-2">
+        {day && (
+          <FilterOptions
+            label={label}
+            selected={[value]}
+            choices={[
+              [localDateToIso(day), "Today"],
+              [localDateToIso(addLocalDays(day, -1)), "Yesterday"],
+              [localDateToIso(addLocalDays(day, -7)), "One week ago"],
+              ["", "Clear date"],
+            ]}
+            choose={apply}
+          />
+        )}
+        <Field>
+          <FieldLabel htmlFor={`transaction-${id}`}>{label}</FieldLabel>
+          <DateInput id={`transaction-${id}`} name={id} value={value} onValueChange={change} />
+        </Field>
+      </PopoverContent>
+    </Popover>
   );
 }
 

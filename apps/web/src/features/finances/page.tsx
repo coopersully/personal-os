@@ -109,6 +109,7 @@ import {
 } from "@/components/ui/table";
 import { TooltipContent, TooltipTrigger, Tooltip as UiTooltip } from "@/components/ui/tooltip";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api.js";
 import { InlineError, QueryFeedback } from "../../components/async-state.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
@@ -192,6 +193,11 @@ export function FinancesPage() {
   );
   const transactionParams = new URLSearchParams(location.search);
   const transactionFilters = financeTransactionFilters(transactionParams);
+  const accountIds = repeatedValues(transactionParams, "accountId");
+  const categoryIds = repeatedValues(transactionParams, "categoryId");
+  if (accountIds) delete transactionFilters.accountId;
+  if (categoryIds) delete transactionFilters.categoryId;
+  const multi = accountIds || categoryIds ? { accountIds, categoryIds } : null;
   const spendingReference = financeSpendingReferenceFilter(transactionParams);
   const exactSpending = spendingReference.status !== "absent";
   const spendingRecoveryHref =
@@ -343,7 +349,7 @@ export function FinancesPage() {
     [],
   );
   const transactionFilterKey = JSON.stringify([
-    exactSpending ? spendingReference : transactionFilters,
+    exactSpending ? spendingReference : [transactionFilters, multi],
     transactionPageSize,
   ]);
   const [cursorFilterKey, setCursorFilterKey] = useState(transactionFilterKey);
@@ -367,20 +373,31 @@ export function FinancesPage() {
     });
   const ordinaryTransactionList = useQuery({
     enabled: section === "transactions" && !exactSpending && !importTaskOnly,
-    queryFn: () =>
-      api.listFinanceTransactions({
-        ...transactionFilters,
-        cursor: currentTransactionCursor ?? undefined,
-        limit: transactionPageSize,
-        sortBy: transactionSort.sortBy,
-        sortDirection: transactionSort.sortDirection,
-      }),
+    queryFn: ({ signal }) =>
+      filteredPage(
+        currentTransactionCursor,
+        (cursor) =>
+          api.listFinanceTransactions({
+            ...transactionFilters,
+            cursor: cursor ?? undefined,
+            limit: transactionPageSize,
+            sortBy: transactionSort.sortBy,
+            sortDirection: transactionSort.sortDirection,
+          }),
+        multi
+          ? (item) =>
+              (!accountIds || accountIds.includes(item.accountId)) &&
+              (!categoryIds || categoryIds.includes(item.categoryId ?? ""))
+          : null,
+        signal,
+      ),
     queryKey: [
       "finance-transactions",
       currentTransactionCursor,
       transactionSort,
       transactionFilters,
       transactionPageSize,
+      ...(multi ? [multi] : []),
     ],
   });
   const spendingTransactionQueryKey = [
@@ -1127,7 +1144,7 @@ export function FinancesPage() {
                   pageIndex={transactionCursorHistory.length}
                   pageSize={transactionPageSize}
                   onPageSizeChange={setTransactionPageSize}
-                  hasSearch={!exactSpending && !!transactionFilters.search}
+                  hasSearch={!exactSpending && !!(transactionFilters.search || multi)}
                   hasPreviousPage={transactionCursorHistory.length > 0}
                   isCategorizing={categorize.isPending}
                   isLoading={transactionList.isPending}
@@ -3015,6 +3032,24 @@ function FinanceTransactionsTable({
 
   if (isLoading) return <ContentSkeleton label="Loading transactions" rows={5} />;
 
+  if (!transactions.length && (hasPreviousPage || nextCursor))
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <p>No matches on this page.</p>
+        <div className="flex gap-2">
+          {hasPreviousPage && (
+            <ShadcnButton variant="ghost" onClick={onPreviousPage}>
+              Previous page
+            </ShadcnButton>
+          )}
+          {nextCursor && (
+            <ShadcnButton variant="ghost" onClick={onNextPage}>
+              Next page
+            </ShadcnButton>
+          )}
+        </div>
+      </div>
+    );
   if (transactions.length === 0 && hasSearch)
     return (
       <MaterialEmpty icon={<SearchIcon />} title="No matching transactions">

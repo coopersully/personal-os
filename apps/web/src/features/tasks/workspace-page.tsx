@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { WorkspaceSkeleton } from "@/components/workspace-skeleton";
+import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
@@ -100,7 +101,18 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   );
   const query = workspaceQuery(params, inbox?.id);
   // A project's canonical owning list wins over a stale list URL.
-  if (project) query.listId = project.listId;
+  const listIds = global ? repeatedValues(params, "list") : null;
+  const projectIds = global ? repeatedValues(params, "project") : null;
+  const priorities = repeatedValues(params, "priority");
+  if (project && !projectIds) query.listId = project.listId;
+  if (listIds) delete query.listId;
+  if (projectIds) delete query.projectId;
+  if (priorities) delete query.priority;
+  const multi = listIds || projectIds || priorities ? { listIds, projectIds, priorities } : null;
+  const matches = (item: TaskWorkspaceItem) =>
+    (!priorities || priorities.includes(item.record.priority)) &&
+    (!listIds || (item.kind === "task" && listIds.includes(item.record.listId))) &&
+    (!projectIds || (item.kind === "task" && projectIds.includes(item.record.projectId ?? "")));
   useEffect(() => {
     if (!lists.isSuccess || !projects.isSuccess || global) return;
     const next = new URLSearchParams(routeParams);
@@ -111,16 +123,21 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       navigate(workspacePath(next), { replace: true });
   }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
   const bubbles = useDesktopFilters();
-  const queryIdentity = JSON.stringify(query);
+  const queryIdentity = JSON.stringify([query, multi]);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
   const canReadItems = Boolean(global || query.listId || query.projectId);
   const itemsQuery = useInfiniteQuery({
     enabled: canReadItems,
-    queryKey: ["tasks", "workspace", query],
+    queryKey: ["tasks", "workspace", query, ...(multi ? [multi] : [])],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      api.listTaskWorkspace({ ...query, limit: 50, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: ({ pageParam, signal }) =>
+      filteredPage<Awaited<ReturnType<typeof api.listTaskWorkspace>>>(
+        pageParam,
+        (cursor) => api.listTaskWorkspace({ ...query, limit: 50, ...(cursor ? { cursor } : {}) }),
+        multi ? matches : null,
+        signal,
+      ),
     getNextPageParam: (page) => page.nextCursor,
   });
   // Cursors are not historical snapshots: an edited row can reappear on a later page.
@@ -131,7 +148,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     uniqueItems.set(itemKey(item), item);
   }
   const items = [...uniqueItems.values()];
-  const total = itemsQuery.data?.pages[0]?.total;
+  const total = multi ? undefined : itemsQuery.data?.pages[0]?.total;
   const [selection, setSelection] = useState<{ query: string; keys: string[] }>({
     query: queryIdentity,
     keys: [],
@@ -543,8 +560,9 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             </TaskStackItem>
           ))}
         </TaskStack>
-        {items.length ? (
+        {items.length || itemsQuery.hasNextPage || itemsQuery.isFetchNextPageError ? (
           <>
+            {!items.length && <p>No matches in these results.</p>}
             {itemsQuery.isFetchNextPageError ? <InlineError error={itemsQuery.error} /> : null}
             {itemsQuery.hasNextPage || itemsQuery.isFetchNextPageError ? (
               <Button

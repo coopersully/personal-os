@@ -118,10 +118,58 @@ export function WorkspaceSort({
   );
 }
 
+type GroupProps = { params: URLSearchParams; routeParams: URLSearchParams };
+function GroupOptions({ params, routeParams }: GroupProps) {
+  const save = useSaveTaskPresentation();
+  const navigate = useNavigate();
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Group by</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={params.get("group") ?? "none"}
+        onValueChange={(next) => {
+          navigate(withWorkspaceOption(routeParams, "group", next));
+          save.mutate({ taskGroup: next as TasksWorkspacePreferences["taskGroup"] });
+        }}
+      >
+        {groupOptions.map(([key, label]) => (
+          <DropdownMenuRadioItem key={key} value={key}>
+            {key === "project" ? (
+              <ProjectIcon />
+            ) : key === "list" ? (
+              <ListTodoIcon />
+            ) : key === "date" ? (
+              <CalendarIcon />
+            ) : (
+              <LayersIcon />
+            )}
+            {label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuGroup>
+  );
+}
+export function WorkspaceGrouping(props: GroupProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" variant="ghost" aria-label="Group by" title="Group by">
+          <LayersIcon aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <GroupOptions {...props} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 export function WorkspaceDisplay({
+  hideGrouping = false,
   params,
   routeParams = params,
 }: {
+  hideGrouping?: boolean;
   params: URLSearchParams;
   routeParams?: URLSearchParams;
 }) {
@@ -136,32 +184,13 @@ export function WorkspaceDisplay({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Group by</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={params.get("group") ?? "none"}
-            onValueChange={(next) => {
-              navigate(withWorkspaceOption(routeParams, "group", next));
-              save.mutate({ taskGroup: next as TasksWorkspacePreferences["taskGroup"] });
-            }}
-          >
-            {groupOptions.map(([key, label]) => (
-              <DropdownMenuRadioItem key={key} value={key}>
-                {key === "project" ? (
-                  <ProjectIcon />
-                ) : key === "list" ? (
-                  <ListTodoIcon />
-                ) : key === "date" ? (
-                  <CalendarIcon />
-                ) : (
-                  <LayersIcon />
-                )}
-                {label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
+        {!hideGrouping && (
+          <>
+            <GroupOptions params={params} routeParams={routeParams} />
+            <DropdownMenuSeparator />
+          </>
+        )}
+
         <DropdownMenuGroup>
           <DropdownMenuLabel>Row details</DropdownMenuLabel>
           {detailOptions.map(([key, label]) => (

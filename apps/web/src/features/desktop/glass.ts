@@ -147,7 +147,7 @@ function findInWorkspace() {
   const finder = document.querySelector<HTMLElement>(".workspace-app-bar .workspace-finder");
   // The compact combobox keeps a hidden form input beside its visible trigger.
   const target = finder?.querySelector<HTMLInputElement | HTMLButtonElement>(
-    ".workspace-finder-trigger, input:not([type=hidden], [aria-hidden=true])",
+    ".page-finder[data-expanded=false] > button, .workspace-finder-trigger, input:not([type=hidden], [aria-hidden=true])",
   );
   if (!target?.getClientRects().length || target.closest(unavailable)) return;
   target.focus();

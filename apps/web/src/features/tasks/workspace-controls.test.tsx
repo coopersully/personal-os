@@ -230,7 +230,10 @@ it("can narrow All tasks, clear a tag and switch to reminders without leaking li
   const location = screen.getByLabelText("location");
   const pick = async (name: RegExp, choice: string) => {
     await user.click(screen.getByRole("button", { name }));
-    await user.click(screen.getByRole("menuitemradio", { name: choice }));
+    const field = screen.getByRole("combobox");
+    expect(field).toHaveFocus();
+    await user.type(field, choice);
+    await user.keyboard("{Enter}");
   };
   await pick(/^List:/, "Work");
   await pick(/^Project:/, "Launch");
@@ -241,7 +244,7 @@ it("can narrow All tasks, clear a tag and switch to reminders without leaking li
   await user.type(screen.getByRole("textbox", { name: "Tag" }), "  launch  ");
   await user.click(screen.getByRole("button", { name: "Apply" }));
   expect(location).toHaveTextContent("tag=launch");
-  await user.click(screen.getByRole("button", { name: /Tag · launch/ }));
+  await user.click(screen.getByRole("button", { name: /Tag: launch/ }));
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(location).not.toHaveTextContent("tag=");
   await pick(/^Type:/, "Reminders");
@@ -251,7 +254,7 @@ it("can narrow All tasks, clear a tag and switch to reminders without leaking li
   expect(screen.queryByRole("button", { name: /^Project:/ })).toBeNull();
   await pick(/^Type:/, "Tasks & reminders");
   expect(location).not.toHaveTextContent("kind=");
-  expect(screen.getByRole("button", { name: /^List:/ })).toHaveTextContent("List · All");
+  expect(screen.getByRole("button", { name: /^List:/ })).toHaveTextContent("All");
 });
 
 it("keeps Upcoming's deadline independent of its reserved time and rejects inverted ranges", async () => {
@@ -259,8 +262,8 @@ it("keeps Upcoming's deadline independent of its reserved time and rejects inver
   mount(<TaskViewFilters />, "/tasks?view=upcoming");
   const location = screen.getByLabelText("location");
   const open = async (name: RegExp) => user.click(screen.getByRole("button", { name }));
-  await open(/^Deadline/);
-  await open(/^Has a deadline$/);
+  await open(/^Due date/);
+  await user.click(screen.getByRole("option", { name: "Has a deadline" }));
   expect(location).toHaveTextContent("due=dated");
   await open(/^Reserved time/);
   const from = screen.getByLabelText("From");
@@ -275,11 +278,11 @@ it("keeps Upcoming's deadline independent of its reserved time and rejects inver
   expect(location).toHaveTextContent("reserved=scheduled");
   expect(location).toHaveTextContent("scheduledBefore=2026-12-16");
   await open(/^Reserved time/);
-  await open(/^Any time$/);
+  await user.click(screen.getByRole("option", { name: "Any time" }));
   expect(location).toHaveTextContent("/tasks?view=upcoming&due=dated");
   expect(location).not.toHaveTextContent("scheduled");
-  await open(/^Deadline/);
-  await open(/^Tomorrow$/);
+  await open(/^Due date/);
+  await user.click(screen.getByRole("option", { name: "Tomorrow" }));
   expect(location).toHaveTextContent("dueAfter=");
   expect(location).not.toHaveTextContent("due=dated");
 });

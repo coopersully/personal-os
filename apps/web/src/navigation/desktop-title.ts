@@ -33,7 +33,7 @@ const titles: Record<string, Record<string, string>> = {
     money: "Financial Accounts and Spending",
     planning: "Financial Planning",
     manage: "Manage Finances",
-    Overview: "Financial Overview",
+    Overview: "My Finances",
     Accounts: "Financial Accounts",
     Chat: "Finances Chat",
     Activity: "Financial Activity",
@@ -57,7 +57,11 @@ const titles: Record<string, Record<string, string>> = {
 export function desktopPageTitle(owner: string, label: string) {
   if (!usesDesktopTitles()) return label;
   const name = owner.charAt(0).toUpperCase() + owner.slice(1);
-  if (/^inbox$/i.test(label)) return `${name} Inbox`;
+  if (/^inbox$/i.test(label)) {
+    if (owner === "mail") return "Conversations";
+    if (owner === "tasks") return "To Do List";
+    return `${name} Inbox`;
+  }
   if (label === "Messages" && ["tasks", "mail", "calendar", "finances"].includes(owner))
     return `${name} Messages`;
   if (label === "Needs review") return `${name} Decisions`;

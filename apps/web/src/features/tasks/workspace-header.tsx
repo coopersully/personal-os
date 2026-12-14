@@ -196,7 +196,11 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
               )}
               <WorkspaceHeaderOptions>
                 {!bubbles && <WorkspaceSort params={params} routeParams={routeParams} />}
-                <WorkspaceDisplay params={params} routeParams={routeParams} />
+                <WorkspaceDisplay
+                  hideGrouping={bubbles}
+                  params={params}
+                  routeParams={routeParams}
+                />
                 {!params.has("view") && list ? (
                   <TaskContainerActions
                     list={list}

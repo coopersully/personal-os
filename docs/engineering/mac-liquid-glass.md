@@ -31,8 +31,13 @@ covers both rail states.
   with reduced motion and a rejected write. Keep the row on rejection.
   Compare the wooden agent portrait before and after floating chat.
 - Check that the Mac title bar hides the app name and each desktop page
-  shows its own title without a breadcrumb trail. Compare Tasks Inbox
-  with Mail Inbox. Collapse each contextual sidebar, including Settings.
+  shows its own title without a breadcrumb trail. Compare To Do List in
+  Tasks with Conversations in Mail and My Finances in Overview.
+  Press / in each searchable view. Type a query, press Escape and
+  verify the search icon regains focus with reduced motion on and off.
+  In Calendar, try “tomorrow”. In Today, use Shift-Enter to combine
+  two priorities. Verify that the date still reads Today.
+  Collapse each contextual sidebar, including Settings.
   Check full keyboard labels and that icons stay centered as counts change.
   Confirm that Reminders selects only its own row.
   File offers task, event and reminder editors and a message draft

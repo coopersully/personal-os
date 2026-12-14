@@ -14,10 +14,14 @@ describe("sidebar metadata", () => {
   });
   it("keeps attention and count independent with the full accessible count", () => {
     const { rerender } = render(<SidebarItemMeta label="Mail" count={1234} attention />);
-    expect(screen.getByLabelText("Mail: Action required · 1,234")).toBeInTheDocument();
+    expect(screen.getByLabelText("Mail: Action required · 1,234")).toHaveAttribute(
+      "data-compact-count",
+      "99+",
+    );
     expect(screen.getByRole("status", { name: "Mail: Action required" })).toBeInTheDocument();
     rerender(<SidebarItemMeta label="Inbox" count={0} />);
     expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getByRole("group")).not.toHaveAttribute("data-compact-count");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     rerender(<SidebarItemMeta label="Inbox" />);
     expect(screen.queryByText("0")).not.toBeInTheDocument();

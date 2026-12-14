@@ -7,10 +7,12 @@ export { formatAttachmentSize } from "@/components/message-attachments";
 
 import type { MailAddress, MailDraft, MailMessage, MailThread, User } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import {
+  AgentIcon,
+  ApprovalHandIcon,
   ArchiveIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -20,6 +22,7 @@ import {
   EyeOffIcon,
   ForwardIcon,
   InboxIcon,
+  ListChecksIcon,
   MailIcon,
   MoreHorizontalIcon,
   ReplyIcon,
@@ -27,6 +30,8 @@ import {
   StarIcon,
   TrashIcon,
 } from "@/components/icons";
+import { useSidebarCards } from "@/components/sidebar-cards";
+import { SidebarCollection } from "@/components/sidebar-collection";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { api } from "../../api.js";
@@ -70,10 +75,11 @@ import { WorkspaceSkeleton } from "../../components/workspace-skeleton.js";
 import { formatRelativeTime } from "../../lib/time-format.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { visibleConnectorRefreshInterval } from "../connections/health.js";
+import { hasGlass } from "../desktop/glass";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
-import { useMailLayoutPreferences } from "./layout-preferences";
+import { useMacMailSplit, useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
-import { managedMailViews } from "./managed-navigation";
+import { managedMailKey, managedMailViews } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
@@ -210,6 +216,15 @@ function mailDate(value: string, timeZone: string) {
 
 export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   const [params] = useSearchParams();
+  const pin = useSidebarCards();
+  const selectedList = pin && params.get("managed") === "lists" ? params.get("list") : null;
+  const lists = useQuery({
+    queryKey: managedMailKey,
+    queryFn: api.getManagedMailState,
+    enabled: !!pin,
+    staleTime: 30_000,
+    select: (state) => state.lists.filter((list) => list.enabled || list.kind === "custom"),
+  });
   const hosts = useQuery({
     queryKey: ["managed-mail-hosts"],
     queryFn: api.getManagedMailHostSetup,
@@ -231,48 +246,93 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   );
   const listScope = mailListScopeFromSearch(params);
   const selectedAccountIds = params.getAll("account");
+  const entries = lists.data ?? [];
+  const selected = entries.find((list) => list.id === selectedList);
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Mailboxes</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <nav aria-label="Mailboxes">
-          <QueryFeedback query={accounts} title="Couldn’t refresh mail accounts." staleOnly />
-          <QueryFeedback query={mailboxes} title="Couldn’t refresh mailboxes." staleOnly />
-          {accounts.isPending || mailboxes.isPending ? (
-            <ContentSkeleton label="Loading mailboxes…" shape="settings" rows={2} />
-          ) : (accounts.isError && !accounts.data) || (mailboxes.isError && !mailboxes.data) ? (
-            <QueryFeedback
-              query={accounts.isError && !accounts.data ? accounts : mailboxes}
-              title="Couldn’t load mailboxes."
-              toastOnly
-            />
-          ) : enabled.length === 0 ? (
-            <p className="context-sidebar__empty">Connect a mailbox in Settings to see it here.</p>
-          ) : (
-            <SidebarMenu>
-              <UnifiedMailDestinations
-                listScope={listScope}
-                onNavigate={onNavigate}
-                selectedAccountIds={selectedAccountIds}
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>Mailboxes</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <nav aria-label="Mailboxes">
+            <QueryFeedback query={accounts} title="Couldn’t refresh mail accounts." staleOnly />
+            <QueryFeedback query={mailboxes} title="Couldn’t refresh mailboxes." staleOnly />
+            {accounts.isPending || mailboxes.isPending ? (
+              <ContentSkeleton label="Loading mailboxes…" shape="settings" rows={2} />
+            ) : (accounts.isError && !accounts.data) || (mailboxes.isError && !mailboxes.data) ? (
+              <QueryFeedback
+                query={accounts.isError && !accounts.data ? accounts : mailboxes}
+                title="Couldn’t load mailboxes."
+                toastOnly
               />
+            ) : enabled.length === 0 ? (
+              <p className="context-sidebar__empty">
+                Connect a mailbox in Settings to see it here.
+              </p>
+            ) : (
+              <SidebarMenu>
+                <UnifiedMailDestinations
+                  listScope={listScope}
+                  onNavigate={onNavigate}
+                  selectedAccountIds={selectedAccountIds}
+                />
+              </SidebarMenu>
+            )}
+            <SidebarMenu>
+              {Object.entries(managedMailViews)
+                .filter(([view]) => (view === "decisions" ? active : !pin))
+                .map(([view, title]) => {
+                  const label =
+                    view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title;
+                  const Icon =
+                    view === "setup"
+                      ? AgentIcon
+                      : view === "lists"
+                        ? ListChecksIcon
+                        : ApprovalHandIcon;
+                  const isCurrent = params.get("managed") === view && !selected;
+                  return (
+                    <SidebarMenuItem key={view}>
+                      <SidebarMenuButton asChild isActive={isCurrent} tooltip={label}>
+                        <Link
+                          to={`/mail?managed=${view}`}
+                          onClick={onNavigate}
+                          aria-current={isCurrent ? "page" : undefined}
+                        >
+                          <Icon aria-hidden="true" weight={isCurrent ? "Filled" : "Outline"} />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
             </SidebarMenu>
-          )}
-          <SidebarMenu>
-            {Object.entries(managedMailViews)
-              .filter(([view]) => view !== "decisions" || active)
-              .map(([view, title]) => (
-                <SidebarMenuItem key={view}>
-                  <SidebarMenuButton asChild isActive={params.get("managed") === view}>
-                    <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
-                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-          </SidebarMenu>
-        </nav>
-      </SidebarGroupContent>
-    </SidebarGroup>
+          </nav>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      {pin && !params.has("managed") && (
+        <QueryFeedback query={lists} title="Couldn’t load mail lists." toastOnly />
+      )}
+      {pin && (
+        <SidebarCollection
+          kind="mail"
+          selected={selected?.id ?? null}
+          onNavigate={onNavigate}
+          items={entries.map((list) => ({
+            id: list.id,
+            label: list.title,
+            icon: {
+              needs_action: ApprovalHandIcon,
+              waiting: ClockIcon,
+              unsubscribe: EyeOffIcon,
+              custom: ListChecksIcon,
+            }[list.kind],
+            unread: list.enabled && !list.read,
+            paused: !list.enabled,
+            to: `/mail?managed=lists&list=${encodeURIComponent(list.id)}`,
+          }))}
+        />
+      )}
+    </>
   );
 }
 
@@ -305,6 +365,21 @@ function MailInbox({ user }: { user: User }) {
   const mailboxId = params.get("mailbox");
   const accountIds = params.getAll("account");
   const selectedId = params.get("thread");
+  const backButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<{ row: HTMLButtonElement; returning: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!opener.current) return;
+    const { row, returning } = opener.current;
+    if (!selectedId) {
+      opener.current = null;
+      if (returning || document.activeElement === document.body) row.focus();
+    } else if (!row.isConnected || !row.hasAttribute("aria-current")) {
+      opener.current = null;
+    } else if (!row.getClientRects().length) {
+      // The container query hid the list. Keep the next Tab in the reader.
+      backButton.current?.focus();
+    }
+  }, [selectedId]);
   const search = params.get("q")?.trim() ?? "";
   const listScope = mailListScopeFromSearch(params);
   const [composeIntent, setComposeIntent] = useState<ComposeIntent | null>(null);
@@ -374,6 +449,7 @@ function MailInbox({ user }: { user: User }) {
     () => ({ "mail-list": listWidth, "mail-reader": 100 - listWidth }),
     [listWidth],
   );
+  const splitRefs = useMacMailSplit(conversationLayout === "split", readerLayout);
   const messages = useQuery({
     enabled: Boolean(selected),
     queryFn: () => api.listMailMessages(selected?.id as string),
@@ -477,7 +553,11 @@ function MailInbox({ user }: { user: User }) {
             ),
           });
         }}
-        back={() => update({ thread: null })}
+        back={() => {
+          if (opener.current) opener.current.returning = true;
+          update({ thread: null });
+        }}
+        backButton={backButton}
         countLabel={
           listScope === "drafts"
             ? `${(drafts.data ?? []).filter((draft) => draft.sendStatus !== "sent").length} drafts`
@@ -532,6 +612,7 @@ function MailInbox({ user }: { user: User }) {
         <QueryFeedback query={threads} title="Couldn’t refresh conversations." staleOnly />
         <QueryFeedback query={setup} title="Couldn’t load sending accounts." />
         <ResizablePanelGroup
+          {...splitRefs}
           className={`mail-workspace mail-workspace--${conversationLayout} mail-workspace--${selectedId ? "reader" : "list"}`}
           key={layoutSettings.isPending ? "loading-preferences" : "ready"}
           defaultLayout={readerLayout}
@@ -596,7 +677,10 @@ function MailInbox({ user }: { user: User }) {
                     active={selected?.id === thread.id}
                     density={density}
                     key={thread.id}
-                    select={() => update({ thread: thread.id })}
+                    select={(row) => {
+                      if (hasGlass()) opener.current = { row, returning: false };
+                      update({ thread: thread.id });
+                    }}
                     thread={thread}
                   />
                 ))
@@ -716,6 +800,7 @@ export function MailDraftList({
 function MailSecondaryNavigation({
   archive,
   back,
+  backButton,
   countLabel,
   pending,
   forward,
@@ -729,6 +814,7 @@ function MailSecondaryNavigation({
 }: {
   archive: () => void;
   back: () => void;
+  backButton: Ref<HTMLButtonElement>;
   countLabel: string;
   pending: boolean;
   forward: () => void;
@@ -757,6 +843,7 @@ function MailSecondaryNavigation({
           data-visible={selected ? "true" : "false"}
         >
           <Button
+            ref={backButton}
             aria-label="Back to conversations"
             disabled={!selected}
             onClick={back}
@@ -882,6 +969,7 @@ export function UnifiedMailDestinations({
   onNavigate: () => void;
   selectedAccountIds: string[];
 }) {
+  const pin = useSidebarCards();
   const navigationShortcuts = useNavigationShortcuts();
   const queryClient = useQueryClient();
   useEffect(
@@ -924,7 +1012,7 @@ export function UnifiedMailDestinations({
           if (params.view) query.set("view", params.view);
           for (const accountId of selectedAccountIds) query.append("account", accountId);
           const suffix = query.size ? `?${query.toString()}` : "";
-          return (
+          const destination = (
             <SidebarMenuItem key={value}>
               <SidebarMenuButton
                 className="sidebar-item-with-meta"
@@ -932,7 +1020,12 @@ export function UnifiedMailDestinations({
                 isActive={isMailbox && listScope === value}
                 tooltip={label}
               >
-                <Link aria-label={label} onClick={onNavigate} to={`/mail${suffix}`}>
+                <Link
+                  aria-label={label}
+                  aria-current={isMailbox && listScope === value ? "page" : undefined}
+                  onClick={onNavigate}
+                  to={`/mail${suffix}`}
+                >
                   <Icon
                     aria-hidden="true"
                     weight={isMailbox && listScope === value ? "Filled" : "Outline"}
@@ -946,6 +1039,7 @@ export function UnifiedMailDestinations({
               />
             </SidebarMenuItem>
           );
+          return pin && value === "all" ? pin(destination, value) : destination;
         })}
     </>
   );
@@ -959,7 +1053,7 @@ export function ThreadRow({
 }: {
   active: boolean;
   density: MailListDensity;
-  select: () => void;
+  select: (row: HTMLButtonElement) => void;
   thread: MailThread;
 }) {
   return (
@@ -968,7 +1062,7 @@ export function ThreadRow({
       aria-current={active ? "true" : undefined}
       className={`mail-thread-row${active ? " is-active" : ""}${thread.unread ? " is-unread" : ""}`}
       data-density={density}
-      onClick={select}
+      onClick={(event) => select(event.currentTarget)}
       type="button"
     >
       <span className="mail-thread-row__sender">
@@ -1061,9 +1155,12 @@ export function Reader({
         message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - scrollOffset();
     };
     const resize = () => {
-      article.style.setProperty("--reader-height", `${viewport.clientHeight}px`);
-      article.style.setProperty("--reader-history-height", `${scrollOffset()}px`);
-      article.style.setProperty("--last-message-height", `${latest?.offsetHeight ?? 0}px`);
+      const height = viewport.clientHeight;
+      const history = scrollOffset();
+      const message = latest?.offsetHeight ?? 0;
+      article.style.setProperty("--reader-height", `${height}px`);
+      article.style.setProperty("--reader-history-height", `${history}px`);
+      article.style.setProperty("--last-message-height", `${message}px`);
       if (openedAtRef.current?.isConnected) align(openedAtRef.current);
       updateMessagesAbove();
     };
@@ -1072,7 +1169,17 @@ export function Reader({
       openedAtRef.current = null;
     };
     resize();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    // A pane resize may change the last message's own height. Never write
+    // its layout inside the same ResizeObserver delivery.
+    let frame = 0;
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          resize();
+        });
+    };
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
     observer?.observe(viewport);
     if (historyHeaderRef.current) observer?.observe(historyHeaderRef.current);
     if (latest) observer?.observe(latest);
@@ -1092,6 +1199,7 @@ export function Reader({
     for (const event of releases) viewport.addEventListener(event, release, { passive: true });
     return () => {
       observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       viewport.removeEventListener("scroll", updateMessagesAbove);
       for (const event of releases) viewport.removeEventListener(event, release);
     };

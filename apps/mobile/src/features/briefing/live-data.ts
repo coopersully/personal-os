@@ -128,11 +128,14 @@ export function useTodayData() {
 
   // Pull to refresh: the native spinner shows progress; a failure throws so the page's refresh
   // control raises its one Sonner error. No loading or success toast.
-  const pullFailure = useRef(0);
+  // Explicit reads already own their error toast. Use the query revision
+  // because a retry and a later background failure can share a timestamp.
+  const explicitFailure = useRef<{ owner: typeof owner; revision: number } | null>(null);
   const pull = async () => {
     const result = await latest.current.refetch();
     if (result.isError) {
-      pullFailure.current = result.errorUpdatedAt;
+      if (scope.current === owner)
+        explicitFailure.current = { owner, revision: result.errorUpdateCount };
       throw result.error;
     }
   };
@@ -141,7 +144,11 @@ export function useTodayData() {
   // deduplicated, retryable Sonner error; recovery dismisses it silently.
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
-  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
+  const reported = explicitFailure.current;
+  const failed =
+    glance.isError &&
+    !!glance.data &&
+    !(reported && reported.owner === owner && reported.revision === glance.errorUpdateCount);
   useEffect(() => {
     if (failed && !shown.current) {
       shown.current = true;
@@ -212,9 +219,10 @@ export function useTodayData() {
     const result = await latest.current.refetch();
     if (scope.current !== started) return void toast.dismiss(id);
     const source = result.data?.sources.find((entry) => entry.workspace === workspace);
-    if (result.isError)
+    if (result.isError) {
+      explicitFailure.current = { owner, revision: result.errorUpdateCount };
       toast.error(`Couldn’t check ${name}`, { id, description: errorMessage(result.error) });
-    else if (!source || source.coverage === "covered") toast.success(`${name} checked`, { id });
+    } else if (!source || source.coverage === "covered") toast.success(`${name} checked`, { id });
     else if (source.coverage === "stale")
       toast.info(`${name} is still syncing`, {
         id,

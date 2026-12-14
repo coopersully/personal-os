@@ -36,6 +36,7 @@ export function SidebarItemMeta({
       role="group"
       className="sidebar-item-meta"
       aria-label={`${label}: ${description}`}
+      data-compact-count={knownCount && count > 0 ? (count > 99 ? "99+" : count) : undefined}
       title={description}
     >
       {attention ? (

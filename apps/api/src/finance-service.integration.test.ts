@@ -2670,6 +2670,17 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).rejects.toThrow("Only a possible-transfer review can be confirmed as a transfer");
+    const [sibling] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        reason: "possible_duplicate",
+        reasonCode: "possible_duplicate",
+        status: "open",
+        transactionId: lowConfidenceCandidate.id,
+        userId,
+      })
+      .returning();
+    if (!sibling) throw Error("Missing duplicate review");
     await service.resolveReview(
       lowConfidenceReview.id,
       {
@@ -2681,6 +2692,13 @@ describe.sequential("finance service", () => {
       },
       context,
     );
+    const pending = await service.listReviewQueue(userId);
+    expect(pending.some((row) => row.id === lowConfidenceReview.id)).toBe(false);
+    expect(pending.find((row) => row.id === sibling.id)).toMatchObject({
+      reason: "possible_duplicate",
+      status: "open",
+      transaction: { id: lowConfidenceCandidate.id, needsReview: true, categoryId: shopping.id },
+    });
   });
 
   it("fences concurrent category evidence and reviewed mutations with paginated reads", async () => {

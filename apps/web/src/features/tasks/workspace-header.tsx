@@ -153,12 +153,20 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
             <DropdownMenuRadioGroup value={selectedValue} onValueChange={selectScope}>
-              {views.map((view) => (
-                <DropdownMenuRadioItem key={view.value} value={view.value}>
-                  <view.icon aria-hidden="true" />
-                  {view.label}
+              {bubbles && (
+                <DropdownMenuRadioItem value="all">
+                  <ListTodoIcon aria-hidden />
+                  All
                 </DropdownMenuRadioItem>
-              ))}
+              )}
+              {views
+                .filter((view) => !bubbles || view.value !== "inbox")
+                .map((view) => (
+                  <DropdownMenuRadioItem key={view.value} value={view.value}>
+                    <view.icon aria-hidden="true" />
+                    {view.label}
+                  </DropdownMenuRadioItem>
+                ))}
               {historyViews.map((view) => (
                 <DropdownMenuRadioItem key={view.value} value={view.value}>
                   <view.icon aria-hidden="true" />

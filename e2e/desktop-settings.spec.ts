@@ -101,6 +101,7 @@ for (const width of [390, 1100, 1440]) {
         test("Mac title bar commands replace duplicate controls and preserve the conversation", async ({
           page,
         }) => {
+          test.setTimeout(75_000);
           await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
           await page.goto("/tasks");
           const command = async (detail: string) =>
@@ -130,7 +131,9 @@ for (const width of [390, 1100, 1440]) {
           const top = await fieldTop();
           await dialog.getByRole("button", { name: "Tasks", exact: true }).click();
           await dialog.getByRole("combobox").fill("inbox");
-          await expect(dialog.getByRole("option", { name: /Inbox Tasks/ }).first()).toBeVisible();
+          await expect(
+            dialog.getByRole("option", { name: /All tasks Tasks/ }).first(),
+          ).toBeVisible();
           await expect.poll(fieldTop).toBeCloseTo(top, 0);
           await page.keyboard.press("Escape");
           await expect(dialog).toHaveCount(0);
@@ -155,8 +158,73 @@ for (const width of [390, 1100, 1440]) {
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await command("calendar");
-          await expect(page).toHaveURL(/\/calendar/);
+          await expect(page).toHaveURL(/\/calendar\?view=day&follow=1/);
           await expect(shell).not.toHaveAttribute("data-sidebar-state");
+          await expect(page.getByRole("button", { name: "Choose date" })).toHaveCount(0);
+          const filters = page.getByRole("group", { name: "Calendar filters" });
+          await filters.getByRole("button", { name: /View.*Day/i }).click();
+          await page.getByRole("combobox", { name: "Search View" }).fill("week");
+          await page.keyboard.press("Enter");
+          await expect(page).toHaveURL(/view=week/);
+          await filters.getByRole("button", { name: /Date:/ }).click();
+          await expect(page.getByLabel("Calendar date picker")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await command("tasks");
+          await expect(page).toHaveURL(/tasks\?view=today/);
+          await expect(
+            page.locator("#app-sidebar").getByRole("link", { name: /^(Inbox|Reminders)$/ }),
+          ).toHaveCount(0);
+          for (const area of ["mail", "finances"]) {
+            await command(area);
+            await expect(page).toHaveURL(new RegExp(`/${area}$`));
+            // The URL can commit before the new workspace has installed its title bar.
+            await expect(page.locator(".workspace-app-bar__page-title")).toContainText(
+              area === "mail" ? "Conversations" : "My Finances",
+            );
+            await expect(page.locator("[data-workspace-automations]")).toHaveCount(1);
+            await command("automations");
+            await expect(page).toHaveURL(
+              area === "mail" ? /mail\?managed=setup/ : /finances\/automations/,
+            );
+            await expect(page.locator(".workspace-app-bar__page-title")).toContainText(
+              "Workspace Automations",
+            );
+          }
+        });
+
+        test("Mac legacy shortcuts open the pane and the finance editor in settings", async ({
+          page,
+        }) => {
+          await page.evaluate(() => localStorage.setItem("agent-chat-hidden", "true"));
+          await page.goto("/finances/chat");
+          await expect(page).toHaveURL(/\/finances$/);
+          await expect(page.locator("#agent-chat-pane")).toBeVisible();
+          await expect(page.locator("#agent-chat-pane")).not.toHaveAttribute("inert", "");
+          await expect(
+            page
+              .locator("#app-sidebar")
+              .getByRole("link", { name: /^(Automations|Chat|Financial profile)$/ }),
+          ).toHaveCount(0);
+          await page.goto("/finances/setup?section=budget");
+          await expect(page).toHaveURL(/page=finances/);
+          const sections = page.getByRole("navigation", { name: "Financial profile sections" });
+          await expect(sections.getByRole("button", { name: /Budget/ })).toHaveAttribute(
+            "aria-current",
+            "page",
+          );
+          await sections.getByRole("button", { name: /Profile/ }).click();
+          await expect(page).toHaveURL(/financeSection=profile/);
+          await page.goto("/messages?workspace=mail");
+          await expect(page).toHaveURL(/\/mail$/);
+          await expect(page.locator("#agent-chat-pane")).not.toHaveAttribute("inert", "");
+          await page.goto("/reminders");
+          await expect(page).toHaveURL(/view=all.*kind=reminder/);
+          await page
+            .locator("#app-sidebar")
+            .getByRole("link", { name: "All", exact: true })
+            .click();
+          await expect(page).toHaveURL(/tasks\?view=all$/);
         });
 
         test("Mac sidebar collections remember visits, pins and disclosures separately", async ({
@@ -181,7 +249,7 @@ for (const width of [390, 1100, 1440]) {
             await expect(surface).toHaveCSS("box-shadow", "none");
           }
           for (const name of ["Lists", "Projects"]) {
-            const first = group(name).getByRole("link").first();
+            const first = group(name).getByRole("link").nth(1);
             await first.click();
             await expect(first).toHaveAttribute("aria-current", "page");
             await expect(first).toHaveAttribute("aria-description", /Recently opened|Pinned/);
@@ -194,7 +262,7 @@ for (const width of [390, 1100, 1440]) {
           await expect(marker).toBeVisible();
           // WebKit's default macOS Tab cycle skips links and buttons. Option-Tab includes them.
           const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
-          const project = group("Projects").getByRole("link").first();
+          const project = group("Projects").getByRole("link").nth(1);
           const edit = group("Projects").getByRole("button").first();
           await project.focus();
           await page.keyboard.press(tab);
@@ -222,15 +290,32 @@ for (const width of [390, 1100, 1440]) {
           await page.reload();
           await expect(toggle("Lists")).toHaveAttribute("aria-expanded", "false");
           await toggle("Lists").click();
-          await expect(group("Lists").getByRole("link").first()).toHaveAttribute(
+          await expect(group("Lists").getByRole("link").nth(1)).toHaveAttribute(
             "aria-description",
             /Recently opened|Pinned/,
           );
           await page.route("**/v1/mail/managed/state", (route) =>
             route.fulfill({
               json: {
+                profile: { setupComplete: true },
                 lists: [
-                  { id: "travel", title: "Travel", kind: "custom", enabled: true, read: true },
+                  {
+                    id: "travel",
+                    title: "Travel",
+                    kind: "custom",
+                    enabled: true,
+                    read: true,
+                    updatedAt: "2026-12-14T12:00:00Z",
+                    messages: [
+                      {
+                        messageId: "booking",
+                        threadId: "thread",
+                        subject: "Travel receipt",
+                        sender: "Example",
+                        receivedAt: "2026-12-14T10:00:00Z",
+                      },
+                    ],
+                  },
                   { id: "orders", title: "Orders", kind: "custom", enabled: true, read: false },
                   { id: "notes", title: "Notes", kind: "custom", enabled: false, read: true },
                 ],
@@ -242,11 +327,11 @@ for (const width of [390, 1100, 1440]) {
           await mail.getByRole("link", { name: "Orders" }).hover();
           await toggle("Pin Orders").click();
           await page.reload();
-          await expect(mail.getByRole("link").first()).toHaveAttribute(
+          await expect(mail.getByRole("link").nth(1)).toHaveAttribute(
             "aria-description",
             "Pinned, Unread",
           );
-          await expect(mail.getByRole("link").first()).toHaveAttribute(
+          await expect(mail.getByRole("link").nth(1)).toHaveAttribute(
             "href",
             "/mail?managed=lists&list=orders",
           );
@@ -256,8 +341,32 @@ for (const width of [390, 1100, 1440]) {
             path: testInfo.outputPath("mail-lists0.png"),
             clip: { x: 64, y: 0, width: 209, height: 650 },
           });
+          await toggle("Pinned mail lists only").click();
+          await expect(mail.getByRole("link", { name: "Travel" })).toHaveCount(0);
+          await expect(mail.getByRole("link", { name: "Orders" })).toBeVisible();
+          await toggle("Choose icon for Orders").click();
+          await page.getByRole("button", { name: "Shopping", exact: true }).click();
+          await page.keyboard.press("Escape");
+          await page.reload();
+          await toggle("Choose icon for Orders").click();
+          await expect(page.getByRole("button", { name: "Shopping", exact: true })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
+          await page.keyboard.press("Escape");
           await toggle("Mail lists").click();
           await expect(mail).toBeHidden();
+          await page.getByRole("button", { name: "List: All" }).click();
+          const filter = page.getByRole("combobox", { name: "Search List" });
+          await expect(filter).toBeFocused();
+          await filter.fill("travel");
+          await expect(page.getByRole("option", { name: "Travel" })).toBeVisible();
+          await page.keyboard.press("Enter");
+          await expect(page.getByRole("link", { name: /Travel receipt/ })).toBeVisible();
+          await page.getByRole("button", { name: "List: Travel" }).click();
+          await page.getByRole("option", { name: "All", exact: true }).click();
+          await expect(page).toHaveURL(/\/mail$/);
+          await expect(page.getByRole("button", { name: "List: All" })).toBeVisible();
         });
 
         test("Mac sidebar pins each main view and keeps its shortcuts in reading order", async ({
@@ -384,8 +493,8 @@ for (const width of [390, 1100, 1440]) {
             await expect(pill).toHaveCSS("background-color", fill);
             await page.keyboard.press("Escape");
             if (route === "mail") {
-              await sidebar.getByRole("link", { name: "Managed lists" }).hover();
-              await expect(page.getByRole("tooltip", { name: "Managed lists" })).toBeVisible();
+              await sidebar.getByRole("link", { name: "All Lists" }).hover();
+              await expect(page.getByRole("tooltip", { name: "All Lists" })).toBeVisible();
             }
           }
         });
@@ -691,8 +800,8 @@ for (const width of [390, 1100, 1440]) {
               await expect(picker).toHaveCount(1);
               await expect
                 .poll(() => picker.boundingBox())
-                .toEqual({ x: 8, y: 15, width: 34, height: 34 });
-              await expect(bar).toHaveCSS("height", "64px");
+                .toEqual({ x: 8, y: 9, width: 34, height: 34 });
+              await expect(bar).toHaveCSS("height", /^(48|52)px$/);
               await expect
                 .poll(() =>
                   bar.evaluate((el) => {
@@ -715,7 +824,7 @@ for (const width of [390, 1100, 1440]) {
 
         test("Today fits a long next event and places weather before commitments", async ({
           page,
-        }) => {
+        }, testInfo) => {
           await page.route("**/v1/me", async (route) => {
             const response = await route.fetch();
             const data = await response.json();
@@ -763,6 +872,7 @@ for (const width of [390, 1100, 1440]) {
           await page.goto("/today");
           const preview = page.getByRole("button", { name: new RegExp(title) });
           await expect(preview).toBeVisible();
+          await page.screenshot({ path: testInfo.outputPath("outside-cards.png") });
           const weather = page.getByRole("region", { name: "Weather" });
           await expect(weather).toBeVisible();
           await expect(
@@ -859,15 +969,23 @@ for (const width of [390, 1100, 1440]) {
               .locator(".board-tile")
               .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute("data-card")));
           await expect(tasks).toBeEnabled();
-          await tasks.dragTo(page.locator('.board-tile[data-card="schedule"]'));
+          await expect(
+            page.locator(".workspace-app-bar").getByRole("button", { name: "Cards", exact: true }),
+          ).toBeVisible();
+          await expect(page.locator(".board-card-header")).toHaveCount(3);
+          await page.getByRole("button", { name: "Edit cards" }).click();
+          await page
+            .locator('.board-tile[data-card="tasks"] .board-card-header')
+            .dragTo(page.locator('.board-tile[data-card="schedule"]'));
           await expect.poll(order).toEqual(["tasks", "schedule", "weather"]);
           await page.reload();
           await expect.poll(order).toEqual(["tasks", "schedule", "weather"]);
           await tasks.click();
-          await page.getByRole("button", { name: "Unpin", exact: true }).click();
+          await page.getByRole("menuitem", { name: "Unpin", exact: true }).click();
           await expect.poll(order).toEqual(["schedule", "weather", "tasks"]);
           await tasks.click();
-          await page.getByLabel("Dock Tasks & reminders").selectOption("1");
+          await page.getByRole("menuitem", { name: "Move and pin" }).press("ArrowRight");
+          await page.getByRole("menuitem", { name: /2.*Weather/ }).click();
           await expect.poll(order).toEqual(["schedule", "tasks", "weather"]);
           expect(writes).toEqual([
             { date, revision: 5, card: "tasks", action: "pin", slot: 0 },
@@ -1323,13 +1441,19 @@ for (const width of [390, 1100, 1440]) {
           await expect(rail.getByRole("link", { name: /^(Settings|Messages)$/ })).toHaveCount(0);
           await expect(page.getByRole("button", { name: "Keep window on top" })).toHaveCount(0);
           await profile.click();
+          await expect(page.getByRole("menuitem", { name: "Messages", exact: true })).toHaveCount(
+            0,
+          );
+          await expect(page.getByRole("menuitem", { name: "Agent Settings" })).toHaveAttribute(
+            "href",
+            "/settings?page=connections&subpage=agent-connections",
+          );
           for (const name of [
             "Profile",
-            "Messages",
-            "Agent chat",
+            "Agent Chat",
             "Settings",
-            "Workspace settings",
-            "Agent settings",
+            "Tasks Settings",
+            "Agent Settings",
             "Log out",
           ]) {
             await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();

@@ -21,6 +21,7 @@ import WebKit
       guard let window = web.window, let menu = NSApp.mainMenu,
         let grid = glassIcon("Grid", directory: "actions", size: 17),
         let panel = glassIcon("PanelLeft", directory: "actions", size: 17),
+        let automations = glassIcon("Sparkles", directory: "actions", size: 17),
         let search = glassIcon("Search", directory: "actions", size: 17),
         let chat = glassIcon("ChatRound", directory: "actions", size: 17)
       else { return nil }
@@ -35,6 +36,9 @@ import WebKit
       }
       addButton("rail", image: grid, to: leading, x: 0)
       addButton("sidebar", image: panel, to: leading, x: 32)
+      addButton("automations", image: automations, to: trailing, x: 0)
+      buttons["automations"]?.toolTip = "Workspace Automations"
+      buttons["automations"]?.setAccessibilityLabel("Workspace Automations")
       addButton("find", image: search, to: trailing, x: 0)
       buttons["find"]?.toolTip = "Search nohmi (⌘F)"
       buttons["find"]?.setAccessibilityLabel("Search nohmi")
@@ -109,7 +113,7 @@ import WebKit
       add("sidebar", "Sidebar", to: view, key: "s", modifiers: [.command, .control], at: 1)
       add("chat", "Agent Chat", to: view, key: "a", modifiers: [.command, .option], at: 2)
       let go = menu("Go", after: "View")
-      for (index, destination) in ["Today", "Calendar", "Tasks", "Mail", "Finances", "Messages"]
+      for (index, destination) in ["Today", "Calendar", "Tasks", "Mail", "Finances"]
         .enumerated()
       {
         add(destination.lowercased(), destination, to: go, key: String(index + 1))
@@ -122,8 +126,15 @@ import WebKit
       leading.view.setFrameSize(NSSize(width: sidebar ? 68 : 36, height: leading.view.frame.height))
       leading.isHidden = flags["rail"] != true
       let chat = flags["chat"] == true
-      trailing.view.setFrameSize(NSSize(width: chat ? 68 : 36, height: trailing.view.frame.height))
-      trailing.isHidden = !chat && flags["find"] != true
+      let showAutomations = flags["automations"] == true
+      let offset: CGFloat = showAutomations ? 32 : 0
+      buttons["automations"]?.isHidden = !showAutomations
+      buttons["automations"]?.isEnabled = enabled("automations")
+      buttons["find"]?.frame.origin.x = offset
+      buttons["chat"]?.frame.origin.x = offset + 32
+      trailing.view.setFrameSize(
+        NSSize(width: (chat ? 68 : 36) + offset, height: trailing.view.frame.height))
+      trailing.isHidden = !chat && !showAutomations && flags["find"] != true
       buttons["chat"]?.isHidden = !chat
       buttons["sidebar"]?.isHidden = !sidebar
       for (command, noun) in [
@@ -143,7 +154,8 @@ import WebKit
     private func enabled(_ command: String) -> Bool {
       guard state["ready"] == true else { return false }
       switch command {
-      case "rail", "sidebar", "chat", "find", "compose": return state[command] == true
+      case "rail", "sidebar", "chat", "find", "compose", "automations":
+        return state[command] == true
       default: return items[command] != nil
       }
     }

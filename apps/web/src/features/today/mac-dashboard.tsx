@@ -12,13 +12,53 @@ import {
   type WeatherSnapshot,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
-import { GridIcon, MoreHorizontalIcon, PinIcon } from "@/components/icons";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  EditIcon,
+  EyeOffIcon,
+  GridIcon,
+  MoreHorizontalIcon,
+  PinIcon,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+
+const CardActions = createContext<ReactNode>(null);
+
+export function TodayCardHeader({ children }: { children: ReactNode }) {
+  const actions = useContext(CardActions);
+  if (!actions) return <>{children}</>;
+  return (
+    <header className="board-card-header">
+      {children}
+      {actions}
+    </header>
+  );
+}
+
+const visibility = [
+  ["auto", "Automatic"],
+  ["show", "Show today"],
+  ["hide", "Hide today"],
+  ["always", "Always hide"],
+] as const;
 
 export function MacDashboard({
   owner,
@@ -61,7 +101,7 @@ export function MacDashboard({
       mounted.current = false;
     };
   }, []);
-  const [menu, setMenu] = useState<TodayCard>();
+  const [editing, setEditing] = useState(false);
   const now = new Date();
   const sky = ritualSkyPresentation(now.getTime(), zone, weather);
   const verdict = glance.data
@@ -71,7 +111,7 @@ export function MacDashboard({
     if (!board || saving.current) return;
     saving.current = true;
     setBusy(true);
-    setMenu(undefined);
+    endDrag();
     const id = toast.loading("Saving layout…");
     try {
       await client.cancelQueries({ queryKey });
@@ -103,62 +143,159 @@ export function MacDashboard({
   const controls = (card: TodayCard, slot: number) => {
     const title = todayCardLabels[card];
     const fixed = board?.preferences[card]?.pin !== undefined;
+    const index = visible.findIndex((item) => item.card === card);
     return (
-      <Popover open={menu === card} onOpenChange={(open) => setMenu(open ? card : undefined)}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Arrange ${title}`}
-            title="Drag to move or click for options"
-            className="board-options"
-            style={card === "weather" && weather ? { color: sky.ink } : undefined}
-            disabled={!board || busy}
-            draggable={!!board && !busy}
-            onDragStart={(e) => {
-              if (!board) return;
-              e.dataTransfer.setData("text/plain", title);
-              e.dataTransfer.effectAllowed = "move";
-              setMoving({ card, revision: board.revision, date: board.date });
-            }}
-            onDragEnd={endDrag}
-          >
-            {fixed ? <PinIcon aria-hidden /> : <MoreHorizontalIcon aria-hidden />}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="grid gap-2 w-56" aria-label={`${title} options`}>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void save(fixed ? { card, action: "unpin" } : { card, action: "pin", slot })
-            }
-          >
-            {fixed ? "Unpin" : "Pin here"}
-          </Button>
-          <NativeSelect
-            aria-label={`Dock ${title}`}
-            value=""
-            onChange={(e) => void save({ card, action: "pin", slot: Number(e.target.value) })}
-          >
-            <option value="" disabled>
-              Move and pin…
-            </option>
-            {visible.map(({ card: other, slot: target }, index) => (
-              <option key={other} value={target} disabled={slot === target || pinned.has(target)}>
-                Position {index + 1} · {todayCardLabels[other]}
-              </option>
-            ))}
-          </NativeSelect>
-          <Button variant="ghost" onClick={() => void save({ card, action: "hide" })}>
-            Hide for today
-          </Button>
-        </PopoverContent>
-      </Popover>
+      <div className="flex shrink-0 items-center gap-1">
+        {editing &&
+          ([-1, 1] as const).map((direction) => {
+            const to = visible[index + direction];
+            const Icon = direction < 0 ? ArrowLeftIcon : ArrowRightIcon;
+            return (
+              <Button
+                key={direction}
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Move ${title} ${direction < 0 ? "earlier" : "later"} and pin`}
+                disabled={!to || pinned.has(to.slot) || busy}
+                onClick={() => to && void save({ card, action: "pin", slot: to.slot })}
+              >
+                <Icon aria-hidden />
+              </Button>
+            );
+          })}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Arrange ${title}`}
+              title={`Arrange ${title}`}
+              className="board-options"
+              disabled={!board || busy}
+            >
+              {fixed ? <PinIcon aria-hidden weight="Filled" /> : <MoreHorizontalIcon aria-hidden />}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52" aria-label={`${title} options`}>
+            <DropdownMenuItem
+              onSelect={() =>
+                void save(fixed ? { card, action: "unpin" } : { card, action: "pin", slot })
+              }
+            >
+              <PinIcon aria-hidden />
+              {fixed ? "Unpin" : "Pin here"}
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={visible.length < 2}>
+                <GridIcon aria-hidden /> Move and pin
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label={`Dock ${title}`}>
+                {visible.map(({ card: other, slot: target }, i) => (
+                  <DropdownMenuItem
+                    key={other}
+                    disabled={target === slot || pinned.has(target)}
+                    onSelect={() => void save({ card, action: "pin", slot: target })}
+                  >
+                    <span className="inline-grid size-5 place-items-center rounded bg-muted text-xs">
+                      {i + 1}
+                    </span>
+                    {todayCardLabels[other]}
+                    {target === slot ? (
+                      <CheckIcon aria-hidden />
+                    ) : pinned.has(target) ? (
+                      <PinIcon aria-label="Pinned" />
+                    ) : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void save({ card, action: "hide" })}>
+              <EyeOffIcon aria-hidden /> Hide for today
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     );
   };
   return (
     <div className="mac-board" data-page="today">
+      <WorkspaceHeaderControls label="Today cards">
+        <Button
+          size="icon"
+          variant="ghost"
+          disabled={!board || busy}
+          aria-pressed={editing}
+          aria-label={editing ? "Finish editing cards" : "Edit cards"}
+          onClick={() => {
+            endDrag();
+            setEditing((value) => !value);
+          }}
+        >
+          {editing ? <CheckIcon aria-hidden /> : <EditIcon aria-hidden />}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" aria-label="Cards">
+              <GridIcon aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" aria-label="Dashboard cards" className="w-64">
+            {board ? (
+              supported.map((card) => {
+                const pref = board.preferences[card];
+                const value = pref?.always
+                  ? "always"
+                  : pref?.daily?.date === board.date
+                    ? pref.daily.visible
+                      ? "show"
+                      : "hide"
+                    : "auto";
+                return (
+                  <DropdownMenuSub key={card}>
+                    <DropdownMenuSubTrigger disabled={busy}>
+                      {pref?.pin !== undefined && <PinIcon aria-hidden />}
+                      {todayCardLabels[card]}
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {visibility.find(([key]) => key === value)?.[1]}
+                      </span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup
+                        value={value}
+                        aria-label={`${todayCardLabels[card]} visibility`}
+                        onValueChange={(action) =>
+                          void save({ card, action: action as CardChange["action"] })
+                        }
+                      >
+                        {visibility.map(([key, label]) => (
+                          <DropdownMenuRadioItem
+                            key={key}
+                            value={key}
+                            disabled={!!pref?.always && (key === "show" || key === "hide")}
+                          >
+                            {label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                      {pref?.pin !== undefined && (
+                        <DropdownMenuItem onSelect={() => void save({ card, action: "unpin" })}>
+                          <PinIcon aria-hidden />
+                          Unpin
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                );
+              })
+            ) : (
+              <DropdownMenuItem disabled={query.isFetching} onSelect={() => void query.refetch()}>
+                Reload cards
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </WorkspaceHeaderControls>
       <header
         className="board-hero"
         style={{
@@ -175,65 +312,6 @@ export function MacDashboard({
               day: "numeric",
             }).format(now)}
           </time>
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm">
-                <GridIcon aria-hidden />
-                Cards
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" aria-label="Dashboard cards" className="grid gap-3">
-              {board ? (
-                supported.map((card) => {
-                  const pref = board.preferences[card];
-                  return (
-                    <div key={card} className="grid gap-1 text-sm">
-                      <label htmlFor={`visibility-${card}`}>{todayCardLabels[card]}</label>
-                      <NativeSelect
-                        id={`visibility-${card}`}
-                        aria-label={`${todayCardLabels[card]} visibility`}
-                        disabled={busy}
-                        value={
-                          pref?.always
-                            ? "always"
-                            : pref?.daily?.date === board.date
-                              ? pref.daily.visible
-                                ? "show"
-                                : "hide"
-                              : "auto"
-                        }
-                        onChange={(e) =>
-                          void save({ card, action: e.target.value as CardChange["action"] })
-                        }
-                      >
-                        <option value="auto">Automatic</option>
-                        <option value="show" disabled={pref?.always}>
-                          Show today
-                        </option>
-                        <option value="hide" disabled={pref?.always}>
-                          Hide today
-                        </option>
-                        <option value="always">Always hide</option>
-                      </NativeSelect>
-                      {pref?.pin !== undefined && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void save({ card, action: "unpin" })}
-                        >
-                          Unpin {todayCardLabels[card]}
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })
-              ) : (
-                <Button disabled={query.isFetching} onClick={() => void query.refetch()}>
-                  Reload cards
-                </Button>
-              )}
-            </PopoverContent>
-          </Popover>
         </div>
         <h1>{verdict}</h1>
         {weather && (
@@ -251,6 +329,18 @@ export function MacDashboard({
             className="board-tile"
             aria-label={todayCardLabels[card]}
             data-card={card}
+            data-editing={editing || undefined}
+            draggable={editing && !!board && !busy}
+            onDragStart={(e) => {
+              if (!editing || !board || busy) {
+                e.preventDefault();
+                return;
+              }
+              e.dataTransfer.setData("text/plain", todayCardLabels[card]);
+              e.dataTransfer.effectAllowed = "move";
+              setMoving({ card, revision: board.revision, date: board.date });
+            }}
+            onDragEnd={endDrag}
             data-target={over === slot || undefined}
             onDragOver={(e) => {
               if (moving && !pinned.has(slot) && card !== moving.card) {
@@ -274,34 +364,39 @@ export function MacDashboard({
               void save({ card: moving.card, action: "pin", slot });
             }}
           >
-            {controls(card, slot)}
-            {card === "schedule" || card === "weather" || card === "tasks" ? (
-              card === "weather" && weather ? (
-                <section
-                  className="board-weather"
-                  aria-label="Weather"
-                  style={{ backgroundColor: sky.topColor, color: sky.ink }}
-                >
-                  <p style={{ color: sky.secondary }}>
-                    {weather.location.shortLabel} · {weather.condition}
-                  </p>
-                  <strong>{Math.round(weather.temperatureF)}°</strong>
-                  {weather.usAqi !== null && (
-                    <p style={{ color: sky.secondary }}>Air quality · {weather.usAqi}</p>
-                  )}
-                  {weather.alerts.map((alert) => (
-                    <p key={alert.label}>{alert.label}</p>
-                  ))}
-                </section>
+            <CardActions.Provider value={controls(card, slot)}>
+              {card !== "schedule" && card !== "tasks" && (
+                <TodayCardHeader>
+                  <h2>{todayCardLabels[card]}</h2>
+                </TodayCardHeader>
+              )}
+              {card === "schedule" || card === "weather" || card === "tasks" ? (
+                card === "weather" && weather ? (
+                  <section
+                    className="board-weather"
+                    aria-label="Weather"
+                    style={{ backgroundColor: sky.topColor, color: sky.ink }}
+                  >
+                    <p style={{ color: sky.secondary }}>
+                      {weather.location.shortLabel} · {weather.condition}
+                    </p>
+                    <strong>{Math.round(weather.temperatureF)}°</strong>
+                    {weather.usAqi !== null && (
+                      <p style={{ color: sky.secondary }}>Air quality · {weather.usAqi}</p>
+                    )}
+                    {weather.alerts.map((alert) => (
+                      <p key={alert.label}>{alert.label}</p>
+                    ))}
+                  </section>
+                ) : (
+                  children[card]
+                )
               ) : (
-                children[card]
-              )
-            ) : (
-              <section className="board-summary">
-                <h2>{todayCardLabels[card]}</h2>
-                <p>{board?.composition.summaries[card]}</p>
-              </section>
-            )}
+                <section className="board-summary">
+                  <p>{board?.composition.summaries[card]}</p>
+                </section>
+              )}
+            </CardActions.Provider>
           </fieldset>
         ))}
       </div>

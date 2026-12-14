@@ -117,8 +117,11 @@ and verify matching computed backgrounds and column alignment in both themes.
   into the scrolling timeline so content recedes without a hard edge. The fade
   remains translucent and paints behind header and all-day material; navigation
   content itself stays fully opaque and sharp.
-- Choose date and New event float together at the bottom right. On the Mac,
-  use a circular glass creation button and return focus to it on dismissal.
+- Above 900 px on Mac, put View and Date in the shared filter row. Let
+  people browse months before committing a date. Picking a day pauses Follow
+  Today. Choosing Calendar from the rail returns to the current day in the
+  planning time zone and resumes Follow Today. Keep New event in a circular
+  glass button at the lower right and return focus to it on dismissal.
   Other hosts use a shared floating pill for date jump and event creation.
   Search stays in the top navigation. The pill's resting surface uses
   the shared translucent navigation treatment, with both actions inheriting its
@@ -282,8 +285,9 @@ Calendar uses the shared title row for its date and selectable view phrase. The 
 Today and Calendar share `TimelineAxis`, the minute-to-pixel scale, lane geometry,
 time formatting, and spatial event rendering. Today clips the grid to its remaining
 day; collapsed mode shows one timed event and all-day cards with the same styling.
-Calendar previous/next precede search on desktop; the phone view menu retains them.
+On Mac, keep search beside Calendar and place period arrows at the trailing end.
+The phone view menu retains the arrows.
 
 The [Mac toolbar exception](../system.md) applies only above 900 px. Phone controls
 stay in the bottom-right floating surface with Choose date and Create event.
-Search stays in the top navigation and the selectable title phrase owns view switching.
+Search stays in the top navigation. The phone uses its selectable title for view switching.

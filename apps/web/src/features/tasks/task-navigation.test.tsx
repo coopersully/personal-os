@@ -320,7 +320,26 @@ it("shows each pinned task destination once and separates the project from its p
   );
   for (const name of ["Work", "Launch"])
     expect(screen.getByRole("link", { name })).toHaveAttribute("aria-description", "Pinned");
-  expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-description");
+  for (const name of ["Inbox", "Reminders"])
+    expect(screen.queryByRole("link", { name })).toBeNull();
+  expect(screen.getByRole("link", { name: "All Projects" })).toHaveAttribute(
+    "href",
+    "/tasks?view=projects",
+  );
+  expect(screen.getByRole("link", { name: "All Lists" })).toHaveAttribute(
+    "href",
+    "/tasks?view=lists",
+  );
+  const filter = screen.getByRole("button", { name: "Pinned projects only" });
+  await user.click(filter);
+  expect(screen.queryByRole("link", { name: "Design" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Launch" })).toBeInTheDocument();
+  await user.click(filter);
+  await user.click(screen.getByRole("button", { name: "Choose icon for Launch" }));
+  const home = screen.getByRole("button", { name: "Home" });
+  await user.click(home);
+  expect(home).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Projects" }));
   expect(screen.queryByRole("link", { name: "Launch" })).toBeNull();
   expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();

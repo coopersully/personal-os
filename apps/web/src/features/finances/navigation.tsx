@@ -149,6 +149,7 @@ export function FinanceSidebarNavigation({
   const readiness = useQuery({
     queryKey: ["finance-conversation-readiness", ownerId],
     queryFn: () => api.getFinanceConversationReadiness(),
+    enabled: !pin,
     refetchInterval: 30_000,
   });
   const accounts =
@@ -159,9 +160,16 @@ export function FinanceSidebarNavigation({
   const budget = configuration.data?.budget;
   const budgetNeedsInput = configuration.data?.capabilities.budget.state === "needs_input";
   return navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => !pin || !["setup", "chat", "automations"].includes(item.id),
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
     .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
     .map((group) => (
-      <div key={group.label}>
+      <div key={group.label} hidden={!!pin && group.label === "Manage"}>
         <SidebarGroup>
           <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
           <SidebarGroupContent>

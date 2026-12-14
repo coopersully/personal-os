@@ -198,11 +198,14 @@ it.each(["tasks", "mail"] as const)("limits the Mac %s field to content", async 
   await screen.findByText("Search is unavailable.");
 });
 
-it("finds Coordinator as a single canonical Messages destination", async () => {
+it("finds Coordinator as a single Agent Chat destination", async () => {
   const { user } = await start();
   await user.type(search(), "Coordinator");
-  const result = screen.getByRole("option", { name: "Messages Coordinator" });
+  const result = screen.getByRole("option", { name: "Agent Chat Coordinator" });
   expect(screen.getAllByRole("option")).toHaveLength(1);
+  const reveal = vi.fn();
+  window.addEventListener("nohmi-reveal-chat", reveal, { once: true });
   await user.click(result);
-  expect(screen.getByLabelText("Route")).toHaveTextContent("/messages");
+  expect(reveal).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Route")).toHaveTextContent("/mail");
 });

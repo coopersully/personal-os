@@ -72,13 +72,14 @@ async function openRitual() {
 beforeEach(() => {
   localStorage.clear();
 });
-function setup() {
+function setup(externalHeading = false) {
   const client = createAppQueryClient({ queries: { retry: false } });
   const view = render(
     <QueryClientProvider client={client}>
       <main>
         <h1 tabIndex={-1}>Today</h1>
         <DueRitualCard
+          externalHeading={externalHeading}
           userId="owner"
           onSettled={() => screen.getByRole("heading", { name: "Today" }).focus()}
         />
@@ -95,6 +96,17 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+});
+it("places the Mac ritual heading outside the card until its checklist opens", async () => {
+  mocks.read.mockResolvedValue(state());
+  setup(true);
+  const title = await screen.findByRole("heading", { name: "Good morning" });
+  expect(title.closest("[data-slot=card]")).toBeNull();
+  expect(title.closest("header")?.nextElementSibling).toContainElement(
+    screen.getByRole("button", { name: "Start Good morning" }),
+  );
+  await openRitual();
+  expect(title).not.toBeInTheDocument();
 });
 it("is a card in the page that never floats and opens its steps in place", async () => {
   mocks.read.mockResolvedValue(state());

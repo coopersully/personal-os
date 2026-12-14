@@ -17,15 +17,16 @@ mistaking temporary content for a committed destination.
 Above 900 px, the 64 px workspace rail keeps its full viewport height.
 The primary navigation sits above the content, between any sidebar and docked chat.
 Show one distinctive page title in this header. The native desktop app omits
-breadcrumbs and qualifies shared destinations such as Mail Inbox and Tasks
-Inbox. Browser headers keep their ancestor links. The contextual sidebar and resize handle
+breadcrumbs and qualifies shared destinations such as Conversations and To Do List. Browser headers keep their ancestor links. The contextual sidebar and resize handle
 use the full workspace height. Reserve space at the top of the sidebar
 for the workspace switcher when the rail is collapsed. Keep collection
 controls aligned with the content column. The sidebar and content scroll
 independently. On Mac, pinned views remain above the scrolling groups.
 Keep Inbox first in Mail, Today above All and Upcoming in Tasks, and
-Overview above Spending and Activity in Finances. The sidebar shortcuts
-preserve existing landing routes. Today and Calendar have no contextual sidebar.
+Overview above Spending and Activity in Finances. Rail links and Go commands open today's tasks,
+Conversations, My Finances and the current Calendar day with Follow Today.
+Explicit links retain their requested scope. All in Tasks includes reminders.
+Give each user collection a directory, a pinned-only option and icon choices. Today and Calendar have no contextual sidebar.
 Each 48 px link has an accessible workspace name and a tooltip on hover or keyboard focus. The selected workspace uses a filled glyph and a colored control surface, with
 no icon frame or inner border. Inactive workspaces use neutral outline glyphs. Today uses the same icon and target dimensions
 as the other workspaces. Settings is a separate neutral link pinned
@@ -37,11 +38,15 @@ Keep hover, drag and keyboard focus visible. Use the same circular glass
 switcher and leading inset on every workspace when the rail is collapsed. Switch on release over a destination. Keep the current route
 on hover alone. The avatar sits at the bottom of the rail and moves to the
 trailing app bar when the rail is hidden. It replaces the window pin.
-The account menu shows identity, Messages, Agent chat, Settings, applicable
-workspace settings, agent settings and confirmed logout. Keep identity text
+The account menu shows identity, Agent Chat, Settings and confirmed logout.
+Indent the named workspace settings and Agent Settings under Settings.
+Agent Chat reveals the pane for the current workspace. Keep identity text
 inside the web view. Use an AppKit pop-up for the compact switcher with the
 mobile workspace icons, manifest order, current checkmark and Show workspace
-rail. The profile menu owns Messages and Settings in both rail states.
+rail. Keep the same profile menu in both rail states.
+Put Workspace Automations immediately before Search nohmi in Mail and
+Finances. Manage the financial profile in Finances Settings and use the
+agent pane for finance conversations.
 Dismissing either menu leaves the route alone. Reserve room for the compact
 switcher beside the title. On Mac the window title bar owns the leading
 rail and sidebar toggles and the trailing Search nohmi and chat buttons. Omit the contextual

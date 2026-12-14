@@ -36,8 +36,10 @@ const currentKey = (userId: string) => ["ritual-current", userId];
 export function DueRitualCard({
   userId,
   onSettled,
+  externalHeading = false,
 }: {
   userId: string;
+  externalHeading?: boolean;
   /**
    * Called after this card's own skip or completion removes it while it held focus, so Today can
    * move focus to a stable target instead of leaving it on the document body.
@@ -244,51 +246,60 @@ export function DueRitualCard({
           }
         />
       ) : (
-        <Card size="sm">
-          <CardHeader>
-            <p className="due-ritual-card__owner text-xs text-muted-foreground">
-              Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
-            </p>
-            <CardTitle>
+        <>
+          {externalHeading && (
+            <header className="board-card-header">
               <h2>{occurrence.definition.title}</h2>
-            </CardTitle>
-            <CardDescription id={details}>
-              {done
-                ? `${done} of ${total} steps done`
-                : `${total} ${total === 1 ? "step" : "steps"} · about two minutes`}
-              {streak ? (
-                <span className="due-ritual-card__streak">
-                  {" · "}
-                  <FireIcon aria-hidden="true" className="size-3.5" />
-                  <span aria-hidden="true">{streak}</span>
-                  <span className="sr-only">{`${streak}-day streak`}</span>
-                </span>
-              ) : null}
-            </CardDescription>
-            <CardAction className="flex gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={action.isPending}
-                onClick={() => void skip()}
-              >
-                Skip
-              </Button>
-              <Button
-                ref={openButton}
-                size="sm"
-                aria-label={`Start ${occurrence.definition.title}`}
-                aria-describedby={details}
-                onClick={() => setExpanded(occurrence.id)}
-              >
-                {done ? "Continue" : "Start"}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            <Progress value={total ? (done / total) * 100 : 0} aria-hidden="true" />
-          </CardContent>
-        </Card>
+            </header>
+          )}
+          <Card size="sm">
+            <CardHeader>
+              <p className="due-ritual-card__owner text-xs text-muted-foreground">
+                Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
+              </p>
+              {!externalHeading && (
+                <CardTitle>
+                  <h2>{occurrence.definition.title}</h2>
+                </CardTitle>
+              )}
+              <CardDescription id={details}>
+                {done
+                  ? `${done} of ${total} steps done`
+                  : `${total} ${total === 1 ? "step" : "steps"} · about two minutes`}
+                {streak ? (
+                  <span className="due-ritual-card__streak">
+                    {" · "}
+                    <FireIcon aria-hidden="true" className="size-3.5" />
+                    <span aria-hidden="true">{streak}</span>
+                    <span className="sr-only">{`${streak}-day streak`}</span>
+                  </span>
+                ) : null}
+              </CardDescription>
+              <CardAction className="flex gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={action.isPending}
+                  onClick={() => void skip()}
+                >
+                  Skip
+                </Button>
+                <Button
+                  ref={openButton}
+                  size="sm"
+                  aria-label={`Start ${occurrence.definition.title}`}
+                  aria-describedby={details}
+                  onClick={() => setExpanded(occurrence.id)}
+                >
+                  {done ? "Continue" : "Start"}
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <Progress value={total ? (done / total) * 100 : 0} aria-hidden="true" />
+            </CardContent>
+          </Card>
+        </>
       )}
     </section>
   );

@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { WorkspaceSkeleton } from "@/components/workspace-skeleton";
+import { hasGlass } from "@/features/desktop/glass";
 import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
@@ -69,6 +70,13 @@ export function TasksWorkspacePage(props: WorkspacePageProps) {
   if (params.has("archive"))
     return <LegacyTasksPage onEdit={props.onEdit} timeZone={props.timeZone} />;
   const canonical = canonicalWorkspaceParams(params, location.pathname === "/reminders");
+  if (
+    hasGlass() &&
+    (!canonical.has("view") || canonical.get("view") === "inbox") &&
+    !canonical.has("list") &&
+    !canonical.has("project")
+  )
+    canonical.set("view", "all");
   if (location.pathname !== "/tasks" || canonical.toString() !== params.toString())
     return <Navigate replace to={workspacePath(canonical)} />;
   return <WorkspaceContent {...props} />;

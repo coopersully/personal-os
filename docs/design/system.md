@@ -689,8 +689,9 @@ the workspace, clear of the agent pane. Use the mobile artwork in a circular
 44 px glass control. Tint primary glass with the workspace accent.
 Keep the accessible action name and tooltip, and retain
 the web glyph when keyboard focus, accessibility or an unavailable native
-renderer requires it. Keep the Calendar date control beside creation.
-Group neighboring creation and date controls in one AppKit glass container.
+renderer requires it. Group neighboring floating controls in one AppKit glass container.
+Above 900 px keep Calendar view and date in the filter strip. Keep event creation
+at the lower right. Expose the action name on hover for icon-only controls.
 The trailing title bar group places Search nohmi beside the single chat
 toggle. Use the toggle to minimize or restore chat in its previous mode.
 The conversation header names the general agent Coordinator. Dedicated Mail
@@ -718,7 +719,10 @@ honor Reduce Motion. Move longer evidence to a separate detail view. Link nearby
 elbow and give distant replies a short, outlined excerpt. Only confirmed
 activity gets a typing animation.
 
-Today puts weather above commitments. The collapsed schedule shows a
+Today puts weather above commitments by default. Place the heading and
+trailing arrangement menu above each card surface. Keep Cards and Edit
+beside the Today title. Offer drag and keyboard movement during editing.
+Show occupied positions and protect existing pins. The collapsed schedule shows a
 natural-height next item, with expansion at the trailing edge of the card
 header. Stack vertical task rows on one surface with inset dividers.
 After a confirmed completion, sweep a glint from left to right at full row
@@ -839,7 +843,8 @@ Header utility actions align to the inline end with shared icon-button sizing. C
 with its title; view and accounts precede Today, Previous, and Next at the far end. The view menu
 contains Day, Week, and Month. At 600px or less, a separate command group in that menu also
 provides Today, Previous, and Next while the period buttons yield to the compact header.
-The existing floating date control remains available for date navigation.
+Use the floating date control outside the Mac desktop layout. On Mac above 900 px,
+the View and Date filters replace the view menu and floating date control.
 
 Calendar week columns flex above an 80px readable minimum, with the time gutter accounted for;
 only narrower viewports scroll horizontally. Week tiles use a very subtle alternating tone; Day keeps the page background and Month
@@ -1322,9 +1327,9 @@ resizing or refreshing a section URL must keep it usable. Tasks uses Views, Pinn
 and History, with a direct Today shortcut; Finances uses Money, Planning, and Manage,
 with a direct Overview shortcut; Settings uses Account,
 Personal, Workspaces, and App; Mail pairs Inbox with Mailboxes. Today and Calendar do not gain
-redundant section tabs. Calendar view selection remains in its sentence title.
+redundant section tabs. Calendar uses its sentence title for view selection outside the Mac desktop layout.
 
-Floating create/date controls stay at the bottom at every width. When section tabs
+Floating creation controls and any accompanying date picker stay at the bottom. When section tabs
 are present, the shared `--floating-action-bottom` places their surface 12px above
 the 72px app bar, including its safe-area inset. Without tabs they use the normal
 bottom inset. The app bar and content clearance share the same footprint; do not
@@ -1546,8 +1551,8 @@ for Calendar, Tasks, Mail, Finances and Settings. Results identify their
 source. Match synced records, decisions, dates, settings and destinations.
 Respect the signed-in person's available settings and archive preferences.
 Keep available results usable when a source fails. Selecting a shortcut
-opens its existing editor. On Mac above 900 px, label the primary Mail, Finances and Tasks inbox
-destinations Conversations, My Finances and To Do List. Local search, including
+opens its existing editor. On Mac above 900 px, label Mail, Finances and the
+combined All view in Tasks as Conversations, My Finances and To Do List. Local search, including
 Calendar, expands from an icon beside the title into a 36 px pill. Slash outside
 text fields or Command-Option-F focuses it. Escape clears it and returns focus.
 Respect reduced motion in both directions.

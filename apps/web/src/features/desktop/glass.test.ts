@@ -374,6 +374,14 @@ it("resumes a suspended frame immediately with current panes, including after oc
   try {
     await frame.mock.lastCall?.[0]();
     expect(document.documentElement).toHaveClass("mac-titlebar");
+    const icon = document.createElement("button");
+    icon.dataset.size = "icon";
+    icon.setAttribute("aria-label", "Edit cards");
+    shell.append(icon);
+    icon.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(icon.title).toBe("Edit cards");
+    document.dispatchEvent(new Event("pointerleave"));
+    expect(icon.hasAttribute("title")).toBe(false);
     shell.dataset.sidebarState = "expanded";
     shell.dataset.railCollapsed = "true";
     shell.querySelector("aside")?.removeAttribute("inert");
@@ -388,6 +396,7 @@ it("resumes a suspended frame immediately with current panes, including after oc
         railOpen: false,
         chat: true,
         chatOpen: true,
+        automations: false,
         find: true,
         compose: false,
       },

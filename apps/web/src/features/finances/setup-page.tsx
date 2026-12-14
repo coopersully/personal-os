@@ -19,14 +19,18 @@ import { financeConfigurationKey, useFinanceConfiguration } from "./use-finance-
 
 export function FinanceSetupPage({
   onboardingAdapter = financeOnboardingApiAdapter,
+  embedded = false,
 }: {
   /** Explicit null is reserved for compositions that intentionally stage the review separately. */
   onboardingAdapter?: FinanceOnboardingAdapter | null;
+  embedded?: boolean;
 } = {}) {
   const query = useFinanceConfiguration();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const selected = params.get("section") ?? "profile";
+  // Settings owns the legacy "section" query key and canonicalizes it on entry.
+  const sectionKey = embedded ? "financeSection" : "section";
+  const selected = params.get(sectionKey) ?? "profile";
   const section = ["profile", "accounts", "budget"].includes(selected) ? selected : "profile";
   const returnTo = params.get("returnTo");
   const safeReturn = safeFinanceReturnTo(returnTo);
@@ -101,7 +105,7 @@ export function FinanceSetupPage({
             onClick={() =>
               setParams((current) => {
                 const next = new URLSearchParams(current);
-                next.set("section", id);
+                next.set(sectionKey, id);
                 return next;
               })
             }

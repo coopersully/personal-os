@@ -279,7 +279,7 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
             )}
             <SidebarMenu>
               {Object.entries(managedMailViews)
-                .filter(([view]) => view !== "decisions" || active)
+                .filter(([view]) => (view === "decisions" ? active : !pin))
                 .map(([view, title]) => {
                   const label =
                     view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title;
@@ -320,7 +320,12 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
           items={entries.map((list) => ({
             id: list.id,
             label: list.title,
-            icon: ListChecksIcon,
+            icon: {
+              needs_action: ApprovalHandIcon,
+              waiting: ClockIcon,
+              unsubscribe: EyeOffIcon,
+              custom: ListChecksIcon,
+            }[list.kind],
             unread: list.enabled && !list.read,
             paused: !list.enabled,
             to: `/mail?managed=lists&list=${encodeURIComponent(list.id)}`,

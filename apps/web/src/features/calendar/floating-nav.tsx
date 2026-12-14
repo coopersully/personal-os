@@ -1,4 +1,5 @@
 import { getDefaultWorkspacePreferences } from "@personal-os/domain";
+import { useDesktopFilters } from "@/components/data-view-controls";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -127,16 +128,19 @@ export function CalendarFloatingNav({
     }
   }, [draft]);
 
+  const filters = useDesktopFilters();
   const controls = (
     <FloatingActions aria-label="Calendar actions" className="calendar-floating-nav__pill">
-      <FloatingActionButton
-        label="Choose date"
-        macLabel="Choose date"
-        onClick={() => open("date")}
-        ref={dateTrigger}
-      >
-        <CalendarIcon aria-hidden="true" />
-      </FloatingActionButton>
+      {!filters && (
+        <FloatingActionButton
+          label="Choose date"
+          macLabel="Choose date"
+          onClick={() => open("date")}
+          ref={dateTrigger}
+        >
+          <CalendarIcon aria-hidden="true" />
+        </FloatingActionButton>
+      )}
       <FloatingActionButton
         label="Create event"
         macLabel="New event"

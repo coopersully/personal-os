@@ -840,9 +840,78 @@ titles and no sidebar heading.
   did three focused shell tests for retired Appearance links, system
   appearance and keyboard access to the Mac sidebar. All 15 tests for
   Reviews and Settings search passed. The 70.01 MiB debug bundle built.
-- [ ] Verify the integrated app after macOS grants Keychain access.
+- [x] Verify the integrated app after macOS grants Keychain access.
+  The December 14 signed-in check below resolves this startup blocker.
   It opened and displayed the loading screen. A native sample showed a
   pending Keychain session read. The earlier signed-in check covers the
   same search and filter changes before the main integration.
 - [ ] Confirm fresh CI results, full verification and independent review
   before merge. VoiceOver and delivery checks remain as documented above.
+
+### December 14 · Mac workspace navigation and cards
+
+Source and acceptance criteria from the desktop walkthrough for
+[PR #562 — Refine Mac workspaces with native Liquid Glass](https://github.com/coopersully/personal-os/pull/562).
+
+- [x] Today has external card headings, title actions, edit mode and anchored move, pin and visibility menus.
+- [x] Calendar has date and view filters. Rail selections reset Calendar to Follow Today, Tasks to Today, Mail to Conversations and Finances to My Finances.
+- [x] Align search and reduce filter spacing. Give icon actions hover labels.
+- [x] Replace Tasks Inbox and Reminders with mixed All and filtering. Offer all and pinned directories, icons and a Mail list filter.
+- [x] Consolidate the profile menu, settings, chat and workspace automation destinations. Retain access to finance setup and historical links.
+- [x] Verify focused behavior, native packaging and visual results for draft publication.
+
+Decisions and evidence
+
+- The Mac profile opens the active chat pane. Agent Settings opens Connected
+  Agents, matching the mobile directory. Today uses Rituals for its settings.
+  Existing links to conversation pages open the corresponding workspace and
+  reveal chat. Other clients retain their routes.
+- Project and Mail list icons persist per account and server on this device.
+  Task list icons use the existing synced field. The Mail list filter opens
+  the selected list's messages. Clearing it restores the mailbox selection.
+- Drag, move and pin actions share the phone's dashboard revision. Edit mode
+  also provides keyboard buttons. Another card's pinned position is protected.
+  A rejected change surfaces one error toast and reloads the saved layout.
+- Checked the card layout in Chromium at 1100 and 1440 px. The first inspection
+  caught small Schedule text, square task corners and a leftover Views heading.
+  The revised screen has three matching external headers and rounded surfaces.
+  Verified schedule expansion, keyboard moves, drag, menu placement, pinning,
+  reload, collapsed sidebar links, Mail icon persistence and profile navigation.
+- The stock database launcher returned HTTP 409 before browser startup.
+  The isolated PostgreSQL 16 fallback supported layout tests but rejected
+  transaction_timeout in Finances. A fresh PostgreSQL 17.5 container on
+  loopback ran the repository migrations, API, web app and Playwright fixtures.
+  Verified the legacy Budget link survives Settings normalization and the
+  profile tab can be changed. Checked chat links and Mail list selection
+  through an actual message result and back to All.
+- Focused Vitest runs covered 165 tests across 13 files. Three initial failures
+  passed after updating obsolete Inbox expectations, testing the pane action
+  directly and querying the actual menu. All 39 financial setup tests passed
+  again with the embedded section key. Four native Glass tests passed.
+- The preceding PR head missed required branch coverage at 93.92% against
+  94%. Keep full verification, current coverage and independent review open.
+  No release delivery, VoiceOver or cross-device propagation claim.
+
+- Nine distinct Chromium scenarios passed over the focused runs with one
+  worker. Wait for the visible workspace and the actual automation control
+  before issuing native commands. Both workspaces opened Workspace Automations.
+  The Calendar check covered Day with Follow Today, switching to Week, opening
+  and dismissing the date picker, and returning to Tasks via the title bar.
+  Filter and compact sidebar checks covered real layout and keyboard interaction.
+  WebKit and the complete repository suite were not rerun for this pass.
+
+- The packaged Mac test app reopened signed in. Visually checked Today
+  and opened Workspace Automations from the native title bar in both Mail
+  and Finances. The packaged glyph matched the shared navigation artwork.
+  The native Tasks landing assertion relies on Chromium. No production edits were submitted.
+- The signed-in walkthrough also showed the due ritual, separate from the
+  movable board. Applied the external heading to its collapsed state.
+  All 20 ritual card tests and both board tests passed, including the
+  transition into an active checklist, skip feedback and recovery.
+
+- Final web and Playwright type checks passed. Repository lint passed
+  with warnings, as did Swift formatting after a line wrap. The 70.01 MiB
+  debug app reopened signed in. Confirmed native Calendar showed Day,
+  the current date and Follow Today enabled. Left the active window with
+  the user. The final ritual adjustment has component test coverage only.
+- [ ] Verify the current GitHub checks and independent review before merge.

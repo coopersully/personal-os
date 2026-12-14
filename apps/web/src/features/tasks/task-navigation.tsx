@@ -413,48 +413,44 @@ export function TaskNavigation({
   );
   return (
     <>
-      {(!navigationSection || navigationSection === "views") && (
-        <SidebarGroup>
-          <SidebarGroupLabel>Views</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <nav aria-label="Task views">
-              <SidebarMenu>
-                {lists.filter((list) => list.kind === "inbox").map(renderList)}
-                {pin ? (
-                  pin(
-                    <>
-                      {renderView("today")}
-                      {renderView("all")}
-                      {renderView("upcoming")}
-                    </>,
-                    "tasks",
-                  )
-                ) : (
-                  <>
+      {pin
+        ? pin(
+            <>
+              {renderView("today")}
+              {renderView("all")}
+              {renderView("upcoming")}
+            </>,
+            "tasks",
+          )
+        : (!navigationSection || navigationSection === "views") && (
+            <SidebarGroup>
+              <SidebarGroupLabel>Views</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <nav aria-label="Task views">
+                  <SidebarMenu>
+                    {lists.filter((list) => list.kind === "inbox").map(renderList)}
                     {!navigationShortcuts.includes("today") && renderView("today")}
                     {renderView("upcoming")}
                     {renderView("all")}
-                  </>
-                )}
-                {renderView("lists")}
-                {renderView("projects")}
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={reminders} tooltip="Reminders">
-                    <Link
-                      to="/reminders"
-                      aria-current={reminders ? "page" : undefined}
-                      onClick={onNavigate}
-                    >
-                      <NotificationIcon aria-hidden="true" />
-                      <span>Reminders</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </nav>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      )}
+                    {renderView("lists")}
+                    {renderView("projects")}
+                    <SidebarMenuItem>
+                      <SidebarMenuButton asChild isActive={reminders} tooltip="Reminders">
+                        <Link
+                          to="/reminders"
+                          aria-current={reminders ? "page" : undefined}
+                          onClick={onNavigate}
+                        >
+                          <NotificationIcon aria-hidden="true" />
+                          <span>Reminders</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </nav>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
       {pin ? (
         <>
           {status}

@@ -139,7 +139,7 @@ export function MailAppBarTitle({ bubble = false }: { bubble?: boolean } = {}) {
         </PopoverContent>
       </Popover>
     );
-  if (bubbles && !managed) return <span className="workspace-app-bar__title">{title}</span>;
+  if (bubbles) return <span className="workspace-app-bar__title">{title}</span>;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

@@ -46,7 +46,7 @@ type Result = Pick<SearchOption, "title" | "href" | "kind"> &
 
 const shortcuts = [
   ...workspaceDefinitions,
-  { label: "Messages", path: "/messages", icon: CommentIcon },
+  { label: "Agent Chat", path: "/agent-chat", icon: CommentIcon },
   { label: "Settings", path: "/settings", icon: SettingsIcon },
 ];
 
@@ -106,8 +106,7 @@ function destinations(
   const rows: Result[] = [];
   if (scope === "all") {
     for (const item of shortcuts) {
-      // The legacy agent-chat route resolves to Messages. Offer that conversation once.
-      const preview = item.path === "/messages" ? "Coordinator" : "";
+      const preview = item.path === "/agent-chat" ? "Coordinator" : "";
       const term = query.toLowerCase();
       if (item.label.toLowerCase().includes(term) || preview.toLowerCase().includes(term))
         rows.push({
@@ -261,6 +260,7 @@ function SearchPanel({
     if (row.kind === "More") return changeScope(row.id as SearchableWorkspace);
     close();
     if (row.action) onAction(row.action);
+    else if (row.href === "/agent-chat") window.dispatchEvent(new Event("nohmi-reveal-chat"));
     else openSearchResult(row.href, navigate);
   }
   const scopes: Scope[] = [...workspaces, "settings"];

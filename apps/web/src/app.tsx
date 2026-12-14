@@ -1,5 +1,10 @@
 import { ConnectedAccount } from "@/components/connected-account";
-import { FilterBubble, FilterBubbles, useDesktopFilters } from "@/components/data-view-controls";
+import {
+  choiceFilter,
+  FilterBubble,
+  FilterBubbles,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { ChatInfoSlot } from "@/features/agent-chat/chat-info";
@@ -27,6 +32,7 @@ import {
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
 import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
 import { hasGlass, onWindowCommand, showGlassMenu } from "./features/desktop/glass.js";
+import { managedMailKey } from "./features/mail/managed-navigation";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { ChatReviews } from "./features/reviews/chat-reviews";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
@@ -34,7 +40,7 @@ import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
 import { TaskStack } from "./features/tasks/task-stack";
 import { TextConversation } from "./features/texting/conversation.js";
-import { MacDashboard } from "./features/today/mac-dashboard";
+import { MacDashboard, TodayCardHeader } from "./features/today/mac-dashboard";
 
 export {
   positionTimelineEvents,
@@ -525,6 +531,9 @@ const ManagedMailPage = lazyPage(() =>
 const DesktopDownloads = lazyPage(() =>
   import("./features/desktop/downloads.js").then((module) => module.DesktopDownloads),
 );
+const FinanceSetupPage = lazyPage<{ embedded: boolean }>(() =>
+  import("./features/finances/setup-page.js").then((module) => module.FinanceSetupPage),
+);
 const FinanceSettings = lazyPage(() =>
   import("./features/finances/settings.js").then((module) => module.FinanceSettings),
 );
@@ -584,6 +593,13 @@ type NavigationItemDefinition = {
 };
 
 type WorkspaceTransitionDirection = "down" | "none" | "up";
+
+function workspaceLanding(path: string) {
+  if (!hasGlass()) return path;
+  if (path === "/tasks") return "/tasks?view=today";
+  if (path === "/calendar") return "/calendar?view=day&follow=1";
+  return path;
+}
 
 const workspaceShortcuts: WorkspaceDefinition[] = workspaceDefinitions;
 
@@ -1358,6 +1374,17 @@ function AuthenticatedApp({ user }: { user: User }) {
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
   const sectionOwner = activeWorkspace?.id ?? "settings";
+  const automationsPath =
+    sectionOwner === "mail"
+      ? "/mail?managed=setup"
+      : sectionOwner === "finances"
+        ? "/finances/automations"
+        : null;
+  useEffect(() => {
+    if (!hasGlass() || !location.state?.revealChat) return;
+    window.dispatchEvent(new Event("nohmi-reveal-chat"));
+    navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
+  }, [location, navigate]);
   const sectionPages =
     navigationOwnerForLocation(location.pathname).kind === "shared-channel"
       ? []
@@ -1492,10 +1519,10 @@ function AuthenticatedApp({ user }: { user: User }) {
       else if (command === "sidebar") toggleSidebar();
       else if (command === "task" || command === "reminder" || command === "event")
         desktopCapture(command);
-      else if (command === "messages") navigate("/messages");
+      else if (command === "automations" && automationsPath) navigate(automationsPath);
       else {
         const destination = workspaceShortcuts.find((item) => item.id === command);
-        if (destination) navigate(destination.path);
+        if (destination) navigate(workspaceLanding(destination.path));
       }
     });
   });
@@ -1846,14 +1873,28 @@ function AuthenticatedApp({ user }: { user: User }) {
         {hasGlass() &&
           chatTriggerTarget &&
           createPortal(
-            <GlobalSearch
-              key={user.id}
-              owner={user.id}
-              current={sectionOwner}
-              timeZone={user.planningTimezone}
-              settings={searchableSettingsNavigation(user.canManageInvitations === true)}
-              onAction={handleWorkspaceSearchAction}
-            />,
+            <>
+              {automationsPath && (
+                <ShadcnButton
+                  data-workspace-automations
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Workspace Automations"
+                  title="Workspace Automations"
+                  onClick={() => navigate(automationsPath)}
+                >
+                  <SparklesIcon aria-hidden />
+                </ShadcnButton>
+              )}
+              <GlobalSearch
+                key={user.id}
+                owner={user.id}
+                current={sectionOwner}
+                timeZone={user.planningTimezone}
+                settings={searchableSettingsNavigation(user.canManageInvitations === true)}
+                onAction={handleWorkspaceSearchAction}
+              />
+            </>,
             chatTriggerTarget,
           )}
         {hasGlass() &&
@@ -1989,6 +2030,34 @@ function WorkspaceRoutes({
 }) {
   const expo = useExpoWorkspace();
   const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const path = normalizeShellPathname(location.pathname);
+  if (hasGlass()) {
+    if (path === "/finances/setup" || path === "/finances/profile") {
+      params.set("page", "finances");
+      params.delete("subpage");
+      const section = path === "/finances/profile" ? "profile" : params.get("section");
+      params.delete("section");
+      if (section) params.set("financeSection", section);
+      return <Navigate replace to={`/settings?${params}${location.hash}`} />;
+    }
+    if (
+      path.endsWith("/messages") ||
+      path === "/agent-chat" ||
+      path === "/finances/chat" ||
+      (path === "/finances/assistant" && params.get("view") === "Conversation")
+    ) {
+      const channel = path === "/messages" ? params.get("workspace") : path.split("/")[1];
+      const destination = workspaceShortcuts.find((item) => item.id === channel);
+      return (
+        <Navigate
+          replace
+          to={workspaceLanding(destination?.path ?? "/today")}
+          state={{ revealChat: true }}
+        />
+      );
+    }
+  }
   const routes = (
     <Routes>
       {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
@@ -2449,13 +2518,17 @@ function MacProfile({
   const workspace = workspaceForPath(pathname);
   const { logout, confirmation, requestLogout } = useLogout();
   const links = [
-    { label: "Messages", to: "/messages", Icon: ReplyIcon },
-    { label: "Agent chat", to: "/agent-chat", Icon: SparklesIcon },
     { label: "Settings", to: "/settings", Icon: SettingsIcon },
-    ...(workspace && workspace.id !== "today"
-      ? [{ label: "Workspace settings", to: settingsPath(workspace.id), Icon: GridIcon }]
+    ...(workspace
+      ? [
+          {
+            label: workspace.id === "today" ? "Today Settings" : `${workspace.label} Settings`,
+            to: settingsPath(workspace.id === "today" ? "rituals" : workspace.id),
+            Icon: GridIcon,
+          },
+        ]
       : []),
-    { label: "Agent settings", to: settingsPath("workspace-access"), Icon: TargetIcon },
+    { label: "Agent Settings", to: settingsPath("agent-connections"), Icon: TargetIcon },
   ];
   return (
     <>
@@ -2488,8 +2561,11 @@ function MacProfile({
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event("nohmi-reveal-chat"))}>
+            <ReplyIcon aria-hidden /> Agent Chat
+          </DropdownMenuItem>
           {links.map(({ label, to, Icon }) => (
-            <DropdownMenuItem key={to} asChild>
+            <DropdownMenuItem key={to} className={to === "/settings" ? undefined : "pl-8"} asChild>
               <Link to={to}>
                 <Icon aria-hidden="true" />
                 {label}
@@ -2572,7 +2648,7 @@ function WorkspaceRail({
                       if (start && start !== event.currentTarget && event.button === 0)
                         event.currentTarget.click();
                     }}
-                    to={workspace.path}
+                    to={workspaceLanding(workspace.path)}
                   >
                     <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
                   </Link>
@@ -2679,7 +2755,7 @@ function WorkspaceSwitcher({
               label,
               active: workspace?.id === id,
               workspace: id,
-              run: go(path),
+              run: go(workspaceLanding(path)),
             })),
             ...(onShowRail ? [null, { label: "Show workspace rail", run: onShowRail }] : []),
           ])
@@ -3010,19 +3086,27 @@ function TodayPage({
         className="today-schedule"
       >
         <div ref={scheduleCard} className="schedule-card">
-          <div className="settings-subsection__label today-section-label">
-            <h2>schedule</h2>
-            <ShadcnCollapsibleTrigger asChild>
-              <ShadcnButton
-                variant="ghost"
-                size="icon-sm"
-                className="today-schedule-toggle"
-                aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
-              >
-                <ChevronDownIcon aria-hidden />
-              </ShadcnButton>
-            </ShadcnCollapsibleTrigger>
-          </div>
+          <TodayCardHeader>
+            <div
+              className={
+                hasGlass()
+                  ? "today-section-label"
+                  : "settings-subsection__label today-section-label"
+              }
+            >
+              <h2>{hasGlass() ? "Schedule" : "schedule"}</h2>
+              <ShadcnCollapsibleTrigger asChild>
+                <ShadcnButton
+                  variant="ghost"
+                  size="icon-sm"
+                  className="today-schedule-toggle"
+                  aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
+                >
+                  <ChevronDownIcon aria-hidden />
+                </ShadcnButton>
+              </ShadcnCollapsibleTrigger>
+            </div>
+          </TodayCardHeader>
           <ShadcnCard className="today-section-card">
             <ShadcnCardContent className="today-section-content">
               {timelineItems.length > 0 ? (
@@ -3134,7 +3218,7 @@ function TodayPage({
           owner={user.id}
           zone={user.planningTimezone}
           weather={weather.data}
-          ritual={<DueRitualCard userId={user.id} onSettled={focusTodayContent} />}
+          ritual={<DueRitualCard externalHeading userId={user.id} onSettled={focusTodayContent} />}
         >
           {{ schedule, tasks, weather: conditions }}
         </MacDashboard>
@@ -3268,21 +3352,23 @@ function TodayCommitmentList({
 
   return (
     <>
-      <CommitmentControls
-        kind={filter}
-        onKind={selectFilter}
-        period={period}
-        range={range}
-        onPeriod={(value) => {
-          setPeriod(value as CommitmentPeriod);
-          setRequestedPage(1);
-        }}
-        onDates={(from, through) => {
-          setCustom({ from, through });
-          setPeriod("custom");
-          setRequestedPage(1);
-        }}
-      />
+      <TodayCardHeader>
+        <CommitmentControls
+          kind={filter}
+          onKind={selectFilter}
+          period={period}
+          range={range}
+          onPeriod={(value) => {
+            setPeriod(value as CommitmentPeriod);
+            setRequestedPage(1);
+          }}
+          onDates={(from, through) => {
+            setCustom({ from, through });
+            setPeriod("custom");
+            setRequestedPage(1);
+          }}
+        />
+      </TodayCardHeader>
       <div className="today-commitments">
         {period !== "today" ? (
           <>
@@ -6178,7 +6264,38 @@ function MotivesPage() {
 function MailAccountsControl() {
   const [query, setQuery] = useState("");
   const [params, setParams] = useSearchParams();
-  const bubbles = useDesktopFilters() && !params.has("managed");
+  const managedLists = params.get("managed") === "lists";
+  const bubbles = useDesktopFilters() && (!params.has("managed") || managedLists);
+  const lists = useQuery({
+    queryKey: managedMailKey,
+    queryFn: api.getManagedMailState,
+    enabled: bubbles,
+    staleTime: 30_000,
+  });
+  const listFilter = choiceFilter(
+    "list",
+    "List",
+    managedLists ? (params.get("list") ?? "") : "",
+    [
+      ["", "All"],
+      ...(lists.data?.lists ?? [])
+        .filter((list) => list.enabled || list.kind === "custom")
+        .map((list) => [list.id, list.title] as const),
+    ],
+    (value) =>
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete("thread");
+        if (value) {
+          next.set("managed", "lists");
+          next.set("list", value);
+        } else {
+          next.delete("managed");
+          next.delete("list");
+        }
+        return next;
+      }),
+  );
   const mailboxActive = params.has("mailbox") || mailListScopeFromSearch(params) !== "all";
   const accounts = useQuery({
     queryFn: api.listConnectors,
@@ -6325,22 +6442,27 @@ function MailAccountsControl() {
   return (
     <WorkspaceHeaderControls label="Mail filters" placement="filters">
       <FilterBubbles
-        filters={[
-          {
-            id: "mailbox",
-            label: "Mailbox",
-            active: mailboxActive,
-            all: !mailboxActive,
-            control: <MailAppBarTitle bubble />,
-          },
-          {
-            id: "accounts",
-            label: "Inboxes",
-            active: selectedIds.size !== enabledAccounts.length,
-            all: allInboxes,
-            control: accountMenu,
-          },
-        ]}
+        filters={
+          managedLists
+            ? [listFilter]
+            : [
+                {
+                  id: "mailbox",
+                  label: "Mailbox",
+                  active: mailboxActive,
+                  all: !mailboxActive,
+                  control: <MailAppBarTitle bubble />,
+                },
+                {
+                  id: "accounts",
+                  label: "Inboxes",
+                  active: selectedIds.size !== enabledAccounts.length,
+                  all: allInboxes,
+                  control: accountMenu,
+                },
+                listFilter,
+              ]
+        }
       />
     </WorkspaceHeaderControls>
   );
@@ -6862,6 +6984,7 @@ function SettingsPageContent({
         <div className="settings-stack">
           <WorkspacePreferencesSection workspace="finances" />
           {isTauri() ? <DesktopSettingsPanel section="finances" /> : null}
+          {hasGlass() && <FinanceSetupPage embedded />}
           <FinanceSettings />
           <WorkspaceSettings domain="finances" />
         </div>

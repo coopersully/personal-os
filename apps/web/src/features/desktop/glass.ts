@@ -196,6 +196,7 @@ export function installGlass() {
       sidebarOpen: shell?.dataset.sidebarState === "expanded",
       chat: !!pane,
       chatOpen: !!pane && !pane.hasAttribute("inert"),
+      automations: !!shell?.querySelector("[data-workspace-automations]"),
       find: !!shell?.querySelector("[data-nohmi-search], .workspace-app-bar .workspace-finder"),
       compose: !!shell?.querySelector(compose),
     };
@@ -215,6 +216,37 @@ export function installGlass() {
     if (command === "find") findInWorkspace();
     if (command === "compose") document.querySelector<HTMLButtonElement>(compose)?.click();
   });
+  // Preserve authored and Radix tooltips. Supply the platform hover label for
+  // icon-only controls, including those mounted later in a dialog or menu.
+  let hint: { element: HTMLElement; label: string } | undefined;
+  function clearHint() {
+    if (hint && hint.element.title === hint.label) hint.element.removeAttribute("title");
+    hint = undefined;
+  }
+  function hover(event: PointerEvent) {
+    const target =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("button,a,[role=button]")
+        : null;
+    if (hint && hint.element === target) return;
+    clearHint();
+    if (!target || target.matches("[title],[data-slot=tooltip-trigger],[aria-describedby]")) return;
+    if (
+      !target.matches('[data-size^="icon"],[data-sidebar="menu-action"]') &&
+      (!target.querySelector("svg,img") || target.innerText?.trim())
+    )
+      return;
+    const label =
+      target.getAttribute("aria-label") ||
+      target.querySelector(".sr-only")?.textContent ||
+      target.querySelector("img")?.alt;
+    if (label) {
+      target.title = label;
+      hint = { element: target, label };
+    }
+  }
+  document.addEventListener("pointerover", hover, true);
+  document.addEventListener("pointerleave", clearHint);
   const sizes = new ResizeObserver(schedule);
   const observed = new Set<Element>();
   let workspace: Element | null = null;
@@ -403,6 +435,9 @@ export function installGlass() {
     window.removeEventListener("keydown", focusSearch);
     current = undefined;
     lastFlags = "";
+    document.removeEventListener("pointerover", hover, true);
+    document.removeEventListener("pointerleave", clearHint);
+    clearHint();
     releaseCommands();
     root.classList.remove("mac-glass", "mac-titlebar");
     cover(new Set());

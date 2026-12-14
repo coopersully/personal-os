@@ -142,8 +142,10 @@ export function AgentChatPane({
       setChoices((current) => ({ ...current, [scope]: false }));
       setOpen(true);
     };
+    window.addEventListener("nohmi-reveal-chat", reveal);
     window.addEventListener(mailDecisionChatEvent, reveal);
     return () => {
+      window.removeEventListener("nohmi-reveal-chat", reveal);
       window.removeEventListener(mailDecisionChatEvent, reveal);
       delete window[mailDecisionChatGlobal];
     };

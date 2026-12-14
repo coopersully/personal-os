@@ -667,6 +667,8 @@ describe the current behavior. Earlier breadcrumb and search notes above are his
   validation passed. The 69.02 MiB Mac debug package reopened with the
   window name retained and no centered title. Existing Vite and updater
   warnings remain.
-- [ ] Verify the final signed-in native window after macOS completes its
-  Keychain read. The last launch was waiting in SecItemCopyMatching.
-  Signed-in layout evidence for this change comes from the isolated fixture.
+- [x] The native window initially waited for Keychain, then restored the
+  signed-in session. Checked the macOS accessibility tree on Finances
+  and Today. No breadcrumb or centered title text was exposed. The rail,
+  sidebar, search and chat controls were present on Finances. The detailed
+  visual sidebar comparison used the isolated fixture.

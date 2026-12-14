@@ -314,7 +314,7 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
               <EmptyTitle>
                 {query.data.unavailableDomains.length
                   ? "Available work is clear"
-                  : "You’re caught up"}
+                  : "Nothing needs you"}
               </EmptyTitle>
               <EmptyDescription>
                 Nothing needs your review or attention in this view.

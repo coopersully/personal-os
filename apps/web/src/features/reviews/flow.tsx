@@ -343,7 +343,7 @@ function ReviewSession({
                 ? "That’s everything for this pass"
                 : unavailable
                   ? "Available reviews complete"
-                  : "You’re caught up"}
+                  : "Nothing needs you"}
             </h3>
             <p className="text-sm text-muted-foreground">
               {remaining

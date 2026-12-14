@@ -104,6 +104,8 @@ describe("nativeDestination", () => {
     ["/settings?section=connections", "/settings/connections", {}],
     ["/settings?page=profile&subpage=setup", "/settings/profile", {}],
     ["/settings", "/settings/profile", {}],
+    ["/settings?page=appearance", "/settings", {}],
+    ["/settings?section=appearance", "/settings", {}],
     ["/activity", "/settings/activity", {}],
     ["/motives", "/settings/goals", {}],
     ["/settings?page=rituals", "/settings/rituals", {}],

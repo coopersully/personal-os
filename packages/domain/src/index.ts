@@ -37,5 +37,6 @@ export * from "./task-workspace.js";
 export * from "./texting.js";
 export * from "./time.js";
 export * from "./weather.js";
+export * from "./work.js";
 export * from "./workspace-search.js";
 export * from "./workspace-settings.js";

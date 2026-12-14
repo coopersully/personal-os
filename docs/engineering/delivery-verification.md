@@ -3,7 +3,7 @@
 Ship one frozen candidate with complete evidence. Use [verification efficiency](verification-efficiency.md)
 for focused iteration and [acceptance](acceptance-contract.md) for review/production gates. This contract applies to ship-it and its
 create-pr, catchup, review-remediation, and network callers. Focused checks run during implementation;
-full verification runs after review findings converge. A full run against a changing checkout is
+selected verification runs after review findings converge. A full run against a changing checkout is
 not acceptance evidence. Stage and commit the candidate before starting it; keep external metadata
 and private evidence outside the source tree.
 
@@ -13,11 +13,62 @@ applies to ordinary contributions as well as handoff/network callers; see the
 below plus independent review, live metadata/security/protection gates and issue-specific acceptance.
 A successful selected job alone never establishes readiness.
 
+## Delivery targets and protected merge
+
+Measure elapsed time from ready candidate to merge, including queues and review. Target under
+five minutes for normal features, three for small UI edits and one for prose. Never treat a
+timeout as success. Before rollout, the last 20 successful PR CI runs had a 58 minute median
+from creation to completion including queues. Measure CI duration separately from merge latency.
+
+Protect main for administrators too. Require pull requests, resolved conversations, linear
+history and `CI required` from GitHub Actions (15368). Block deletion and force pushes. Set
+required approvals to zero and strict branch updates off. Keep independent review and the
+serialized final head/base check. A nonparticipating writer can still advance the base between
+inspection and merge. Verify the actual push before production. Existing authority covers
+ordinary protected merges, with no additional prompt.
+
+## Git-verified feature scope
+
+The classifier accepts regular additions and edits in explicitly tested mobile and web
+feature directories and selected API files, optionally with repository prose. The
+`featurePlan` function in `.github/scripts/ci-scope.mjs` owns the mapping. A canonical feature
+scope sets only repo and node true with an empty changed_packages array. Require classification,
+repository contracts, lint, affected package types, feature Vitest suites including the mapped
+API tests, source verification and the protected gate. Use readiness mode `feature`. Never
+substitute path-based iteration plans. Unselected jobs and scheduled runs do not block a PR.
+
+Use full verification for migrations, authentication, financial logic, security, external
+effects, release infrastructure, dependencies, unknown or ambiguous changes. Path classification
+cannot identify sensitive behavior inside ordinary feature files. Review the actual change
+and apply `ci:full` before pushing when risk exceeds the mapping. A label alone does not
+start CI. Do not accept narrow evidence for a change requiring escalation.
+
+## Main and background checks
+
+The production controller consumes successful exact-main push CI. Focused pushes additionally
+build the API, exercise its health integration, export the production-mode web bundle with
+fixture configuration and check nginx delivery. The controller still builds with live configuration
+and verifies health. A scheduled full run every six hours covers global coverage, both browser
+matrices and native builds. Scheduled runs cannot deploy. GitHub Actions failure notifications
+go to subscribed maintainers. The delivery owner checks the failing job, alerts the responsible
+agent with its run URL, prioritizes repair and verifies recovery on main. A failed scheduled
+run escalates later pushes to full checks until the next successful scheduled result.
+Missing or unsuccessful prior push evidence also forces full verification. A failure discovered
+after deployment cannot undo that deployment. Follow existing production recovery procedures.
+
+The classification and final jobs read bounded recent CI history using the read-only Actions token,
+GitHub API over HTTPS and two 15 second calls per job. Missing access, timeouts and history gaps
+for the previous commit select full checks or fail final scoped validation. Rerun the entire
+push after a final guard failure. New installations can have no scheduled history.
+Scheduled runners can be delayed. Check actual run timestamps and conclusions before claiming
+regression coverage. To revert, restore the prior workflow and classifier together through a
+reviewed full-scope PR, keeping branch protection and exact-main checks active.
+
 ## Git-verified prose-only scope
 
-The only narrow final exception is a nonempty diff containing regular non-executable Markdown
+Prose scope requires a nonempty diff containing regular non-executable Markdown
 additions/modifications in the classifier's explicit repository-prose allowlist: root README,
-AGENTS and CONTRIBUTING; docs engineering/architecture/design/product Markdown except the generated
+AGENTS and CONTRIBUTING; docs issues/engineering/architecture/design/product Markdown except the generated
 workspace-agent-tools dictionary; skill SKILL.md and direct references/*.md. Published app skills,
 script fixtures, generated/runtime inputs, other extensions and unknown paths are not prose scope.
 New transitive consumers require revisiting this allowlist, not silently treating their input as prose.
@@ -37,8 +88,7 @@ substitutes `HEAD~1`, a merge base or a payload filename list. Missing, zero, ma
 or unavailable identity/history, new/deleted branches, forced updates and unsupported events stay
 full scope. The existing PR base/head path and strict selected-job inventory are unchanged.
 
-The push boundary uses existing GitHub Actions context and local Git only, with no new network
-request or credential. Payload input is a descriptor-verified regular file, read nonblocking and
+Push classification uses GitHub event data and local Git. The production guard can only widen verification. Payload input is a descriptor-verified regular file, read nonblocking and
 bounded to 1 MiB; uncertain, oversized or malformed payloads select full scope without logging
 payload excerpts. The checked-out HEAD lookup is bounded to 15 seconds within the existing
 five-minute classification job. Caller-supplied local JSON/context is not authentication: actual
@@ -58,7 +108,7 @@ cannot authenticate provider receipts. An unavailable checkout/Node/Git blocks n
 No application compilation, coverage, browser/native run or duplicate local full verifier is required
 for this proven scope. Content/link review and applicable instruction adoption remain required.
 
-Every other shipping candidate requires complete local or equivalent hosted verification below.
+Every candidate outside the prose and feature scopes requires complete local or equivalent hosted verification below.
 This includes classifier/workflow/evaluator/dependency/configuration changes, tool scripts, and
 changes whose transitive impact is uncertain. The CI/enforcement change introducing this exception
 must itself pass full verification; its later prose consumer must prove the narrow hosted path.

@@ -1529,7 +1529,10 @@ opens its existing editor. Mail, Tasks, Financial Accounts and the standard
 Transactions view share the same 36 px search pill in the Mac header.
 On Mac above 900 px, place one horizontally scrolling row of filters
 below the page title and search. Each filter opens its own anchored menu.
-Inactive filters have dotted outlines. Move filled active filters first.
+Use 26 px pills in a 36 px header row. Put specific selections first,
+then filled filters labeled All for unrestricted choices. Leave empty
+inputs such as dates and tags outlined with dots. Choosing All clears
+the constraint without adding to the count of applied filters.
 Keep Sort in a fixed trailing button when the list supports sorting.
 Accounts separates account type, institution, connection and planning.
 Keep transaction text independent of structured filters. Preserve the exact

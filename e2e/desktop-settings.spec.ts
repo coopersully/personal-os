@@ -237,13 +237,24 @@ for (const width of [390, 1100, 1440]) {
 
         test("Mac filters stay on one row and keep Sort reachable when a selection moves", async ({
           page,
-        }) => {
+        }, testInfo) => {
           await page.goto("/finances/accounts");
           const pills = page.locator(".filter-bubbles__strip .filter-bubble");
           const sort = page.locator(".filter-bubbles__sort button");
-          await expect(pills).toHaveText(["Account type", "Institution", "Connection", "Planning"]);
-          await expect(pills.first()).toHaveCSS("border-top-style", "dotted");
-          const fixed = (await sort.boundingBox())!;
+          await expect(pills).toHaveText([
+            "Account type · All",
+            "Institution · All",
+            "Connection · All",
+            "Planning · All",
+          ]);
+          await expect(page.locator(".filter-bubble[data-active=true]")).toHaveCount(4);
+          await expect(pills.first()).toHaveCSS("height", "26px");
+          await expect(page.locator(".workspace-filter-slot")).toHaveCSS("height", "36px");
+          await page.screenshot({
+            path: testInfo.outputPath("Accounts.png"),
+            clip: { x: 0, y: 0, width: 1100, height: 118 },
+          });
+          const fixed = await sort.boundingBox();
           const planning = pills.filter({ hasText: "Planning" });
           await planning.press("Enter");
           await page.getByRole("menuitemradio", { name: "Included in planning" }).press("Enter");
@@ -266,10 +277,43 @@ for (const width of [390, 1100, 1440]) {
           await expect(sort).toBeInViewport({ ratio: 1 });
           await planning.press("Enter");
           await page.getByRole("menuitemradio", { name: "All accounts" }).press("Enter");
-          await expect(pills.first()).toHaveText("Account type");
-          await expect(planning).toHaveAttribute("data-active", "false");
+          await expect(pills.first()).toHaveText("Account type · All");
+          await expect(planning).toHaveText("Planning · All");
+          await expect(planning).toHaveAttribute("data-active", "true");
+          await expect(page).not.toHaveURL(/planning=/);
           await sort.click();
           await expect(page.getByRole("menuitemradio").first()).toBeVisible();
+        });
+
+        test("Mac filters distinguish All from empty inputs across workspaces", async ({
+          page,
+        }, testInfo) => {
+          const strip = page.locator(".filter-bubbles__strip");
+          for (const [path, label] of [
+            ["mail", "Inboxes"],
+            ["finances/transactions", "Account"],
+            ["tasks?view=all", "Type"],
+          ] as const) {
+            await page.goto(`/${path}`);
+            const all = strip.getByText(`${label} · All`, { exact: true });
+            await expect(all).toBeVisible();
+            await expect(
+              strip
+                .locator("button")
+                .filter({ has: page.getByText(`${label} · All`, { exact: true }) }),
+            ).toHaveAttribute("data-active", "true");
+            if (path === "finances/transactions") {
+              await expect(strip.getByText("From", { exact: true })).toBeVisible();
+              await expect(strip.locator("button").filter({ hasText: "From" })).toHaveCSS(
+                "border-top-style",
+                "dotted",
+              );
+            }
+            await page.screenshot({
+              path: testInfo.outputPath(`${label}.png`),
+              clip: { x: 0, y: 0, width: 1100, height: 118 },
+            });
+          }
         });
 
         test("Mac navigation stays above the page beside a full-height sidebar", async ({

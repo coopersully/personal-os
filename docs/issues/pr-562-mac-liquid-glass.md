@@ -722,3 +722,19 @@ titles and no sidebar heading.
   targeting main as a draft.
 - [ ] Full hosted verification and independent review remain required
   before merge. No production records were used for completion tests.
+
+### Compact filter follow-up
+
+- [x] Show unrestricted choices as filled pills labeled All. Specific
+  selections still lead. Empty dates and tags keep dotted outlines.
+  Mail only labels all inboxes selected when inboxes are available.
+- [x] Both Chromium checks passed. Reviewed Accounts, Transactions,
+  Mail and Tasks at 1100 px. Accounts uses 26 px pills in a 36 px
+  row, down from 32 and 46 px. Checked keyboard selection and reset
+  at 950 px with Sort visible and no planning constraint left in the URL.
+- [x] All 62 focused tests passed, including the [previous header
+  failure](https://github.com/coopersully/personal-os/actions/runs/49195012936/job/151338901896).
+  The test checks filter placement and secondary navigation separately.
+- [x] Web and end-to-end type checks and the frontend theme contract
+  passed. Rebuilt the Mac debug app and verified the signed-in Mail
+  filter reports All after inboxes finish loading.

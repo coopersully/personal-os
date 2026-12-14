@@ -99,6 +99,7 @@ export function ActivityPage() {
           id: "actor",
           label: "Changed by",
           active: actor !== "all",
+          all: actor === "all",
           control: (
             <DataChoice
               label="Changed by"
@@ -118,6 +119,7 @@ export function ActivityPage() {
           id: "object",
           label: "Object",
           active: object !== "all",
+          all: object === "all",
           control: (
             <DataChoice
               label="Object"

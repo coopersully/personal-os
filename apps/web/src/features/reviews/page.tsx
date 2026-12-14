@@ -248,6 +248,7 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
               id: "kind",
               label: "Work Type",
               active: kind !== "all",
+              all: kind === "all",
               control: (
                 <DataChoice
                   label="Filter by work type"
@@ -268,6 +269,7 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
                     id: "workspace",
                     label: "Workspace",
                     active: domain !== "all",
+                    all: domain === "all",
                     control: (
                       <DataChoice
                         label="Filter by workspace"

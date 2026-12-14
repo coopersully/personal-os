@@ -367,6 +367,7 @@ export function FinanceAccountsView({
         id: filter.id,
         label: filter.label,
         active: !!value(filter.id),
+        all: !value(filter.id),
         control: (
           <DataChoice
             label={filter.label}

@@ -6149,6 +6149,7 @@ function MailAccountsControl() {
   const selectedIds = requestedIds.length
     ? new Set(requestedIds)
     : new Set(enabledAccounts.map((account) => account.id));
+  const allInboxes = selectedIds.size > 0 && selectedIds.size === enabledAccounts.length;
   const label = `${selectedIds.size} of ${enabledAccounts.length} mail accounts`;
   const attentionCount = enabledAccounts.filter(
     (account) => !["ready", "syncing"].includes(connectionHealth(account).state),
@@ -6181,7 +6182,7 @@ function MailAccountsControl() {
         {bubbles ? (
           <FilterBubble
             label={needsAttention ? "Inboxes · Check connection" : "Inboxes"}
-            aria-label={`Inboxes, ${triggerLabel}`}
+            aria-label={`Inboxes, ${allInboxes ? "All, " : ""}${triggerLabel}`}
             active={selectedIds.size !== enabledAccounts.length}
             disabled={accounts.isPending}
           >
@@ -6276,6 +6277,7 @@ function MailAccountsControl() {
             id: "accounts",
             label: "Inboxes",
             active: selectedIds.size !== enabledAccounts.length,
+            all: allInboxes,
             control: accountMenu,
           },
         ]}

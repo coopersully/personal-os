@@ -42,7 +42,7 @@ import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
-const BubbleContext = createContext<{ label: string; active: boolean } | null>(null);
+const BubbleContext = createContext<Pick<FilterControl, "label" | "active" | "all"> | null>(null);
 
 export function useDesktopFilters() {
   const narrow = useMediaQuery("(max-width: 900px)");
@@ -55,17 +55,18 @@ export function FilterBubble({
   children,
   ...props
 }: ComponentProps<typeof PlainButton> & { label: string; active: boolean }) {
+  const all = useContext(BubbleContext)?.all;
   return (
     <PlainButton
       variant="ghost"
       size="sm"
       className="filter-bubble"
-      data-active={active}
+      data-active={active || all}
       {...props}
     >
       <span className="truncate">
         {label}
-        {active && children ? <> · {children}</> : null}
+        {all ? " · All" : active && children ? <> · {children}</> : null}
       </span>
       <ChevronDownIcon aria-hidden />
     </PlainButton>
@@ -82,7 +83,10 @@ export function FilterBubbles({
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const ordered = [...filters].sort((a, b) => Number(b.active) - Number(a.active));
+  // Specific selections lead, followed by visible All choices and empty inputs.
+  // An unrestricted choice never increments the applied-filter count.
+  const rank = (filter: FilterControl) => (filter.active ? 0 : filter.all ? 1 : 2);
+  const ordered = [...filters].sort((a, b) => rank(a) - rank(b));
   const activeIds = ordered
     .filter((filter) => filter.active)
     .map((filter) => filter.id)
@@ -97,9 +101,11 @@ export function FilterBubbles({
   return (
     <fieldset className="filter-bubbles" aria-label="Filters and sorting">
       <div className="filter-bubbles__strip" ref={strip}>
-        {ordered.map(({ id, label, active, control }) => (
+        {ordered.map(({ id, label, active, all, control }) => (
           <div key={id}>
-            <BubbleContext.Provider value={{ label, active }}>{control}</BubbleContext.Provider>
+            <BubbleContext.Provider value={{ label, active, all: !!all }}>
+              {control}
+            </BubbleContext.Provider>
           </div>
         ))}
       </div>
@@ -348,7 +354,13 @@ export function DataChoice({
     </DropdownMenu>
   );
 }
-export type FilterControl = { id: string; label: string; active: boolean; control: ReactNode };
+export type FilterControl = {
+  id: string;
+  label: string;
+  active: boolean;
+  all?: boolean;
+  control: ReactNode;
+};
 export function choiceFilter(
   id: string,
   label: string,
@@ -361,6 +373,7 @@ export function choiceFilter(
     id,
     label,
     active: value !== defaultValue,
+    all: value === "all" || value === "",
     control: <DataChoice label={label} value={value} choices={choices} onChange={onChange} />,
   };
 }

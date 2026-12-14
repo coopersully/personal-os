@@ -376,6 +376,7 @@ export function RitualHistory() {
         id: control.label,
         label: control.label,
         active: control.active,
+        all: !control.active,
         control: <DataChoice {...control} />,
       }))}
     >

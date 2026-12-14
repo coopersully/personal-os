@@ -291,6 +291,7 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
           <DataChoice
             label="Sort"
             ariaLabel="Sort reviews"
+            compact
             sorting
             value={sort}
             choices={[

@@ -341,8 +341,9 @@ test("desktop navigation fills the viewport while long content scrolls independe
     const sidebar = await page.locator(".sidebar").boundingBox();
     expect((await page.locator(".workspace-rail").boundingBox())?.y).toBe(0);
     expect(top?.y).toBe(0);
-    expect(sidebar?.x).toBe(top?.x);
-    expect(sidebar?.y).toBe(top?.height);
+    expect(sidebar?.x).toBe(64);
+    expect(top?.x).toBeCloseTo(sidebar!.x + sidebar!.width + 1, 0);
+    expect(sidebar?.y).toBe(0);
     expect(sidebar!.y + sidebar!.height).toBe(480);
     const layout = await page.locator("main").evaluate((main) => ({
       documentHeight: document.documentElement.scrollHeight,

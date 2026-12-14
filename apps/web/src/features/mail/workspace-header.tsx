@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
+import { FilterBubble, useDesktopFilters } from "@/components/data-view-controls";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -63,7 +64,8 @@ export function MailAppBarControls({
 }
 
 /** The title changes mailbox scope while retaining account and search filters. */
-export function MailAppBarTitle() {
+export function MailAppBarTitle({ bubble = false }: { bubble?: boolean } = {}) {
+  const bubbles = useDesktopFilters();
   const [params, setParams] = useSearchParams();
   const scope = mailListScopeFromSearch(params);
   const hosts = useQuery({
@@ -94,17 +96,29 @@ export function MailAppBarTitle() {
     Object.entries(managedMailViews).find(([view]) => view === managed)?.[1] ??
     (params.has("mailbox") ? "Mailbox" : views[scope]);
   const title = mailbox && !managed ? `Mail · ${mailbox.name}` : desktopPageTitle("mail", label);
+  if (bubbles && !bubble && !managed)
+    return <span className="workspace-app-bar__title">{title}</span>;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="workspace-app-bar__title"
-          aria-label={title === label ? `Mail view: ${label}` : title}
-        >
-          {title}
-        </Button>
+        {bubble ? (
+          <FilterBubble
+            label="Mailbox"
+            active={scope !== "all" || !!mailboxId}
+            aria-label={`Mailbox: ${label}`}
+          >
+            {mailbox?.name ?? label}
+          </FilterBubble>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="workspace-app-bar__title"
+            aria-label={title === label ? `Mail view: ${label}` : title}
+          >
+            {title}
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuRadioGroup

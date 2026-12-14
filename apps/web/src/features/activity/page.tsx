@@ -3,7 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type DataColumn, DataTable } from "@/components/data-table";
-import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
+import {
+  DataChoice,
+  FilterBar,
+  SearchDataControls,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
 import { SearchIcon } from "@/components/icons";
 import {
@@ -85,9 +90,68 @@ export function ActivityPage() {
     },
     { id: "request", label: "Request", defaultHidden: true, value: (row) => row.first.requestId },
   ];
+  const bubbles = useDesktopFilters();
+  const bubbleControls = (
+    <FilterBar
+      collapsed
+      filters={[
+        {
+          id: "actor",
+          label: "Changed by",
+          active: actor !== "all",
+          control: (
+            <DataChoice
+              label="Changed by"
+              value={actor}
+              onChange={change(setActor)}
+              choices={[
+                ["all", "Anyone"],
+                ["user", "You"],
+                ["agent", "Agents"],
+                ["connector", "Connectors"],
+                ["system", "System"],
+              ]}
+            />
+          ),
+        },
+        {
+          id: "object",
+          label: "Object",
+          active: object !== "all",
+          control: (
+            <DataChoice
+              label="Object"
+              value={object}
+              onChange={change(setObject)}
+              choices={[
+                ["all", "All Objects"],
+                ...Array.from(new Set((activity.data ?? []).map((e) => e.entityType)))
+                  .sort()
+                  .map((type) => [type, humanizeAction(type)] as const),
+              ]}
+            />
+          ),
+        },
+      ]}
+    >
+      {records.length ? (
+        <DataChoice
+          label="Sort"
+          sorting
+          compact
+          value={sort}
+          onChange={change(setSort)}
+          choices={[
+            ["newest", "Newest First"],
+            ["oldest", "Oldest First"],
+          ]}
+        />
+      ) : null}
+    </FilterBar>
+  );
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label="Activity history">
-      <InputGroup>
+      <InputGroup className="page-search">
         <InputGroupAddon>
           <SearchIcon aria-hidden="true" />
         </InputGroupAddon>
@@ -104,64 +168,9 @@ export function ActivityPage() {
             setPage(0);
           }}
         />
-        <SearchDataControls>
-          <FilterBar
-            collapsed
-            filters={[
-              {
-                id: "actor",
-                label: "Changed by",
-                active: actor !== "all",
-                control: (
-                  <DataChoice
-                    label="Changed by"
-                    value={actor}
-                    onChange={change(setActor)}
-                    choices={[
-                      ["all", "Anyone"],
-                      ["user", "You"],
-                      ["agent", "Agents"],
-                      ["connector", "Connectors"],
-                      ["system", "System"],
-                    ]}
-                  />
-                ),
-              },
-              {
-                id: "object",
-                label: "Object",
-                active: object !== "all",
-                control: (
-                  <DataChoice
-                    label="Object"
-                    value={object}
-                    onChange={change(setObject)}
-                    choices={[
-                      ["all", "All Objects"],
-                      ...Array.from(new Set((activity.data ?? []).map((e) => e.entityType)))
-                        .sort()
-                        .map((type) => [type, humanizeAction(type)] as const),
-                    ]}
-                  />
-                ),
-              },
-            ]}
-          >
-            {records.length ? (
-              <DataChoice
-                label="Sort"
-                sorting
-                value={sort}
-                onChange={change(setSort)}
-                choices={[
-                  ["newest", "Newest First"],
-                  ["oldest", "Oldest First"],
-                ]}
-              />
-            ) : null}
-          </FilterBar>
-        </SearchDataControls>
+        {!bubbles && <SearchDataControls>{bubbleControls}</SearchDataControls>}
       </InputGroup>
+      {bubbles && bubbleControls}
       <DataViewRecovery
         query={activity}
         title="Couldn’t load activity."

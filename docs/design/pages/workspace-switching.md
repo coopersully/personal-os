@@ -15,11 +15,12 @@ mistaking temporary content for a committed destination.
 | Destination surface | Primary material | Appears only after the person selects a workspace and navigation commits. |
 
 Above 900 px, the 64 px workspace rail keeps its full viewport height.
-The primary navigation spans the remaining workspace up to any docked chat.
+The primary navigation sits above the content, between any sidebar and docked chat.
 Show one distinctive page title in this header. The native desktop app omits
 breadcrumbs and qualifies shared destinations such as Mail Inbox and Tasks
-Inbox. Browser headers keep their ancestor links. Start the
-contextual sidebar and its resize handle immediately below it. Keep collection
+Inbox. Browser headers keep their ancestor links. The contextual sidebar and resize handle
+use the full workspace height. Reserve space at the top of the sidebar
+for the workspace switcher when the rail is collapsed. Keep collection
 controls aligned with the content column. The sidebar and content scroll
 independently. Today and Calendar have no contextual sidebar.
 Each 48 px link has an accessible workspace name and a tooltip on hover or keyboard focus. The selected workspace uses a filled glyph and a colored control surface, with

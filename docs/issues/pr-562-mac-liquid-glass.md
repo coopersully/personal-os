@@ -672,3 +672,53 @@ describe the current behavior. Earlier breadcrumb and search notes above are his
   and Today. No breadcrumb or centered title text was exposed. The rail,
   sidebar, search and chat controls were present on Finances. The detailed
   visual sidebar comparison used the isolated fixture.
+
+## Full-height sidebars, filter bubbles and task motion
+
+The latest desktop request supersedes the header spanning the sidebar and
+the previous placement of filter and sort controls. Keep standalone page
+titles and no sidebar heading.
+
+- [x] Compare real completion on Tasks, Today and retained lists. Verify a
+  glint before collapse, replacement rows, failures and reduced motion.
+  Baseline Chromium measurements showed Today growing from 337 to 390 px
+  as a replacement arrived. Inbox and All Tasks shrank without a glint.
+- [x] Use the shared wooden agent portraits in docked and floating headers.
+- [x] Restore full-height contextual navigation in both rail states.
+- [x] Use one horizontally scrolling row of anchored filters below desktop
+  search, with filled active choices first and a fixed trailing sort control.
+  Compare Accounts, Transactions, Tasks, Mail and other searchable lists.
+- [x] Compare [mobile Mail](../../apps/mobile/src/features/mail/mail-navigation.ios.tsx)
+  with the [Mac layout](../design/system.md). Mac windows over 900 px
+  use the bubble row. Mail keeps its chronological ordering. Compact
+  layouts keep their existing controls. A stable owner and channel seed
+  chooses the portrait from the shared agent assets.
+- [x] Sampled real fixture completions in Chromium and WebKit. Inbox held
+  at 170 px through the 230 ms glint then shrank to 114 px in 200 ms.
+  All Tasks went from 1294 to 1238 px. Today exchanged rows at 337 to
+  338 px. A paused WebKit frame showed the glint on the wipe edge.
+  A filter change and reduced motion now remove the row after Motion
+  registers the exit. Conflicts, unknown results and abandoned requests
+  do not issue a completion effect. A retained completion stays visible.
+- [x] Ten desktop Chromium checks passed. Four focused WebKit checks
+  passed after removing crossing transitions. Checked overlapping
+  labels over 20 frames, combined Priority and Deadline, keyboard
+  activation and clearing, fixed Sort and widths down to 950 px.
+  Browser fixtures stub native commands and use isolated data.
+- [x] Web and E2E TypeScript and repository lint passed. Of 232 focused
+  tests, five initially failed. Fixed exit registration and aligned the
+  fixture cache key with the configured API origin. All affected files
+  passed on rerun, including the added retained-row case. Four shell
+  tests passed after correcting the animation import. Addressed the
+  previous CI Mail provider gap in the test setup and supplied the same
+  TooltipProvider as the app. That test passed. The previous hosted
+  shell theme failure did not recur in 20 local browser shell tests.
+- [x] The 69.04 MiB Mac debug package reopened signed in on Today.
+  In the native window, checked the Accounts search, four filter names
+  and Sort using accessibility controls. Opened Planning and closed
+  with Escape, restoring focus and leaving selection unchanged. Used
+  isolated WebKit and Chromium screenshots for visual review.
+- [x] Keep these changes on [PR #562 — Refine Mac workspaces with native Liquid Glass](https://github.com/coopersully/personal-os/pull/562),
+  targeting main as a draft.
+- [ ] Full hosted verification and independent review remain required
+  before merge. No production records were used for completion tests.

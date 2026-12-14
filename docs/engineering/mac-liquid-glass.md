@@ -22,6 +22,14 @@ covers both rail states.
   and reopen on All. Compare the search pills on Tasks, Mail, Accounts
   and Transactions. Clear structured transaction filters and check that
   the typed search remains. Clear the field to restore the broader view.
+- Check the full-height sidebar with both rail states. With chat docked,
+  choose Planning in Accounts using the keyboard. Confirm focus follows
+  the filled filter to the front. Scroll to the last filter and use
+  Sort without scrolling back. Clear the filter and confirm its outline.
+- Use a local fixture to complete a task in Today and Tasks. Check the
+  glint crosses the row before surrounding rows close the gap. Repeat
+  with reduced motion and a rejected write. Keep the row on rejection.
+  Compare the wooden agent portrait before and after floating chat.
 - Check that the Mac title bar hides the app name and each desktop page
   shows its own title without a breadcrumb trail. Compare Tasks Inbox
   with Mail Inbox. Collapse each contextual sidebar, including Settings.

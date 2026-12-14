@@ -73,6 +73,7 @@ import { classifyMutationError } from "../../lib/feedback.js";
 import { invalidateMaterial } from "../../lib/material-queries.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { type DatePreset, datePresets, identifyPreset, presetBounds } from "./task-filter-presets";
+import { recordTaskMotion } from "./task-motion";
 import {
   archiveScopeFromParams,
   TaskContainerActions,
@@ -389,6 +390,29 @@ export function TasksPage({
             {tasks.hasNextPage ? "+" : ""} {taskItems.length === 1 ? "item" : "items"}
           </div>
         ) : null}
+        <TaskStack>
+          {taskItems.map((task) => {
+            const list = listById.get(task.listId);
+            const project = task.projectId ? projectById.get(task.projectId) : undefined;
+            return (
+              <TaskRow
+                dense
+                key={task.id}
+                {...(selectedView !== null && list ? { list } : {})}
+                onEdit={() => {
+                  const params = new URLSearchParams(searchParams);
+                  params.set("task", task.id);
+                  openedTaskId.current = task.id;
+                  onEdit(task);
+                  navigate(`/tasks?${params.toString()}`);
+                }}
+                {...(!selectedProjectId && project ? { project } : {})}
+                task={task}
+                timeZone={timeZone}
+              />
+            );
+          })}
+        </TaskStack>
         {taskItems.length === 0 ? (
           search ||
           Object.keys(taskTimingFiltersFromParams(searchParams)).length > 0 ||
@@ -405,29 +429,6 @@ export function TasksPage({
           )
         ) : (
           <>
-            <TaskStack>
-              {taskItems.map((task) => {
-                const list = listById.get(task.listId);
-                const project = task.projectId ? projectById.get(task.projectId) : undefined;
-                return (
-                  <TaskRow
-                    dense
-                    key={task.id}
-                    {...(selectedView !== null && list ? { list } : {})}
-                    onEdit={() => {
-                      const params = new URLSearchParams(searchParams);
-                      params.set("task", task.id);
-                      openedTaskId.current = task.id;
-                      onEdit(task);
-                      navigate(`/tasks?${params.toString()}`);
-                    }}
-                    {...(!selectedProjectId && project ? { project } : {})}
-                    task={task}
-                    timeZone={timeZone}
-                  />
-                );
-              })}
-            </TaskStack>
             {tasks.hasNextPage ? (
               <Button
                 disabled={tasks.isFetchingNextPage}
@@ -597,6 +598,11 @@ export function TaskRow({
         ? api.reopenTask(task.id, { expectedRevision: task.revision })
         : api.completeTask(task.id, { expectedRevision: task.revision }),
     onSuccess: async () => {
+      recordTaskMotion(
+        queryClient,
+        `task:${task.id}`,
+        task.lifecycle === "completed" ? "reopen" : "complete",
+      );
       toast.success(task.lifecycle === "completed" ? "Task reopened." : "Task completed.");
       await invalidateMaterial(queryClient);
     },
@@ -632,6 +638,7 @@ export function TaskRow({
     feedback: { action: "move this task to Trash", safeToRetry: false, form: false },
     mutationFn: () => api.trashTask(task.id, { expectedRevision: task.revision }),
     onSuccess: async (trashed) => {
+      recordTaskMotion(queryClient, `task:${task.id}`, "trash");
       toast.success("Task moved to Trash.", {
         action: {
           label: "Undo",
@@ -651,17 +658,7 @@ export function TaskRow({
   const timing = taskTiming(task, timeZone);
   const description = taskDescription(task, list, project, !dense);
   return (
-    <TaskStackItem
-      action={
-        remove.isPending
-          ? "trash"
-          : transition.isPending
-            ? isCompleted
-              ? "reopen"
-              : "complete"
-            : undefined
-      }
-    >
+    <TaskStackItem recordKey={`task:${task.id}`} completed={isCompleted}>
       <TaskItem
         className={cn(className, dense && "task-workspace-row min-h-0 items-start")}
         data-completed={isCompleted}

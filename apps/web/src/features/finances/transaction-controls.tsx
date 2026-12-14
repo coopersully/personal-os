@@ -9,7 +9,15 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { ContentSkeleton } from "@/components/content-skeleton";
-import { FilterTrigger, SortOptionIcon, SortTrigger } from "@/components/data-view-controls";
+import {
+  choiceFilter,
+  FilterBubble,
+  FilterBubbles,
+  FilterTrigger,
+  SortOptionIcon,
+  SortTrigger,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DateInput } from "@/components/date-input";
 import {
   FloatingActionButton,
@@ -49,6 +57,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
 import { hasGlass } from "@/features/desktop/glass";
@@ -133,6 +142,7 @@ export function FinanceTransactionControls({
   const reviewState =
     params.get("reviewState") ??
     (["all", "resolved", "needs_review"].includes(legacyReview ?? "") ? legacyReview : "all");
+  const bubbles = useDesktopFilters();
   const headerSearch = hasGlass() && !compactHeader;
   const filterKeys = ["accountId", "categoryId", "from", "to", "pending"];
   if (!headerSearch) filterKeys.push("search");
@@ -233,8 +243,122 @@ export function FinanceTransactionControls({
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
+  const sorting = onSort ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <SortTrigger compact label="Sort transactions" aria-label="Sort transactions" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={sort ?? "date:desc"} onValueChange={onSort}>
+          {(
+            [
+              ["date:desc", "Newest first"],
+              ["date:asc", "Oldest first"],
+              ["amount:desc", "Highest amount"],
+              ["amount:asc", "Lowest amount"],
+              ["merchant:asc", "Merchant A–Z"],
+              ["merchant:desc", "Merchant Z–A"],
+            ] as const
+          ).map(([value, label]) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              <SortOptionIcon value={value} />
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+  const change = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === "reviewState" && ["all", "resolved", "needs_review"].includes(legacyReview ?? ""))
+      next.delete("review");
+    next.delete("transactionId");
+    setParams(next);
+  };
   return (
     <>
+      {bubbles && (
+        <WorkspaceHeaderControls label="Transaction filters" placement="filters">
+          <FilterBubbles
+            filters={[
+              choiceFilter(
+                "accountId",
+                "Account",
+                params.get("accountId") ?? "",
+                [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as const)],
+                (v) => change("accountId", v),
+              ),
+              choiceFilter(
+                "categoryId",
+                "Category",
+                params.get("categoryId") ?? "",
+                [["", "All categories"], ...categories.map((a) => [a.id, a.name] as const)],
+                (v) => change("categoryId", v),
+              ),
+              choiceFilter(
+                "reviewState",
+                "Review",
+                reviewState ?? "all",
+                [
+                  ["all", "All review states"],
+                  ["needs_review", "Needs review"],
+                  ["resolved", "Reviewed"],
+                ],
+                (v) => change("reviewState", v === "all" ? "" : v),
+                "all",
+              ),
+              ...(["from", "to"] as const).map((id) => {
+                const label = id === "from" ? "From" : "Through";
+                const value = params.get(id) ?? "";
+                return {
+                  id,
+                  label,
+                  active: !!value,
+                  control: (
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <FilterBubble label={label} active={!!value}>
+                          {value}
+                        </FilterBubble>
+                      </PopoverTrigger>
+                      <PopoverContent align="start">
+                        <Field>
+                          <FieldLabel htmlFor={`transaction-${id}`}>{label}</FieldLabel>
+                          <DateInput
+                            id={`transaction-${id}`}
+                            name={id}
+                            value={value}
+                            onValueChange={(v) => change(id, v)}
+                          />
+                        </Field>
+                        <Button variant="ghost" size="sm" onClick={() => change(id, "")}>
+                          Clear date
+                        </Button>
+                      </PopoverContent>
+                    </Popover>
+                  ),
+                };
+              }),
+              choiceFilter(
+                "pending",
+                "Posting state",
+                params.get("pending") ?? "",
+                [
+                  ["", "Pending and posted"],
+                  ["pending", "Pending"],
+                  ["posted", "Posted"],
+                ],
+                (v) => change("pending", v),
+              ),
+            ]}
+          >
+            {sorting}
+          </FilterBubbles>
+        </WorkspaceHeaderControls>
+      )}
       {headerSearch && (
         <WorkspaceHeaderControls label="Transaction search" placement="workspace">
           <TransactionSearch />
@@ -246,180 +370,157 @@ export function FinanceTransactionControls({
         </WorkspaceHeaderControls>
       ) : null}
       <WorkspaceHeaderControls label="Transaction controls">
-        <ResponsiveDialog open={filtersOpen} onOpenChange={setFiltersOpen}>
-          <ResponsiveDialogTrigger asChild>
-            <FilterTrigger
-              compact
-              label="Filters"
-              active={activeFilters > 0}
-              count={activeFilters}
-              aria-label={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
-            />
-          </ResponsiveDialogTrigger>
-          <ResponsiveDialogContent data-finance-dialog data-finance-size="default">
-            <ResponsiveDialogHeader>
-              <ResponsiveDialogTitle>Filter transactions</ResponsiveDialogTitle>
-              <ResponsiveDialogDescription>
-                Choose which transactions appear in this view.
-              </ResponsiveDialogDescription>
-            </ResponsiveDialogHeader>
-            <form
-              className="flex min-h-0 flex-col overflow-hidden"
-              aria-label="Filter transactions"
-              key={headerSearch ? undefined : params.toString()}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                const next = new URLSearchParams(params);
-                for (const key of [...filterKeys, "reviewState"]) {
-                  const value = String(form.get(key) ?? "").trim();
-                  if (value) next.set(key, value);
-                  else next.delete(key);
-                }
-                if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
-                  next.delete("review");
-                next.delete("transactionId");
-                setParams(next);
-                setFiltersOpen(false);
-              }}
-            >
-              <ResponsiveDialogBody>
-                {!headerSearch && (
-                  <FieldGroup className="mb-5">
+        {!bubbles && (
+          <ResponsiveDialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+            <ResponsiveDialogTrigger asChild>
+              <FilterTrigger
+                compact
+                label="Filters"
+                active={activeFilters > 0}
+                count={activeFilters}
+                aria-label={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
+              />
+            </ResponsiveDialogTrigger>
+            <ResponsiveDialogContent data-finance-dialog data-finance-size="default">
+              <ResponsiveDialogHeader>
+                <ResponsiveDialogTitle>Filter transactions</ResponsiveDialogTitle>
+                <ResponsiveDialogDescription>
+                  Choose which transactions appear in this view.
+                </ResponsiveDialogDescription>
+              </ResponsiveDialogHeader>
+              <form
+                className="flex min-h-0 flex-col overflow-hidden"
+                aria-label="Filter transactions"
+                key={headerSearch ? undefined : params.toString()}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  const next = new URLSearchParams(params);
+                  for (const key of [...filterKeys, "reviewState"]) {
+                    const value = String(form.get(key) ?? "").trim();
+                    if (value) next.set(key, value);
+                    else next.delete(key);
+                  }
+                  if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
+                    next.delete("review");
+                  next.delete("transactionId");
+                  setParams(next);
+                  setFiltersOpen(false);
+                }}
+              >
+                <ResponsiveDialogBody>
+                  {!headerSearch && (
+                    <FieldGroup className="mb-5">
+                      <Field>
+                        <FieldLabel htmlFor="transaction-search">Search</FieldLabel>
+                        <Input
+                          id="transaction-search"
+                          name="search"
+                          maxLength={160}
+                          defaultValue={params.get("search") ?? ""}
+                          placeholder="Merchant or notes"
+                        />
+                      </Field>
+                    </FieldGroup>
+                  )}
+                  <FieldGroup className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     <Field>
-                      <FieldLabel htmlFor="transaction-search">Search</FieldLabel>
-                      <Input
-                        id="transaction-search"
-                        name="search"
-                        maxLength={160}
-                        defaultValue={params.get("search") ?? ""}
-                        placeholder="Merchant or notes"
+                      <FieldLabel htmlFor="transaction-account">Account</FieldLabel>
+                      <NativeSelect
+                        id="transaction-account"
+                        name="accountId"
+                        defaultValue={params.get("accountId") ?? ""}
+                      >
+                        <NativeSelectOption value="">All accounts</NativeSelectOption>
+                        {accounts.map((account) => (
+                          <NativeSelectOption key={account.id} value={account.id}>
+                            {account.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="transaction-category">Category</FieldLabel>
+                      <NativeSelect
+                        id="transaction-category"
+                        name="categoryId"
+                        defaultValue={params.get("categoryId") ?? ""}
+                      >
+                        <NativeSelectOption value="">All categories</NativeSelectOption>
+                        {categories.map((category) => (
+                          <NativeSelectOption key={category.id} value={category.id}>
+                            {category.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="transaction-review">Review</FieldLabel>
+                      <NativeSelect
+                        id="transaction-review"
+                        name="reviewState"
+                        defaultValue={reviewState ?? "all"}
+                      >
+                        <NativeSelectOption value="all">All review states</NativeSelectOption>
+                        <NativeSelectOption value="needs_review">Needs review</NativeSelectOption>
+                        <NativeSelectOption value="resolved">Reviewed</NativeSelectOption>
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="transaction-from">From</FieldLabel>
+                      <TransactionDate
+                        id="transaction-from"
+                        name="from"
+                        initialValue={params.get("from") ?? ""}
                       />
                     </Field>
+                    <Field>
+                      <FieldLabel htmlFor="transaction-to">Through</FieldLabel>
+                      <TransactionDate
+                        id="transaction-to"
+                        name="to"
+                        initialValue={params.get("to") ?? ""}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="transaction-posted">Posting state</FieldLabel>
+                      <NativeSelect
+                        id="transaction-posted"
+                        name="pending"
+                        defaultValue={params.get("pending") ?? ""}
+                      >
+                        <NativeSelectOption value="">Pending and posted</NativeSelectOption>
+                        <NativeSelectOption value="pending">Pending</NativeSelectOption>
+                        <NativeSelectOption value="posted">Posted</NativeSelectOption>
+                      </NativeSelect>
+                    </Field>
                   </FieldGroup>
-                )}
-                <FieldGroup className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  <Field>
-                    <FieldLabel htmlFor="transaction-account">Account</FieldLabel>
-                    <NativeSelect
-                      id="transaction-account"
-                      name="accountId"
-                      defaultValue={params.get("accountId") ?? ""}
-                    >
-                      <NativeSelectOption value="">All accounts</NativeSelectOption>
-                      {accounts.map((account) => (
-                        <NativeSelectOption key={account.id} value={account.id}>
-                          {account.name}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="transaction-category">Category</FieldLabel>
-                    <NativeSelect
-                      id="transaction-category"
-                      name="categoryId"
-                      defaultValue={params.get("categoryId") ?? ""}
-                    >
-                      <NativeSelectOption value="">All categories</NativeSelectOption>
-                      {categories.map((category) => (
-                        <NativeSelectOption key={category.id} value={category.id}>
-                          {category.name}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="transaction-review">Review</FieldLabel>
-                    <NativeSelect
-                      id="transaction-review"
-                      name="reviewState"
-                      defaultValue={reviewState ?? "all"}
-                    >
-                      <NativeSelectOption value="all">All review states</NativeSelectOption>
-                      <NativeSelectOption value="needs_review">Needs review</NativeSelectOption>
-                      <NativeSelectOption value="resolved">Reviewed</NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="transaction-from">From</FieldLabel>
-                    <TransactionDate
-                      id="transaction-from"
-                      name="from"
-                      initialValue={params.get("from") ?? ""}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="transaction-to">Through</FieldLabel>
-                    <TransactionDate
-                      id="transaction-to"
-                      name="to"
-                      initialValue={params.get("to") ?? ""}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="transaction-posted">Posting state</FieldLabel>
-                    <NativeSelect
-                      id="transaction-posted"
-                      name="pending"
-                      defaultValue={params.get("pending") ?? ""}
-                    >
-                      <NativeSelectOption value="">Pending and posted</NativeSelectOption>
-                      <NativeSelectOption value="pending">Pending</NativeSelectOption>
-                      <NativeSelectOption value="posted">Posted</NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                </FieldGroup>
-              </ResponsiveDialogBody>
-              <ResponsiveDialogFooter className="flex-row justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    const next = new URLSearchParams(params);
-                    for (const key of [...filterKeys, "reviewState", "transactionId"])
-                      next.delete(key);
-                    if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
-                      next.delete("review");
-                    setParams(next);
-                    setFiltersOpen(false);
-                  }}
-                >
-                  Clear filters
-                </Button>
-                <Button type="submit">Apply filters</Button>
-              </ResponsiveDialogFooter>
-            </form>
-          </ResponsiveDialogContent>
-        </ResponsiveDialog>
+                </ResponsiveDialogBody>
+                <ResponsiveDialogFooter className="flex-row justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      const next = new URLSearchParams(params);
+                      for (const key of [...filterKeys, "reviewState", "transactionId"])
+                        next.delete(key);
+                      if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
+                        next.delete("review");
+                      setParams(next);
+                      setFiltersOpen(false);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                  <Button type="submit">Apply filters</Button>
+                </ResponsiveDialogFooter>
+              </form>
+            </ResponsiveDialogContent>
+          </ResponsiveDialog>
+        )}
         <WorkspaceHeaderOptions>
           {compactHeader ? viewControl : null}
-          {onSort ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <SortTrigger compact label="Sort transactions" aria-label="Sort transactions" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuRadioGroup value={sort ?? "date:desc"} onValueChange={onSort}>
-                  {(
-                    [
-                      ["date:desc", "Newest first"],
-                      ["date:asc", "Oldest first"],
-                      ["amount:desc", "Highest amount"],
-                      ["amount:asc", "Lowest amount"],
-                      ["merchant:asc", "Merchant A–Z"],
-                      ["merchant:desc", "Merchant Z–A"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
-                      <SortOptionIcon value={value} />
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+          {!bubbles && sorting}
           {view === "cards" ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

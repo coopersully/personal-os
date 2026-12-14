@@ -94,7 +94,16 @@ function FinanceWorkspaceRoute({ ownerId }: { ownerId: string }) {
     case "transactions":
       // The table resets its cursor and selection when filters change. Keep
       // the search input mounted while typing or leaving a linked record.
-      params.delete("search");
+      for (const key of [
+        "search",
+        "accountId",
+        "categoryId",
+        "reviewState",
+        "from",
+        "to",
+        "pending",
+      ])
+        params.delete(key);
       params.delete("transactionId");
       return <FinancesPage key={`${section}:${params}`} />;
     case "":

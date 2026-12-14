@@ -3,7 +3,12 @@ import { type ReactNode, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { type DataColumn, DataTable, DataTableActions } from "@/components/data-table";
-import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
+import {
+  DataChoice,
+  FilterBar,
+  SearchDataControls,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DataViewEmpty } from "@/components/data-view-state";
 import { CopyIcon, EditIcon, ReceiptIcon } from "@/components/icons";
 import { KeyMetrics } from "@/components/key-metrics";
@@ -354,6 +359,41 @@ export function FinanceAccountsView({
       ),
     },
   ];
+  const bubbles = useDesktopFilters();
+  const controls = (
+    <FilterBar
+      collapsed
+      filters={filters.map((filter) => ({
+        id: filter.id,
+        label: filter.label,
+        active: !!value(filter.id),
+        control: (
+          <DataChoice
+            label={filter.label}
+            value={value(filter.id)}
+            choices={filter.choices}
+            onChange={(next) => change(filter.id, next)}
+            active={!!value(filter.id)}
+          />
+        ),
+      }))}
+    >
+      <DataChoice
+        label="Sort accounts"
+        ariaLabel="Sort accounts"
+        sorting
+        compact
+        value={sort}
+        choices={[
+          ["", "Name"],
+          ["institution", "Institution"],
+          ["type", "Account type"],
+          ["balance", "Balance (by currency)"],
+        ]}
+        onChange={(next) => change("accountSort", next)}
+      />
+    </FilterBar>
+  );
   return (
     <>
       <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
@@ -362,40 +402,14 @@ export function FinanceAccountsView({
           value={value("accountSearch")}
           onChange={(event) => change("accountSearch", event.target.value)}
         >
-          <SearchDataControls>
-            <FilterBar
-              collapsed
-              filters={filters.map((filter) => ({
-                id: filter.id,
-                label: filter.label,
-                active: !!value(filter.id),
-                control: (
-                  <DataChoice
-                    label={filter.label}
-                    value={value(filter.id)}
-                    choices={filter.choices}
-                    onChange={(next) => change(filter.id, next)}
-                    active={!!value(filter.id)}
-                  />
-                ),
-              }))}
-            />
-            <DataChoice
-              label="Sort accounts"
-              ariaLabel="Sort accounts"
-              sorting
-              value={sort}
-              choices={[
-                ["", "Name"],
-                ["institution", "Institution"],
-                ["type", "Account type"],
-                ["balance", "Balance (by currency)"],
-              ]}
-              onChange={(next) => change("accountSort", next)}
-            />
-          </SearchDataControls>
+          {!bubbles && <SearchDataControls>{controls}</SearchDataControls>}
         </PageSearch>
       </WorkspaceHeaderControls>
+      {bubbles && (
+        <WorkspaceHeaderControls placement="filters" label="Account filters">
+          {controls}
+        </WorkspaceHeaderControls>
+      )}
       {cards.length ? (
         <FinanceSection title="Cards" label="Card accounts">
           <div className="credit-account-rail min-w-0">

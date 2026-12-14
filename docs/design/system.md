@@ -705,7 +705,8 @@ minimized. Share the mode, dock width, floating size and corner across
 workspaces. Start at the bottom right with the same inset on both edges. Reserve
 additional space only when floating controls share that corner. Drag the title
 to snap to a corner and resize from the opposite corner. Both handles support
-arrow keys. Keep the draft through mode changes. Keep the conversation and
+arrow keys. Keep the draft through mode changes. Use the same wooden
+agent portrait for a conversation in both docked and floating headers. Keep the conversation and
 send destination scoped to their workspace. Use the same input, send button,
 record links and decision tabs above the input throughout. Skip empty rows
 and preserve meaningful attachments. Follow incoming messages while
@@ -719,8 +720,11 @@ activity gets a typing animation.
 
 Today puts weather above commitments. The collapsed schedule shows a
 natural-height next item, with expansion at the trailing edge of the card
-header. Stack vertical task rows on one surface with inset dividers. Wipe
-removed rows after the list changes and collapse the gap. Honor reduced
+header. Stack vertical task rows on one surface with inset dividers.
+After a confirmed completion, sweep a glint from left to right at full row
+height. Then close the gap, growing any replacement in the same interval.
+Keep completed rows visible when the current view includes them. Skip
+completion effects for failed writes and filter changes. Honor reduced
 motion for chat, schedule changes and row exits.
 
 Use translucent, rounded menus for web-owned dropdowns with an opaque
@@ -1404,12 +1408,14 @@ padding, leading semantic icons, and divided groups. Omit redundant scope prose.
 Result-type choices stay within that menu so choosing a type cannot dismiss discovery.
 
 
-The desktop primary app bar spans the contextual sidebar and content.
+The desktop primary app bar sits above the page body. The contextual sidebar
+and resize handle use the full height of the workspace beside it.
 Native desktop windows omit breadcrumbs. Hide the centered Mac window title
 while retaining its accessible name. Show one page title that identifies the
 destination on its own. Qualify shared labels by workspace, such as Tasks
 Inbox and Mail Inbox. Preserve user-named projects and lists. Sidebar groups
-start below the bar without a second heading. In a collapsed sidebar, center
+start at the top without a heading. When the rail is hidden, leave room
+for the workspace switcher above the first group. In a collapsed sidebar, center
 one icon per 40 px target, name it on hover and keyboard focus, and omit
 empty groups. Keep only one active item. Hide unknown and zero counts,
 cap positive counts at 99+ in the lower corner and reserve the upper
@@ -1521,6 +1527,11 @@ Respect the signed-in person's available settings and archive preferences.
 Keep available results usable when a source fails. Selecting a shortcut
 opens its existing editor. Mail, Tasks, Financial Accounts and the standard
 Transactions view share the same 36 px search pill in the Mac header.
+On Mac above 900 px, place one horizontally scrolling row of filters
+below the page title and search. Each filter opens its own anchored menu.
+Inactive filters have dotted outlines. Move filled active filters first.
+Keep Sort in a fixed trailing button when the list supports sorting.
+Accounts separates account type, institution, connection and planning.
 Keep transaction text independent of structured filters. Preserve the exact
 record set on spending drilldowns. In other desktop browsers, shared page titles
 occupy the top header row and discovery follows below.

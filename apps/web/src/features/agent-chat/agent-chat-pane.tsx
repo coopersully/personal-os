@@ -12,13 +12,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import {
-  CommentIcon,
-  DockChatIcon,
-  FloatChatIcon,
-  PanelLeftIcon,
-  SparklesIcon,
-} from "@/components/icons";
+import { AgentAvatar } from "@/components/agent-identity";
+import { CommentIcon, DockChatIcon, FloatChatIcon, PanelLeftIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -260,7 +255,13 @@ export function AgentChatPane({
                   aria-label={title === "Coordinator" ? title : `${title} chat`}
                   className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold"
                 >
-                  <SparklesIcon aria-hidden className="size-4" />
+                  <AgentAvatar
+                    account={{
+                      displayName: title,
+                      avatarSeed: `${userId}:${title}`,
+                      avatarVersion: 1,
+                    }}
+                  />
                   {floating ? (
                     <button
                       type="button"

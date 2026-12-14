@@ -1,4 +1,5 @@
 import { ConnectedAccount } from "@/components/connected-account";
+import { FilterBubble, FilterBubbles, useDesktopFilters } from "@/components/data-view-controls";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { ChatInfoSlot } from "@/features/agent-chat/chat-info";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
@@ -353,6 +354,7 @@ import { MutationFeedback } from "./components/mutation-feedback.js";
 import { SettingsRecord, SettingsRecordAction } from "./components/settings-record.js";
 import { WorkspaceAppBar } from "./components/workspace-app-bar.js";
 import {
+  WorkspaceHeaderControls,
   WorkspaceHeaderControlsSlot,
   WorkspaceTitleSentence,
 } from "./components/workspace-header-controls.js";
@@ -397,6 +399,7 @@ import {
 import {
   MailPage as MailFeaturePage,
   MailSidebar as MailFeatureSidebar,
+  mailListScopeFromSearch,
 } from "./features/mail/mail.js";
 import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
 import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
@@ -6133,6 +6136,8 @@ function MotivesPage() {
 
 function MailAccountsControl() {
   const [params, setParams] = useSearchParams();
+  const bubbles = useDesktopFilters() && !params.has("managed");
+  const mailboxActive = params.has("mailbox") || mailListScopeFromSearch(params) !== "all";
   const accounts = useQuery({
     queryFn: api.listConnectors,
     queryKey: ["connectors"],
@@ -6170,23 +6175,34 @@ function MailAccountsControl() {
     });
   };
 
-  return (
+  const accountMenu = (
     <ShadcnPopover>
       <ShadcnPopoverTrigger asChild>
-        <AccountSelectionTrigger
-          ariaLabel={triggerLabel}
-          className="mail-accounts-trigger"
-          disabled={accounts.isPending}
-          needsAttention={needsAttention}
-          allSynced={
-            enabledAccounts.length > 0 &&
-            enabledAccounts.every((account) =>
-              ["ready", "syncing"].includes(connectionHealth(account).state),
-            )
-          }
-          selectedCount={selectedIds.size}
-          totalCount={enabledAccounts.length}
-        />
+        {bubbles ? (
+          <FilterBubble
+            label={needsAttention ? "Inboxes · Check connection" : "Inboxes"}
+            aria-label={`Inboxes, ${triggerLabel}`}
+            active={selectedIds.size !== enabledAccounts.length}
+            disabled={accounts.isPending}
+          >
+            {selectedIds.size} of {enabledAccounts.length}
+          </FilterBubble>
+        ) : (
+          <AccountSelectionTrigger
+            ariaLabel={triggerLabel}
+            className="mail-accounts-trigger"
+            disabled={accounts.isPending}
+            needsAttention={needsAttention}
+            allSynced={
+              enabledAccounts.length > 0 &&
+              enabledAccounts.every((account) =>
+                ["ready", "syncing"].includes(connectionHealth(account).state),
+              )
+            }
+            selectedCount={selectedIds.size}
+            totalCount={enabledAccounts.length}
+          />
+        )}
       </ShadcnPopoverTrigger>
       <AccountSelectionPopoverContent
         className="mail-accounts-popover"
@@ -6244,6 +6260,27 @@ function MailAccountsControl() {
         </ShadcnFieldGroup>
       </AccountSelectionPopoverContent>
     </ShadcnPopover>
+  );
+  if (!bubbles) return accountMenu;
+  return (
+    <WorkspaceHeaderControls label="Mail filters" placement="filters">
+      <FilterBubbles
+        filters={[
+          {
+            id: "mailbox",
+            label: "Mailbox",
+            active: mailboxActive,
+            control: <MailAppBarTitle bubble />,
+          },
+          {
+            id: "accounts",
+            label: "Inboxes",
+            active: selectedIds.size !== enabledAccounts.length,
+            control: accountMenu,
+          },
+        ]}
+      />
+    </WorkspaceHeaderControls>
   );
 }
 

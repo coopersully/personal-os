@@ -235,7 +235,44 @@ for (const width of [390, 1100, 1440]) {
           await expect(input).toBeFocused();
         });
 
-        test("Mac navigation spans the sidebar without moving the rail or the chat", async ({
+        test("Mac filters stay on one row and keep Sort reachable when a selection moves", async ({
+          page,
+        }) => {
+          await page.goto("/finances/accounts");
+          const pills = page.locator(".filter-bubbles__strip .filter-bubble");
+          const sort = page.locator(".filter-bubbles__sort button");
+          await expect(pills).toHaveText(["Account type", "Institution", "Connection", "Planning"]);
+          await expect(pills.first()).toHaveCSS("border-top-style", "dotted");
+          const fixed = (await sort.boundingBox())!;
+          const planning = pills.filter({ hasText: "Planning" });
+          await planning.press("Enter");
+          await page.getByRole("menuitemradio", { name: "Included in planning" }).press("Enter");
+          await expect(page).toHaveURL(/planning=included/);
+          await expect(pills.first()).toContainText("Included in planning");
+          await expect(planning).toBeFocused();
+          await expect(planning).toHaveAttribute("data-active", "true");
+          await expect(planning).toHaveCSS("border-top-style", "solid");
+          expect(await sort.boundingBox()).toEqual(fixed);
+          await page.setViewportSize({ width: 950, height: 820 });
+          await expect
+            .poll(() =>
+              pills.evaluateAll(
+                (nodes) => new Set(nodes.map((n) => n.getBoundingClientRect().top)).size,
+              ),
+            )
+            .toBe(1);
+          await pills.last().focus();
+          await expect(pills.last()).toBeInViewport({ ratio: 0.95 });
+          await expect(sort).toBeInViewport({ ratio: 1 });
+          await planning.press("Enter");
+          await page.getByRole("menuitemradio", { name: "All accounts" }).press("Enter");
+          await expect(pills.first()).toHaveText("Account type");
+          await expect(planning).toHaveAttribute("data-active", "false");
+          await sort.click();
+          await expect(page.getByRole("menuitemradio").first()).toBeVisible();
+        });
+
+        test("Mac navigation stays above the page beside a full-height sidebar", async ({
           page,
         }, testInfo) => {
           await page.evaluate(() => sessionStorage.setItem("use-titlebar", "yes"));
@@ -267,7 +304,6 @@ for (const width of [390, 1100, 1440]) {
                   height: page.viewportSize()?.height,
                 });
               const header = (await bar.boundingBox())!;
-              expect(header.x).toBe(collapsed ? 0 : 64);
               expect(header.y).toBe(0);
               const picker = page.getByRole("button", { name: "Switch workspace" });
               if (collapsed) {
@@ -283,8 +319,16 @@ for (const width of [390, 1100, 1440]) {
               for (const state of ["expanded", "collapsed"]) {
                 await expect(sidebar).toHaveAttribute("data-state", state);
                 const panel = (await sidebar.boundingBox())!;
-                expect(panel.x).toBe(header.x);
-                expect(panel.y).toBe(header.height);
+                expect(panel.x).toBe(collapsed ? 0 : 64);
+                expect(panel.y).toBe(0);
+                if (collapsed) {
+                  const icon = (await picker.boundingBox())!;
+                  const first = (await sidebar
+                    .locator('[data-slot="sidebar-menu-button"]')
+                    .first()
+                    .boundingBox())!;
+                  expect(first.y).toBeGreaterThanOrEqual(icon.y + icon.height);
+                }
                 expect(panel.y + panel.height).toBe(page.viewportSize()?.height);
                 const edge = (await page
                   .getByRole("separator", { name: "Collapse or show sidebar" })
@@ -295,7 +339,9 @@ for (const width of [390, 1100, 1440]) {
                   edge.x + edge.width,
                   0,
                 );
-                expect(await bar.boundingBox()).toEqual(header);
+                const pageHeader = (await bar.boundingBox())!;
+                expect(pageHeader.x).toBeCloseTo(edge.x + edge.width, 0);
+                expect(pageHeader.x + pageHeader.width).toBeCloseTo(chat.x, 0);
                 if (state === "expanded")
                   await page.screenshot({
                     path: testInfo.outputPath(`${route}-${collapsed ? "compact" : "rail"}.png`),
@@ -844,10 +890,17 @@ for (const width of [390, 1100, 1440]) {
               );
           });
           const dockedStyle = await composerStyle();
+          const portrait = page.locator(".agent-chat-toolbar img");
+          await expect(portrait).toHaveAttribute("src", /^\/brand\/agents\/portrait-.+\.png$/);
+          const dockedPortrait = await portrait.getAttribute("src");
           await page.getByRole("button", { name: "Float agent chat" }).click();
           const floating = page.locator(".agent-chat-preview[data-floating]");
           await expect(floating).toBeVisible();
           await expect.poll(composerStyle).toEqual(dockedStyle);
+          await expect(floating.locator(".agent-chat-toolbar img")).toHaveAttribute(
+            "src",
+            dockedPortrait!,
+          );
           const log = floating.locator(".chat-scroll");
           await expect
             .poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))

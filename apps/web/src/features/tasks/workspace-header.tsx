@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useDesktopFilters } from "@/components/data-view-controls";
 import {
   ArchiveIcon,
   CalendarIcon,
@@ -22,8 +23,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
+import { WorkspaceSearch } from "@/components/workspace-search";
 import { desktopPageTitle } from "@/navigation/desktop-title";
 import { TaskContainerControls } from "./containers-page";
+import { DesktopTaskFilters } from "./desktop-filters";
 import { listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
 import { getTaskListIcon } from "./task-list-icons";
@@ -45,6 +48,7 @@ const historyViews = [
 
 export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; timeZone: string }) {
   const params = useTaskPresentationParams();
+  const bubbles = useDesktopFilters();
   const [routeParams] = useSearchParams();
   const navigate = useNavigate();
   const lists = useQuery({ queryKey: ["task-lists"], queryFn: listAllTaskLists });
@@ -71,6 +75,12 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
   const scope =
     params.get("view") ??
     (project || (list?.kind !== "inbox" && params.has("list")) ? "container" : "inbox");
+  const directory =
+    params.get("archive") === "all"
+      ? "archive"
+      : scope === "lists" || scope === "projects"
+        ? scope
+        : null;
   const label = archive
     ? (project?.name ?? list?.name ?? "Archive")
     : (views.find((view) => view.value === scope)?.label ??
@@ -160,7 +170,7 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
         </DropdownMenu>
       </WorkspaceHeaderControls>
       <div className="tasks-header-tools">
-        {search}
+        {bubbles && directory ? <WorkspaceSearch label={`Search ${directory}`} /> : search}
         <WorkspaceHeaderControls label="Task page controls">
           {params.get("archive") === "all" ? (
             <TaskContainerControls kind="archive" />
@@ -168,15 +178,24 @@ export function TasksAppBarControls({ search, timeZone }: { search: ReactNode; t
             <TaskContainerControls kind={scope} />
           ) : !archive ? (
             <>
-              <WorkspaceFilters
-                params={params}
-                routeParams={routeParams}
-                timeZone={timeZone}
-                lists={activeLists}
-                projects={activeProjects}
-              />
+              {bubbles ? (
+                <DesktopTaskFilters
+                  params={params}
+                  timeZone={timeZone}
+                  lists={activeLists}
+                  projects={activeProjects}
+                />
+              ) : (
+                <WorkspaceFilters
+                  params={params}
+                  routeParams={routeParams}
+                  timeZone={timeZone}
+                  lists={activeLists}
+                  projects={activeProjects}
+                />
+              )}
               <WorkspaceHeaderOptions>
-                <WorkspaceSort params={params} routeParams={routeParams} />
+                {!bubbles && <WorkspaceSort params={params} routeParams={routeParams} />}
                 <WorkspaceDisplay params={params} routeParams={routeParams} />
                 {!params.has("view") && list ? (
                   <TaskContainerActions

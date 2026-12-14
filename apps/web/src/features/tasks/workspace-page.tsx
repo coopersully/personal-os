@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useDesktopFilters } from "@/components/data-view-controls";
 import { ListChecksIcon } from "@/components/icons";
 import { MaterialEmpty } from "@/components/material-state";
 import { RecoveryRequest } from "@/components/recovery-request";
@@ -29,6 +30,7 @@ import { rememberTaskFocusReturn } from "./focus-return";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
 import { useTaskCompletion } from "./task-completion";
+import { recordTaskMotion } from "./task-motion";
 import { useTaskQueryScope } from "./task-query";
 import { TaskStack, TaskStackItem } from "./task-stack";
 import {
@@ -108,6 +110,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     if (next.toString() !== routeParams.toString())
       navigate(workspacePath(next), { replace: true });
   }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
+  const bubbles = useDesktopFilters();
   const queryIdentity = JSON.stringify(query);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
@@ -148,7 +151,8 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       items: TaskWorkspaceItem[];
       action: WorkspaceAction;
     }) => runWorkspaceBatch(selected, action),
-    onSuccess: async (outcome) => {
+    onSuccess: async (outcome, { action }) => {
+      for (const key of outcome.succeeded) recordTaskMotion(queryClient, key, action);
       setResult(outcome);
       setSelection((old) => ({
         ...old,
@@ -176,14 +180,11 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
           ? { view: "list", listId: query.listId }
           : { view: "tasks" },
   });
-  const [completing, setCompleting] = useState<string>();
   const act = (selected: TaskWorkspaceItem[], action: WorkspaceAction) => {
     const [single] = selected;
     if (action === "complete" && selected.length === 1 && single?.kind === "task") {
       setResult(null);
-      setCompleting(itemKey(single));
       void completion.complete(single.record).then((outcome) => {
-        setCompleting(undefined);
         if (outcome?.kind === "completed")
           setSelection((old) => ({
             ...old,
@@ -325,13 +326,15 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     <>
       <MutationFeedback feedback={batch.feedback} />
       <div className="narrow-page flex min-w-0 flex-col gap-3">
-        <WorkspaceFilterChips
-          params={params}
-          routeParams={routeParams}
-          timeZone={timeZone}
-          lists={lists.data?.items ?? []}
-          projects={projects.data?.items ?? []}
-        />
+        {!bubbles && (
+          <WorkspaceFilterChips
+            params={params}
+            routeParams={routeParams}
+            timeZone={timeZone}
+            lists={lists.data?.items ?? []}
+            projects={projects.data?.items ?? []}
+          />
+        )}
         {!global && project && (project.why || project.targetDate) ? (
           <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             {project.why ? <p className="line-clamp-2">{project.why}</p> : null}
@@ -498,14 +501,8 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
           {items.map((item, index) => (
             <TaskStackItem
               key={itemKey(item)}
-              action={
-                completing === itemKey(item)
-                  ? "complete"
-                  : batch.isPending &&
-                      batch.variables?.items.some((row) => itemKey(row) === itemKey(item))
-                    ? batch.variables.action
-                    : undefined
-              }
+              recordKey={itemKey(item)}
+              completed={!!item.record.completedAt}
             >
               {params.get("group") &&
               params.get("group") !== "none" &&

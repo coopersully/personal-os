@@ -37,6 +37,7 @@ import { TaskCreationProgress } from "./creation-progress";
 import { restoreTaskFocusReturn } from "./focus-return";
 import { listAllTaskLists, listAllTaskProjects } from "./page.js";
 import { useTaskCompletion } from "./task-completion";
+import { recordTaskMotion } from "./task-motion";
 
 type TaskFields = {
   dueAt: string | null;
@@ -227,7 +228,10 @@ export function TaskDialog({
       if (action === "trash") return api.trashTask(persistedTask.id, input);
       return api.reopenTask(persistedTask.id, input);
     },
-    onSuccess: (_result, action) => finish(taskActionResult(action)),
+    onSuccess: (result, action) => {
+      if (action !== "cancel") recordTaskMotion(queryClient, `task:${result.id}`, action);
+      return finish(taskActionResult(action));
+    },
   });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {

@@ -53,6 +53,7 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
   }
   .mac-glass .app-shell[data-rail-collapsed="true"] .workspace > .sidebar {
     background: transparent;
+    padding-top: 4rem;
   }
   .mac-glass .sidebar [data-slot="sidebar-group"] {
     padding-block: 0.25rem;
@@ -79,7 +80,9 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
     width: 1.125rem;
     height: 1.125rem;
   }
-  .mac-glass .app-shell[data-rail-collapsed="true"] .workspace-app-bar[data-header-layout] {
+  .mac-glass
+    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .workspace-app-bar[data-header-layout] {
     padding-inline-start: 3.25rem;
   }
   .mac-glass .workspace-chrome {

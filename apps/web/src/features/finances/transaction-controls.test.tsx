@@ -354,9 +354,9 @@ it("keeps desktop transaction search independent from filters and clears stale d
     await waitFor(() => expect(location).toHaveTextContent("search=groceries"));
     expect(location).not.toHaveTextContent("transactionId");
     expect(location).toHaveTextContent("pending=posted");
-    await user.click(screen.getByRole("button", { name: "Filters (1 active)" }));
+    await user.click(screen.getByRole("button", { name: "Posting state: Posted" }));
     expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Pending and posted" }));
     expect(location).toHaveTextContent("?sortBy=amount&search=groceries");
     await user.clear(input);
     await waitFor(() => expect(location).not.toHaveTextContent("search="));

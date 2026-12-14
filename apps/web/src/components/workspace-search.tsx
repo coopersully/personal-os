@@ -25,7 +25,7 @@ export function WorkspaceSearch({
   };
 
   return (
-    <InputGroup className="workspace-topbar__search">
+    <InputGroup className="workspace-topbar__search page-search">
       <InputGroupAddon>
         <SearchIcon aria-hidden="true" />
       </InputGroupAddon>

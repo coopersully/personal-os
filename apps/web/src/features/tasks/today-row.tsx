@@ -4,6 +4,7 @@ import { invalidateMaterial } from "@/lib/material-queries";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { rememberTaskFocusReturn } from "./focus-return";
 import { useTaskCompletion } from "./task-completion";
+import { recordTaskMotion } from "./task-motion";
 import { TaskStackItem } from "./task-stack";
 import { itemKey, runWorkspaceBatch, type WorkspaceAction } from "./workspace-actions";
 import { WorkspaceRow } from "./workspace-row";
@@ -40,14 +41,15 @@ export function TodayCommitmentRow({
       const result = await runWorkspaceBatch([item], action);
       if (result.failed.length) throw new Error(result.failed[0]?.message);
     },
-    onSuccess: () => invalidateMaterial(cache),
+    onSuccess: (_, action) => {
+      recordTaskMotion(cache, itemKey(item), action);
+      return invalidateMaterial(cache);
+    },
   });
   // Task completion runs the shared compare-and-set contract with reconciliation.
   const completion = useTaskCompletion();
   return (
-    <TaskStackItem
-      action={completion.pending ? "complete" : mutation.isPending ? mutation.variables : undefined}
-    >
+    <TaskStackItem recordKey={itemKey(item)} completed={!!record.completedAt}>
       <WorkspaceRow
         item={item}
         timeZone={timeZone}

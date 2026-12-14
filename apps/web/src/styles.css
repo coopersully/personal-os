@@ -7932,22 +7932,86 @@ html.pet-window #root {
 .workspace-dock-menu [data-slot="sidebar-menu-sub-button"],
 .workspace-dock-menu [data-slot="item"] { min-height: 2.75rem; }
 .workspace-dock-menu .workspace-dock-sheet__navigation > [data-slot="sidebar-group"] + [data-slot="sidebar-group"] { margin-block-start: .25rem; }
-.workspace-app-bar .page-search {
+.workspace-filter-slot:empty { display:none; }
+.workspace-filter-slot { padding:0 var(--workspace-inline-padding) .5rem; }
+.workspace-filter-slot > fieldset { width:100%; min-width:0; }
+.filter-bubbles {
+  position:relative;
+  display:flex;
+  width:100%;
+  min-width:0;
+  align-items:center;
+  gap:.25rem;
+}
+.filter-bubbles__strip {
+  display:flex;
+  align-items:center;
+  flex:1 1 0;
+  min-width:0;
+  gap:.375rem;
+  padding:3px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  overscroll-behavior-inline:contain;
+}
+.filter-bubbles__strip::-webkit-scrollbar { display:none; }
+.filter-bubbles__strip > div, .filter-bubbles__sort { flex:none; }
+.filter-bubbles__sort {
+  z-index:1;
+  display:flex;
+  align-items:center;
+  border-radius:999px;
+  background:var(--background);
+}
+.filter-bubbles__sort button { border-radius:999px; }
+.filter-bubbles .filter-bubble {
+  border-radius:999px;
+  border:1.5px dotted var(--muted-foreground);
+  background:transparent;
+  padding-inline:.75rem;
+  color:var(--muted-foreground);
+  max-width:min(15rem, 55vw);
+  font-size:.8125rem;
+  height:2rem;
+  gap:.375rem;
+}
+.filter-bubbles .filter-bubble svg { width:.75rem; height:.75rem; }
+.filter-bubbles .filter-bubble:is(:hover,[aria-expanded="true"]) { background:var(--secondary); color:var(--foreground); }
+.filter-bubbles .filter-bubble[data-active="true"] {
+  color:var(--primary-foreground);
+  background:var(--primary);
+  border:1.5px solid transparent;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .filter-bubbles .filter-bubble {transition:background-color 160ms ease, color 160ms ease, border-color 160ms ease;}
+  /* Reorder in layout so crossing labels never paint over one another. */
+  .filter-bubbles .filter-bubble[data-active="true"] {
+    animation: filter-selected 190ms cubic-bezier(.2,0,.2,1);
+  }
+  .filter-bubbles .filter-bubble svg {transition:transform 160ms ease;}
+  .filter-bubbles .filter-bubble[aria-expanded="true"] svg { transform:rotate(180deg); }
+}
+@keyframes filter-selected {
+  from { transform:translateY(2px) scale(.96); }
+  to { transform:none; }
+}
+.reviews-page__filters:has(.filter-bubbles) {display:grid; grid-template-columns:minmax(0,1fr);}
+:is(.workspace-app-bar, .mac-glass) .page-search {
   height: 2.25rem;
   min-width: 0;
   border-radius: 999px;
 }
-.workspace-app-bar .page-search > [data-align="inline-start"] {
+:is(.workspace-app-bar, .mac-glass) .page-search > [data-align="inline-start"] {
   padding-inline-start: .75rem;
 }
-.workspace-app-bar .page-search > [data-align="inline-end"]:empty {
+:is(.workspace-app-bar, .mac-glass) .page-search > [data-align="inline-end"]:empty {
   display: none;
 }
-.workspace-app-bar .page-search input {
+:is(.workspace-app-bar, .mac-glass) .page-search input {
   min-width: 0;
   font-size: .875rem;
 }
-.workspace-app-bar .page-search input::placeholder {
+:is(.workspace-app-bar, .mac-glass) .page-search input::placeholder {
   color: var(--muted-foreground);
   opacity: 1;
 }
@@ -8878,18 +8942,20 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
     grid-auto-flow: column;
     grid-template-rows: auto;
   }
-  /* The rail and chat retain independent full-height columns. Only the
-     contextual navigation shares the workspace's intrinsic header row. */
+  /* The contextual sidebar spans all rows. The header belongs to the page. */
   .app-shell[data-sidebar-state] > .workspace {
     display: grid;
     grid-template-columns: var(--sidebar-width) 1px minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
-      "header header header"
+      "sidebar divider header"
       "sidebar divider tools"
       "sidebar divider content";
     min-height: 0;
   }
+  .app-shell[data-rail-collapsed="true"][data-sidebar-state] .workspace > .sidebar { padding-top:3.5rem; }
+  .app-shell[data-rail-collapsed="true"][data-sidebar-state] .workspace-app-bar[data-header-layout] {padding-inline-start:var(--workspace-inline-padding);}
+  .app-shell[data-rail-collapsed="true"][data-sidebar-state] .workspace-app-bar[data-header-layout] > .workspace-app-bar__context {margin-inline-start:0;}
   .workspace > .workspace-chrome { grid-area: header; min-width: 0; }
   .workspace > .sidebar { grid-area: sidebar; }
   .workspace > .sidebar-collapse-handle { grid-area: divider; }
@@ -9155,7 +9221,40 @@ button.today-schedule-preview:hover {background:var(--secondary)}
   margin-inline: 2.5rem .875rem;
   background:var(--border);
 }
-.task-stack-item[inert] { overflow:clip; }
+/* The edge of the glint follows the row clip for 230 ms, then the row
+   and any replacement exchange height. Preserve focus rings on live rows. */
+.task-stack-item { position:relative; min-height:0; }
+.task-stack-item[inert], .task-stack-item[data-glint] { overflow:clip; }
+.task-stack:has(> [inert]) + [data-slot="empty"],
+.today-commitments__scroll:has(.task-stack-item[inert]) + [data-slot="empty"] { display:none; }
+@media (prefers-reduced-motion: no-preference) {
+  .task-stack-item[data-glint]::after {
+    content:"";
+    pointer-events:none;
+    position:absolute;
+    inset:-10% 0;
+    z-index:2;
+    /* Keep the highlight just ahead of the advancing clip edge. */
+    width:100%;
+    border-left:.625rem solid var(--background);
+    background:color-mix(in srgb, var(--success) 38%, transparent);
+    clip-path:inset(0 calc(100% - 2rem) 0 0);
+    animation:task-glint 230ms linear both;
+  }
+  .task-stack-item[data-glint="trash"]::after {
+    background:color-mix(in srgb, var(--destructive) 45%, transparent);
+  }
+  .task-stack-item:is([data-glint="restore"],[data-glint="reopen"])::after {
+    left:-2rem;
+    animation-direction:reverse;
+    background:var(--accent-soft);
+  }
+}
+@keyframes task-glint {
+  from { transform:translateX(0) skewX(-14deg); opacity:0; }
+  10%, 90% { opacity:1; }
+  to { transform:translateX(100%) skewX(-14deg); opacity:0; }
+}
 
 .chat-dock {
   flex: 0 1 auto;

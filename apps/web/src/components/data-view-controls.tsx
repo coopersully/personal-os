@@ -1,5 +1,8 @@
+import { useReducedMotion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { hasGlass } from "@/features/desktop/glass";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ActionButton as Button } from "./action-button";
@@ -7,6 +10,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CalendarIcon,
+  ChevronDownIcon,
   ClockIcon,
   FilterIcon,
   type Icon,
@@ -25,6 +29,7 @@ import {
   ResponsiveDialogTrigger,
 } from "./responsive-dialog";
 import { Badge } from "./ui/badge";
+import { Button as PlainButton } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import {
   DropdownMenu,
@@ -36,6 +41,72 @@ import {
 import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+
+const BubbleContext = createContext<{ label: string; active: boolean } | null>(null);
+
+export function useDesktopFilters() {
+  const narrow = useMediaQuery("(max-width: 900px)");
+  return !narrow && hasGlass();
+}
+
+export function FilterBubble({
+  label,
+  active,
+  children,
+  ...props
+}: ComponentProps<typeof PlainButton> & { label: string; active: boolean }) {
+  return (
+    <PlainButton
+      variant="ghost"
+      size="sm"
+      className="filter-bubble"
+      data-active={active}
+      {...props}
+    >
+      <span className="truncate">
+        {label}
+        {active && children ? <> · {children}</> : null}
+      </span>
+      <ChevronDownIcon aria-hidden />
+    </PlainButton>
+  );
+}
+
+/** The sort control stays outside the horizontal scroller and in keyboard order. */
+export function FilterBubbles({
+  filters,
+  children,
+}: {
+  filters: FilterControl[];
+  children?: ReactNode;
+}) {
+  const strip = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  const ordered = [...filters].sort((a, b) => Number(b.active) - Number(a.active));
+  const activeIds = ordered
+    .filter((filter) => filter.active)
+    .map((filter) => filter.id)
+    .join(",");
+  const prior = useRef(activeIds);
+  useLayoutEffect(() => {
+    if (activeIds !== prior.current) {
+      strip.current?.scrollTo?.({ left: 0, behavior: reduced ? "instant" : "smooth" });
+      prior.current = activeIds;
+    }
+  }, [activeIds, reduced]);
+  return (
+    <fieldset className="filter-bubbles" aria-label="Filters and sorting">
+      <div className="filter-bubbles__strip" ref={strip}>
+        {ordered.map(({ id, label, active, control }) => (
+          <div key={id}>
+            <BubbleContext.Provider value={{ label, active }}>{control}</BubbleContext.Provider>
+          </div>
+        ))}
+      </div>
+      {children && <div className="filter-bubbles__sort">{children}</div>}
+    </fieldset>
+  );
+}
 
 const SettingsFilterControls = createContext(false);
 const GroupedControls = createContext(false);
@@ -219,11 +290,21 @@ export function DataChoice({
   choiceIcons?: Readonly<Record<string, Icon>>;
 }) {
   const settingsRow = useContext(SettingsFilterControls);
+  const bubble = useContext(BubbleContext);
   const selected = choices.find(([key]) => key === value)?.[1] ?? label;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {settingsRow ? (
+        {bubble ? (
+          <FilterBubble
+            active={bubble.active}
+            label={bubble.label}
+            aria-label={ariaLabel ?? `${bubble.label}: ${selected}`}
+            title={`${bubble.label}: ${selected}`}
+          >
+            {selected}
+          </FilterBubble>
+        ) : settingsRow ? (
           <Button
             variant="ghost"
             className="h-8 max-w-full justify-end px-2.5 font-normal text-muted-foreground"
@@ -268,6 +349,22 @@ export function DataChoice({
   );
 }
 export type FilterControl = { id: string; label: string; active: boolean; control: ReactNode };
+export function choiceFilter(
+  id: string,
+  label: string,
+  value: string,
+  choices: readonly (readonly [string, string])[],
+  onChange: (next: string) => void,
+  defaultValue = "",
+): FilterControl {
+  return {
+    id,
+    label,
+    active: value !== defaultValue,
+    control: <DataChoice label={label} value={value} choices={choices} onChange={onChange} />,
+  };
+}
+
 /** Bound the toolbar; all additional filters remain searchable in a drawer/dialog. */
 export function FilterBar({
   filters,
@@ -282,6 +379,8 @@ export function FilterBar({
   const grouped = useContext(GroupedControls);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
+  const bubbles = useDesktopFilters();
+  if (bubbles) return <FilterBubbles filters={filters}>{children}</FilterBubbles>;
   const ordered = [...filters].sort((a, b) => Number(b.active) - Number(a.active));
   const limit = collapsed ? 0 : mobile ? 2 : 5;
   const hidden = ordered.slice(limit);

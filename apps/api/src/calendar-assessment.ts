@@ -611,8 +611,8 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
     (source) => source.state !== "current" || source.completeness !== "complete",
   );
   const sourceDegraded = missingSource || unsettledSourceEvidence;
-  // Trust is about the sources themselves. An assessment that was truncated or skipped
-  // recurrences covers less of the schedule, but it does not make a current source stale.
+  // Partial coverage still needs attention (the domain contract forbids a healthy signal), but
+  // the summary must not call a current source stale when only the assessment was truncated.
   const sourceStale = sourceFreshness.some((source) => source.state !== "current");
   const settlementBlocked = sourceDegraded || missingProfile || unsupportedOpenFindings;
   const sourceEvidenceFingerprints = findings
@@ -633,7 +633,7 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
         ? "unknown"
         : unavailable
           ? "strained"
-          : sourceStale
+          : sourceDegraded
             ? "attention"
             : "healthy",
       summary: missingSource

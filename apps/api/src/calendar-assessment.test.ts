@@ -496,9 +496,9 @@ describe("Calendar assessment", () => {
       reason: "This source is current; the assessment stopped at its findings budget.",
       state: "current",
     });
-    // A truncated assessment covers less of the schedule; it does not make current sources stale.
+    // A truncated assessment still needs attention, but it does not call current sources stale.
     expect(result.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
-      signal: "healthy",
+      signal: "attention",
       summary:
         "All selected calendar sources are current; this assessment covered part of their schedule.",
     });
@@ -522,7 +522,9 @@ describe("Calendar assessment", () => {
       reason: "This source is current; the assessment stopped at its evidence budget.",
     });
     expect(current.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
-      signal: "healthy",
+      signal: "attention",
+      summary:
+        "All selected calendar sources are current; this assessment covered part of their schedule.",
     });
     expect(current.health.find(({ dimension }) => dimension === "hard_conflicts")).toMatchObject({
       signal: "unknown",

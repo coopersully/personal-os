@@ -36,6 +36,7 @@ import {
 import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
+import { financeAccountDuplicateEvidence } from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
@@ -127,6 +128,17 @@ const migrationBlockedSynchronization = {
   state: "blocked" as const,
 };
 
+/**
+ * A legacy Plaid account that a current connection already replaced. Its frozen history stays
+ * until the person resolves the duplicate, but it is no longer a source that must be fresh.
+ */
+const supersededSynchronization = {
+  ...migrationBlockedSynchronization,
+  failureCode: "finance_account_superseded",
+  message:
+    "A current connection replaced this account. Resolve the duplicate to keep or remove its history.",
+};
+
 export function synchronization(source: SynchronizationSource) {
   return {
     failureCode: source.syncErrorCode,
@@ -163,6 +175,7 @@ function serializeAccount(
   sourceSynchronization?: ReturnType<typeof synchronization>,
   branding?: FinanceAccount["institutionBranding"],
   includeArtwork = false,
+  superseded = false,
 ): FinanceAccount {
   const synchronizationSource = source ?? row;
   const legacyPlaid = row.provider === "plaid" && row.providerItemRecordId === null;
@@ -186,7 +199,9 @@ function serializeAccount(
     providerType: row.providerType,
     status: row.status,
     synchronization: legacyPlaid
-      ? migrationBlockedSynchronization
+      ? superseded
+        ? supersededSynchronization
+        : migrationBlockedSynchronization
       : (sourceSynchronization ?? synchronization(synchronizationSource)),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -654,6 +669,27 @@ export function createFinanceStatusService({ db, now }: Options) {
             throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
           return value;
         };
+        // A legacy Plaid account with a current replacement is a duplicate to resolve, not a
+        // blocked source: one stale leftover must not stop upkeep for the whole workspace.
+        const supersededAccountIds = new Set(
+          accounts
+            .filter(
+              (legacy) =>
+                legacy.provider === "plaid" &&
+                legacy.providerItemRecordId === null &&
+                accounts.some(
+                  (replacement) =>
+                    replacement.id !== legacy.id &&
+                    replacement.provider === "plaid" &&
+                    replacement.status === "connected" &&
+                    replacement.providerItemRecordId !== null &&
+                    providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
+                      "current" &&
+                    financeAccountDuplicateEvidence(legacy, replacement) !== null,
+                ),
+            )
+            .map((account) => account.id),
+        );
         const serializedAccounts = accounts.map((account) =>
           serializeAccount(
             account,
@@ -667,6 +703,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               ? providerItemById.get(account.providerItemRecordId)?.institutionBranding
               : null,
             includeArtwork,
+            supersededAccountIds.has(account.id),
           ),
         );
         const planningAccountTotals = summarizeFinanceAccounts(serializedAccounts).totals;
@@ -690,7 +727,10 @@ export function createFinanceStatusService({ db, now }: Options) {
             })),
           ...accounts
             .filter(
-              (account) => account.provider === "plaid" && account.providerItemRecordId === null,
+              (account) =>
+                account.provider === "plaid" &&
+                account.providerItemRecordId === null &&
+                !supersededAccountIds.has(account.id),
             )
             .map((account) => ({
               accountIds: [account.id],

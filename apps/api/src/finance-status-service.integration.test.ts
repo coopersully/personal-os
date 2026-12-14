@@ -1504,6 +1504,111 @@ describe.sequential("Finance status service", () => {
     });
   });
 
+  it("treats a legacy Plaid account replaced by a current connection as a duplicate, not a blocker", async () => {
+    const userId = await makeUser("Superseded Plaid Finance");
+    const replacement = await account(userId, "current", "plaid");
+    const legacy = await account(userId, "current", "plaid");
+    const unrelated = await account(userId, "current", "plaid");
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+        lastSyncedAt: new Date("2026-08-15T11:00:00.000Z"),
+        nextSyncAt: new Date("2026-08-16T11:00:00.000Z"),
+        provider: "plaid",
+        providerItemId: `item-${crypto.randomUUID()}`,
+        syncState: "current",
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Current fixture Provider Item was not created.");
+    const identity = {
+      institution: "Card Bank",
+      name: "Rewards Card",
+      providerAccountMask: "5136",
+      providerInstitutionId: "ins_33",
+    };
+    await database.db
+      .update(financeAccounts)
+      .set({ ...identity, providerItemRecordId: item.id })
+      .where(eq(financeAccounts.id, replacement.id));
+    // The legacy leftover has no mask, as production rows from before a reconnect do.
+    await database.db
+      .update(financeAccounts)
+      .set({ ...identity, providerAccountMask: null, status: "needs_reauth" })
+      .where(eq(financeAccounts.id, legacy.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ institution: "Other Bank", name: "Other checking", status: "needs_reauth" })
+      .where(eq(financeAccounts.id, unrelated.id));
+
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+
+    // Only the unrelated legacy account still blocks; the replaced one no longer counts as a source.
+    expect(status.details.accounts).toMatchObject({ blocked: 1, current: 1, tracked: 3 });
+    expect(status.freshness.blockers).toEqual([
+      expect.objectContaining({ code: "finance_provider_item_migration_required" }),
+    ]);
+    expect(status.details.accounts.items.find((row) => row.id === legacy.id)).toMatchObject({
+      synchronization: { failureCode: "finance_account_superseded", state: "blocked" },
+    });
+    expect(status.details.accounts.items.find((row) => row.id === unrelated.id)).toMatchObject({
+      synchronization: { failureCode: "finance_provider_item_migration_required" },
+    });
+
+    await database.db.delete(financeAccounts).where(eq(financeAccounts.id, unrelated.id));
+    const unblocked = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(unblocked.freshness).toMatchObject({ blockers: [], state: "current" });
+  });
+
+  it("keeps a legacy Plaid account blocking when its look-alike conflicts or is not current", async () => {
+    const userId = await makeUser("Conflicting Plaid Finance");
+    const replacement = await account(userId, "current", "plaid");
+    const legacy = await account(userId, "current", "plaid");
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+        provider: "plaid",
+        providerItemId: `item-${crypto.randomUUID()}`,
+        syncState: "current",
+        lastSyncedAt: new Date("2026-08-15T11:00:00.000Z"),
+        nextSyncAt: new Date("2026-08-16T11:00:00.000Z"),
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Current fixture Provider Item was not created.");
+    const identity = { institution: "Card Bank", name: "Rewards Card" };
+    await database.db
+      .update(financeAccounts)
+      .set({ ...identity, providerAccountMask: "5136", providerItemRecordId: item.id })
+      .where(eq(financeAccounts.id, replacement.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ ...identity, providerAccountMask: "9999", status: "needs_reauth" })
+      .where(eq(financeAccounts.id, legacy.id));
+
+    const conflicting = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(conflicting.freshness.blockers).toEqual([
+      expect.objectContaining({ code: "finance_provider_item_migration_required" }),
+    ]);
+
+    await database.db
+      .update(financeAccounts)
+      .set({ providerAccountMask: null })
+      .where(eq(financeAccounts.id, legacy.id));
+    await database.db
+      .update(financeProviderItems)
+      .set({ syncState: "blocked", syncRecovery: "reconnect", syncFailureCount: 1 })
+      .where(eq(financeProviderItems.id, item.id));
+    const notCurrent = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(notCurrent.freshness.blockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "finance_provider_item_migration_required" }),
+      ]),
+    );
+  });
+
   it("rejects a foreign Provider Item link without exposing its synchronization evidence", async () => {
     const ownerId = await makeUser("Finance status topology owner");
     const foreignId = await makeUser("Finance status topology foreign");

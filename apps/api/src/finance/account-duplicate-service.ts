@@ -53,6 +53,53 @@ export function financeProviderDuplicateGroups(
   return groups;
 }
 
+type DuplicateEvidenceAccount = Pick<
+  typeof financeAccounts.$inferSelect,
+  | "currencyCode"
+  | "institution"
+  | "name"
+  | "providerAccountMask"
+  | "providerAccountName"
+  | "providerInstitutionId"
+  | "providerPersistentAccountId"
+>;
+
+/**
+ * How strongly two Plaid accounts look like one real account. `null` means they are not
+ * compatible duplicates. Evidence only: it never permits deleting either account's history.
+ */
+export function financeAccountDuplicateEvidence(
+  redundant: DuplicateEvidenceAccount,
+  kept: DuplicateEvidenceAccount,
+): "provider_identity" | "possible" | null {
+  const identity = (row: DuplicateEvidenceAccount) => ({
+    institutionId: row.providerInstitutionId,
+    mask: row.providerAccountMask,
+    persistentAccountId: row.providerPersistentAccountId,
+    name: row.providerAccountName ?? row.name,
+  });
+  const strong = plaidAccountsHaveSameIdentity(identity(redundant), identity(kept));
+  const conflicting =
+    (redundant.providerAccountMask &&
+      kept.providerAccountMask &&
+      redundant.providerAccountMask !== kept.providerAccountMask) ||
+    (redundant.providerInstitutionId &&
+      kept.providerInstitutionId &&
+      redundant.providerInstitutionId !== kept.providerInstitutionId) ||
+    (redundant.providerPersistentAccountId &&
+      kept.providerPersistentAccountId &&
+      redundant.providerPersistentAccountId !== kept.providerPersistentAccountId);
+  const possible =
+    normalized(redundant.institution) === normalized(kept.institution) &&
+    normalized(redundant.name) === normalized(kept.name);
+  if (
+    (!strong && (!possible || conflicting)) ||
+    (redundant.currencyCode && kept.currencyCode && redundant.currencyCode !== kept.currencyCode)
+  )
+    return null;
+  return strong ? "provider_identity" : "possible";
+}
+
 /** Owner-scoped evidence only. Equal ledger entries are candidates, never permission to delete. */
 export async function inspectFinanceAccountDuplicate(
   db: Database | FinanceTransaction,
@@ -100,30 +147,8 @@ export async function inspectFinanceAccountDuplicate(
     item.syncState !== "current"
   )
     throw new AppError("conflict", "Choose a connected, current account to keep.");
-  const identity = (row: typeof kept) => ({
-    institutionId: row.providerInstitutionId,
-    mask: row.providerAccountMask,
-    persistentAccountId: row.providerPersistentAccountId,
-    name: row.providerAccountName ?? row.name,
-  });
-  const strong = plaidAccountsHaveSameIdentity(identity(redundant), identity(kept));
-  const conflicting =
-    (redundant.providerAccountMask &&
-      kept.providerAccountMask &&
-      redundant.providerAccountMask !== kept.providerAccountMask) ||
-    (redundant.providerInstitutionId &&
-      kept.providerInstitutionId &&
-      redundant.providerInstitutionId !== kept.providerInstitutionId) ||
-    (redundant.providerPersistentAccountId &&
-      kept.providerPersistentAccountId &&
-      redundant.providerPersistentAccountId !== kept.providerPersistentAccountId);
-  const possible =
-    normalized(redundant.institution) === normalized(kept.institution) &&
-    normalized(redundant.name) === normalized(kept.name);
-  if (
-    (!strong && (!possible || conflicting)) ||
-    (redundant.currencyCode && kept.currencyCode && redundant.currencyCode !== kept.currencyCode)
-  )
+  const evidence = financeAccountDuplicateEvidence(redundant, kept);
+  if (evidence === null)
     throw new AppError(
       "invalid_request",
       "These accounts do not have compatible duplicate evidence.",
@@ -182,7 +207,7 @@ export async function inspectFinanceAccountDuplicate(
     keptTransactionCount,
     overlappingTransactionCount,
     uniqueRedundantTransactionCount: redundantTransactionCount - overlappingTransactionCount,
-    match: strong ? ("provider_identity" as const) : ("possible" as const),
+    match: evidence,
     revision,
   };
 }

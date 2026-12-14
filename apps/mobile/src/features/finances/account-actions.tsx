@@ -4,7 +4,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
@@ -39,7 +39,7 @@ export function AccountActions({
     if (!owner || busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading(loading);
+    const id = actionToast(loading).loading();
     try {
       await action(id);
     } finally {
@@ -53,21 +53,19 @@ export function AccountActions({
     run("Syncing account…", async (id) => {
       try {
         const changed = await api.syncFinanceAccount(account.id);
-        if (active.current !== owner) return void toast.dismiss(id);
-        toast.success(
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast(
           changed
             ? `Account synced. ${changed} ${changed === 1 ? "record" : "records"} updated.`
             : "Account synced. Nothing new from the institution.",
-          { id },
-        );
+        ).success({ id });
       } catch (error) {
-        if (active.current !== owner) return void toast.dismiss(id);
-        toast.error(
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast(
           confirmedRejection(error)
             ? "This account couldn’t sync. Check its status before retrying."
             : "Couldn’t confirm the sync. It may still finish; check Updated before retrying.",
-          { id },
-        );
+        ).error({ id });
       }
     });
   const disconnect = () =>
@@ -77,21 +75,21 @@ export function AccountActions({
         const result = await api.disconnectFinanceAccount(account.id, {
           idempotencyKey: disconnectKey.current,
         });
-        if (active.current !== owner) return void toast.dismiss(id);
+        if (active.current !== owner) return void dismissToast(id);
         disconnectKey.current = null;
         if (result.outcome === "completed")
-          toast.success("Account tracking stopped. History preserved.", { id });
-        else if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+          actionToast("Account tracking stopped. History preserved.").success({ id });
+        else if (result.outcome === "failed")
+          actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
       } catch (error) {
-        if (active.current !== owner) return void toast.dismiss(id);
+        if (active.current !== owner) return void dismissToast(id);
         if (confirmedRejection(error)) disconnectKey.current = null;
-        toast.error(
+        actionToast(
           confirmedRejection(error)
             ? "Couldn’t stop tracking this account. It is still tracked."
             : "Couldn’t confirm tracking stopped. Check the account’s status before retrying.",
-          { id },
-        );
+        ).error({ id });
       }
     });
   const actions: RowAction[] = [

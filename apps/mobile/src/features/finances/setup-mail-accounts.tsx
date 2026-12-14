@@ -8,7 +8,7 @@ import type {
 } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { useBankLink } from "./bank-link";
 import { useCurrentSession } from "./budget-write";
@@ -106,7 +106,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         failed.length > 0 &&
         failed.every((mailbox) => told.current.has(`${look.id}:${mailbox.mailAccountId}`));
       if (!told.current.has(look.id) && !alreadyTold)
-        toast.error("Couldn’t look in Mail. Check the connection in Settings and try again.");
+        actionToast(
+          "Couldn’t look in Mail. Check the connection in Settings and try again.",
+        ).error();
       told.current.add(look.id);
       for (const mailbox of look.mailboxes) told.current.add(`${look.id}:${mailbox.mailAccountId}`);
       setScan({ state: "failed" });
@@ -118,11 +120,11 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       if (mailbox.state !== "failed" || told.current.has(key)) continue;
       told.current.add(key);
       const name = mailboxName(mailbox, look?.mailboxes ?? []);
-      toast.error(
+      actionToast(
         mailbox.failure === "reconnect"
           ? `Couldn’t look in ${name}. Reconnect it in Settings.`
           : `Couldn’t look in ${name} right now.`,
-      );
+      ).error();
     }
     setScan({ state: "ready", result });
   }
@@ -135,11 +137,11 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     } catch (error) {
       if (!current()) return;
       setScan({ state: "failed" });
-      toast.error(
+      actionToast(
         confirmedRejection(error)
           ? `Couldn’t look in Mail.${rejectionReason(error)}`
           : "Couldn’t look in Mail. Check your connection and try again.",
-      );
+      ).error();
     }
   }
 
@@ -185,13 +187,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     if (answering) return;
     setAnswering(find.id);
     const name = mailFindName(find);
-    const id = toast.loading("Saving…");
+    const id = actionToast("Saving…").loading();
     try {
       const result = await api.answerFinanceMailAccount(find.id, {
         revision: find.revision,
         answer: value,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       setScan((before) =>
         before.state === "ready"
           ? {
@@ -204,7 +206,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
           : before,
       );
       let used = false;
-      toast.success(`Noted: ${name} ${answerCopy[value]}`, {
+      actionToast(`Noted: ${name} ${answerCopy[value]}`).success({
         id,
         duration: 10_000,
         action: {
@@ -217,14 +219,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         },
       });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
-      toast.error(
+      actionToast(
         rejected
           ? `Not saved.${rejectionReason(error)}`
           : "Couldn’t confirm this was saved. Try again.",
-        { id },
-      );
+      ).error({ id });
       if (rejected && error.status === 409) void reread();
     } finally {
       if (current()) setAnswering(null);
@@ -232,17 +233,16 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   }
 
   async function undo(find: FinanceMailAccountFind) {
-    const id = toast.loading("Undoing…");
+    const id = actionToast("Undoing…").loading();
     try {
       await api.answerFinanceMailAccount(find.id, { revision: find.revision, answer: null });
-      toast.success(`${mailFindName(find)} is back on the list`, { id });
+      actionToast(`${mailFindName(find)} is back on the list`).success({ id });
     } catch (error) {
-      toast.error(
+      actionToast(
         confirmedRejection(error)
           ? `Not undone.${rejectionReason(error)}`
           : "Couldn’t confirm it was undone. Check again in setup.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       // The page may have moved on; whatever it shows next reads the saved answers.
       void reread();

@@ -9,7 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions } from "../../components/forms/form-rows";
@@ -248,9 +248,9 @@ function PlanForm({
       idempotencyKey: "validate",
     });
     if (!parsed.success) {
-      toast.error(
+      actionToast(
         `Check this plan before saving: ${parsed.error.issues[0]?.message ?? "a field is not valid"}.`,
-      );
+      ).error();
       return;
     }
     const revision = snapshot
@@ -261,48 +261,47 @@ function PlanForm({
     const input = { ...parsed.data, idempotencyKey: attempt.current.key };
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving proposal…");
+    const id = actionToast("Saving proposal…").loading();
     try {
       const result = revision
         ? await api.reviseFinanceBudget({ ...input, ...revision })
         : await api.createFinanceBudget(input);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (result.outcome !== "completed" || !result.data) {
         // The server answered without saving a version. Only a failure frees the request.
         if (result.outcome === "failed") attempt.current = null;
         const message = result.communication.headline || "The plan was not saved.";
-        if (result.outcome === "failed") toast.error(message, { id });
-        else toast.info(message, { id });
+        if (result.outcome === "failed") actionToast(message).error({ id });
+        else actionToast(message).info({ id });
         return;
       }
       attempt.current = null;
       const saved = result.data;
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (saved.status === "proposed") {
-        toast.success(
+        actionToast(
           `Version ${saved.version} saved as a proposal. Approve it to make it active.`,
-          {
-            id,
-          },
-        );
+        ).success({
+          id,
+        });
         router.replace({
           pathname: "/finance-chat-reference",
           params: { kind: "budget_plan", id: saved.planId, versionId: saved.id },
         });
       } else {
-        toast.success(`Version ${saved.version} saved.`, { id });
+        actionToast(`Version ${saved.version} saved.`).success({ id });
         router.back();
       }
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const failure = writeFailure(error);
       if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
       if (failure === "conflict") {
         setStale(true);
         void client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
       }
-      toast.error(
+      actionToast(
         failure === "conflict"
           ? "This plan changed elsewhere. Your draft is still here; reload the latest version to revise it."
           : failure === "failed_before"
@@ -312,8 +311,7 @@ function PlanForm({
               : failure === "rejected"
                 ? "Couldn’t save this proposal. Your draft is still here."
                 : "Couldn’t confirm the save. Your draft is still here; saving again won’t create a second version.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       lock.current = false;
       if (current()) setPending(false);
@@ -654,14 +652,14 @@ export function BudgetPlanEditor() {
   const [generation, setGeneration] = useState(0);
   const current = useCurrentSession();
   async function reload() {
-    const id = toast.loading("Loading the latest plan…");
+    const id = actionToast("Loading the latest plan…").loading();
     const result = await query.refetch();
-    if (!current()) return void toast.dismiss(id);
+    if (!current()) return void dismissToast(id);
     if (result.isError) {
-      toast.error("Couldn’t load the latest plan. Your draft is still here.", { id });
+      actionToast("Couldn’t load the latest plan. Your draft is still here.").error({ id });
       return;
     }
-    toast.success("Latest plan loaded", { id });
+    actionToast("Latest plan loaded").success({ id });
     setGeneration((value) => value + 1);
   }
   return (

@@ -1,7 +1,6 @@
 import type { AnswerMailLearningInput, MailLearning } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner-native";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { useMail } from "./data";
 
@@ -35,18 +34,18 @@ export function useAnswerMailLearning() {
   const cache = useQueryClient();
   async function change(key: string, answer: Answer, undoable: boolean, undoing = false) {
     const text = undoing ? copy.restore : copy[answer];
-    const id = toast.loading(text.pending);
+    const id = actionToast(text.pending).loading();
     let next: MailLearning;
     try {
       next = await api.answerMailLearning({ key, answer });
     } catch {
-      toast.dismiss(id);
+      dismissToast(id);
       actionToast(text.failed).error("Nothing changed. Try again.");
       return;
     }
     cache.setQueryData(["mail", owner, "learning"], next);
     let undone = false;
-    toast.success(text.done, {
+    actionToast(text.done).success({
       id,
       ...(undoable
         ? {

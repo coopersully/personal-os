@@ -7,6 +7,8 @@
 // "✓ apps/api/src/x.test.ts (12 tests) 4.2s". Files absent from the logs keep no weight
 // and are balanced at the median.
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const line =
   /[✓❯×] ((?:\.codex|apps|integration|packages)\/\S+\.test\.tsx?) \(\d+ tests?[^)]*\) ([\d.]+)(ms|s)\b/gu;
@@ -23,7 +25,7 @@ export function parseDurations(text) {
   return Object.fromEntries(Object.entries(weights).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const logs = process.argv.slice(2);
   if (!logs.length) throw new Error("Pass one or more CI log files.");
   const weights = parseDurations(logs.map((path) => readFileSync(path, "utf8")).join("\n"));

@@ -16,6 +16,7 @@ import { useMailUpkeep } from "../mail/data";
 import {
   type MacWindowControls,
   macDestinations,
+  macGlassBridge,
   useMacWindowCommands,
   useMacWindowControls,
 } from "./mac-window";
@@ -269,6 +270,8 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const docked = width >= dockedManagerWidth;
   const owner = shellOwner(path);
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
+  // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
+  const mac = macGlassBridge() !== undefined;
   const [railCollapsed, toggleRail] = usePersistedFlag(railCollapsedKey);
   const [sidebarCollapsed, toggleSidebar] = usePersistedFlag(sidebarCollapsedKey);
   const pane = useManagerPane();
@@ -276,23 +279,24 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const controls: MacWindowControls = {
     ready: true,
     rail: wide,
-    railOpen: wide && !railCollapsed,
+    railOpen: wide && !(mac && railCollapsed),
     sidebar: wide && !!paged,
-    sidebarOpen: wide && !!paged && !sidebarCollapsed,
+    sidebarOpen: wide && !!paged && !(mac && sidebarCollapsed),
     chat,
     chatOpen: chat && !pane?.hidden,
     automations: false,
     find: true,
     compose: false,
   };
-  useMacWindowControls(controls);
+  const titleBar = useMacWindowControls(controls);
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
     else if (command === "chat" && controls.chat) pane?.toggle();
     else if (command === "find") return focusSearch();
-    else if (command in macCaptureRoutes) router.push(macCaptureRoutes[command] as Href);
-    else if (command in macDestinations)
+    else if (Object.hasOwn(macCaptureRoutes, command))
+      router.push(macCaptureRoutes[command] as Href);
+    else if (Object.hasOwn(macDestinations, command))
       shellNavigate(macDestinations[command as keyof typeof macDestinations]);
     else return false;
     return true;
@@ -307,7 +311,8 @@ export function ShellFrame({ children }: PropsWithChildren) {
           <View style={styles.header}>
             <WorkspaceHeader />
           </View>
-          <ManagerPaneToggle docked={docked} />
+          {/* AppKit's title bar button replaces the page's own chat toggle. */}
+          {titleBar && chat ? null : <ManagerPaneToggle docked={docked} />}
         </View>
         <View role="main" style={styles.content}>
           {children}

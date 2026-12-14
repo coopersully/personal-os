@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { actionToast } from "../../components/action-toast";
 
 /**
  * The Mac window bridge (NOH-300), shared with the Vite renderer's contract from PR 562.
@@ -62,27 +63,65 @@ export function useMacWindowCommands(run: (command: string) => boolean) {
   }, []);
 }
 
-/** Publishes control availability to AppKit whenever it changes; unchanged flags are not resent. */
+const resumeEvents = ["focus", "pageshow", "nohmi-window-visible", "nohmi-glass-ready"] as const;
+
+/**
+ * Publishes control availability to AppKit whenever it changes; unchanged flags are not resent.
+ * As in the Vite renderer, the flags are sent again when AppKit installs its handler late
+ * (`nohmi-glass-ready`), when the window returns, and after a command could not be delivered.
+ * Returns whether AppKit accepted them, so the page can leave those controls to the title bar.
+ */
 export function useMacWindowControls(controls: MacWindowControls) {
   const last = useRef("");
   const key = JSON.stringify(controls);
-  useEffect(() => {
+  const latest = useRef(key);
+  latest.current = key;
+  const [accepted, setAccepted] = useState(false);
+  const publish = useCallback(() => {
     const native = macGlassBridge();
-    if (!native || last.current === key) return;
-    last.current = key;
-    const root = document.documentElement;
+    const next = latest.current;
+    if (!native || last.current === next) return;
+    last.current = next;
     void native
-      .postMessage({ controls: JSON.parse(key) })
-      .then((accepted) => {
-        if (last.current === key) root.classList.toggle("mac-titlebar", accepted === true);
+      .postMessage({ controls: JSON.parse(next) })
+      .then((result) => {
+        if (last.current === next) setAccepted(result === true);
       })
       .catch(() => {
-        if (last.current === key) root.classList.remove("mac-titlebar");
+        if (last.current === next) setAccepted(false);
       });
-  }, [key]);
-  // A closed frame withdraws its controls, so stale title bar buttons disable.
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed flag set republishes.
+  useEffect(publish, [key, publish]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const resume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      last.current = "";
+      publish();
+    };
+    const failed = () => {
+      setAccepted(false);
+      actionToast("Window command").error("Couldn’t deliver the window command. Try again.");
+      resume();
+    };
+    for (const event of resumeEvents) window.addEventListener(event, resume);
+    window.addEventListener("nohmi-command-failed", failed);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      for (const event of resumeEvents) window.removeEventListener(event, resume);
+      window.removeEventListener("nohmi-command-failed", failed);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [publish]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("mac-titlebar", accepted);
+  }, [accepted]);
+  // A closed frame withdraws its controls and the title bar class, so a page rendered by the web
+  // host shows its own controls rather than disabled title bar buttons.
   useEffect(
     () => () => {
+      document.documentElement.classList.remove("mac-titlebar");
       const native = macGlassBridge();
       if (!native || !last.current) return;
       const withdrawn = { ...JSON.parse(last.current), ready: false };
@@ -91,6 +130,7 @@ export function useMacWindowControls(controls: MacWindowControls) {
     },
     [],
   );
+  return accepted;
 }
 
 /** Go menu destinations, in AppKit's Command-1 to Command-5 order. */

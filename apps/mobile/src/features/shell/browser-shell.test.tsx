@@ -640,6 +640,10 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
         chatOpen: true,
       }),
     );
+    // AppKit's chat button replaces the page's own toggle once it accepts the controls.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull(),
+    );
     expect(send("sidebar")).toBe(true);
     expect(screen.queryByRole("navigation", { name: "tasks pages" })).toBeNull();
     expect(send("rail")).toBe(true);
@@ -697,4 +701,13 @@ it("withholds pane commands on a narrow window", async () => {
   } finally {
     delete (window as { webkit?: unknown }).webkit;
   }
+});
+
+it("keeps the rail and sidebar in a browser even when a collapsed preference is stored", async () => {
+  window.localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+  window.localStorage.setItem("nohmi.expo-sidebar-collapsed.v1", "true");
+  h.me = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeVisible();
 });

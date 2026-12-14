@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type MacWindowControls, useMacWindowCommands, useMacWindowControls } from "./mac-window";
 
@@ -23,6 +23,11 @@ const controls: MacWindowControls = {
   compose: false,
 };
 
+const toastError = vi.fn();
+vi.mock("../../components/action-toast", () => ({
+  actionToast: () => ({ error: toastError }),
+}));
+
 let posted: unknown[];
 let accept: boolean;
 
@@ -44,6 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
+  toastError.mockClear();
   delete (window as { webkit?: unknown }).webkit;
   document.documentElement.classList.remove("mac-titlebar");
   for (const dialog of document.querySelectorAll("[role=dialog]")) dialog.remove();
@@ -77,12 +84,48 @@ it("publishes control flags once per change and marks the native title bar", asy
   expect(posted).toHaveLength(2);
 });
 
-it("withdraws the controls when the frame closes", async () => {
+it("withdraws the controls and the title bar class when the frame closes", async () => {
   const view = render(<Controls value={controls} />);
   await act(async () => undefined);
+  expect(document.documentElement).toHaveClass("mac-titlebar");
   view.unmount();
   await act(async () => undefined);
   expect(posted.at(-1)).toEqual({ controls: { ...controls, ready: false } });
+  expect(document.documentElement).not.toHaveClass("mac-titlebar");
+});
+
+it("resends the flags when AppKit asks again or a command fails", async () => {
+  render(<Controls value={controls} />);
+  await act(async () => undefined);
+  expect(posted).toHaveLength(1);
+  for (const event of ["nohmi-glass-ready", "focus", "nohmi-window-visible"]) {
+    await act(async () => {
+      window.dispatchEvent(new Event(event));
+    });
+  }
+  expect(posted).toHaveLength(4);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(posted).toHaveLength(5);
+  await act(async () => {
+    window.dispatchEvent(new Event("nohmi-command-failed"));
+  });
+  expect(toastError).toHaveBeenCalledWith("Couldn’t deliver the window command. Try again.");
+  expect(posted).toHaveLength(6);
+});
+
+it("publishes once AppKit installs its handler after the page", async () => {
+  const handler = (window as unknown as { webkit: unknown }).webkit;
+  delete (window as { webkit?: unknown }).webkit;
+  render(<Controls value={controls} />);
+  await act(async () => undefined);
+  expect(posted).toHaveLength(0);
+  Object.assign(window, { webkit: handler });
+  await act(async () => {
+    window.dispatchEvent(new Event("nohmi-glass-ready"));
+  });
+  expect(posted).toEqual([{ controls }]);
 });
 
 it("drops the title bar class when AppKit declines the controls", async () => {

@@ -1,9 +1,24 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const tauriEvents = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+  stops: [] as string[],
+  reject: false,
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    if (tauriEvents.reject && name === "desktop-session-invalidated") throw new Error("denied");
+    tauriEvents.handlers.set(name, handler);
+    return () => tauriEvents.stops.push(name);
+  },
+}));
+
 import {
   desktopHostFetch,
   desktopServerOrigin,
+  followDesktopSession,
   isDesktopHost,
   resetDesktopServer,
 } from "./desktop-host";
@@ -76,4 +91,47 @@ it("refuses outside the Mac app", async () => {
   expect(isDesktopHost()).toBe(false);
   await expect(desktopHostFetch("http://placeholder/v1/me")).rejects.toThrow("not available");
   await expect(desktopServerOrigin()).rejects.toThrow("not available");
+});
+
+it("re-reads the account after a server change or a rejected session", async () => {
+  tauriEvents.handlers.clear();
+  const reread = vi.fn();
+  const failed = vi.fn();
+  const stop = followDesktopSession({ reread, failed });
+  await vi.waitFor(() => expect(tauriEvents.handlers.size).toBe(2));
+  await desktopHostFetch("http://placeholder/v1/me");
+  tauriEvents.handlers.get("desktop-settings-changed")?.({ payload: { serverChanged: false } });
+  expect(reread).not.toHaveBeenCalled();
+  tauriEvents.handlers.get("desktop-settings-changed")?.({ payload: { serverChanged: true } });
+  expect(reread).toHaveBeenCalledTimes(1);
+  // The next request asks the host for its new server.
+  await desktopHostFetch("http://placeholder/v1/me");
+  expect(invoke.mock.calls.filter(([command]) => command === "desktop_settings")).toHaveLength(2);
+  tauriEvents.handlers.get("desktop-session-invalidated")?.({ payload: null });
+  expect(reread).toHaveBeenCalledTimes(2);
+  stop();
+  expect(tauriEvents.stops).toEqual(
+    expect.arrayContaining(["desktop-settings-changed", "desktop-session-invalidated"]),
+  );
+  tauriEvents.handlers.get("desktop-session-invalidated")?.({ payload: null });
+  expect(reread).toHaveBeenCalledTimes(2);
+  expect(failed).not.toHaveBeenCalled();
+});
+
+it("reports a listener that could not register, and stops listeners after early cleanup", async () => {
+  tauriEvents.reject = true;
+  const failed = vi.fn();
+  followDesktopSession({ reread: vi.fn(), failed });
+  await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+  tauriEvents.reject = false;
+  tauriEvents.stops.length = 0;
+  const stop = followDesktopSession({ reread: vi.fn(), failed: vi.fn() });
+  stop();
+  await vi.waitFor(() => expect(tauriEvents.stops).toHaveLength(2));
+});
+
+it("follows nothing outside the Mac app", () => {
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  const stop = followDesktopSession({ reread: vi.fn(), failed: vi.fn() });
+  expect(stop()).toBeUndefined();
 });

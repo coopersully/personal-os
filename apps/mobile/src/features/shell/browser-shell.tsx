@@ -25,7 +25,7 @@ import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { MobileDataProvider } from "../tasks/data";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
-import { desktopHostFetch, isDesktopHost } from "./desktop-host";
+import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
 import { shellGate, type WrittenLocation } from "./gate";
 import { ManagerPaneProvider } from "./manager-pane";
@@ -337,6 +337,19 @@ export function ExpoBrowserShell({
     // A failed check leaves the state `unavailable`, which shows account recovery.
     void session.restore().catch(() => {});
   }, [session]);
+  useEffect(
+    () =>
+      // In the Mac app the native host owns the session: a server change or a rejected session
+      // re-reads the account from the host's current server.
+      followDesktopSession({
+        reread: () => void session.restore().catch(() => {}),
+        failed: () =>
+          actionToast("Connect to nohmi").error(
+            "The Mac app couldn’t follow account changes. Reopen nohmi to retry.",
+          ),
+      }),
+    [session],
+  );
   useEffect(() => {
     // Returning to the tab re-reads the account; an outage blocks it until recovery succeeds.
     const check = () => {

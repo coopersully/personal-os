@@ -1,3 +1,5 @@
+import { listen } from "@tauri-apps/api/event";
+
 /**
  * The Mac app's request path for the Expo renderer (NOH-300). Inside Tauri the renderer holds no
  * credential and never fetches the API directly: every request crosses IPC to the native host,
@@ -65,3 +67,36 @@ export const desktopHostFetch: typeof fetch = async (input, init) => {
     headers: { "content-type": "application/json" },
   });
 };
+
+/**
+ * Follows the native host's session events, as the Vite renderer does: a server change
+ * (`desktop-settings-changed` with `serverChanged`) forgets the selected server before the
+ * caller re-reads the account, and `desktop-session-invalidated` asks the caller to re-read it,
+ * which signs out a rejected session. Returns the cleanup.
+ */
+export function followDesktopSession(handlers: {
+  reread: () => void;
+  failed: () => void;
+}): () => void {
+  if (!isDesktopHost()) return () => undefined;
+  let disposed = false;
+  const stops: Array<() => void> = [];
+  void Promise.allSettled([
+    listen<{ serverChanged?: boolean }>("desktop-settings-changed", ({ payload }) => {
+      if (disposed || !payload?.serverChanged) return;
+      resetDesktopServer();
+      handlers.reread();
+    }),
+    listen("desktop-session-invalidated", () => {
+      if (!disposed) handlers.reread();
+    }),
+  ]).then((results) => {
+    for (const result of results) if (result.status === "fulfilled") stops.push(result.value);
+    if (disposed) for (const stop of stops.splice(0)) stop();
+    else if (results.some((result) => result.status === "rejected")) handlers.failed();
+  });
+  return () => {
+    disposed = true;
+    for (const stop of stops.splice(0)) stop();
+  };
+}

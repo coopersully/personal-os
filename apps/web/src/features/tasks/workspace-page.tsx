@@ -45,6 +45,7 @@ import {
 import { WorkspaceFilterChips } from "./workspace-controls";
 import {
   canonicalWorkspaceParams,
+  isTaskResultView,
   workspaceFilterKeys,
   workspacePath,
   workspaceQuery,
@@ -70,12 +71,8 @@ export function TasksWorkspacePage(props: WorkspacePageProps) {
   if (params.has("archive"))
     return <LegacyTasksPage onEdit={props.onEdit} timeZone={props.timeZone} />;
   const canonical = canonicalWorkspaceParams(params, location.pathname === "/reminders");
-  if (
-    hasGlass() &&
-    (!canonical.has("view") || canonical.get("view") === "inbox") &&
-    !canonical.has("list") &&
-    !canonical.has("project")
-  )
+  if (!isTaskResultView(canonical.get("view"))) canonical.delete("view");
+  if (hasGlass() && !canonical.has("view") && !canonical.has("list") && !canonical.has("project"))
     canonical.set("view", "all");
   if (location.pathname !== "/tasks" || canonical.toString() !== params.toString())
     return <Navigate replace to={workspacePath(canonical)} />;
@@ -90,7 +87,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const lists = useQuery({ queryKey: ["task-lists"], queryFn: listAllTaskLists });
   const projects = useQuery({ queryKey: ["task-projects"], queryFn: listAllTaskProjects });
   const inbox = lists.data?.items.find((list) => list.kind === "inbox");
-  const global = Boolean(params.get("view"));
+  const global = isTaskResultView(params.get("view"));
   const project = projects.data?.items.find(
     (record) =>
       record.id === params.get("project") &&

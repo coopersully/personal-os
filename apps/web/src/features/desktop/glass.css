@@ -379,13 +379,6 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
 .mac-glass .week-day-timeline .calendar-timeline-event:focus-visible {
   background-color: var(--accent);
 }
-/* Keep the clock readable in the gutter and its rule behind appointments. */
-.mac-glass .today-calendar-grid .calendar-time-axis [data-near-now="true"] {
-  visibility: hidden;
-}
-.mac-glass .today-calendar-grid .calendar-now-line {
-  z-index: 1;
-}
 /* Use the actual space left after clipping an ongoing event to now. */
 .mac-glass .calendar-timeline-event {
   container: appointment / size;

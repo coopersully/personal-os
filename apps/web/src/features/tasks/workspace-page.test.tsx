@@ -774,7 +774,10 @@ it("switches the header between Inbox, Today, Upcoming, and All", async () => {
   }
 });
 
-it("names the selected list in the header and clears its scope when switching views", async () => {
+it.each([
+  "/tasks?list=work",
+  "/tasks?view=retired&list=work&list=inbox",
+])("names the selected list in the header and clears its scope when switching views from %s", async (path) => {
   mocks.listTaskLists.mockResolvedValue({
     items: [
       { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
@@ -782,7 +785,7 @@ it("names the selected list in the header and clears its scope when switching vi
     ],
     nextCursor: null,
   });
-  const { browser } = setup("/tasks?list=work");
+  const { browser } = setup(path);
   await waitFor(() =>
     expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
       expect.objectContaining({ listId: "work" }),

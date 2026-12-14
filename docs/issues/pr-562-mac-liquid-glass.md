@@ -1000,3 +1000,13 @@ Decisions and evidence
   the timeline for either kind of entry.
 - [ ] Recheck the final Apple Silicon job. The intermediate unsigned Intel
   package passed, but GitHub could not allocate the macOS 15 arm64 runner.
+- [x] Use the domain view set and its legacy link conversion for every
+  global task result. A retired view with a selected list stays scoped to
+  that list. The task page, filters and navigation passed 73 tests.
+- [x] A second narrow check found the first task title had zero width at
+  320 px with overlapping entries. Hide optional timing detail and the
+  glyph as the column narrows. All eight Today cases passed in desktop and
+  mobile Chromium at 320, 390 and 1100 px, including the Mac card controls.
+  The screenshot also showed the time rule over the labels. Use the same
+  gutter and layer order in both renderers and verify the labels stay above
+  the rule.

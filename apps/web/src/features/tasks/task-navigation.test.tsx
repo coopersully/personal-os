@@ -107,6 +107,16 @@ it("preserves repeated global filters across scopes without converting a contain
       taskPath(filters, { view: "today" }),
     );
   }
+  for (const view of ["scheduled", "completed", "cancelled"] as const) {
+    const legacy = new URLSearchParams(filters);
+    legacy.set("view", view);
+    expect(taskPath(legacy, { view: "today" })).toBe(taskPath(filters, { view: "today" }));
+    expect(taskPath(filters, { view })).toContain("list=a&list=b&project=x&project=y");
+  }
+  for (const view of ["unknown", "inbox", "lists", "projects"]) {
+    const stale = new URLSearchParams({ view, list: "a", project: "x" });
+    expect(taskPath(stale, { view: "today" })).toBe("/tasks?view=today");
+  }
   expect(taskPath(filters, { list: "c" })).toBe("/tasks?priority=high&priority=low&list=c");
   expect(taskPath(filters, { view: "projects" })).toBe("/tasks?view=projects");
   expect(taskPath(new URLSearchParams("list=a&project=x"), { view: "upcoming" })).toBe(

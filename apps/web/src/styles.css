@@ -1903,6 +1903,7 @@ p {
   line-height: 1.2;
 }
 .today-timeline__task {
+  container: scheduled-task / inline-size;
   background: var(--surface-strong);
   color: var(--foreground);
 }
@@ -1914,6 +1915,21 @@ p {
   flex: 0 0 auto;
   height: 0.875rem;
   width: 0.875rem;
+}
+/* A crowded day can leave only one narrow column per task. Keep its
+   title ahead of optional metadata and its full name on the action. */
+@container scheduled-task (width < 10rem) {
+  .today-timeline__task [data-slot="event-card-title-meta"] { display: none; }
+}
+@container scheduled-task (width < 5rem) {
+  .today-timeline__task [data-slot="event-card-title"] > svg,
+  .today-timeline__task [data-slot="event-card-description"] { display: none; }
+  .today-timeline__task .today-timeline__event-action { padding: 1px 2px; }
+  .today-timeline__task [data-slot="event-card-title"] {
+    flex-shrink: 0;
+    font-size: .75rem;
+    line-height: 1;
+  }
 }
 .today-event-menu {
   min-width: 13.5rem;
@@ -8278,6 +8294,16 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
 .today-calendar-grid { margin-top: .75rem; min-height: 0; grid-template-columns: var(--calendar-time-gutter-width) minmax(0, 1fr); }
 .today-calendar-grid .calendar-timeline { min-height: 0; }
 .today-calendar-grid .calendar-time-axis { background: transparent; }
+/* Keep the clock in its gutter and the line behind both events and tasks. */
+.today-calendar-grid .calendar-time-axis [data-near-now="true"] { visibility: hidden; }
+.today-calendar-grid .calendar-now-line {
+  left: calc(-1 * var(--calendar-time-gutter-width));
+  z-index: 0;
+}
+.today-calendar-grid .calendar-now-line > span {
+  width: calc(var(--calendar-time-gutter-width) - 4px);
+  white-space: nowrap;
+}
 @media (min-width: 768px) {
   .workspace-app-bar__actions:not(:has(button)) { display: none !important; }
 }

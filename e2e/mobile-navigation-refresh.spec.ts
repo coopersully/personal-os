@@ -33,6 +33,21 @@ for (const width of [320, 390, 1100]) {
       await expect(
         schedule.locator(".today-calendar-grid").getByText(title, { exact: true }).first(),
       ).toBeVisible();
+      const grid = schedule.locator(".today-calendar-grid");
+      const clock = await grid
+        .getByRole("timer")
+        .evaluate((node) => Number(getComputedStyle(node).zIndex));
+      const entry = grid
+        .locator(".today-timeline__task, .calendar-timeline-event")
+        .filter({ hasText: title })
+        .first();
+      expect(await entry.evaluate((node) => Number(getComputedStyle(node).zIndex))).toBeGreaterThan(
+        clock,
+      );
+      await page.screenshot({
+        path: `.context/today-expanded-${width}.png`,
+        animations: "disabled",
+      });
       await page.getByRole("button", { name: "Collapse schedule" }).click();
       await expect(preview).toBeVisible();
       await expect(schedule.locator(".today-calendar-grid")).toHaveCount(0);

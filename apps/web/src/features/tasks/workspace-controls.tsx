@@ -657,7 +657,7 @@ export function WorkspaceFilterChips({
       label: `${label}: ${summary}`,
     });
   }
-  if (params.get("view"))
+  if (isTaskResultView(params.get("view")))
     for (const [key, records] of [
       ["list", lists],
       ["project", projects],

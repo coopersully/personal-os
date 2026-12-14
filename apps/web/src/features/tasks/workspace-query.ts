@@ -1,4 +1,4 @@
-import { workspacePath } from "@personal-os/domain";
+import { canonicalWorkspaceParams, workspacePath, workspaceViews } from "@personal-os/domain";
 
 export {
   canonicalWorkspaceParams,
@@ -23,5 +23,9 @@ export function withWorkspaceOption(
 }
 
 export function isTaskResultView(view: string | null | undefined) {
-  return !!view && view !== "lists" && view !== "projects";
+  if (!view) return false;
+  if (workspaceViews.some((value) => value === view)) return true;
+  // A legacy shortcut may still be in the URL before the route redirect.
+  const canonical = canonicalWorkspaceParams(new URLSearchParams({ view })).get("view");
+  return workspaceViews.some((value) => value === canonical);
 }

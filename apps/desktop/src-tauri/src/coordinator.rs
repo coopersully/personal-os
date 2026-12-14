@@ -28,6 +28,56 @@ pub fn daily_brief(response: &Value) -> Result<&Value, String> {
         .filter(|b| b["timeZone"].is_string() && b["generatedAt"].is_string())
         .ok_or("The server returned an invalid daily brief".into())
 }
+/// The Today glance (`/v1/today/glance`, version 1) for the widget and menu bar. Any other version
+/// is left out rather than handed to a native decoder that cannot read it.
+pub fn today_glance(response: &Value) -> Option<Value> {
+    let mut glance = response.get("glance")?.clone();
+    if glance["version"] != 1
+        || !glance["verdict"]["kind"].is_string()
+        || !glance["verdict"]["count"].is_u64()
+        || !glance["timeZone"].is_string()
+        || !glance["generatedAt"].is_string()
+        || !glance["needsYou"].is_array()
+        || !glance["checklist"].is_array()
+        || !glance["sources"].is_array()
+        || !glance["agentConnected"].is_boolean()
+        || !glance["handledCount"].is_u64()
+    {
+        return None;
+    }
+    // The general glance can contain private titles and locations. Calendar's redacted
+    // answer is the only event source for the companion's ambient briefing.
+    glance["nextEvent"] = Value::Null;
+    Some(glance)
+}
+
+/// Only a successfully published snapshot can supply a fallback, including on a full
+/// refresh failure. A new session on the same server and account is a different owner.
+struct PublishedSnapshot {
+    generation: u64,
+    value: Value,
+}
+impl PublishedSnapshot {
+    fn belongs_to(&self, server: &str, account: &str, generation: u64) -> bool {
+        self.generation == generation
+            && self.value["serverUrl"] == server
+            && self.value["accountId"] == account
+    }
+}
+
+fn choose_glance(
+    fresh: Option<Value>,
+    last: Option<&PublishedSnapshot>,
+    server: &str,
+    account: &str,
+    generation: u64,
+) -> Option<(Value, bool)> {
+    if let Some(glance) = fresh {
+        return Some((glance, false));
+    }
+    let previous = last.filter(|s| s.belongs_to(server, account, generation))?;
+    Some((previous.value.get("todayGlance")?.clone(), true))
+}
 fn finance_summary(response: &Value) -> Option<String> {
     let budgets = response["budgets"].as_array()?;
     if budgets.is_empty() {
@@ -136,9 +186,15 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
     let occurrence = |item: &Value| -> Option<Value> {
         let event = &item["event"];
         let starts = item["startsAt"].as_str()?;
+        // Fail closed if a server returns full details despite the redacted request.
+        let title = if event["visibility"] == "private" {
+            "Busy"
+        } else {
+            event["title"].as_str()?
+        };
         Some(json!({
             "id": format!("{}|{}", event["id"].as_str()?, starts),
-            "title": event["title"].as_str()?.chars().take(240).collect::<String>(),
+            "title": title.chars().take(240).collect::<String>(),
             "startsAt": starts,
             "endsAt": text(&item["endsAt"])?,
             "countsAsNext": item["countsAsNext"].as_bool().unwrap_or(true),
@@ -156,9 +212,11 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
         Value::Null => Value::Null,
         next => {
             let mut value = occurrence(&next["occurrence"])?;
-            value["joinUrl"] = next["joinUrl"]
-                .as_str()
-                .map_or(Value::Null, |url| json!(url));
+            if next["occurrence"]["event"]["visibility"] != "private" {
+                value["joinUrl"] = next["joinUrl"]
+                    .as_str()
+                    .map_or(Value::Null, |url| json!(url));
+            }
             value
         }
     };
@@ -274,12 +332,14 @@ pub fn snapshot(
     json!({"schemaVersion":1,"serverUrl":server,"accountId":account_id,"generatedAt":brief["generatedAt"],"timeZone":brief["timeZone"],"tasks":tasks,"reminders":reminders,"events":events,"financeSummary":finance,"calendarToday":calendar_today,"stale":false})
 }
 pub async fn run(app: tauri::AppHandle) {
-    let mut last: Option<Value> = None;
+    let mut last: Option<PublishedSnapshot> = None;
     let mut delay = 1u64;
     loop {
         let state = app.state::<DesktopState>();
-        let settings = state.settings.lock().await.clone();
-        let generation = state.generation.load(Ordering::SeqCst);
+        let (settings, generation) = {
+            let settings = state.settings.lock().await;
+            (settings.clone(), state.generation.load(Ordering::SeqCst))
+        };
         let work = async {
             let me = get(&app, &settings.server_url, "/v1/me").await?;
             let account = me["user"]["id"].as_str().ok_or("Not signed in")?;
@@ -328,6 +388,17 @@ pub async fn run(app: tauri::AppHandle) {
             } else {
                 None
             };
+            let fresh = match get(&app, &settings.server_url, "/v1/today/glance").await {
+                Ok(response) => today_glance(&response),
+                Err(_) => None,
+            };
+            let glance = choose_glance(
+                fresh,
+                last.as_ref(),
+                &settings.server_url,
+                account,
+                generation,
+            );
             // A failed or malformed read leaves the widget without a calendar answer, which it
             // shows as unavailable rather than as an empty day.
             let calendar_today = if settings.widget_workspaces.iter().any(|w| w == "calendar") {
@@ -343,7 +414,7 @@ pub async fn run(app: tauri::AppHandle) {
             } else {
                 None
             };
-            let value = snapshot(
+            let mut value = snapshot(
                 brief,
                 account,
                 &settings.server_url,
@@ -352,8 +423,16 @@ pub async fn run(app: tauri::AppHandle) {
                 &calendar_emails,
                 calendar_today,
             );
+            if let Some((ref glance, reused)) = glance {
+                value["todayGlance"] = glance.clone();
+                // Only the glance is behind; tasks, reminders and events in this snapshot are fresh.
+                value["todayGlanceStale"] = json!(reused);
+            }
             let publication = state.settings.lock().await;
-            if state.generation.load(Ordering::SeqCst) != generation {
+            if state.generation.load(Ordering::SeqCst) != generation
+                || publication.server_url != settings.server_url
+                || state.account_id.lock().await.as_deref() != Some(account)
+            {
                 return Err("Account changed".into());
             }
             crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await?;
@@ -363,7 +442,7 @@ pub async fn run(app: tauri::AppHandle) {
                 value.get("calendarToday").filter(|v| !v.is_null()),
                 false,
             );
-            last = Some(value);
+            last = Some(PublishedSnapshot { generation, value });
             drop(publication);
             crate::menu_bar::refresh(&app).await;
             if settings.notifications.enabled && settings.notifications.mail {
@@ -392,11 +471,14 @@ pub async fn run(app: tauri::AppHandle) {
         .await;
         if work.is_err() {
             let publication = state.settings.lock().await;
-            if let Some(ref mut value) = last {
-                if state.account_id.lock().await.as_deref() == value["accountId"].as_str()
-                    && publication.server_url == value["serverUrl"]
-                    && state.generation.load(Ordering::SeqCst) == generation
+            if let Some(previous) = &mut last {
+                let account = state.account_id.lock().await.clone();
+                if state.generation.load(Ordering::SeqCst) == generation
+                    && account.as_deref().is_some_and(|id| {
+                        previous.belongs_to(&publication.server_url, id, generation)
+                    })
                 {
+                    let value = &mut previous.value;
                     value["stale"] = json!(true);
                     let _ =
                         crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await;
@@ -426,6 +508,53 @@ pub async fn run(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_reused_glance_is_flagged_and_never_crosses_accounts() {
+        let old = json!({"version":1,"generatedAt":"old"});
+        let new = json!({"version":1,"generatedAt":"new"});
+        let mut last = PublishedSnapshot {
+            generation: 7,
+            value: json!({"serverUrl":"https://one.test","accountId":"a","todayGlance":old}),
+        };
+        let choose = |server, account, generation| {
+            choose_glance(None, Some(&last), server, account, generation)
+        };
+        assert_eq!(choose("https://one.test", "a", 7), Some((old, true)));
+        assert_eq!(choose("https://two.test", "a", 7), None);
+        assert_eq!(choose("https://one.test", "b", 7), None);
+        assert_eq!(choose("https://one.test", "a", 8), None);
+        assert_eq!(choose_glance(None, None, "https://one.test", "a", 7), None);
+        assert_eq!(
+            choose_glance(Some(new.clone()), Some(&last), "https://one.test", "a", 7),
+            Some((new, false))
+        );
+        last.value.as_object_mut().unwrap().remove("todayGlance");
+        assert_eq!(
+            choose_glance(None, Some(&last), "https://one.test", "a", 7),
+            None
+        );
+    }
+    #[test]
+    fn today_glance_requires_version_one() {
+        let glance = json!({"version":1,"verdict":{"kind":"clear","count":0,"lastCheckedAt":null},
+            "needsYou":[],"checklist":[],"sources":[],"handledCount":0,"agentConnected":false,
+            "nextEvent":{"title":"Private visit","location":"Clinic"},
+            "timeZone":"America/New_York","generatedAt":"2026-12-07T14:58:00Z","future":true});
+        let safe = today_glance(&json!({"glance":glance})).unwrap();
+        assert!(safe["nextEvent"].is_null());
+        let mut malformed = glance.clone();
+        malformed["sources"] = Value::Null;
+        assert!(today_glance(&json!({"glance":malformed})).is_none());
+        assert_eq!(
+            today_glance(&json!({ "glance": glance })).unwrap()["future"],
+            true
+        );
+        let mut newer = glance.clone();
+        newer["version"] = json!(2);
+        assert!(today_glance(&json!({ "glance": newer })).is_none());
+        assert!(today_glance(&glance).is_none());
+        assert!(today_glance(&json!({"glance":{"version":1}})).is_none());
+    }
     #[test]
     fn requires_real_api_envelope() {
         let response =
@@ -556,6 +685,16 @@ mod tests {
         assert!(value["overload"].is_null());
         let text = value.to_string();
         assert!(!text.contains("secret") && !text.contains("a@example.com"));
+        let mut private = response.clone();
+        let event = &mut private["today"]["next"]["occurrence"]["event"];
+        event["visibility"] = json!("private");
+        event["title"] = json!("Private visit");
+        private["today"]["later"][0]["event"]["visibility"] = json!("private");
+        let redacted = calendar_now(&private).unwrap();
+        assert_eq!(redacted["next"]["title"], "Busy");
+        assert!(redacted["next"]["joinUrl"].is_null());
+        assert_eq!(redacted["later"][0]["title"], "Busy");
+        assert!(!redacted.to_string().contains("Private visit"));
         let mut quiet = response.clone();
         quiet["today"]["next"] = Value::Null;
         quiet["today"]["happeningNow"] = json!([]);

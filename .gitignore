@@ -54,6 +54,7 @@ apps/web/public/terms/
 apps/web/public/data-use/
 apps/web/public/sms/
 apps/web/public/support/
+apps/web/public/sitemap.xml
 
 # Shared static landing render consumed by Vite.
 apps/web/.public-site/

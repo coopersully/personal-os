@@ -11,11 +11,12 @@ import {
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
+import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -46,35 +47,22 @@ export function FinanceScreen({
   tabBar?: boolean;
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
-  const t = useTheme();
   return (
     <Screen chrome scroll={scroll} tabBar={tabBar}>
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
-          {title}
-        </Text>
+        <PageTitle>{title}</PageTitle>
         {children}
       </View>
     </Screen>
   );
 }
-export function Copy({ children, secondary = false }: PropsWithChildren<{ secondary?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Text style={{ color: secondary ? t.secondary : t.ink, fontSize: 15, lineHeight: 21 }}>
-      {children}
-    </Text>
-  );
-}
+export { Copy } from "../../components/copy";
 export function Section({ title, children }: PropsWithChildren<{ title: string }>) {
-  const t = useTheme();
   return (
     <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 19, fontWeight: "600" }}>
-        {title}
-      </Text>
+      <SectionTitle>{title}</SectionTitle>
       {children}
     </View>
   );
@@ -88,7 +76,9 @@ export function Card({
   return (
     <View
       style={{
-        backgroundColor: accent ? (t.dark ? "#173b2a" : "#e4f1e8") : t.surface,
+        // Workspace color is identity only, so a highlighted card keeps the plain surface.
+        backgroundColor: t.surface,
+        ...(accent ? { borderWidth: 1, borderColor: t.line } : {}),
         borderRadius: radius.panel,
         paddingHorizontal: spacing.lg,
         paddingVertical: rows ? 2 : spacing.lg,
@@ -171,7 +161,7 @@ export function Metric({
           color: t.ink,
           fontSize: compact ? 22 : 30,
           fontWeight: "600",
-          fontVariant: ["tabular-nums"],
+          ...tabular,
         }}
       >
         {currency ? value.slice(currency[0].length) : value}
@@ -188,57 +178,8 @@ export function Metric({
     content
   );
 }
-export function Segments<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: readonly T[];
-  onChange: (value: T) => void;
-}) {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        padding: 4,
-        gap: 4,
-      }}
-    >
-      {options.map((option) => (
-        <Pressable
-          key={option}
-          accessibilityRole="button"
-          accessibilityState={{ selected: option === value }}
-          onPress={() => onChange(option)}
-          style={{
-            flexGrow: 1,
-            minHeight: 44,
-            justifyContent: "center",
-            alignItems: "center",
-            paddingHorizontal: 12,
-            borderRadius: radius.menu,
-            backgroundColor: value === option ? t.canvas : "transparent",
-          }}
-        >
-          <Text
-            style={{
-              color: value === option ? workspaceColor(t, "finances") : t.secondary,
-              fontSize: 15,
-              fontWeight: "600",
-            }}
-          >
-            {option}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
+export { Segments } from "../../components/segments";
+
 const readNotices = new Map<string, unknown>();
 const readHosts = new Map<string, Set<() => Promise<void>>>();
 function retryRead(key: string) {

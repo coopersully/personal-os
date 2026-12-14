@@ -330,7 +330,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                       (pressed ||
                         hovered === workspace.id ||
                         (!isSettings && current.id === workspace.id)) && {
-                        backgroundColor: t.dark ? "#ffffff14" : "#00000008",
+                        backgroundColor: t.pressed,
                       },
                   ]}
                 >

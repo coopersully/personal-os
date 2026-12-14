@@ -88,7 +88,12 @@ two, so a second stack is unlikely to pay for itself there.
 ## Sharded Node tests with one coverage gate
 
 Node tests run as eight `Node tests` shards, each with four Vitest workers on the four-core
-hosted runner. `Node quality` waits for all eight, for `Node types` and for `Node build`, merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
+hosted runner. Vitest's default split takes equal file counts in hash order, which left
+one shard with most of the slow DOM suites; `scripts/vitest-shard-sequencer.mjs` instead assigns
+files longest first to the least-loaded shard, using measured durations in
+`scripts/vitest-shard-weights.json`. Refresh the weights from a CI run's logs with
+`scripts/update-vitest-shard-weights.mjs` when shard times drift apart; a missing weight only
+worsens the balance. `Node quality` waits for all eight, for `Node types` and for `Node build`, merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
 canonical hosted result for types, tests, coverage and builds: a shard, type check or build that fails, is
 canceled or goes missing skips `Node quality`, which the required gate rejects. The local
 `pnpm check:node` command remains `pnpm typecheck && pnpm test:coverage && pnpm build`.

@@ -1,5 +1,6 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
+import DurationShardSequencer from "./scripts/vitest-shard-sequencer.mjs";
 
 export default defineConfig({
   resolve: {
@@ -71,5 +72,7 @@ export default defineConfig({
     testTimeout: process.env.CI ? 20_000 : 5_000,
     passWithNoTests: false,
     setupFiles: ["./vitest.setup.ts"],
+    // CI shards split the suite by measured file duration; see the sequencer.
+    sequence: { sequencer: DurationShardSequencer },
   },
 });

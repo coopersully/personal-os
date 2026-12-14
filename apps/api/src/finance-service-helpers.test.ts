@@ -26,6 +26,7 @@ import {
   normalizedMerchant,
   providerConfidence,
   providerNeedsReview,
+  providerTransferDirection,
   titleCaseMerchant,
 } from "./finance-service.js";
 
@@ -201,6 +202,10 @@ describe("Finance service deterministic helpers", () => {
     expect(isProviderTransfer("TRANSFER_IN")).toBe(true);
     expect(isProviderTransfer("TRANSFER_OUT")).toBe(true);
     expect(isProviderTransfer(null)).toBe(false);
+    expect(providerTransferDirection("TRANSFER_IN")).toBe("income");
+    expect(providerTransferDirection("TRANSFER_OUT")).toBe("expense");
+    expect(providerTransferDirection("LOAN_PAYMENTS")).toBeNull();
+    expect(providerTransferDirection(null)).toBeNull();
     expect(isCardPayment("CARD PAYMENT")).toBe(true);
     expect(isCardPayment("Groceries")).toBe(false);
     expect(providerConfidence("VERY_HIGH")).toBe(0.985);

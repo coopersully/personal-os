@@ -5762,6 +5762,78 @@ describe.sequential("finance service", () => {
     });
   });
 
+  it("pairs provider transfers saved without a signed direction and leaves one-sided ones in review", async () => {
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "unsigned-transfer-pairing" };
+    const savings = await service.createAccount(
+      { balance: 4000, institution: "SoFi", kind: "cash", name: "Savings", provider: "manual" },
+      context,
+    );
+    const checking = await service.createAccount(
+      { balance: 900, institution: "SoFi", kind: "cash", name: "Checking", provider: "manual" },
+      context,
+    );
+    const create = (accountId: string, merchant: string, amount: number) =>
+      service.createTransaction(
+        {
+          accountId,
+          amount,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-21",
+          direction: "expense",
+          merchant,
+          notes: null,
+        },
+        context,
+      );
+    const out = await create(savings.id, "TO ACCOUNT - 1234", 250);
+    const into = await create(checking.id, "FROM ACCOUNT - 5678", 250);
+    const venmo = await create(checking.id, "VENMO", 40);
+    const unsigned = [
+      [out.id, "TRANSFER_OUT"],
+      [into.id, "TRANSFER_IN"],
+      [venmo.id, "TRANSFER_IN"],
+    ] as const;
+    for (const [id, providerCategory] of unsigned) {
+      await database.db
+        .update(financeTransactions)
+        .set({
+          categoryDecidedAt: null,
+          categorySource: "provider",
+          currencyCode: "USD",
+          direction: "transfer",
+          providerCategory,
+          providerDirection: null,
+        })
+        .where(eq(financeTransactions.id, id));
+    }
+
+    await expect(service.reconcileTransfers(userId)).resolves.toEqual({ paired: 1, transfers: 2 });
+    const rows = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(inArray(financeTransactions.id, [out.id, into.id, venmo.id]));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(out.id)).toMatchObject({
+      direction: "transfer",
+      needsReview: false,
+      providerDirection: "expense",
+      reconciliationStatus: "matched",
+    });
+    expect(byId.get(into.id)).toMatchObject({
+      providerDirection: "income",
+      reconciliationStatus: "matched",
+      transferGroupId: byId.get(out.id)?.transferGroupId,
+    });
+    expect(byId.get(venmo.id)).toMatchObject({
+      needsReview: true,
+      providerDirection: null,
+      reconciliationStatus: "candidate",
+      transferGroupId: null,
+    });
+  });
+
   it("questions unpaired vault moves, matches card payments, and preserves rent spending", async () => {
     let reconciliationNow = now;
     const service = createFinanceService({ db: database.db, now: () => reconciliationNow });

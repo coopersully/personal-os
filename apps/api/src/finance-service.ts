@@ -547,6 +547,13 @@ export function isProviderTransfer(category: string | null) {
   return category === "TRANSFER_IN" || category === "TRANSFER_OUT";
 }
 
+/** The direction a provider transfer category states, for rows saved without a signed direction. */
+export function providerTransferDirection(category: string | null): "expense" | "income" | null {
+  if (category === "TRANSFER_IN") return "income";
+  if (category === "TRANSFER_OUT") return "expense";
+  return null;
+}
+
 export function isCardPayment(merchant: string) {
   return /(?:\be-?payment\b|\bautopay\b|\bmobile payment\b|\bthank you\b|\bcard payment\b)/i.test(
     merchant,
@@ -2087,8 +2094,12 @@ export function createFinanceService({
         }
         return false;
       };
+      // Rows saved before providerDirection was captured still carry Plaid's TRANSFER_IN/OUT
+      // category, which states the same direction. Without it neither leg could ever pair.
       const movementDirection = (item: typeof financeTransactions.$inferSelect) =>
-        item.direction === "transfer" ? item.providerDirection : item.direction;
+        item.direction === "transfer"
+          ? (item.providerDirection ?? providerTransferDirection(item.providerCategory))
+          : item.direction;
       const isMovementCandidate = (item: typeof financeTransactions.$inferSelect) =>
         item.reconciliationStatus !== "matched" &&
         item.reconciliationStatus !== "confirmed" &&
@@ -2197,6 +2208,15 @@ export function createFinanceService({
               inArray(financeTransactions.id, [debit.id, credit.id]),
             ),
           );
+        // Persist a direction recovered from the provider category so every reader of the
+        // matched pair (recognition, spending, review validators) sees both signed legs.
+        for (const leg of [debit, credit]) {
+          if (leg.providerDirection !== null) continue;
+          await tx
+            .update(financeTransactions)
+            .set({ providerDirection: movementDirection(leg) })
+            .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.id, leg.id)));
+        }
         const auditContext =
           context ??
           ({
@@ -2214,11 +2234,15 @@ export function createFinanceService({
               after: {
                 direction: "transfer",
                 ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
+                ...(item.providerDirection === null
+                  ? { providerDirection: movementDirection(item) }
+                  : {}),
                 reconciliationStatus: "matched",
                 transferGroupId,
               },
               before: {
                 direction: item.direction,
+                providerDirection: item.providerDirection,
                 reconciliationStatus: item.reconciliationStatus,
                 transferGroupId: item.transferGroupId,
               },

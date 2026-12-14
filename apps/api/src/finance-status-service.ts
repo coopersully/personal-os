@@ -42,6 +42,11 @@ import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import {
+  countPossibleDuplicates,
+  isPossibleDuplicate,
+  possibleDuplicateGroups,
+} from "./finance/possible-duplicates.js";
+import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
   matchedReimbursementCentsByCredit,
@@ -914,31 +919,14 @@ export function createFinanceStatusService({ db, now }: Options) {
           })),
         };
         const rulebookVersion = `sha256:${createHash("sha256").update(stableJson(rulebookInput)).digest("hex")}`;
-        const possibleDuplicateKeys = new Map<string, number>();
-        for (const row of scopedTransactions.filter((item) => item.direction !== "transfer")) {
-          const key = [
-            row.accountId,
-            row.transactionDate,
-            row.merchant.toLowerCase(),
-            row.amount,
-            row.direction,
-          ].join(":");
-          possibleDuplicateKeys.set(key, (possibleDuplicateKeys.get(key) ?? 0) + 1);
-        }
+        const possibleDuplicateKeys = possibleDuplicateGroups(scopedTransactions);
         const reviewTransactionIds = new Set(scopedReviews.map((review) => review.transactionId));
         const unresolvedTransactions = scopedTransactions.filter((row) => {
-          const duplicateKey = [
-            row.accountId,
-            row.transactionDate,
-            row.merchant.toLowerCase(),
-            row.amount,
-            row.direction,
-          ].join(":");
           return (
             row.needsReview ||
             row.pending ||
             row.reconciliationStatus === "candidate" ||
-            (possibleDuplicateKeys.get(duplicateKey) ?? 0) > 1 ||
+            isPossibleDuplicate(row, possibleDuplicateKeys) ||
             (row.category !== null && row.categorySource === null) ||
             (row.direction !== "transfer" && row.category === null) ||
             reviewTransactionIds.has(row.id)
@@ -1123,8 +1111,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               missingProvenance: scopedTransactions.filter(
                 (row) => row.category !== null && row.categorySource === null,
               ).length,
-              possibleDuplicates: [...possibleDuplicateKeys.values()].filter((count) => count > 1)
-                .length,
+              possibleDuplicates: countPossibleDuplicates(possibleDuplicateKeys),
               ready:
                 legacyEffects.length === 0 &&
                 scopedReviews.length === 0 &&
@@ -1157,8 +1144,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                 (row) => row.category !== null && row.categorySource === null,
               ).length,
               pendingTransactions: scopedTransactions.filter((row) => row.pending).length,
-              possibleDuplicates: [...possibleDuplicateKeys.values()].filter((count) => count > 1)
-                .length,
+              possibleDuplicates: countPossibleDuplicates(possibleDuplicateKeys),
             },
             month: {
               forecast: evidenceCurrent ? forecast : null,

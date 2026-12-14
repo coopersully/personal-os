@@ -1084,6 +1084,32 @@ describe.sequential("Mail stewardship service", () => {
     });
   });
 
+  it("never reports questions awaiting input that the status cannot list", async () => {
+    const sourceSnapshot = await service.snapshot(principal.userId, { type: "all_outstanding" });
+    const assessment = assessMail(sourceSnapshot, MAIL_PLAYBOOK);
+    expect(assessment.questions).toHaveLength(1);
+
+    // Derived but not yet stored: maintenance work, not input the person can give.
+    const before = await service.getStatus(principal.userId);
+    expect(before.details.openQuestionCount).toBe(before.details.openQuestions.length);
+    expect(before.work.awaitingInput).toBe(before.details.openQuestions.length);
+    expect(before).toMatchObject({
+      details: { openQuestionCount: 0, openQuestions: [] },
+      state: "needs_work",
+      work: { awaitingInput: 0 },
+    });
+
+    await service.reconcileAssessment(principal.userId, sourceSnapshot, assessment);
+    const after = await service.getStatus(principal.userId);
+    expect(after.details.openQuestionCount).toBe(after.details.openQuestions.length);
+    expect(after.work.awaitingInput).toBe(after.details.openQuestions.length);
+    expect(after).toMatchObject({
+      details: { openQuestionCount: 1 },
+      state: "needs_input",
+      work: { actionable: before.work.actionable - 1, awaitingInput: 1 },
+    });
+  });
+
   it("keeps scoped review provenance distinct from the global workspace review", async () => {
     const sourceSnapshot = await service.snapshot(principal.userId, { type: "all_outstanding" });
     const assessment = assessMail(sourceSnapshot, MAIL_PLAYBOOK);

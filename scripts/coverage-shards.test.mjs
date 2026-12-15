@@ -158,7 +158,12 @@ test("direct and two-shard V8 reports agree across Node and jsdom and enforce fl
   const source = join(root, "packages", "probe", "src");
   mkdirSync(source, { recursive: true });
   mkdirSync(join(root, "scripts"));
-  for (const file of ["vitest.config.ts", "vitest.setup.ts", "scripts/coverage-shard-provider.mjs"])
+  for (const file of [
+    "vitest.config.ts",
+    "vitest.setup.ts",
+    "scripts/coverage-shard-provider.mjs",
+    "scripts/vitest-shard-sequencer.mjs",
+  ])
     copyFileSync(join(repo, file), join(root, file));
   writeFileSync(join(source, "choose.ts"), "export const choose = (x: boolean) => x ? 1 : 2;");
   for (const [env, value] of [

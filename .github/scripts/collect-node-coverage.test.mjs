@@ -414,6 +414,31 @@ test("rejects malformed JSON without uploading its bytes", () =>
     assert.throws(() => readFileSync(join(staging, "coverage-summary.json")));
   }));
 
+test("accepts the Vitest 4 coverage shape", () =>
+  fixture(({ workspace, options }) => {
+    const values = reports(workspace);
+    const entry = Object.values(values.map)[0];
+    const open = { start: { line: 1, column: 4 }, end: { line: 1, column: null } };
+    entry.meta = { lastBranch: 1, lastFunction: 1, lastStatement: 1, seen: {} };
+    entry.statementMap = { 0: open };
+    entry.branchMap = {
+      0: { type: "if", line: 1, loc: open, locations: [open, { start: {}, end: {} }] },
+    };
+    entry.b = { 0: [1, 0] };
+    writeReports(workspace, values);
+    const result = collect(options);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.manifest.files[1].status, "present");
+  }));
+
+test("rejects a location with only one empty end", () =>
+  fixture(({ workspace, options }) => {
+    const values = reports(workspace);
+    Object.values(values.map)[0].statementMap = { 0: { start: {}, end: { line: 1, column: 2 } } };
+    writeReports(workspace, values);
+    assert.equal(collect(options).manifest.files[1].reason, "invalid_coverage_shape");
+  }));
+
 test("rejects embedded source maps instead of exposing source content", () =>
   fixture(({ workspace, options }) => {
     const values = reports(workspace);

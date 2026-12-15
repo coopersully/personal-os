@@ -813,6 +813,45 @@ describe("iCloud connector", () => {
     expect(imap.logout).toHaveBeenCalledOnce();
   });
 
+  it("keeps every message and stable dates across retries with malformed MIME dates", async () => {
+    const envelope = new Date("2026-07-14T12:00:00Z");
+    const internalDate = new Date("2026-07-13T12:00:00Z");
+    const messages = [
+      { date: "bad-date", envelope: { date: envelope }, internalDate },
+      { date: "", envelope: { date: "bad-date" }, internalDate },
+      { date: "unreadable", internalDate: "bad-date" },
+      { date: "Wed, 15 Jul 2026\r\n 09:00:00 -0400", envelope: { date: envelope }, internalDate },
+    ];
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      fetch: async function* () {
+        for (const [index, { date, ...metadata }] of messages.entries()) {
+          yield {
+            ...metadata,
+            uid: index + 1,
+            source: Buffer.from(`Date: ${date}\r\n\r\nBody ${index + 1}`),
+          };
+        }
+      },
+      mailbox: { exists: messages.length, path: "INBOX", uidValidity: 777n },
+      getMailboxLock: async () => ({ release: vi.fn() }),
+      list: async () => [{ flags: new Set<string>(), name: "Inbox", path: "INBOX" }],
+      logout: vi.fn(async () => undefined),
+    };
+    const { value } = connector(davClient(), imap);
+    const expected = [envelope, internalDate, new Date(0), new Date("2026-07-15T13:00:00Z")];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { threads } = await value.syncMail(credentials, null);
+      expect(threads).toMatchObject(
+        expected.map((receivedAt, index) => ({
+          receivedAt,
+          bodyText: `Body ${index + 1}`,
+          messages: [{ receivedAt, remoteMessageId: `INBOX:777:${index + 1}` }],
+        })),
+      );
+    }
+  });
+
   it("keeps nested address comments out of synced sender and recipient identities", async () => {
     const imap = {
       connect: vi.fn(async () => undefined),
@@ -944,11 +983,18 @@ describe("iCloud connector", () => {
     ]);
   });
 
-  it("bounds iCloud RFC822 retrieval before MIME parsing", async () => {
+  it.each([
+    [new Date(1000), new Date(2000), new Date(1000)],
+    ["2026-07-15T13:00:00.000Z", undefined, new Date("2026-07-15T13:00:00.000Z")],
+    ["bad-date", "2026-07-16T12:00:00Z", new Date("2026-07-16T12:00:00Z")],
+    [new Date(Number.NaN), "bad-date", new Date(0)],
+    [undefined, undefined, new Date(0)],
+  ])("bounds iCloud RFC822 retrieval and resolves envelope %s with internal date %s", async (date, internalDate, expected) => {
     const fetch = vi.fn(async function* () {
       yield {
+        internalDate,
         envelope: {
-          date: new Date("2026-07-15T13:00:00.000Z"),
+          date,
           from: [{ address: "organizer@example.com", name: "Organizer" }],
           subject: "Oversized source",
           to: [{ address: "user@example.com", name: "User" }],
@@ -984,6 +1030,8 @@ describe("iCloud connector", () => {
       }),
     );
     expect(mail.threads[0]).toMatchObject({
+      receivedAt: expected,
+      messages: [expect.objectContaining({ receivedAt: expected })],
       bodyText: "",
       from: { address: "organizer@example.com", name: "Organizer" },
       subject: "Oversized source",
@@ -1705,7 +1753,11 @@ describe("iCloud look through Mail", () => {
         for (const uid of range.split(",").map(Number))
           yield uid === 4
             ? { uid }
-            : { uid, envelope: { from: [{ address: "alerts@chase.com" }] } };
+            : {
+                uid,
+                internalDate: uid === 1 ? "bad-date" : undefined,
+                envelope: { from: [{ address: "alerts@chase.com" }] },
+              };
       }),
       get mailbox() {
         return selected ? { path: selected, uidValidity: validity } : undefined;

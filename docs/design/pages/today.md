@@ -206,7 +206,7 @@ Decision queue (quiet rail)
 | No fixed event | The schedule says “Nothing scheduled today” and shows a content-sized, stable daily `QuoteCard` using the system empty-state treatment: transparent with a quiet dashed border. The schedule column still fills the available height, and attribution appears only when supplied | Full calendar controls |
 | Overcommitted planning window | Queue summary says the consequence plainly; no red dashboard treatment | Scheduling alternatives and plan details |
 | No open capacity | Queue summary reports no time before planning-window end | Calendar calculations |
-| Location/weather unavailable | Compact status row only while unresolved or unavailable | Setup mechanics; Account settings is linked only when saved location is needed |
+| Location/weather unavailable | Compact status row only while unresolved or unavailable; a weather outage never holds Today behind the reconnect gate | Setup mechanics; Account settings is linked only when saved location is needed |
 | Provider material is stale/failing | Affected item shows source/freshness and an actionable reconnect/retry state | Raw provider payload |
 | Completed material | Removed from Today immediately after confirmed completion | History in the owning workspace |
 

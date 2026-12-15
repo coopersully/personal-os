@@ -180,6 +180,7 @@ import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
+import { countPossibleDuplicates, possibleDuplicateGroups } from "./finance/possible-duplicates.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
@@ -9916,18 +9917,7 @@ export function createFinanceService({
       ]);
       const synchronizedAccounts = await serializeAccounts(accounts);
       const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
-      const duplicateKeys = new Map<string, number>();
-      for (const item of transactions) {
-        if (item.direction === "transfer" || /^(mta|venmo)$/i.test(item.merchant)) continue;
-        const key = [
-          item.accountId,
-          item.transactionDate,
-          normalizedMerchant(item.merchant),
-          item.amount,
-          item.direction,
-        ].join(":");
-        duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
-      }
+      const duplicateKeys = possibleDuplicateGroups(transactions);
       return {
         asOf: now().toISOString(),
         balanceOnlyAccounts: accounts.filter(
@@ -9939,7 +9929,7 @@ export function createFinanceService({
           (item) => item.category !== null && item.categorySource === null,
         ).length,
         pendingTransactions: transactions.filter((item) => item.pending).length,
-        possibleDuplicates: [...duplicateKeys.values()].filter((count) => count > 1).length,
+        possibleDuplicates: countPossibleDuplicates(duplicateKeys),
         staleAccounts: synchronizedAccounts.filter(
           (account) =>
             account.status === "connected" &&

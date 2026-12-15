@@ -1445,9 +1445,9 @@ const MAILBOX_CURSOR_VERSION = 1;
 export function mailboxFingerprint(
   status:
     | {
-        highestModseq?: bigint;
-        uidNext?: number;
-        unseen?: number;
+        highestModseq?: bigint | undefined;
+        uidNext?: number | undefined;
+        unseen?: number | undefined;
       }
     | undefined,
   uidValidity: string,

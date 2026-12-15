@@ -80,6 +80,7 @@ import type { createFinanceBudgetBaselineQualificationService } from "../finance
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
 import { loadFinanceAuthorization } from "../finance/context.js";
 import type { createFinanceContextualQuestionService } from "../finance/contextual-question-service.js";
+import type { createFinanceDiagnosticsService } from "../finance/diagnostics-service.js";
 import type { createFinanceMaintenanceIntentService } from "../finance/maintenance-intent-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
 import {
@@ -102,6 +103,7 @@ import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerFinanceBaselineQualificationRoutes } from "./finance-baseline-qualification.js";
+import { registerFinanceRepairRoutes } from "./finance-repair.js";
 import { registerFinanceReviewBacklogRoutes } from "./finance-review-backlog.js";
 import { registerFinanceSpendingRoute } from "./finance-spending.js";
 import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
@@ -130,6 +132,7 @@ type FinanceRouteOptions = {
   financeStatus: FinanceStatusService;
   finances: ReturnType<typeof createFinanceService>;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
+  diagnostics?: ReturnType<typeof createFinanceDiagnosticsService>;
   /** Loads Finance memory into `start` responses; absent, the section reads as null. */
   workflowMemory?: KnowledgeWorkflowMemory;
 };
@@ -154,6 +157,7 @@ export function registerFinanceRoutes({
   finances,
   mutationContext,
   workflowMemory,
+  diagnostics,
 }: FinanceRouteOptions) {
   const canonicalMaintenance = () => {
     if (!canonicalFinanceMaintenance)
@@ -277,6 +281,13 @@ export function registerFinanceRoutes({
   app.use("/v1/finances/*", requireFinanceAccess);
   if (reviewBacklog && reviewBatches)
     registerFinanceReviewBacklogRoutes({ app, backlog: reviewBacklog, batches: reviewBatches });
+  registerFinanceRepairRoutes({
+    app,
+    db,
+    diagnostics,
+    financeContext,
+    repairs: finances.accountRepairs,
+  });
   registerFinanceBaselineQualificationRoutes({
     app,
     service: baselineQualification,

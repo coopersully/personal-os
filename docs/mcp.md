@@ -461,6 +461,21 @@ remains visible but excluded from planning, which may change past spending total
 are merged, provider access revoked, or billing cancelled. Retain the same key for uncertain retries;
 refresh the preview after a conflict. Preview requires only `finances:read` and remains available in
 read-only discovery; resolution does not.
+`request_finance_account_repair` starts a background re-read of one connected account's bank
+history in small date windows (one to 24 months, 12 by default) and changes nothing. Poll
+`get_finance_account_repair` until the repair is `preview_ready` (or `failed`, with a reason). The
+preview lists posted transactions the ledger lacks, rows missing the bank's direction or currency,
+facts that disagree, and rows the bank no longer returns. `apply_finance_account_repair` applies
+that exact revision: it adds the missing posted rows and fills in missing direction and currency on
+rows unchanged since the preview. It never edits or deletes existing transactions or decisions;
+disagreeing facts and rows the bank no longer returns become Review items. Request needs
+`finances:write`; apply also needs `finances:execute`; agents need Finance execution authority.
+Read-only diagnosis tools, each naming one next step: `explain_finance_upkeep_blocker` (why upkeep
+is blocked or waiting), `find_finance_leftover_accounts` (accounts left behind by a reconnect, with
+the duplicate revision), `find_finance_missing_source_facts` (rows missing bank direction or
+currency per account), `find_finance_stale_balances` (stale balances still counted in planning),
+`get_finance_connection_health` (stuck, replay-failed, reconnect-required or overdue connections)
+and `get_activity_volume` (activity counts by action, flagging routine noise; `audit:read`).
 `create_finance_attention_item` is the bounded transaction-linked attention operation: it locks one owned transaction, derives provider/account/remote/revision attribution
 server-side, deduplicates the same open transaction/kind item, and writes a redacted audit in the
 same transaction. The audit carries `approved_rule` policy and privacy-safe source attribution

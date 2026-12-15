@@ -113,7 +113,30 @@ export type PlaidTransactionHistoryEvidence = {
   };
 };
 
+/** Every transaction one account reported in a bounded window; never a full-history proof. */
+export type PlaidTransactionWindowInput = {
+  accessToken: string;
+  itemId: string;
+  accountId: string;
+  startDate: string;
+  endDate: string;
+  signal?: AbortSignal;
+};
+export type PlaidTransactionWindow = {
+  observedAt: string;
+  providerUpdatedAt: string | null;
+  transactions: PlaidTransactionSnapshot[];
+  coverage: {
+    state: "complete" | "partial" | "conflict" | "unavailable";
+    scope: "provider_available_window";
+    reason: HistoryReason;
+    pages: number;
+    returnedTransactions: number;
+  };
+};
+
 export type PlaidConnector = {
+  readTransactionWindow?(input: PlaidTransactionWindowInput): Promise<PlaidTransactionWindow>;
   readTransactionHistory?(
     input: PlaidTransactionHistoryInput,
   ): Promise<PlaidTransactionHistoryEvidence>;
@@ -329,47 +352,39 @@ class HistoryReadFailure extends Error {
 }
 const historyCurrencies = new Set(Intl.supportedValuesOf("currency"));
 
-async function readHistory(
+function toTransactionSnapshot(value: z.infer<typeof transactionSchema>): PlaidTransactionSnapshot {
+  return {
+    accountId: value.account_id,
+    amount: value.amount,
+    currencyCode: value.iso_currency_code ?? null,
+    date: value.date,
+    merchantName: value.merchant_name,
+    name: value.name,
+    pending: value.pending,
+    pendingTransactionId: value.pending_transaction_id ?? null,
+    personalFinanceCategory: value.personal_finance_category
+      ? {
+          confidenceLevel: value.personal_finance_category.confidence_level ?? null,
+          detailed: value.personal_finance_category.detailed ?? null,
+          primary: value.personal_finance_category.primary,
+        }
+      : null,
+    transactionId: value.transaction_id,
+  };
+}
+
+type HistorySessionLimits = { responseBytes: number; aggregateBytes: number };
+/** One bounded provider read: a shared deadline, caller cancellation and byte caps. */
+function boundedHistorySession(
   options: PlaidConnectorOptions,
   baseUrl: string,
-  rawInput: PlaidTransactionHistoryInput,
-): Promise<PlaidTransactionHistoryEvidence> {
-  const parsedInput = historyRequestSchema.safeParse(rawInput);
-  if (!parsedInput.success)
-    throw new ConnectorError({
-      category: "configuration",
-      code: "plaid_invalid_history_request",
-      disposition: "operator",
-      message: "Invalid bounded historical evidence request.",
-    });
-  const input = { ...parsedInput.data, signal: rawInput.signal };
-  const entries: PlaidTransactionHistoryEntry[] = input.targets.map((target) => ({
-    accountId: target.accountId,
-    transactionId: target.transactionId,
-    status: "unobserved",
-    sourceAmount: null,
-    normalizedAmount: null,
-    economicDirection: null,
-    currencyCode: null,
-    date: null,
-  }));
-  const result: PlaidTransactionHistoryEvidence = {
-    observedAt: new Date().toISOString(),
-    providerUpdatedAt: null,
-    snapshotConsistency: "not_atomic",
-    entries,
-    coverage: {
-      state: "unavailable",
-      scope: "provider_available_window",
-      reason: "provider_error",
-      pages: 0,
-      returnedTransactions: 0,
-    },
-  };
+  callerSignal: AbortSignal | undefined,
+  limits: HistorySessionLimits = { responseBytes: 131_072, aggregateBytes: 524_288 },
+) {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), 15_000);
-  const signal = input.signal ? AbortSignal.any([input.signal, deadline.signal]) : deadline.signal;
-  const abortFailure = () => new HistoryReadFailure(input.signal?.aborted ? "aborted" : "deadline");
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
+  const abortFailure = () => new HistoryReadFailure(callerSignal?.aborted ? "aborted" : "deadline");
   // Race both fetch and body reads: injected transports need not honor AbortSignal.
   async function bounded<T>(operation: () => Promise<T>): Promise<T> {
     if (signal.aborted) throw abortFailure();
@@ -413,7 +428,8 @@ async function readHistory(
         if (chunk.done) break;
         bytes += chunk.value.byteLength;
         aggregateBytes += chunk.value.byteLength;
-        if (bytes > 131_072 || aggregateBytes > 524_288) throw new HistoryReadFailure("byte_limit");
+        if (bytes > limits.responseBytes || aggregateBytes > limits.aggregateBytes)
+          throw new HistoryReadFailure("byte_limit");
         serialized += decoder.decode(chunk.value, { stream: true });
       }
       return JSON.parse(serialized + decoder.decode()) as unknown;
@@ -424,6 +440,48 @@ async function readHistory(
       void reader.cancel().catch(() => undefined);
     }
   }
+  return { abortFailure, close: () => clearTimeout(timer), request, signal };
+}
+
+async function readHistory(
+  options: PlaidConnectorOptions,
+  baseUrl: string,
+  rawInput: PlaidTransactionHistoryInput,
+): Promise<PlaidTransactionHistoryEvidence> {
+  const parsedInput = historyRequestSchema.safeParse(rawInput);
+  if (!parsedInput.success)
+    throw new ConnectorError({
+      category: "configuration",
+      code: "plaid_invalid_history_request",
+      disposition: "operator",
+      message: "Invalid bounded historical evidence request.",
+    });
+  const input = { ...parsedInput.data, signal: rawInput.signal };
+  const entries: PlaidTransactionHistoryEntry[] = input.targets.map((target) => ({
+    accountId: target.accountId,
+    transactionId: target.transactionId,
+    status: "unobserved",
+    sourceAmount: null,
+    normalizedAmount: null,
+    economicDirection: null,
+    currencyCode: null,
+    date: null,
+  }));
+  const result: PlaidTransactionHistoryEvidence = {
+    observedAt: new Date().toISOString(),
+    providerUpdatedAt: null,
+    snapshotConsistency: "not_atomic",
+    entries,
+    coverage: {
+      state: "unavailable",
+      scope: "provider_available_window",
+      reason: "provider_error",
+      pages: 0,
+      returnedTransactions: 0,
+    },
+  };
+  const session = boundedHistorySession(options, baseUrl, input.signal);
+  const { request, abortFailure, signal } = session;
   const accountIds = [...new Set(input.targets.map((target) => target.accountId))];
   const targets = new Map(entries.map((entry) => [entry.transactionId, entry]));
   const seen = new Set<string>();
@@ -553,7 +611,152 @@ async function readHistory(
         });
     }
   } finally {
-    clearTimeout(timer);
+    session.close();
+  }
+  return result;
+}
+
+const windowPageSize = 25;
+const windowPageLimit = 16;
+const windowRequestSchema = z
+  .object({
+    accessToken: z.string().min(1).max(4096),
+    itemId: historyId,
+    accountId: historyId,
+    startDate: z.string().refine(historyDate),
+    endDate: z.string().refine(historyDate),
+  })
+  .refine(
+    (value) =>
+      value.startDate <= value.endDate &&
+      Date.parse(value.endDate) - Date.parse(value.startDate) < 366 * 86_400_000,
+  );
+const windowPageSchema = z.object({
+  item: z.object({ item_id: historyId }),
+  accounts: z.array(z.object({ account_id: historyId })).max(1),
+  transactions: z.array(transactionSchema).max(windowPageSize),
+  total_transactions: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+
+/**
+ * Enumerate one account's transactions in a small date window through `/transactions/get`.
+ * Same preflight and caps as `readHistory`; partial coverage asks the caller to split the window.
+ */
+async function readWindow(
+  options: PlaidConnectorOptions,
+  baseUrl: string,
+  rawInput: PlaidTransactionWindowInput,
+): Promise<PlaidTransactionWindow> {
+  const parsedInput = windowRequestSchema.safeParse(rawInput);
+  if (!parsedInput.success)
+    throw new ConnectorError({
+      category: "configuration",
+      code: "plaid_invalid_history_request",
+      disposition: "operator",
+      message: "Invalid bounded transaction window request.",
+    });
+  const input = parsedInput.data;
+  const result: PlaidTransactionWindow = {
+    observedAt: new Date().toISOString(),
+    providerUpdatedAt: null,
+    transactions: [],
+    coverage: {
+      state: "unavailable",
+      scope: "provider_available_window",
+      reason: "provider_error",
+      pages: 0,
+      returnedTransactions: 0,
+    },
+  };
+  const session = boundedHistorySession(options, baseUrl, rawInput.signal);
+  const seen = new Set<string>();
+  try {
+    const metadata = historyItemSchema.safeParse(
+      await session.request("/item/get", { access_token: input.accessToken }),
+    );
+    if (
+      !metadata.success ||
+      metadata.data.item.item_id !== input.itemId ||
+      metadata.data.item.error != null ||
+      !metadata.data.item.billed_products.includes("transactions")
+    )
+      throw new HistoryReadFailure("not_initialized");
+    result.providerUpdatedAt = metadata.data.status.transactions.last_successful_update;
+    let total: number | undefined;
+    for (let pageNumber = 0; pageNumber < windowPageLimit; pageNumber++) {
+      const parsed = windowPageSchema.safeParse(
+        await session.request("/transactions/get", {
+          access_token: input.accessToken,
+          start_date: input.startDate,
+          end_date: input.endDate,
+          options: {
+            account_ids: [input.accountId],
+            count: windowPageSize,
+            offset: result.coverage.returnedTransactions,
+          },
+        }),
+      );
+      if (!parsed.success) throw new HistoryReadFailure("invalid_response");
+      const page = parsed.data;
+      if (
+        page.item.item_id !== input.itemId ||
+        page.accounts.some((account) => account.account_id !== input.accountId) ||
+        page.transactions.some(
+          (tx) =>
+            tx.account_id !== input.accountId ||
+            tx.date < input.startDate ||
+            tx.date > input.endDate,
+        )
+      )
+        throw new HistoryReadFailure("identity_mismatch");
+      result.coverage.pages++;
+      if (total !== undefined && total !== page.total_transactions) {
+        result.coverage.state = "conflict";
+        result.coverage.reason = "changed_total";
+        return result;
+      }
+      total = page.total_transactions;
+      const offset = result.coverage.returnedTransactions;
+      if (
+        offset + page.transactions.length > total ||
+        (page.transactions.length < windowPageSize && offset + page.transactions.length < total)
+      ) {
+        result.coverage.state = "conflict";
+        result.coverage.reason = "inconsistent_page";
+        return result;
+      }
+      result.coverage.returnedTransactions += page.transactions.length;
+      for (const tx of page.transactions) {
+        if (seen.has(tx.transaction_id)) {
+          result.coverage.state = "conflict";
+          result.coverage.reason = "duplicate_identity";
+          return result;
+        }
+        seen.add(tx.transaction_id);
+        result.transactions.push(toTransactionSnapshot(tx));
+      }
+      if (result.coverage.returnedTransactions === total) {
+        result.coverage.state = "complete";
+        result.coverage.reason = "exhausted";
+        return result;
+      }
+    }
+    result.coverage.state = "partial";
+    result.coverage.reason = "page_limit";
+  } catch (error) {
+    const reason = session.signal.aborted
+      ? session.abortFailure().reason
+      : error instanceof HistoryReadFailure
+        ? error.reason
+        : "provider_error";
+    result.coverage.reason = reason;
+    result.coverage.state = result.coverage.returnedTransactions ? "partial" : "unavailable";
+    if (reason === "identity_mismatch") {
+      result.coverage.state = "unavailable";
+      result.transactions = [];
+    }
+  } finally {
+    session.close();
   }
   return result;
 }
@@ -618,29 +821,11 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
     return parsed.data;
   }
 
-  function transaction(value: z.infer<typeof transactionSchema>): PlaidTransactionSnapshot {
-    return {
-      accountId: value.account_id,
-      amount: value.amount,
-      currencyCode: value.iso_currency_code ?? null,
-      date: value.date,
-      merchantName: value.merchant_name,
-      name: value.name,
-      pending: value.pending,
-      pendingTransactionId: value.pending_transaction_id ?? null,
-      personalFinanceCategory: value.personal_finance_category
-        ? {
-            confidenceLevel: value.personal_finance_category.confidence_level ?? null,
-            detailed: value.personal_finance_category.detailed ?? null,
-            primary: value.personal_finance_category.primary,
-          }
-        : null,
-      transactionId: value.transaction_id,
-    };
-  }
+  const transaction = toTransactionSnapshot;
 
   return {
     readTransactionHistory: (input) => readHistory(options, baseUrl, input),
+    readTransactionWindow: (input) => readWindow(options, baseUrl, input),
     async validateCredentials() {
       await plaidRequest("/institutions/get", {
         count: 1,

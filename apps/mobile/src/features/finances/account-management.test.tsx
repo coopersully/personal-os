@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
     disconnectFinanceAccount: vi.fn(),
     getFinanceAccountDuplicatePreview: vi.fn(),
     resolveFinanceAccountDuplicate: vi.fn(),
+    requestFinanceAccountRepair: vi.fn(),
+    applyFinanceAccountRepair: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -581,6 +583,44 @@ it("syncs a connected account with one toast and refreshes its freshness", async
     }),
   );
   expect(h.loading).toHaveBeenCalledTimes(2);
+  expectNoInlineResult();
+});
+
+it("starts a repair as background work with one toast and no inline result", async () => {
+  h.params = { id: linked.id };
+  h.api.requestFinanceAccountRepair
+    .mockResolvedValueOnce({ id: "r-1", status: "queued" })
+    .mockResolvedValueOnce({ id: "r-1", status: "preview_ready" })
+    .mockRejectedValueOnce(rejection(400))
+    .mockRejectedValueOnce(new Error("timeout"));
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Repair account" }));
+  expect(h.loading).toHaveBeenCalledWith("Starting repair…");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.api.requestFinanceAccountRepair).toHaveBeenCalledWith(linked.id);
+  for (const expected of [
+    "A repair preview is ready in Ledger checks.",
+    "This account can’t be repaired now. Reconnect it if the bank asks you to sign in.",
+    "Couldn’t confirm the repair started. Check Ledger checks before trying again.",
+  ]) {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Repair account" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    press("Repair account");
+    await waitFor(() =>
+      expect(
+        [...h.success.mock.calls, ...h.error.mock.calls].map(([message]) => message),
+      ).toContain(expected),
+    );
+  }
   expectNoInlineResult();
 });
 

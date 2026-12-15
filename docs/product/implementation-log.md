@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-15 — Repair account and Finance diagnosis tools (NOH-309, NOH-310)
+
+- **Repair account** re-reads one connected account's bank history in small windows in the
+  background, previews what is missing or different, and applies only additions and fill-ins.
+  Conflicts and rows the bank no longer returns go to Review. It is on the iPhone account's actions
+  and in Ledger checks, which now suggests repairs. API, typed client and MCP tools ship together.
+- Six read-only diagnosis tools: why upkeep is blocked, leftover accounts after a reconnect,
+  transactions missing bank facts, stale balances in planning, connection health and activity
+  volume. Each names one next step.
+- Not yet: storing derived mail questions (NOH-310 item 3), the web PWA action, and a recorded
+  production repair run.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

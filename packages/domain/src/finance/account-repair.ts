@@ -1,0 +1,127 @@
+import { z } from "zod";
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const directionSchema = z.enum(["income", "expense"]);
+
+/** Ask nohmi to re-read one connected account's bank history; the read runs in the background. */
+export const requestFinanceAccountRepairInputSchema = z.strictObject({
+  /** How far back to read, in months. The bank may hold less than this. */
+  months: z.number().int().min(1).max(24).default(12),
+});
+export type RequestFinanceAccountRepairInput = z.infer<
+  typeof requestFinanceAccountRepairInputSchema
+>;
+
+/** Apply exactly the reviewed preview. Only additions and fill-ins are written. */
+export const applyFinanceAccountRepairInputSchema = z.strictObject({
+  revision: z.string().regex(/^[0-9a-f]{64}$/u),
+  idempotencyKey: z.string().trim().min(1).max(200),
+});
+export type ApplyFinanceAccountRepairInput = z.infer<typeof applyFinanceAccountRepairInputSchema>;
+
+export const financeAccountRepairMissingSchema = z.strictObject({
+  providerTransactionId: z.string().min(1).max(256),
+  date: dateSchema,
+  /** Positive cents, with the provider's direction kept separately. */
+  amountCents: z.number().int().nonnegative(),
+  direction: directionSchema,
+  currencyCode: z.string().length(3).nullable(),
+  merchant: z.string().max(500),
+  /** The provider's signed amount (positive is money out), kept to rebuild the ledger row. */
+  sourceAmount: z.number().finite(),
+  category: z
+    .strictObject({
+      primary: z.string().max(200),
+      detailed: z.string().max(200).nullable(),
+      confidenceLevel: z.enum(["HIGH", "LOW", "MEDIUM", "UNKNOWN", "VERY_HIGH"]).nullable(),
+    })
+    .nullable(),
+});
+export const financeAccountRepairFillInSchema = z.strictObject({
+  transactionId: z.uuid(),
+  transactionRevision: z.string().regex(/^[1-9][0-9]*$/u),
+  date: dateSchema,
+  currencyCode: z.string().length(3),
+  providerDirection: directionSchema,
+});
+export const financeAccountRepairConflictSchema = z.strictObject({
+  transactionId: z.uuid(),
+  date: dateSchema,
+  field: z.enum(["amount", "date", "currency", "direction"]),
+  ledger: z.string().max(64),
+  bank: z.string().max(64),
+});
+export const financeAccountRepairNotReturnedSchema = z.strictObject({
+  transactionId: z.uuid(),
+  date: dateSchema,
+  amountCents: z.number().int().nonnegative(),
+  merchant: z.string().max(500),
+});
+export const financeAccountRepairFindingsSchema = z.strictObject({
+  missing: z.array(financeAccountRepairMissingSchema),
+  fillIns: z.array(financeAccountRepairFillInSchema),
+  conflicts: z.array(financeAccountRepairConflictSchema),
+  notReturned: z.array(financeAccountRepairNotReturnedSchema),
+  /** Bank transactions still pending; the next sync adds them once they post. */
+  pendingSkipped: z.number().int().nonnegative(),
+  /** True when a finding list hit its cap; apply, then run another repair for the rest. */
+  truncated: z.boolean(),
+  /** Older accounts that look like this one from before a reconnect; resolve them separately. */
+  leftoverAccountIds: z.array(z.uuid()),
+  windows: z.strictObject({
+    complete: z.number().int().nonnegative(),
+    incomplete: z.number().int().nonnegative(),
+  }),
+});
+export type FinanceAccountRepairFindings = z.infer<typeof financeAccountRepairFindingsSchema>;
+
+export const financeAccountRepairResultSchema = z.strictObject({
+  added: z.number().int().nonnegative(),
+  filledIn: z.number().int().nonnegative(),
+  reviewItems: z.number().int().nonnegative(),
+  /** Rows that changed after the preview; they were left alone. */
+  skippedChanged: z.number().int().nonnegative(),
+});
+export type FinanceAccountRepairResult = z.infer<typeof financeAccountRepairResultSchema>;
+
+export const financeAccountRepairStatusSchema = z.enum([
+  "queued",
+  "running",
+  "preview_ready",
+  "applied",
+  "failed",
+]);
+export type FinanceAccountRepairStatus = z.infer<typeof financeAccountRepairStatusSchema>;
+
+export const financeAccountRepairSchema = z.strictObject({
+  id: z.uuid(),
+  accountId: z.uuid(),
+  status: financeAccountRepairStatusSchema,
+  historyStart: dateSchema,
+  historyEnd: dateSchema,
+  progress: z.strictObject({
+    readThrough: dateSchema.nullable(),
+    windowsRead: z.number().int().nonnegative(),
+  }),
+  findings: financeAccountRepairFindingsSchema,
+  /** Present once the preview is ready; apply must send it back. */
+  revision: z.string().nullable(),
+  result: financeAccountRepairResultSchema.nullable(),
+  failure: z.strictObject({ code: z.string(), message: z.string() }).nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+  appliedAt: z.iso.datetime().nullable(),
+});
+export type FinanceAccountRepair = z.infer<typeof financeAccountRepairSchema>;
+
+export const emptyFinanceAccountRepairFindings = (): FinanceAccountRepairFindings => ({
+  missing: [],
+  fillIns: [],
+  conflicts: [],
+  notReturned: [],
+  pendingSkipped: 0,
+  truncated: false,
+  leftoverAccountIds: [],
+  windows: { complete: 0, incomplete: 0 },
+});

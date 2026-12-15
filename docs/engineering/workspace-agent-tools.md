@@ -937,6 +937,44 @@ Record a result for the current claim. Report actual domain receipts for any cha
 }
 ```
 
+## apply_finance_account_repair
+
+Apply a ready repair preview with its exact revision. Adds the bank's missing posted transactions and fills in missing direction and currency on rows unchanged since the preview. It never edits or deletes existing transactions or decisions: conflicting facts and rows the bank no longer returns become Review items. Reuse the idempotency key on uncertain retries. Requires finances:write, finances:execute and Finance execution authority for agents.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `applyFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "repairId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "revision",
+    "idempotencyKey",
+    "repairId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## apply_finance_categorizations
 
 Apply revision-guarded categorization decisions. nohmi requires evidence first, then either applies, queues one review, or asks a bounded question.
@@ -6139,6 +6177,23 @@ Apply at most ten pending corrections from the exact preview fingerprint. Author
 }
 ```
 
+## explain_finance_upkeep_blocker
+
+Name each reason Finance upkeep is blocked or waiting, its source and the one next step that clears it: blocked connections, leftover accounts from a reconnect, a stopped run, transactions waiting in Review (with the oldest date) and rows missing the bank's direction or currency. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `explainFinanceUpkeep`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## export_finance_data
 
 Export the user's nohmi-owned Finance ledger, accounts, categories, and projections.
@@ -6151,6 +6206,88 @@ Export the user's nohmi-owned Finance ledger, accounts, categories, and projecti
 {
   "type": "object",
   "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_leftover_accounts
+
+List accounts left behind when a bank was reconnected: no current connection, but a connected account looks like the same one. Each has the kept account, overlapping and unique transaction counts, and the duplicate preview revision for resolve_finance_account_duplicate. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceLeftoverAccounts`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_missing_source_facts
+
+Count, per account, bank transactions missing the provider's direction or currency (which stops transfers from pairing), with the date range and whether Repair account can fill them in. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceMissingSourceFacts`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_stale_balances
+
+List balances still counted in planning whose account is disconnected, never synced, or last synced more than thresholdDays ago (default 3), with the asset and debt totals they affect. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceStaleBalances`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "thresholdDays": {
+      "default": 3,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 90
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_activity_volume
+
+Count recent activity by action, record type and actor over the last `days` (default 7), with a per-day rate and share, and flag actions noisy enough to drown out real changes. Read only. Requires audit:read.
+
+- Domain: activity; stage: verify; policy: read_only.
+- Grants (all): audit:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getActivityVolume`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "days": {
+      "default": 7,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -6641,6 +6778,37 @@ Compare an owned redundant account with the account to keep tracking. Inspect ma
 }
 ```
 
+## get_finance_account_repair
+
+Read an account's latest repair, or a specific one by repairId: status (queued, running, preview_ready, applied or failed), progress, preview and revision. Returns null when the account was never repaired. A running repair has not finished; a failed one explains why. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getFinanceAccountRepair`, `getLatestFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "repairId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "accountId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_finance_attention
 
 Read the canonical active decisions, historical work, processing, blockers and budget readiness. Zero questions alone is not budget-ready. Requires finances:read.
@@ -7063,6 +7231,23 @@ Check whether bank connectivity is configured before starting provider consent. 
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getPlaidStatus`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_finance_connection_health
+
+Classify each bank connection as healthy, reconnect required, replay failed, stuck sync, retrying, never synced, overdue or blocked, with its last success and one next step. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getFinanceConnectionHealth`.
 
 ```json
 {
@@ -15992,6 +16177,39 @@ Record a concise topic-specific SMS reply, workspace tags and reply references a
     "replyToMessageIds"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## request_finance_account_repair
+
+Start a background re-read of one connected account's bank history in small date windows. It changes nothing: when it finishes, get_finance_account_repair shows a preview of missing transactions, missing direction or currency, conflicting facts and rows the bank no longer returns. Repeating the call while a repair is running returns that repair. Requires finances:write and Finance execution authority for agents.
+
+- Domain: finances; stage: recover; policy: preview.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `requestFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "months": {
+      "default": 12,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "accountId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

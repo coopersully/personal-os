@@ -168,6 +168,26 @@ not repair an older account's authorization. Legacy unverified financial effects
 explicit financial decisions; review bypass does not establish evidence or resolve these blockers.
 A recovered rulebook, queued run, or candidate awaiting challenge is not completed maintenance.
 
+## Repair account
+
+`POST /v1/finances/accounts/:id/repair` re-reads one connected Plaid account's history with
+`/transactions/get` over small date windows (14 days, halved when a window returns partial or
+conflicting pages, never more than 24 windows or 40 seconds per tick). The request returns 202 and a
+durable `finance_account_repairs` row; the API's background tick claims it with a five-minute lease,
+saves progress after each window and retries an unavailable bank with backoff before failing
+honestly (`bank_history_unavailable`, `bank_history_not_ready`, `account_not_repairable`). Only one
+repair per account can be queued or running.
+
+The finished preview is revision-hashed. Absence is reported only for complete windows, pending
+rows are skipped, and facts that disagree never become fill-ins. Apply
+(`POST /v1/finances/repairs/:id/apply`) runs under the execution guard and the provider lookup
+lock. It inserts missing posted rows like an ordinary sync would and admits missing direction and
+currency through the revision-bound source-fact admission above. It sends conflicts
+(`amount_changed`) and rows the bank no longer returns (`possible_duplicate`) to Review with
+`source_freshness`. Rows changed since the preview are skipped and counted. Nothing is deleted or
+overwritten. Ledger health suggests a repair for missing source facts, a history gap of more than
+30 days on an active account, or a connection whose cursor replay failed.
+
 ## Legacy action questions and contextual questions
 
 Legacy action questions are stored in `finance_agent_action_reviews` and answered through

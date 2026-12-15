@@ -546,6 +546,24 @@ export const personalOsToolCatalog = {
   create_finance_category: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
   }),
+  request_finance_account_repair: write("finances", ["finances:read", "finances:write"], {
+    idempotent: true,
+    openWorld: true,
+    policy: "preview",
+    stage: "recover",
+  }),
+  get_finance_account_repair: read("finances", ["finances:read"]),
+  apply_finance_account_repair: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { idempotent: true, policy: "approved_rule", stage: "recover" },
+  ),
+  explain_finance_upkeep_blocker: read("finances", ["finances:read"], "verify"),
+  find_finance_leftover_accounts: read("finances", ["finances:read"], "verify"),
+  find_finance_missing_source_facts: read("finances", ["finances:read"], "verify"),
+  find_finance_stale_balances: read("finances", ["finances:read"], "verify"),
+  get_finance_connection_health: read("finances", ["finances:read"], "verify"),
+  get_activity_volume: read("activity", ["audit:read"], "verify"),
   get_finance_account_duplicate_preview: preview("finances", ["finances:read"]),
   resolve_finance_account_duplicate: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",

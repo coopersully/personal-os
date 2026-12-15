@@ -9,6 +9,7 @@ import {
 import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
 import {
   type AgentConnectionGuide,
+  activityVolumeQuerySchema,
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
@@ -68,6 +69,7 @@ import {
 import { createFinanceConversationEvidenceService } from "./finance/conversation-evidence-service.js";
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
+import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
@@ -211,6 +213,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     replayDue: number;
   }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
+  runFinanceAccountRepairs: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
     paired: number;
@@ -1446,6 +1449,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/native-push/*", authenticate, requireHuman);
   app.use("/v1/mailboxes", authenticate);
   app.use("/v1/audit", authenticate, requireScope("audit:read"));
+  app.use("/v1/audit/*", authenticate, requireScope("audit:read"));
   app.use("/v1/daily-brief", authenticate, requireScope("automations:read"));
   app.use("/v1/weather", authenticate, requireHuman);
   app.use("/v1/weather/*", authenticate, requireHuman);
@@ -1845,6 +1849,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     opening: createFinanceOpeningPositionService({ db: dependencies.db, now }),
     refresh: financeEvidenceRefresh,
   });
+  const financeDiagnostics = createFinanceDiagnosticsService({
+    db: dependencies.db,
+    now,
+    getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
+  });
   registerFinanceRoutes({
     reviewBacklog: createFinanceReviewBacklogService(dependencies.db, { now }),
     reviewBatches: financeReviewBatches,
@@ -1865,6 +1874,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     finances,
     mutationContext,
     workflowMemory,
+    diagnostics: financeDiagnostics,
   });
 
   registerFinanceConversationRoutes({ app, conversation: financeConversation });
@@ -1954,6 +1964,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerNotificationRoutes({ app, notifications });
   registerNativePushRoutes(app, nativePush);
 
+  app.get("/v1/audit/volume", async (context) => {
+    const query = activityVolumeQuerySchema.parse(context.req.query());
+    return context.json({
+      volume: await financeDiagnostics.activityVolume(context.get("principal"), query.days),
+    });
+  });
   app.get("/v1/audit", async (context) => {
     const query = auditQuerySchema.parse(context.req.query());
     return context.json({ events: await audit.list(context.get("principal"), query.limit) });
@@ -2145,6 +2161,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           );
         });
       }
+    },
+    /** Advance queued "Repair account" bank reads; each tick is bounded and resumable. */
+    runFinanceAccountRepairs() {
+      return finances.accountRepairs.runDue();
     },
     async syncDueFinances() {
       const startedAt = Date.now();

@@ -194,6 +194,52 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
         throw new AppError("service_unavailable", "Historical provider evidence is unavailable.");
       }
     },
+    /** Bounded window enumeration for account repair; reads only, never syncs or moves a cursor. */
+    async readTransactionWindow(
+      input: {
+        userId: string;
+        itemRecordId: string;
+        providerAccountId: string;
+        startDate: string;
+        endDate: string;
+      },
+      windowConnector: PlaidConnector | undefined = plaid,
+    ) {
+      if (!windowConnector?.readTransactionWindow)
+        throw new AppError("service_unavailable", "Bank history is unavailable.");
+      const [item] = await db
+        .select()
+        .from(financeProviderItems)
+        .where(
+          and(
+            eq(financeProviderItems.id, input.itemRecordId),
+            eq(financeProviderItems.userId, input.userId),
+          ),
+        )
+        .limit(1);
+      if (item?.provider !== "plaid" || !item.providerItemId)
+        throw new AppError("conflict", "The bank connection changed; start the repair again.");
+      let accessToken: string | null = null;
+      try {
+        accessToken = validatedAccessToken(
+          decryptJson<unknown>(item.encryptedCredentials, getEncryptionKey()),
+        );
+      } catch {
+        accessToken = null;
+      }
+      if (!accessToken) throw new AppError("service_unavailable", "Bank history is unavailable.");
+      try {
+        return await windowConnector.readTransactionWindow({
+          accessToken,
+          itemId: item.providerItemId,
+          accountId: input.providerAccountId,
+          startDate: input.startDate,
+          endDate: input.endDate,
+        });
+      } catch {
+        throw new AppError("service_unavailable", "Bank history is unavailable.");
+      }
+    },
     async findDuplicateAccounts(userId: string, metadata: PlaidAccountIdentityMetadata[]) {
       const accounts = await db
         .select()

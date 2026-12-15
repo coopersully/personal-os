@@ -449,6 +449,14 @@ test("Reviews and agent controls separate decisions from configuration", async (
 test("a person and an agent share one reminder and calendar surface", async ({
   page,
 }, testInfo) => {
+  // This test creates an event on the planning day and reads it back from Today. A run that
+  // crosses midnight would look for it on the next day, so start after the boundary instead.
+  // CI browsers and new accounts plan in the runner's UTC day.
+  const untilMidnight = 86_400_000 - (Date.now() % 86_400_000);
+  if (untilMidnight < testInfo.timeout + 15_000) {
+    testInfo.setTimeout(testInfo.timeout + untilMidnight);
+    await page.waitForTimeout(untilMidnight + 1_000);
+  }
   const suffix = `${testInfo.project.name}-${Date.now()}`;
   const email = `e2e+${suffix}@example.com`;
   const reminderTitle = `Material reminder ${suffix}`;

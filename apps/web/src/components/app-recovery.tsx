@@ -276,6 +276,7 @@ function SessionRecovery({
           (query) =>
             query.queryKey[0] !== "me" &&
             query.meta?.sessionIndependent !== true &&
+            query.meta?.optionalRead !== true &&
             typeof query.options.queryFn === "function" &&
             query.isActive() &&
             query.state.error === error,

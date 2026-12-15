@@ -30,6 +30,7 @@ export function useReadRecovery(enabled: boolean) {
           (query) =>
             all.includes(query) &&
             query.meta?.sessionIndependent !== true &&
+            query.meta?.optionalRead !== true &&
             typeof query.options.queryFn === "function" &&
             query.state.status !== "success" &&
             canRetryRead(query.state.error),
@@ -38,6 +39,7 @@ export function useReadRecovery(enabled: boolean) {
           if (
             query.queryKey[0] === "me" ||
             query.meta?.sessionIndependent === true ||
+            query.meta?.optionalRead === true ||
             typeof query.options.queryFn !== "function" ||
             !query.isActive() ||
             query.state.status !== "error" ||

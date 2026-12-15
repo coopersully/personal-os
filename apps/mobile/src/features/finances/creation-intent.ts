@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useCurrentSession } from "./budget-write";
 import { useFinance } from "./data";
@@ -57,7 +57,7 @@ export function useFinanceCreation() {
   const [previous, setPrevious] = useState<string | null>(null);
   const canStart = (choice?: CreationChoice) => {
     if (current() && owner && !settled.current) return true;
-    if (choice) toast.dismiss(choice.toastId);
+    if (choice) dismissToast(choice.toastId);
     return false;
   };
   async function save(
@@ -67,12 +67,12 @@ export function useFinanceCreation() {
     choice?: CreationChoice,
   ) {
     const { kind } = request;
-    if (!owner || !current()) return void toast.dismiss(id);
+    if (!owner || !current()) return void dismissToast(id);
     const expectedOwnerId = owner;
     const scope = JSON.stringify([owner, kind]);
     const blocked = () => {
-      if (current()) toast.info("Another save is in progress. Check again shortly.", { id });
-      else toast.dismiss(id);
+      if (current()) actionToast("Another save is in progress. Check again shortly.").info({ id });
+      else dismissToast(id);
     };
     if (busy.has(scope)) return blocked();
     busy.add(scope);
@@ -85,11 +85,11 @@ export function useFinanceCreation() {
       // A different editor can submit a corrected draft under this key.
       // Its clearing the shared receipt removes our evidence of which version won.
       const marker = local && local.key !== shared?.key ? { ...local, ambiguous: true } : shared;
-      if (!current()) return void toast.dismiss(id);
-      if (choice && choice.key !== marker?.key) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
+      if (choice && choice.key !== marker?.key) return void dismissToast(id);
       const retryIfCurrent = (key: string, state: CreationChoice["state"]) => {
         if (current()) retry({ key, state, toastId: id });
-        else toast.dismiss(id);
+        else dismissToast(id);
       };
       const hash = (key: string) => digest(JSON.stringify([key, request.input]));
       const recover = (key: string) =>
@@ -108,47 +108,47 @@ export function useFinanceCreation() {
         interrupted.current = { slot, marker };
         uncertain.current = true;
         const same = !marker.ambiguous && marker.digest === (await hash(marker.key));
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         const receipt = await recover(marker.key);
         if ((await storage.read(slot)) !== raw) throw new Error("Creation attempt changed.");
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (receipt.state === "pending")
-          return void toast.info(
+          return void actionToast(
             `The earlier ${kind} request is still pending. Check again shortly.`,
-            { id },
-          );
+          ).info({ id });
         if (receipt.state === "completed") {
           requireSavedId(receipt);
           setPrevious(receipt.id);
           uncertain.current = !!marker.ambiguous;
           await refresh();
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           if (same) {
             settled.current = true;
             await finish(marker.key);
-            if (!current()) return void toast.dismiss(id);
-            toast.info(`The earlier ${kind} request completed. Nothing was added again.`, { id });
+            if (!current()) return void dismissToast(id);
+            actionToast(`The earlier ${kind} request completed. Nothing was added again.`).info({
+              id,
+            });
             router.back();
             return;
           }
           if (choice?.state !== "completed") {
-            toast.info(
+            actionToast(
               `The earlier ${kind} request completed. Review it before adding a separate ${kind}. Your draft is still here.`,
-              {
-                id,
-                action: {
-                  label: "Add separately",
-                  onClick: () => retryIfCurrent(marker.key, "completed"),
-                },
+            ).info({
+              id,
+              action: {
+                label: "Add separately",
+                onClick: () => retryIfCurrent(marker.key, "completed"),
               },
-            );
+            });
             return;
           }
         } else if (receipt.state === "removed") {
           uncertain.current = false;
           setPrevious(null);
           if (choice?.state !== "removed") {
-            toast.info(`The previous ${kind} was removed. Your draft is still here.`, {
+            actionToast(`The previous ${kind} was removed. Your draft is still here.`).info({
               id,
               action: { label: "Add as new", onClick: () => retryIfCurrent(marker.key, "removed") },
             });
@@ -156,16 +156,15 @@ export function useFinanceCreation() {
           }
         } else if (receipt.state === "unknown") {
           if (!same && choice?.state !== "unknown") {
-            toast.info(
+            actionToast(
               `The earlier ${kind} request is unconfirmed. Check this draft before retrying.`,
-              {
-                id,
-                action: {
-                  label: "Try this version",
-                  onClick: () => retryIfCurrent(marker.key, "unknown"),
-                },
+            ).info({
+              id,
+              action: {
+                label: "Try this version",
+                onClick: () => retryIfCurrent(marker.key, "unknown"),
               },
-            );
+            });
             return;
           }
           // When two versions race on one key, the receipt proves only that
@@ -174,17 +173,17 @@ export function useFinanceCreation() {
         } else if (receipt.state !== "failed") throw new Error("Unknown receipt status.");
       }
       if (shared && shared.key !== marker?.key)
-        return void toast.info("Finish the other save before trying again.", { id });
+        return void actionToast("Finish the other save before trying again.").info({ id });
       if (!next) {
         const key = randomUUID();
         next = { key, digest: await hash(key) };
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const saved = JSON.stringify(next);
       if ((await storage.read(slot)) !== raw) throw new Error("Creation attempt changed.");
       await storage.write(slot, saved);
       if ((await storage.read(slot)) !== saved) throw new Error("Creation attempt changed.");
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       uncertain.current = true;
       setPrevious(null);
       interrupted.current = { slot, marker: next };
@@ -200,59 +199,56 @@ export function useFinanceCreation() {
             idempotencyKey,
             expectedOwnerId,
           });
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           if (
             "status" in result &&
             (result.status === "pending_review" || result.status === "needs_input")
           ) {
             settled.current = true;
             setSubmitted(true);
-            toast.info(
+            actionToast(
               result.status === "needs_input"
                 ? "More input is needed. The transaction has not been added."
                 : "Submitted for review. The transaction has not been added.",
-              { id },
-            );
+            ).info({ id });
             return;
           }
           requireSavedId(appliedTransaction(result));
         }
       } catch (error) {
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (error instanceof ApiClientError && error.status === 409 && marker?.key === next.key) {
           const receipt = await recover(next.key);
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           if (receipt.state === "completed") {
             requireSavedId(receipt);
             setPrevious(receipt.id);
             void refresh();
-            toast.info(
+            actionToast(
               `The earlier ${kind} request completed. Check the saved version before continuing.`,
-              { id },
-            );
+            ).info({ id });
             return;
           }
         } else if (confirmedRejection(error) && marker?.key !== next.key) {
           await finish(next.key);
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           uncertain.current = false;
-          toast.error(`Couldn’t add this ${kind}. Your draft is still here.`, { id });
+          actionToast(`Couldn’t add this ${kind}. Your draft is still here.`).error({ id });
           return;
         }
-        toast.error(
+        actionToast(
           `Couldn’t confirm the ${kind} was added. Your draft is still here. Saving again checks the earlier request first.`,
-          { id },
-        );
+        ).error({ id });
         return;
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       settled.current = true;
       uncertain.current = false;
       await refresh();
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       await finish(next.key);
-      if (!current()) return void toast.dismiss(id);
-      toast.success(kind === "account" ? "Account added" : "Transaction added", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast(kind === "account" ? "Account added" : "Transaction added").success({ id });
       router.back();
     }
     try {
@@ -267,8 +263,10 @@ export function useFinanceCreation() {
       else await perform(slot);
     } catch {
       if (current())
-        toast.error(`Couldn’t check whether the ${kind} was added. Try again shortly.`, { id });
-      else toast.dismiss(id);
+        actionToast(`Couldn’t check whether the ${kind} was added. Try again shortly.`).error({
+          id,
+        });
+      else dismissToast(id);
     } finally {
       busy.delete(scope);
     }

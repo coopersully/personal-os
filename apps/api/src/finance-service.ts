@@ -3308,6 +3308,7 @@ export function createFinanceService({
           .where(
             and(
               eq(financeReviewCases.id, options.requiredReviewId),
+              eq(financeReviewCases.transactionId, before.id),
               eq(financeReviewCases.userId, context.principal.userId),
             ),
           )
@@ -3390,8 +3391,10 @@ export function createFinanceService({
       if (!current.pending) {
         await assertSimpleClassification(tx, current, now);
       }
+      // A decision about one review must not clear other evidence on the same transaction.
+      const targetReviewId = options.requiredReviewId;
       const outstandingReviews =
-        batchScope || options.direction === "transfer"
+        batchScope || targetReviewId
           ? await tx
               .select({ id: financeReviewCases.id })
               .from(financeReviewCases)
@@ -3405,9 +3408,7 @@ export function createFinanceService({
               .orderBy(financeReviewCases.id)
               .for("update")
           : [];
-      const preserveReviewFlag = outstandingReviews.some(
-        (review) => review.id !== (batchScope?.reviewId ?? options.requiredReviewId),
-      );
+      const preserveReviewFlag = outstandingReviews.some((review) => review.id !== targetReviewId);
       const [updated] = await tx
         .update(financeTransactions)
         .set({
@@ -3473,12 +3474,10 @@ export function createFinanceService({
           and(
             eq(financeReviewCases.transactionId, before.id),
             eq(financeReviewCases.userId, context.principal.userId),
-            batchScope
-              ? batchScope.reviewId
-                ? eq(financeReviewCases.id, batchScope.reviewId)
-                : sql`false`
-              : options.direction === "transfer" && options.requiredReviewId
-                ? eq(financeReviewCases.id, options.requiredReviewId)
+            targetReviewId
+              ? eq(financeReviewCases.id, targetReviewId)
+              : batchScope
+                ? sql`false`
                 : undefined,
             inArray(financeReviewCases.status, ["deferred", "open"]),
           ),

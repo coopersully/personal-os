@@ -11,12 +11,13 @@ import {
 } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
@@ -51,17 +52,9 @@ export function FinanceScreen({
   browserPage?: boolean;
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
-  const t = useTheme();
   const frame = useContext(FinanceBrowserFrame);
   const showHeading = !browserPage || !frame?.shellTitle;
-  const heading = (
-    <Text
-      accessibilityRole="header"
-      style={{ color: t.ink, fontSize: 28, fontWeight: "700", flexShrink: 1 }}
-    >
-      {title}
-    </Text>
-  );
+  const heading = <PageTitle>{title}</PageTitle>;
   return (
     <Screen
       chrome
@@ -93,21 +86,11 @@ export function FinanceScreen({
     </Screen>
   );
 }
-export function Copy({ children, secondary = false }: PropsWithChildren<{ secondary?: boolean }>) {
-  const t = useTheme();
-  return (
-    <Text style={{ color: secondary ? t.secondary : t.ink, fontSize: 15, lineHeight: 21 }}>
-      {children}
-    </Text>
-  );
-}
+export { Copy } from "../../components/copy";
 export function Section({ title, children }: PropsWithChildren<{ title: string }>) {
-  const t = useTheme();
   return (
     <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 19, fontWeight: "600" }}>
-        {title}
-      </Text>
+      <SectionTitle>{title}</SectionTitle>
       {children}
     </View>
   );
@@ -121,7 +104,9 @@ export function Card({
   return (
     <View
       style={{
-        backgroundColor: accent ? (t.dark ? "#173b2a" : "#e4f1e8") : t.surface,
+        // Workspace color is identity only, so a highlighted card keeps the plain surface.
+        backgroundColor: t.surface,
+        ...(accent ? { borderWidth: 1, borderColor: t.line } : {}),
         borderRadius: radius.panel,
         paddingHorizontal: spacing.lg,
         paddingVertical: rows ? 2 : spacing.lg,
@@ -204,7 +189,7 @@ export function Metric({
           color: t.ink,
           fontSize: compact ? 22 : 30,
           fontWeight: "600",
-          fontVariant: ["tabular-nums"],
+          ...tabular,
         }}
       >
         {currency ? value.slice(currency[0].length) : value}
@@ -221,57 +206,8 @@ export function Metric({
     content
   );
 }
-export function Segments<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: readonly T[];
-  onChange: (value: T) => void;
-}) {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        padding: 4,
-        gap: 4,
-      }}
-    >
-      {options.map((option) => (
-        <Pressable
-          key={option}
-          accessibilityRole="button"
-          accessibilityState={{ selected: option === value }}
-          onPress={() => onChange(option)}
-          style={{
-            flexGrow: 1,
-            minHeight: 44,
-            justifyContent: "center",
-            alignItems: "center",
-            paddingHorizontal: options.length >= 4 ? 8 : 12,
-            borderRadius: radius.menu,
-            backgroundColor: value === option ? t.canvas : "transparent",
-          }}
-        >
-          <Text
-            style={{
-              color: value === option ? workspaceColor(t, "finances") : t.secondary,
-              fontSize: 15,
-              fontWeight: "600",
-            }}
-          >
-            {option}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
+export { Segments } from "../../components/segments";
+
 const readNotices = new Map<string, unknown>();
 const readHosts = new Map<string, Set<() => Promise<void>>>();
 function retryRead(key: string) {
@@ -304,7 +240,7 @@ export function ReadState({
   const retry = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
-    toast.loading("Refreshing finance data…", { id: toastId });
+    actionToast("Refreshing finance data…").loading({ id: toastId });
     try {
       const current = latest.current;
       const result = await (current.isFetchNextPageError && current.fetchNextPage
@@ -312,10 +248,10 @@ export function ReadState({
         : current.refetch());
       if (!readHosts.has(toastId)) return;
       if (result.isError) throw new Error("Read failed");
-      toast.success("Finance data refreshed", { id: toastId });
+      actionToast("Finance data refreshed").success({ id: toastId });
     } catch {
       if (readHosts.has(toastId))
-        toast.error("Couldn’t refresh finance data", {
+        actionToast("Couldn’t refresh finance data").error({
           id: toastId,
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
@@ -332,20 +268,20 @@ export function ReadState({
       if (!hosts.size) {
         readHosts.delete(toastId);
         readNotices.delete(toastId);
-        toast.dismiss(toastId);
+        dismissToast(toastId);
       }
     };
   }, [toastId, retry]);
   useEffect(() => {
     if (query.isError && query.error && !busy.current && readNotices.get(toastId) !== query.error) {
       readNotices.set(toastId, query.error);
-      toast.error("Couldn’t load finance data", {
+      actionToast("Couldn’t load finance data").error({
         id: toastId,
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
     } else if (!query.isError && readNotices.has(toastId) && !busy.current) {
       readNotices.delete(toastId);
-      toast.dismiss(toastId);
+      dismissToast(toastId);
     }
   }, [query.isError, query.error, toastId]);
   if (query.configurationMissing)

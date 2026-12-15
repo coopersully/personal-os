@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
@@ -42,7 +42,7 @@ export function FinanceChoiceEditor({
     if (busy.current || (!category && !note)) return;
     busy.current = true;
     setSaving(true);
-    const id = toast.loading("Saving decision…");
+    const id = actionToast("Saving decision…").loading();
     try {
       const outcome = category
         ? await recordFinanceChoice(
@@ -60,16 +60,15 @@ export function FinanceChoiceEditor({
             "note",
           );
       if (outcome === "applied") {
-        toast.success(category ? "Category saved" : "Note saved", { id });
+        actionToast(category ? "Category saved" : "Note saved").success({ id });
         setMode(null);
         setDraft("");
       } else
-        toast.error(
+        actionToast(
           outcome === "stale"
             ? "The decision changed. Check the current card."
             : "Couldn’t confirm your change. Try again.",
-          { id },
-        );
+        ).error({ id });
       await refresh();
     } finally {
       busy.current = false;

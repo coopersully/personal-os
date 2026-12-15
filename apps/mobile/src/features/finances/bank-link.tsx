@@ -7,7 +7,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
@@ -63,26 +63,24 @@ export function useBankLink() {
         institution: bank.institution,
         metadata: { institutionId: bank.institutionId, accounts: bank.accounts },
       });
-      if (stale()) return void toast.dismiss(id);
-      toast.success(
+      if (stale()) return void dismissToast(id);
+      actionToast(
         accounts.length
           ? `Connected ${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}.`
           : "Bank connected. It shared no accounts.",
-        { id },
-      );
+      ).success({ id });
     } catch (error) {
-      if (stale()) return void toast.dismiss(id);
+      if (stale()) return void dismissToast(id);
       const bankMessage =
         error instanceof ApiClientError ? financeBankRecoveryMessage(error.details) : null;
-      if (bankMessage) return void toast.error(bankMessage, { id });
-      toast.error(
+      if (bankMessage) return void actionToast(bankMessage).error({ id });
+      actionToast(
         financeWriteFailure(error) === "revoked"
           ? revokedAccess
           : confirmedRejection(error)
             ? `Nothing was connected.${reason(error)}`
             : "Couldn’t confirm the connection. Check Accounts before connecting again.",
-        { id },
-      );
+      ).error({ id });
     }
   }
 
@@ -93,20 +91,18 @@ export function useBankLink() {
     try {
       await api.completePlaidReconnect(account.id, key);
       reconnectKeys.delete(slot);
-      if (stale()) return void toast.dismiss(id);
-      toast.success("Bank sign-in verified. A sync is scheduled.", { id });
+      if (stale()) return void dismissToast(id);
+      actionToast("Bank sign-in verified. A sync is scheduled.").success({ id });
     } catch (error) {
       if (confirmedRejection(error)) reconnectKeys.delete(slot);
-      if (stale()) return void toast.dismiss(id);
-      toast.error(
-        // Link already finished the sign-in at the bank; only nohmi's record of it was refused.
+      if (stale()) return void dismissToast(id);
+      actionToast(
         financeWriteFailure(error) === "revoked"
           ? "Bank sign-in finished, but nohmi couldn’t record it: you no longer have permission to change finances. Check the account’s status."
           : confirmedRejection(error)
             ? `Couldn’t verify this bank sign-in.${reason(error)}`
             : "Couldn’t confirm the bank sign-in was verified. Check the account’s status before trying again.",
-        { id },
-      );
+      ).error({ id });
     }
   }
 
@@ -117,43 +113,46 @@ export function useBankLink() {
     began.current = session.epoch();
     setPending(true);
     const unchanged = account ? "Nothing changed." : "Nothing was connected.";
-    const id = toast.loading("Opening bank sign-in…");
+    const id = actionToast("Opening bank sign-in…").loading();
     try {
       let link: FinancePlaidLink;
       try {
         const status = await api.getPlaidStatus();
-        if (stale()) return void toast.dismiss(id);
+        if (stale()) return void dismissToast(id);
         if (!status.available)
-          return void toast.error(`Bank connections aren’t set up on this server. ${unchanged}`, {
+          return void actionToast(
+            `Bank connections aren’t set up on this server. ${unchanged}`,
+          ).error({
             id,
           });
         link = await api.getPlaidLinkToken(account?.id, "ios");
       } catch (error) {
-        if (stale()) return void toast.dismiss(id);
-        return void toast.error(
+        if (stale()) return void dismissToast(id);
+        return void actionToast(
           confirmedRejection(error)
             ? `Couldn’t start bank sign-in.${reason(error)}`
             : `Couldn’t start bank sign-in. ${unchanged}`,
-          { id },
-        );
+        ).error({ id });
       }
-      if (stale()) return void toast.dismiss(id);
+      if (stale()) return void dismissToast(id);
       let outcome: Awaited<ReturnType<typeof openBankLink>>;
       try {
         outcome = await openBankLink(link.linkToken);
       } catch {
-        if (stale()) return void toast.dismiss(id);
-        return void toast.error(`Bank sign-in couldn’t open on this iPhone. ${unchanged}`, { id });
+        if (stale()) return void dismissToast(id);
+        return void actionToast(`Bank sign-in couldn’t open on this iPhone. ${unchanged}`).error({
+          id,
+        });
       }
-      if (stale()) return void toast.dismiss(id);
+      if (stale()) return void dismissToast(id);
       if (outcome.kind === "cancelled")
-        return void toast.info(`Bank sign-in cancelled. ${unchanged}`, { id });
+        return void actionToast(`Bank sign-in cancelled. ${unchanged}`).info({ id });
       if (outcome.kind === "failed")
-        return void toast.error(`Bank sign-in didn’t finish. ${unchanged}`, { id });
-      toast.loading(account ? "Verifying bank sign-in…" : "Connecting accounts…", { id });
+        return void actionToast(`Bank sign-in didn’t finish. ${unchanged}`).error({ id });
+      actionToast(account ? "Verifying bank sign-in…" : "Connecting accounts…").loading({ id });
       if (account) await verify(id, account);
       else if (link.intentId) await exchange(id, outcome.bank, link.intentId);
-      else toast.error("Start bank sign-in again to connect this account.", { id });
+      else actionToast("Start bank sign-in again to connect this account.").error({ id });
     } finally {
       busy.current = false;
       if (mounted.current) setPending(false);
@@ -166,20 +165,19 @@ export function useBankLink() {
     busy.current = true;
     began.current = session.epoch();
     setPending(true);
-    const id = toast.loading("Saving bank accounts…");
+    const id = actionToast("Saving bank accounts…").loading();
     try {
       const result = await api.completeFinanceAccountConnection(connectionId);
-      if (stale()) return void toast.dismiss(id);
-      if (result.data.status === "connected") toast.success("Bank connected.", { id });
-      else toast.error("Check this connection before trying again.", { id });
+      if (stale()) return void dismissToast(id);
+      if (result.data.status === "connected") actionToast("Bank connected.").success({ id });
+      else actionToast("Check this connection before trying again.").error({ id });
     } catch (error) {
-      if (stale()) return void toast.dismiss(id);
-      toast.error(
+      if (stale()) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? `Couldn’t save this bank.${reason(error)}`
           : "Check Accounts before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (mounted.current) setPending(false);

@@ -1,6 +1,6 @@
 {
-  "id": "3a96b8bc-7bff-402a-b071-396db94a3ec3",
-  "prevId": "72f34289-03c2-44f3-903a-8583ad2a0bcc",
+  "id": "72f34289-03c2-44f3-903a-8583ad2a0bcc",
+  "prevId": "9f0c170a-ce6d-4c08-ac51-1a6156461b53",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11625,18 +11625,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "retired_at": {
-          "name": "retired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retirement_reason": {
-          "name": "retirement_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -11657,7 +11645,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"finance_event_transactions\".\"retired_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -11673,7 +11660,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"finance_event_transactions\".\"retired_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -20180,18 +20166,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "retired_at": {
-          "name": "retired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retirement_reason": {
-          "name": "retirement_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -33723,6 +33697,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33767,6 +33773,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false
@@ -35209,137 +35219,6 @@
   "roles": {},
   "policies": {},
   "views": {
-    "public.finance_active_event_transactions": {
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "economic_event_id": {
-          "name": "economic_event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transaction_id": {
-          "name": "transaction_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "retired_at": {
-          "name": "retired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retirement_reason": {
-          "name": "retirement_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "definition": "select \"id\", \"user_id\", \"economic_event_id\", \"transaction_id\", \"created_at\", \"updated_at\", \"retired_at\", \"retirement_reason\" from \"finance_event_transactions\" where \"finance_event_transactions\".\"retired_at\" is null",
-      "name": "finance_active_event_transactions",
-      "schema": "public",
-      "isExisting": false,
-      "materialized": false
-    },
-    "public.finance_active_transaction_relationships": {
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "economic_event_id": {
-          "name": "economic_event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "relationship": {
-          "name": "relationship",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transaction_ids": {
-          "name": "transaction_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rationale": {
-          "name": "rationale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provenance": {
-          "name": "provenance",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "retired_at": {
-          "name": "retired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retirement_reason": {
-          "name": "retirement_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "definition": "select \"id\", \"user_id\", \"economic_event_id\", \"relationship\", \"transaction_ids\", \"rationale\", \"provenance\", \"created_at\", \"retired_at\", \"retirement_reason\" from \"finance_transaction_relationships\" where \"finance_transaction_relationships\".\"retired_at\" is null",
-      "name": "finance_active_transaction_relationships",
-      "schema": "public",
-      "isExisting": false,
-      "materialized": false
-    },
     "public.finance_active_transactions": {
       "columns": {
         "contextual_revision": {

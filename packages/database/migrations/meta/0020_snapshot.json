@@ -1,6 +1,6 @@
 {
-  "id": "a481b983-5273-46b2-a95e-1fa6ff394409",
-  "prevId": "650496bb-3dc6-4468-a6fd-132ddc0424be",
+  "id": "650496bb-3dc6-4468-a6fd-132ddc0424be",
+  "prevId": "edb795dd-4f5c-4ffa-aafd-038632f4ffc3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12151,12 +12151,6 @@
           "notNull": true,
           "default": "'needs_review'"
         },
-        "schedule_carry": {
-          "name": "schedule_carry",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -16445,12 +16439,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'needs_review'"
-        },
-        "schedule_carry": {
-          "name": "schedule_carry",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -33484,6 +33472,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33528,6 +33548,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

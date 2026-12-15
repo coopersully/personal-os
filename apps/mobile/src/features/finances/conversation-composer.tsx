@@ -3,7 +3,7 @@ import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -78,7 +78,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
       const generalKey = [...scope, null];
       const general = client.getQueryData<Draft>(generalKey);
       if (general?.text && general.text !== text) {
-        toast.error("Finish your other draft before removing this attachment.");
+        actionToast("Finish your other draft before removing this attachment.").error();
         return;
       }
       client.setQueryData<Draft>(generalKey, { text, keys: general?.keys ?? {} });
@@ -153,7 +153,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
     );
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Sending message…");
+    const id = actionToast("Sending message…").loading();
     try {
       await api.sendFinanceConversationMessage({
         text: current.text,
@@ -165,18 +165,20 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
       });
       settle(current.key);
       if (active.current !== owner || session.epoch() !== epoch) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       setValue("");
       if (current.transactionId) router.setParams({ transactionId: undefined });
-      toast.success("Message sent", { id });
+      actionToast("Message sent").success({ id });
     } catch {
       if (active.current === owner)
-        toast.error("Couldn’t confirm delivery. Your draft is saved here; try sending again.", {
+        actionToast(
+          "Couldn’t confirm delivery. Your draft is saved here; try sending again.",
+        ).error({
           id,
         });
-      else toast.dismiss(id);
+      else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);
@@ -308,9 +310,9 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
             }}
           >
             {pending ? (
-              <ActivityIndicator color={workspaceColor(t, "finances")} />
+              <ActivityIndicator color={t.ink} />
             ) : (
-              <Icon name="send" filled size={32} color={workspaceColor(t, "finances")} />
+              <Icon name="send" filled size={32} color={t.ink} />
             )}
           </Pressable>
         </View>

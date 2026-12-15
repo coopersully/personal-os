@@ -1,6 +1,6 @@
 {
-  "id": "3955260c-c25a-40a8-b877-10f9ad089f9f",
-  "prevId": "3a96b8bc-7bff-402a-b071-396db94a3ec3",
+  "id": "3a96b8bc-7bff-402a-b071-396db94a3ec3",
+  "prevId": "72f34289-03c2-44f3-903a-8583ad2a0bcc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20053,18 +20053,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "invalidated_at": {
-          "name": "invalidated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invalidation_reason": {
-          "name": "invalidation_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -33735,6 +33723,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33779,6 +33799,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false
@@ -35277,82 +35301,6 @@
       },
       "definition": "select \"id\", \"user_id\", \"economic_event_id\", \"transaction_id\", \"created_at\", \"updated_at\", \"retired_at\", \"retirement_reason\" from \"finance_event_transactions\" where \"finance_event_transactions\".\"retired_at\" is null",
       "name": "finance_active_event_transactions",
-      "schema": "public",
-      "isExisting": false,
-      "materialized": false
-    },
-    "public.finance_active_transaction_coverage": {
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_date": {
-          "name": "from_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "through_date": {
-          "name": "through_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "timezone": {
-          "name": "timezone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency_code": {
-          "name": "currency_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence_ref": {
-          "name": "evidence_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invalidated_at": {
-          "name": "invalidated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invalidation_reason": {
-          "name": "invalidation_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "definition": "select \"id\", \"user_id\", \"account_id\", \"from_date\", \"through_date\", \"timezone\", \"currency_code\", \"evidence_ref\", \"recorded_at\", \"invalidated_at\", \"invalidation_reason\" from \"finance_transaction_coverage\" where \"finance_transaction_coverage\".\"invalidated_at\" is null",
-      "name": "finance_active_transaction_coverage",
       "schema": "public",
       "isExisting": false,
       "materialized": false

@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { financeStatementSource } from "./configuration-values.js";
 import { FinanceSetupPage } from "./setup-page.js";
 
@@ -257,8 +258,20 @@ it("does not show failed budget reads as missing setup", async () => {
     ...configuration(),
     budget: { state: "unavailable" },
   });
-  show("/finances/setup?section=budget");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Your budget could not load");
+  const error = vi.spyOn(toast, "error");
+  try {
+    show("/finances/setup?section=budget");
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "Your budget could not load.",
+        expect.objectContaining({ action: expect.anything() }),
+      ),
+    );
+    expect(screen.queryByText(/Your budget could not load/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    error.mockRestore();
+  }
   expect(screen.queryByRole("button", { name: "Prepare budget" })).not.toBeInTheDocument();
 });
 

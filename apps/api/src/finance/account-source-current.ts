@@ -32,6 +32,17 @@ const migrationBlockedSynchronization = {
   state: "blocked" as const,
 };
 
+/**
+ * A legacy Plaid account that a current connection already replaced. Its frozen history stays
+ * until the person resolves the duplicate, but it is no longer a source that must be fresh.
+ */
+const supersededSynchronization = {
+  ...migrationBlockedSynchronization,
+  failureCode: "finance_account_superseded",
+  message:
+    "A current connection replaced this account. Resolve the duplicate to keep or remove its history.",
+};
+
 export function synchronization(source: SynchronizationSource) {
   return {
     failureCode: source.syncErrorCode,
@@ -114,8 +125,12 @@ export function serializeFinanceAccount(
   item: typeof financeProviderItems.$inferSelect | undefined,
   at: Date,
   includeArtwork = false,
+  superseded = false,
 ): FinanceAccount {
-  const synchronization = effectiveFinanceAccountSync(row, item, at);
+  const synchronization =
+    superseded && row.provider === "plaid" && row.providerItemRecordId === null
+      ? supersededSynchronization
+      : effectiveFinanceAccountSync(row, item, at);
   return {
     balance: row.balance === null ? null : row.balance / 100,
     createdAt: row.createdAt.toISOString(),

@@ -1,6 +1,6 @@
 {
-  "id": "9f0c170a-ce6d-4c08-ac51-1a6156461b53",
-  "prevId": "66a99529-618d-47e8-bc14-db57005e7239",
+  "id": "66a99529-618d-47e8-bc14-db57005e7239",
+  "prevId": "19f8d5f2-5d4a-4101-b8e8-b5c315b38181",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12185,18 +12185,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pay_calendar_days": {
-          "name": "pay_calendar_days",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_currency_code": {
-          "name": "source_currency_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "setup_pay_reviewed_at": {
           "name": "setup_pay_reviewed_at",
           "type": "timestamp with time zone",
@@ -12395,10 +12383,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "finance_income_calendar_check": {
-          "name": "finance_income_calendar_check",
-          "value": "\"finance_income_streams\".\"pay_calendar_days\" IS NULL OR (array_ndims(\"finance_income_streams\".\"pay_calendar_days\")=1 AND array_lower(\"finance_income_streams\".\"pay_calendar_days\",1)=1 AND cardinality(\"finance_income_streams\".\"pay_calendar_days\")=CASE WHEN \"finance_income_streams\".\"cadence\"='semimonthly' THEN 2 ELSE 1 END AND array_position(\"finance_income_streams\".\"pay_calendar_days\",NULL) IS NULL AND 1<=ALL(\"finance_income_streams\".\"pay_calendar_days\") AND 31>=ALL(\"finance_income_streams\".\"pay_calendar_days\") AND (cardinality(\"finance_income_streams\".\"pay_calendar_days\")=1 OR \"finance_income_streams\".\"pay_calendar_days\"[1]<\"finance_income_streams\".\"pay_calendar_days\"[2]))"
-        },
         "finance_income_revision_check": {
           "name": "finance_income_revision_check",
           "value": "\"finance_income_streams\".\"revision\" > 0"
@@ -33653,6 +33637,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33697,6 +33713,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

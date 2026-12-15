@@ -2778,12 +2778,15 @@ describe.sequential("finance service", () => {
       direction: "expense" as const,
       transactionDate: "2026-07-16",
       amount: 1700,
-      merchant: "Venmo",
+      merchant: "Corner Deli",
       currencyCode: "USD",
     };
     await db.insert(financeTransactions).values([
       { ...charge, currencyCode: null },
-      { ...charge, merchant: "VENMO ", transactionDate: "2026-07-17T03:59:00Z" },
+      { ...charge, merchant: "CORNER DELI ", transactionDate: "2026-07-17T03:59:00Z" },
+      // Routine repeat merchants never count as duplicates.
+      { ...charge, merchant: "Venmo" },
+      { ...charge, merchant: "VENMO " },
       { ...charge, merchant: "Cafe #1" },
       { ...charge, merchant: "Cafe #2" },
       { ...charge, merchant: "Store" },
@@ -2823,7 +2826,7 @@ describe.sequential("finance service", () => {
       ).data.rawMerchant
         ?.trim()
         .toLowerCase(),
-    ).toBe("venmo");
+    ).toBe("corner deli");
   });
 
   it("keeps EUR and unknown currency on manual entries through save, split and reopen", async () => {
@@ -3245,6 +3248,17 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).rejects.toThrow("Only a possible-transfer review can be confirmed as a transfer");
+    const [sibling] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        reason: "possible_duplicate",
+        reasonCode: "possible_duplicate",
+        status: "open",
+        transactionId: lowConfidenceCandidate.id,
+        userId,
+      })
+      .returning();
+    if (!sibling) throw Error("Missing duplicate review");
     await service.resolveReview(
       lowConfidenceReview.id,
       {
@@ -3256,6 +3270,13 @@ describe.sequential("finance service", () => {
       },
       context,
     );
+    const pending = await service.listReviewQueue(userId);
+    expect(pending.some((row) => row.id === lowConfidenceReview.id)).toBe(false);
+    expect(pending.find((row) => row.id === sibling.id)).toMatchObject({
+      reason: "possible_duplicate",
+      status: "open",
+      transaction: { id: lowConfidenceCandidate.id, needsReview: true, categoryId: shopping.id },
+    });
   });
 
   it("fences concurrent category evidence and reviewed mutations with paginated reads", async () => {

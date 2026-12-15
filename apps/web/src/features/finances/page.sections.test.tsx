@@ -965,6 +965,7 @@ describe("Finance section states", () => {
         name: "Transfers",
         slug: "transfers",
       },
+      { color: null, group: "Income", id: "pay", isSystem: true, name: "Pay", slug: "pay" },
     ]);
     api.getFinanceReviewQueue.mockResolvedValue([
       {
@@ -1001,9 +1002,8 @@ describe("Finance section states", () => {
       await screen.findByRole("dialog", { name: /Categorize Account movement/ }),
     ).toBeVisible();
     expect(screen.getByText(/possible transfer/i)).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Treat this transaction as"), {
-      target: { value: "expense" },
-    });
+    expect(screen.queryByLabelText("Treat this transaction as")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
     api.previewFinanceRule.mockResolvedValue({
       merchant: "account movement",
       matches: 2,
@@ -1013,6 +1013,13 @@ describe("Finance section states", () => {
       revision: "a".repeat(64),
       undo: "Restore the old rule.",
     });
+    fireEvent.change(
+      within(screen.getByRole("dialog", { name: /Categorize Account movement/ })).getByLabelText(
+        "Category",
+      ),
+      { target: { value: "Pay" } },
+    );
+    expect(screen.getByText("Money in")).toBeVisible();
     fireEvent.click(screen.getByRole("switch", { name: /Always use this category/ }));
     expect(await screen.findByText(/Replace Banking with Transfers/)).toBeVisible();
     expect(screen.getByText(/2 past matches/)).toBeVisible();
@@ -1024,7 +1031,7 @@ describe("Finance section states", () => {
           action: "recategorize",
           learnMerchant: "always",
           rulePreviewRevision: "a".repeat(64),
-          nonTransferDirection: "expense",
+          nonTransferDirection: "income",
         }),
       ),
     );
@@ -2999,4 +3006,13 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("distinguishes an empty transaction search from an empty ledger", async () => {
+  renderPage("/finances/transactions?search=Coffee");
+  expect(await screen.findByText("No matching transactions")).toBeVisible();
+  expect(screen.queryByText("No transactions yet")).not.toBeInTheDocument();
+  expect(api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ search: "Coffee" }),
+  );
 });

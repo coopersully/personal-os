@@ -15,7 +15,7 @@ import {
 } from "@personal-os/domain";
 import { useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing } from "../../theme";
 import { Field } from "../tasks/ui";
@@ -173,22 +173,24 @@ function SalaryEditor({
       />
     );
 
-  async function reload(saveToast?: ReturnType<typeof toast.loading>) {
+  async function reload(saveToast?: ToastId) {
     setPending(true);
-    const id = saveToast ?? toast.loading("Checking saved salary…");
+    const id = saveToast ?? actionToast("Checking saved salary…").loading();
     try {
       const latest = await api.getFinanceProfile();
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (!latest) throw new Error("No current payroll profile");
       saved(latest);
       setConflict("compare");
       if (saveToast !== undefined)
-        toast.error("Salary changed elsewhere. Check the saved value before replacing it.", { id });
-      else toast.success("Saved salary loaded", { id });
+        actionToast("Salary changed elsewhere. Check the saved value before replacing it.").error({
+          id,
+        });
+      else actionToast("Saved salary loaded").success({ id });
     } catch {
       if (current())
-        toast.error("Salary changed elsewhere. Reload it to compare your entry.", { id });
-      else toast.dismiss(id);
+        actionToast("Salary changed elsewhere. Reload it to compare your entry.").error({ id });
+      else dismissToast(id);
     } finally {
       if (current()) setPending(false);
     }
@@ -197,7 +199,7 @@ function SalaryEditor({
   async function save() {
     if (pending || cents === null || cents <= 0 || cents > 2_147_483_647) return;
     setPending(true);
-    const id = toast.loading("Saving gross salary…");
+    const id = actionToast("Saving gross salary…").loading();
     try {
       const result = await api.updateFinanceProfile(
         updateFinanceProfileInputSchema.parse({
@@ -208,27 +210,27 @@ function SalaryEditor({
         }),
       );
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       if ("status" in result) {
         if (result.status !== "applied" || !result.result) {
-          toast.error("Couldn’t confirm the salary was saved.", { id });
+          actionToast("Couldn’t confirm the salary was saved.").error({ id });
           return;
         }
         saved(result.result);
       } else saved(result);
       setConflict(null);
       setEditing(false);
-      toast.success("Gross salary saved", { id });
+      actionToast("Gross salary saved").success({ id });
     } catch (error) {
       if (current() && error instanceof ApiClientError && error.status === 409) {
         setConflict("reload");
         await reload(id);
         return;
       }
-      if (current()) toast.error("Couldn’t save gross salary. Reload or try again.", { id });
-      else toast.dismiss(id);
+      if (current()) actionToast("Couldn’t save gross salary. Reload or try again.").error({ id });
+      else dismissToast(id);
     } finally {
       if (current()) setPending(false);
     }

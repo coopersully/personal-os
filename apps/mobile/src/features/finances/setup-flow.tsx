@@ -20,7 +20,7 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
@@ -434,7 +434,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
           })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
-    const id = toast.loading("Saving what you confirmed…");
+    const id = actionToast("Saving what you confirmed…").loading();
     try {
       const result = await api.confirmFinanceSetupDraft({
         ...input,
@@ -442,13 +442,13 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       });
       keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       const draftKey = ["finances", owner, "setup-draft"];
       await client.cancelQueries({ queryKey: draftKey, exact: true });
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       setEditing(null);
@@ -463,13 +463,13 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         queryKey: ["finances", owner],
         predicate: ({ queryKey }) => queryKey[2] !== "setup-draft",
       });
-      toast.success("Saved what you confirmed", { id });
+      actionToast("Saved what you confirmed").success({ id });
       return result.draft;
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       if (rejected && error.status === 409) {
@@ -479,17 +479,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         setPay({});
         setBills({});
         void draftQuery.refetch();
-        toast.error("Something changed since this was shown. Nothing was saved; check again.", {
+        actionToast(
+          "Something changed since this was shown. Nothing was saved; check again.",
+        ).error({
           id,
         });
         setStep(payReview ? "pay" : "draft");
       } else
-        toast.error(
+        actionToast(
           rejected
             ? `Not saved.${rejectionReason(error)}`
             : "Couldn’t confirm this was saved. Try again; it won’t be saved twice.",
-          { id },
-        );
+        ).error({ id });
       return null;
     }
   }
@@ -586,7 +587,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
               result.state === "proposal" &&
               !(await approveVersion(
                 result.budget,
-                toast.loading("Approving your budget…"),
+                actionToast("Approving your budget…").loading(),
                 intent,
               ))
             )
@@ -910,12 +911,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const goalsReady = !goals.isFetching && (!needsOmission || confirmedOmission === goalKey);
   const retryGoals = () =>
     void run(async () => {
-      const id = toast.loading("Checking goals…");
+      const id = actionToast("Checking goals…").loading();
       const fresh = await goals.refetch();
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (fresh.isSuccess && fresh.data?.outcome === "completed" && fresh.data.data.length <= 500)
-        toast.success("Goals refreshed.", { id });
-      else toast.error("Couldn’t load goals.", { id });
+        actionToast("Goals refreshed.").success({ id });
+      else actionToast("Couldn’t load goals.").error({ id });
     });
   const options = { start: month, notes: known.profile?.preferences.notes ?? [] };
   const flexibleCents =
@@ -1022,7 +1023,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             if (!latest) return;
             const ok =
               claude === "continue" && fromClaude
-                ? await approveVersion(fromClaude, toast.loading("Approving your budget…"))
+                ? await approveVersion(fromClaude, actionToast("Approving your budget…").loading())
                 : await approvePlan(latest, flexibleCents);
             if (ok) {
               setApproved(true);
@@ -1065,7 +1066,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     const lines = plan ? budgetLines(source, plan, goalList, options) : null;
     const resources = setupBudgetResources(source, selectedPayday);
     if (!plan || !lines || !resources) {
-      toast.error("Review the current pay sources before approving.");
+      actionToast("Review the current pay sources before approving.").error();
       return false;
     }
     if (!goalsReady || reviewedGoals !== goalKey || !resources[0]) return false;
@@ -1091,18 +1092,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
     if (input.allocations.length > 500) {
-      toast.error(
+      actionToast(
         "This plan has more than 500 lines. Review your recurring payments and goals before approving.",
-      );
+      ).error();
       return false;
     }
-    const id = toast.loading("Approving your budget…");
+    const id = actionToast("Approving your budget…").loading();
     let intent: FinanceSetupBudgetIntent | undefined;
     try {
       if (!owner) throw new Error("Session unavailable");
       intent = await beginSetupBudgetIntent(owner);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return false;
       }
       if (!("create" in intent)) throw new Error("Expected a setup creation key.");
@@ -1110,10 +1111,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       if (created.outcome !== "completed" || !created.data) {
         if (created.outcome === "failed") await finishSetupBudgetIntent(owner, intent);
         if (!current()) {
-          toast.dismiss(id);
+          dismissToast(id);
           return false;
         }
-        toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
+        actionToast(created.communication.headline || "Your budget wasn’t saved.").error({ id });
         return false;
       }
       return await approveVersion(created.data, id, intent);
@@ -1137,7 +1138,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       if (!owner) throw new Error("Session unavailable");
       intent ??= await beginSetupBudgetIntent(owner, version.id);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return false;
       }
       const result = await api.approveFinanceBudget({
@@ -1147,15 +1148,15 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       if (result.outcome === "completed" || result.outcome === "failed")
         await finishSetupBudgetIntent(owner, intent);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return false;
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (result.data?.status !== "active" || result.data.id !== version.id) {
-        toast.error("Your budget was saved but not approved. Approve it from Plan.", { id });
+        actionToast("Your budget was saved but not approved. Approve it from Plan.").error({ id });
         return false;
       }
-      toast.success("Your budget is approved", { id });
+      actionToast("Your budget is approved").success({ id });
       return true;
     } catch (error) {
       return failedApproval(error, id, intent, version.id);
@@ -1185,7 +1186,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     const uncertain = ["unknown", "in_progress"].includes(writeFailure(error));
     if (owner && intent && !uncertain) await finishSetupBudgetIntent(owner, intent);
     if (!current()) {
-      toast.dismiss(id);
+      dismissToast(id);
       return false;
     }
     if (uncertain) void recovery.refetch();
@@ -1193,12 +1194,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       if (intent) setResolvedAttempt(intent.approve);
       if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
     }
-    toast.error(
+    actionToast(
       !uncertain && confirmedRejection(error)
         ? `Budget not approved.${rejectionReason(error)}`
         : "Couldn’t confirm your budget was approved. Check Plan before trying again.",
-      { id },
-    );
+    ).error({ id });
     return false;
   }
 }

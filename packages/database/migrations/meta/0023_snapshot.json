@@ -1,6 +1,6 @@
 {
-  "id": "66a99529-618d-47e8-bc14-db57005e7239",
-  "prevId": "19f8d5f2-5d4a-4101-b8e8-b5c315b38181",
+  "id": "19f8d5f2-5d4a-4101-b8e8-b5c315b38181",
+  "prevId": "5f708745-a9c6-4903-83bf-df7bb09918ee",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3977,12 +3977,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "user_alias": {
-          "name": "user_alias",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "kind": {
           "name": "kind",
@@ -33637,6 +33631,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33681,6 +33707,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

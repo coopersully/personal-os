@@ -3,6 +3,7 @@
 import { render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
+import { WorkspaceHeaderControls } from "./workspace-header-controls.js";
 import { WorkspaceLayout } from "./workspace-layout.js";
 import {
   WorkspaceSecondaryAppBar,
@@ -17,6 +18,9 @@ describe("WorkspaceSecondaryAppBar", () => {
       return (
         <WorkspaceLayout primaryNavigation={<nav aria-label="Primary">Tasks</nav>}>
           <main>
+            <WorkspaceHeaderControls label="Task filters" placement="filters">
+              Status
+            </WorkspaceHeaderControls>
             {show ? (
               <WorkspaceSecondaryAppBar aria-label="Task controls" enabled={enabled}>
                 <WorkspaceSecondaryAppBarLeading>{label}</WorkspaceSecondaryAppBarLeading>
@@ -30,17 +34,17 @@ describe("WorkspaceSecondaryAppBar", () => {
     const view = render(<Example />);
     const bar = screen.getByRole("navigation", { name: "Task controls" });
     expect(within(screen.getByRole("main")).queryByRole("navigation")).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Primary" }).nextElementSibling).toContainElement(
-      bar,
-    );
+    const filters = screen.getByRole("navigation", { name: "Primary" }).nextElementSibling;
+    expect(filters).toContainElement(screen.getByRole("group", { name: "Task filters" }));
+    const secondary = filters?.nextElementSibling;
+    expect(secondary).toContainElement(bar);
     view.rerender(<Example label="Today" />);
     expect(within(bar).getByText("Today")).toBeVisible();
     view.rerender(<Example enabled={false} />);
     expect(screen.queryByRole("navigation", { name: "Task controls" })).not.toBeInTheDocument();
     view.rerender(<Example show={false} />);
-    expect(
-      screen.getByRole("navigation", { name: "Primary" }).nextElementSibling,
-    ).toBeEmptyDOMElement();
+    expect(secondary).toBeEmptyDOMElement();
+    expect(filters).toHaveTextContent("Status");
   });
 
   it("keeps spatial Calendar headers inline with their scrollable grid", () => {
@@ -54,9 +58,9 @@ describe("WorkspaceSecondaryAppBar", () => {
       </WorkspaceLayout>,
     );
     expect(within(screen.getByRole("main")).getByRole("navigation")).toHaveTextContent("Monday");
-    expect(
-      screen.getByRole("navigation", { name: "Primary" }).nextElementSibling,
-    ).toBeEmptyDOMElement();
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    expect(primary.nextElementSibling).toBeEmptyDOMElement();
+    expect(primary.nextElementSibling?.nextElementSibling).toBeEmptyDOMElement();
   });
 
   it("keeps contextual navigation in one ordered slot contract", () => {

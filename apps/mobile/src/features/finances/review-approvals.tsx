@@ -16,7 +16,7 @@ import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
@@ -166,28 +166,28 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
     if (!owner || busy.current || !value || !question.revision) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving your answer…");
+    const id = actionToast("Saving your answer…").loading();
     try {
       const outcome = await api.answerFinanceQuestion(question.id, value, question.revision);
-      if (!live.current) return void toast.dismiss(id);
+      if (!live.current) return void dismissToast(id);
       if (outcome.status === "pending_review" || outcome.status === "applied") {
         setDraft({});
-        toast.success(
+        actionToast(
           outcome.status === "pending_review"
             ? "Answer saved. Approval is still required."
             : "Answer saved and applied.",
-          { id },
-        );
+        ).success({ id });
       } else
-        toast.info("This question needs more information. Check the requested fields.", { id });
+        actionToast("This question needs more information. Check the requested fields.").info({
+          id,
+        });
     } catch (error) {
-      if (!live.current) return void toast.dismiss(id);
-      toast.error(
+      if (!live.current) return void dismissToast(id);
+      actionToast(
         error instanceof ApiClientError && error.status === 409
           ? "This question changed. Check the current fields before answering."
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       void queryClient.invalidateQueries({ queryKey: ["finances", owner] });
       void queryClient.invalidateQueries({ queryKey: ["decisions", owner] });
@@ -325,39 +325,40 @@ function ActionReviewCard({
     busy.current = true;
     setPending(true);
     const approving = action === "approve";
-    const id = toast.loading(approving ? "Approving…" : "Dismissing…");
+    const id = actionToast(approving ? "Approving…" : "Dismissing…").loading();
     try {
       if (approving) {
         const outcome = await approveCompleteFinanceReview(api, review);
-        if (!current()) return void toast.dismiss(id);
-        if (outcome.status === "applied") toast.success("Approved and applied", { id });
+        if (!current()) return void dismissToast(id);
+        if (outcome.status === "applied") actionToast("Approved and applied").success({ id });
         else if (outcome.status === "needs_input")
-          toast.info(
+          actionToast(
             "Not applied. nohmi needs an answer from you before this change can go ahead.",
-            { id },
-          );
-        else toast.info("Not applied. This change now needs a new review.", { id });
+          ).info({ id });
+        else actionToast("Not applied. This change now needs a new review.").info({ id });
       } else {
         const result = await api.dismissFinanceActionReview(review.id);
-        if (!current()) return void toast.dismiss(id);
-        if (result.status === "dismissed") toast.success("Review dismissed", { id });
-        else toast.info(`Nothing was dismissed. This review was already ${result.status}.`, { id });
+        if (!current()) return void dismissToast(id);
+        if (result.status === "dismissed") actionToast("Review dismissed").success({ id });
+        else
+          actionToast(`Nothing was dismissed. This review was already ${result.status}.`).info({
+            id,
+          });
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (financeWriteFailure(error) === "revoked") {
-        toast.error(revokedAccess, { id });
+        actionToast(revokedAccess).error({ id });
         void client.invalidateQueries({ queryKey: reviews });
       } else if (error instanceof ApiClientError && [404, 409].includes(error.status)) {
-        toast.error(
+        actionToast(
           approving && needed
             ? "Nothing was applied. Reloading the review. Check all changes before approving again."
             : approving
               ? "Nothing was applied. This review changed or is no longer waiting for approval."
               : "Nothing was dismissed. This review is no longer available.",
-          { id },
-        );
+        ).error({ id });
         // Proof lifetime is independent of the summary fingerprint. Clear the
         // rejected proof so a failed refresh cannot leave it available for retry.
         await Promise.all([
@@ -366,20 +367,18 @@ function ActionReviewCard({
           client.invalidateQueries({ queryKey: reviews, exact: true }),
         ]);
       } else if (confirmedRejection(error)) {
-        toast.error(
+        actionToast(
           approving
             ? "Couldn’t approve this change. Nothing was applied."
             : "Couldn’t dismiss this review. Nothing was changed.",
-          { id },
-        );
+        ).error({ id });
         void client.invalidateQueries({ queryKey: reviews });
       } else {
         uncertainAfter.current = client.getQueryState(reviews)?.dataUpdateCount ?? 0;
         setUnconfirmed(true);
-        toast.error(
+        actionToast(
           `Couldn’t confirm the ${approving ? "approval" : "dismissal"}. Checking the latest state before you try again.`,
-          { id },
-        );
+        ).error({ id });
         // Only a read that starts now and succeeds shows whether the decision landed; a read
         // already under way is cancelled and replaced, so it cannot release the card.
         void client.refetchQueries({ queryKey: reviews }).then(() => {

@@ -1,6 +1,6 @@
 {
-  "id": "19f8d5f2-5d4a-4101-b8e8-b5c315b38181",
-  "prevId": "5f708745-a9c6-4903-83bf-df7bb09918ee",
+  "id": "5f708745-a9c6-4903-83bf-df7bb09918ee",
+  "prevId": "a481b983-5273-46b2-a95e-1fa6ff394409",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16455,18 +16455,6 @@
       "name": "finance_recurring_obligations",
       "schema": "",
       "columns": {
-        "anchor_transaction_id": {
-          "name": "anchor_transaction_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_currency_code": {
-          "name": "source_currency_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -16630,38 +16618,11 @@
           "method": "btree",
           "with": {}
         },
-        "finance_recurring_anchor_idx": {
-          "name": "finance_recurring_anchor_idx",
+        "finance_recurring_user_merchant_idx": {
+          "name": "finance_recurring_user_merchant_idx",
           "columns": [
             {
               "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "anchor_transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_recurring_inferred_series_idx": {
-          "name": "finance_recurring_inferred_series_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "account_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -16674,7 +16635,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"finance_recurring_obligations\".\"anchor_transaction_id\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -33631,6 +33591,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33675,6 +33667,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

@@ -48,8 +48,11 @@ start CI. Do not accept narrow evidence for a change requiring escalation.
 The production controller consumes successful exact-main push CI. Focused pushes additionally
 build the API, exercise its health integration, export the production-mode web bundle with
 fixture configuration and check nginx delivery. The controller still builds with live configuration
-and verifies health. A scheduled full run every six hours covers global coverage, both browser
-matrices and native builds. Scheduled runs cannot deploy. GitHub Actions failure notifications
+and verifies health. A scheduled full run once a day covers global coverage, both browser
+matrices and native builds. CodeQL scans JavaScript/TypeScript, Actions and Python on each pull
+request; Swift and Rust are scanned on pushes to `main` that touch them and weekly
+(`.github/workflows/codeql.yml`). Pull requests defer both matrices to the push to `main`; see the
+merge lane below. Scheduled runs cannot deploy. GitHub Actions failure notifications
 go to subscribed maintainers. The delivery owner checks the failing job, alerts the responsible
 agent with its run URL, prioritizes repair and verifies recovery on main. A failed scheduled
 run escalates later pushes to full checks until the next successful scheduled result.
@@ -124,7 +127,7 @@ Compare the workflow against the candidate's verifier inputs; check names alone 
 | --- | --- |
 | `pnpm check:repo` | Repository contracts |
 | `pnpm lint` | Lint and format |
-| `pnpm check:node` (types, coverage, builds) | Node quality, which cannot succeed unless all six Node tests shards and Node build did |
+| `pnpm check:node` (types, coverage, builds) | Node quality, which cannot succeed unless all eight Node tests shards, Node types and Node build did |
 | `pnpm test:e2e` | All six Browser acceptance shards for **each** of desktop-chromium and mobile-chromium |
 
 Every row must name distinct stage jobs, include every matrix member, and be successful for hosted full equivalence, even if scoped CI omitted
@@ -375,6 +378,29 @@ before the final draft push, leaves a single run and needs no supersession recor
 The two deferred matrices are most of a full run's runner time, and draft pushes are frequent and
 often superseded by the next push. Measure queue length, runner-minutes per run and elapsed time
 before and after changing which jobs a draft runs.
+
+## Merge lane
+
+Cooper set a five-minute budget for pull request CI on December 14, 2026 (NOH-301): the
+team merges every day and must not wait on acceptance matrices to do so. A ready pull request
+therefore takes the merge lane. Classification, repository contracts, lint, and Node quality
+with its eight test shards, type check and build run and must succeed. The browser and desktop
+matrices, the web release candidate and the unsigned macOS package are deferred.
+
+The deferred matrices run on the push to `main`, which always takes the full lane. Its
+`Source verification` requires them, and the production controller consumes only successful
+exact-main push CI, so nothing reaches production without browser and desktop acceptance. A
+browser or desktop regression is found after merge, before deployment: fix it on `main` at once,
+as for any failed main run. Apply `ci:full` before the next push to run both matrices on a pull
+request whose risk calls for it: a large interface change, release infrastructure, or a fix for
+a failed main run.
+
+The classifier decides the lane from the PR event, as for the draft fast lane. Unlike that lane,
+a merge-lane run reports `Source verification`, which requires every job the lane selected, and
+its `CI required` gate accepts it. The canonical scope and its receipt are unchanged; the source
+observer and the readiness evaluator read the lane from the receipt's `forceFull` value. Hosted
+full equivalence in the table above still needs the browser rows, from a `ci:full` run or the
+complete local verifier.
 
 ## Rollout and external evidence
 

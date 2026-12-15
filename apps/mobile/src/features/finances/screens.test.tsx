@@ -74,6 +74,7 @@ const h = vi.hoisted(() => ({
   focus: undefined as undefined | (() => (() => void) | undefined),
   foreground: undefined as undefined | ((state: string) => void),
   removeListener: vi.fn(),
+  epoch: 1,
   owner: "owner-a",
   timezone: "America/New_York" as string | undefined,
   params: { id: "transaction-1" } as Record<string, string>,
@@ -300,7 +301,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
-    session: { api: () => h.api, epoch: () => h.owner },
+    session: { api: () => h.api, epoch: () => h.owner + h.epoch },
   }),
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
@@ -328,6 +329,7 @@ vi.mock("expo-router", () => ({
 }));
 const account = {
   id: "account-1",
+  updatedAt: "2026-11-01T12:00:00.000Z",
   name: "Everyday checking",
   institution: "Example bank",
   currencyCode: "USD",
@@ -403,6 +405,7 @@ beforeEach(() => {
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
   h.api.listRecoverableFinanceConnections.mockResolvedValue([]);
   h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
+  h.epoch = 1;
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = { id: "transaction-1" };
@@ -444,7 +447,7 @@ beforeEach(() => {
     { id: "category", name: "Groceries" },
     { id: "travel", name: "Travel" },
   ]);
-  h.api.updateFinanceTransaction.mockResolvedValue(transaction);
+  h.api.updateFinanceTransaction.mockReset().mockResolvedValue(transaction);
   h.api.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
 });
 afterEach(cleanup);
@@ -553,6 +556,11 @@ it("shows the existing conversation and recorded activity without creating new r
   await screen.findByText("No recorded activity yet.");
 });
 it("saves explicit edits with the original revision and only reports confirmed saves", async () => {
+  h.api.updateFinanceTransaction.mockResolvedValueOnce({
+    ...transaction,
+    notes: "Dinner with Maya.",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  });
   mount(<FinanceTransactionEditor />);
   await screen.findByLabelText("Notes");
   expect(screen.getByLabelText("Save changes")).toBeDisabled();
@@ -561,7 +569,10 @@ it("saves explicit edits with the original revision and only reports confirmed s
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "save" }),
+    expect(h.success).toHaveBeenCalledWith(
+      "Transaction updated",
+      expect.objectContaining({ id: "save", duration: 10_000 }),
+    ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     notes: "Dinner with Maya.",
@@ -1011,8 +1022,9 @@ it("keeps a draft on stale-revision conflicts and reports recovery through Sonne
   fireEvent.change(await screen.findByLabelText("Notes"), { target: { value: "Keep this draft" } });
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save transaction", {
       id: "save",
+      description: expect.stringContaining("changed elsewhere"),
     }),
   );
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep this draft");
@@ -2708,9 +2720,7 @@ it("keeps category attention after an unconfirmed approval", async () => {
   h.api.resolveFinanceReview.mockResolvedValue({ applied: false, transaction: null });
   mount(<FinanceTransactionScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "Approve category" }));
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("This transaction still needs review", expect.anything()),
-  );
+  await waitFor(() => expect(h.info).toHaveBeenCalledWith("Still needs review", expect.anything()));
   expect(screen.getByRole("button", { name: /Category.*Travel/ })).toBeTruthy();
 });
 
@@ -2764,8 +2774,42 @@ it("saves an inline transaction note with its original revision and no category 
     }),
   );
   expect(h.push).not.toHaveBeenCalled();
-  expect(h.success).toHaveBeenCalledWith("Note updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith("Note updated", { id: "save" });
+  expect(screen.queryByText("Note updated")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("checks session after navigating away from a saved note (same session %s)", async (same) => {
+  const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved);
+  // The default mock already returns the original transaction if Undo runs.
+  const view = mount(<FinanceTransactionScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Note updated",
+      expect.objectContaining({ duration: 10000 }),
+    ),
+  );
+  expect(screen.queryByText("Note updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  view.unmount();
+  if (!same) h.epoch++;
+  await act(async () => {
+    undo.onClick();
+    undo.onClick();
+  });
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(same ? 2 : 1);
+  if (same)
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: null,
+      expectedTransactionUpdatedAt: saved.updatedAt,
+    });
+});
+
 it("retains the inline note on a failed save", async () => {
   h.params = { id: transaction.id };
   h.api.updateFinanceTransaction.mockRejectedValue(new Error("offline"));
@@ -2773,15 +2817,23 @@ it("retains the inline note on a failed save", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Keep this" } });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save note", {
+      id: "save",
+      description: "Your note is still here. Check the transaction before retrying.",
+    }),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Couldn’t save note|Your note is still here/)).toBeNull();
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Keep this");
 });
 it("updates planning directly with an idempotent account mutation", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
+  const savedRevision = "2026-11-12T09:00:00.000Z";
   h.api.updateFinanceAccount.mockResolvedValue({
     outcome: "completed",
-    data: { ...account, includeInPlanning: false },
+    data: { ...account, updatedAt: savedRevision, includeInPlanning: false },
   });
   mount(<FinanceAccountScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
@@ -2792,8 +2844,71 @@ it("updates planning directly with an idempotent account mutation", async () => 
       expect.objectContaining({ includeInPlanning: false, idempotencyKey: expect.any(String) }),
     ),
   );
-  expect(h.success).toHaveBeenCalledWith("Account updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith(
+    "Account updated",
+    expect.objectContaining({ duration: 10000 }),
+  );
+  expect(screen.queryByText("Account updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  h.api.updateFinanceAccount.mockResolvedValueOnce({ outcome: "completed", data: account });
+  await act(async () => undo.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    includeInPlanning: true,
+    expectedUpdatedAt: savedRevision,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ description: "Change undone." }),
+  );
+  expect(screen.queryByText("Change undone.")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("confirms ownership Undo only when both fields match (restored %s)", async (restored) => {
+  const { FinanceAccountScreen } = await import("./details");
+  h.params = { id: account.id };
+  const saved = {
+    ...account,
+    ownershipType: "joint",
+    ownershipShare: 0.5,
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  };
+  h.api.updateFinanceAccount
+    .mockResolvedValueOnce({ outcome: "completed", data: saved })
+    .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+  fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Account updated",
+      expect.objectContaining({ duration: 10_000 }),
+    ),
+  );
+  await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    ownershipType: "individual",
+    ownershipShare: 1,
+    expectedUpdatedAt: saved.updatedAt,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.updateFinanceAccount.mock.calls[1]?.[1].idempotencyKey).not.toBe(
+    h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
+  );
+  const message = restored
+    ? "Change undone."
+    : "Couldn’t confirm the undo. Check it before trying again.";
+  expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ id: "save", description: message }),
+  );
+  expect(screen.queryByText(message)).toBeNull();
+});
+
 it("requires an explicit valid joint ownership share and reports failed outcomes honestly", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
@@ -2848,10 +2963,10 @@ it("locks an inline note submitted for review without claiming it saved", async 
   });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith(
-      "Submitted for review. The note has not changed.",
-      expect.anything(),
-    ),
+    expect(h.info).toHaveBeenCalledWith("Note submitted", {
+      id: expect.anything(),
+      description: "It waits for review; the note hasn’t changed.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Save note" })).toHaveProperty("disabled", true);
@@ -3341,10 +3456,11 @@ it("retains a transaction's review on failed categorization and reports recovery
   fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
-      expect.anything(),
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
+      id: expect.anything(),
+      description:
+        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(
@@ -3928,6 +4044,8 @@ it("preserves a typed note and rebases its revision after saving a category on t
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Category updated", expect.anything()),
   );
+  expect(h.success.mock.calls.at(-1)?.[1]).not.toHaveProperty("action");
+  expect(screen.queryByText("Category updated")).toBeNull();
   await screen.findByRole("button", { name: /^Category.*Travel/ });
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Expense for the trip");
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));

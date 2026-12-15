@@ -218,7 +218,7 @@ test("an unreadable schema check stops loading, while an applied baseline may ha
 });
 
 test("divergent fixture histories stop before building, waiting for the API or loading named users", async () => {
-  const i = journal.entries.findIndex((entry) => entry.tag === "0189_finance_source_recovery");
+  const i = journal.entries.findIndex((entry) => entry.tag === "0190_finance_source_recovery");
   assert.ok(i > 0);
   const ledger = applied.slice(0, i + 1);
   // Previous branch checksum at 3ef6a7bf, reproduced without using a worktree database.
@@ -230,7 +230,7 @@ test("divergent fixture histories stop before building, waiting for the API or l
     const { commands, result } = fixtureRun({ ledger, exists });
     await assert.rejects(result, (error) => {
       assert.match(error.message, /migration history/i);
-      assert.match(error.message, /0189_finance_source_recovery/);
+      assert.match(error.message, /0190_finance_source_recovery/);
       assert.match(error.message, /git worktree add --detach/);
       assert.match(error.message, /pnpm fixtures:load/);
       assert.match(error.message, /volume/i);
@@ -256,7 +256,7 @@ test("incomplete archived fixture history fails without naming an unrelated acti
   const { commands, result } = fixtureRun({ ledger: [{ created_at: "0", hash: "unrecognized" }] });
   await assert.rejects(result, (error) => {
     assert.match(error.message, /migration history mismatch/i);
-    assert.doesNotMatch(error.message, /0189_finance_source_recovery/);
+    assert.doesNotMatch(error.message, /0190_finance_source_recovery/);
     return true;
   });
   assert.ok(commands.every((args) => !args.includes("api")));

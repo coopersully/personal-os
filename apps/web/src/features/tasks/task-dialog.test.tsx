@@ -154,3 +154,21 @@ it("waits for a saved capture destination instead of locking in Inbox", async ()
   });
   await waitFor(() => expect(screen.getByRole("combobox", { name: "List" })).toHaveValue("work"));
 });
+
+it.each([
+  ["/tasks", 0],
+  ["/tasks?view=upcoming", 1],
+] as const)("requires a planning-day deadline for new Mac tasks at %s", async (path, offset) => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const day = new Date();
+    day.setUTCDate(day.getUTCDate() + offset);
+    setup(path);
+    const input = screen.getByLabelText("Due date");
+    expect(input).toBeRequired();
+    expect(input).toHaveValue(day.toISOString().slice(0, 10) + "T23:59");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "List" })).toHaveValue("work"));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

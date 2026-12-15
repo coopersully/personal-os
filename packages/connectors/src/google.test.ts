@@ -523,6 +523,64 @@ describe("Google Calendar connector", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("keeps provider DATE prefixes independent of the source timezone", async () => {
+    const fetch = queued(
+      response({
+        nextSyncToken: "next",
+        timeZone: "America/New_York",
+        items: [
+          {
+            id: "holiday",
+            start: { date: "2026-10-12" },
+            end: { date: "2026-10-13" },
+            status: "confirmed",
+          },
+        ],
+      }),
+    );
+    const result = await connector(fetch).syncCalendar(fresh, "calendar", null);
+    expect(result.value.changes[0]).toMatchObject({
+      kind: "upsert",
+      event: {
+        startsAt: new Date("2026-10-12T00:00:00Z"),
+        endsAt: new Date("2026-10-13T00:00:00Z"),
+        timezone: "America/New_York",
+      },
+    });
+  });
+
+  it("restores the exclusive source dates after a western-zone all-day sync", async () => {
+    const holiday = {
+      id: "holiday",
+      start: { date: "2026-11-01" },
+      end: { date: "2026-11-02" },
+      status: "confirmed",
+    };
+    const fetch = queued(
+      response({ nextSyncToken: "next", timeZone: "America/New_York", items: [holiday] }),
+      response(holiday),
+    );
+    const google = connector(fetch);
+    const synced = await google.syncCalendar(fresh, "calendar", null);
+    const change = synced.value.changes[0];
+    if (change?.kind !== "upsert") throw new Error("Expected a synced holiday");
+    const { startsAt, endsAt, timezone, allDay, title } = change.event;
+    await google.createEvent(fresh, "calendar", {
+      calendarId: "11111111-1111-4111-8111-111111111111",
+      title,
+      notes: null,
+      location: null,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      timezone,
+      allDay,
+    });
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({
+      start: holiday.start,
+      end: holiday.end,
+    });
+  });
+
   it("creates, updates, and deletes timed and all-day events", async () => {
     const fetch = queued(
       response(timedEvent),

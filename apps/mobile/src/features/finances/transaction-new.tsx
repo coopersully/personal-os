@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -122,8 +122,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
     };
     lock.current = true;
     setPending(true);
-    const id = toast.loading(
-      "Adding transaction…",
+    const id = actionToast("Adding transaction…").loading(
       choice ? { id: choice.toastId, action: undefined } : undefined,
     );
     try {

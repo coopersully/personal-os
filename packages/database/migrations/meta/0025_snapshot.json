@@ -1,6 +1,6 @@
 {
-  "id": "72f34289-03c2-44f3-903a-8583ad2a0bcc",
-  "prevId": "9f0c170a-ce6d-4c08-ac51-1a6156461b53",
+  "id": "9f0c170a-ce6d-4c08-ac51-1a6156461b53",
+  "prevId": "66a99529-618d-47e8-bc14-db57005e7239",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5496,18 +5496,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "line_identity": {
-          "name": "line_identity",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "obligation_id": {
-          "name": "obligation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "allocation_key": {
           "name": "allocation_key",
           "type": "text",
@@ -5647,19 +5635,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_budget_allocations_obligation_id_finance_recurring_obligations_id_fk": {
-          "name": "finance_budget_allocations_obligation_id_finance_recurring_obligations_id_fk",
-          "tableFrom": "finance_budget_allocations",
-          "tableTo": "finance_recurring_obligations",
-          "columnsFrom": [
-            "obligation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "finance_budget_allocations_category_id_finance_categories_id_fk": {
@@ -8536,12 +8511,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "category_id": {
-          "name": "category_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "bucket_id": {
           "name": "bucket_id",
           "type": "uuid",
@@ -8622,19 +8591,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_budgets_category_id_finance_categories_id_fk": {
-          "name": "finance_budgets_category_id_finance_categories_id_fk",
-          "tableFrom": "finance_budgets",
-          "tableTo": "finance_categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "finance_budgets_bucket_id_finance_budget_buckets_id_fk": {
@@ -33697,6 +33653,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33741,6 +33729,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

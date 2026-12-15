@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { KnowledgePage } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import type { createSession } from "../auth/session";
 
 export type MemoryApi = ReturnType<ReturnType<typeof createSession>["api"]>;
@@ -71,7 +71,7 @@ export function useMemoryCommands(capture: () => Current, recover?: MemoryAccess
   const cancel = useCallback(() => {
     version.current += 1;
     active.current = false;
-    for (const id of ids.current) toast.dismiss(id);
+    for (const id of ids.current) dismissToast(id);
     ids.current.clear();
   }, []);
   useLayoutEffect(() => {
@@ -85,7 +85,7 @@ export function useMemoryCommands(capture: () => Current, recover?: MemoryAccess
   const finish = useCallback((id: string, feedback: Feedback) => {
     const forgetId = () => ids.current.delete(id);
     ids.current.add(id);
-    toast[feedback.tone ?? "success"](feedback.message, {
+    actionToast(feedback.message)[feedback.tone ?? "success"]({
       id,
       description: feedback.description,
       onAutoClose: forgetId,
@@ -110,7 +110,7 @@ export function useMemoryCommands(capture: () => Current, recover?: MemoryAccess
     setBusy(true);
     const id = randomUUID();
     ids.current.add(id);
-    toast.loading(loading, { id });
+    actionToast(loading).loading({ id });
     try {
       const result = await request(current);
       if (!current()) return;
@@ -120,7 +120,7 @@ export function useMemoryCommands(capture: () => Current, recover?: MemoryAccess
         retain(id, feedback);
       } else if (feedback) finish(id, feedback);
       else {
-        toast.dismiss(id);
+        dismissToast(id);
         ids.current.delete(id);
       }
     } catch (error) {

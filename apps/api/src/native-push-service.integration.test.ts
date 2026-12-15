@@ -32,6 +32,11 @@ import { createNativePushService, enqueueNativePushEvent } from "./native-push-s
 import type { NativePushProviderResult } from "./native-push-transport.js";
 import type { Principal } from "./types.js";
 
+// The runtime also discovers the daily morning briefing for any account whose local morning has
+// arrived. These Finance and Mail cases pin its clock to a UTC evening so a run between 07:30 and
+// 10:30 UTC does not add a briefing event; the morning briefing has its own integration suite.
+const outsideMorning = () => new Date("2026-12-07T20:00:00.000Z");
+
 describe.sequential("private native Finance delivery", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
@@ -340,6 +345,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     await runtime.run();
@@ -536,6 +542,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => enabled,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     expect(transport).not.toHaveBeenCalled();
@@ -578,6 +585,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
 
     await runtime.run();
@@ -701,6 +709,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     const events = await database.db.select().from(nativePushEvents);
@@ -762,6 +771,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     const [push] = await database.db.select().from(nativePushEvents);
@@ -833,7 +843,12 @@ describe.sequential("private native Finance delivery", () => {
     await service().register(principal, deviceInput());
     await event(principal);
     await database.db.delete(nativePushEvents);
-    const options = { db: database.db, enabled: () => true, dispatch: service().dispatch };
+    const options = {
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    };
     const runtime = createNativePushRuntime(options);
     const execute = database.db.execute.bind(database.db);
     const spy = vi.spyOn(database.db, "execute").mockImplementationOnce((query) => {

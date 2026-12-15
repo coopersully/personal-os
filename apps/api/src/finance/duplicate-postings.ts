@@ -8,10 +8,11 @@ import {
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { latestLedgerRelationship } from "./ledger-relationships.js";
+import { isRoutineRepeatMerchant } from "./possible-duplicates.js";
 
 type Posting = typeof financeTransactions.$inferSelect;
 /** One question per group of posted rows on the same owner-local day.
- * Preserve reference digits. A recurring merchant match is weaker than
+ * Preserve reference digits. Routine repeat merchants never count. A recurring merchant match is weaker than
  * evidence that two purchases might be the same payment. */
 export async function possibleDuplicatePostings(
   tx: Pick<Database, "select">,
@@ -22,7 +23,13 @@ export async function possibleDuplicatePostings(
   const currencies = new Map(accounts.map((account) => [account.id, account.currencyCode]));
   const groups = new Map<string, Posting[]>();
   for (const row of rows) {
-    if (row.userId !== userId || row.pending || row.direction === "transfer") continue;
+    if (
+      row.userId !== userId ||
+      row.pending ||
+      row.direction === "transfer" ||
+      isRoutineRepeatMerchant(row.merchant)
+    )
+      continue;
     const key = JSON.stringify([
       row.accountId,
       row.transactionDate,

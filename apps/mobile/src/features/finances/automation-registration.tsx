@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { agentPortraitSource } from "../../components/agent-portrait";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
@@ -65,24 +65,23 @@ export function useAutomationWrite(): {
     if (busy.current) return "not_saved";
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving automation…");
+    const id = actionToast("Saving automation…").loading();
     let outcome: AutomationOutcome = "not_saved";
     try {
       await action();
       outcome = "saved";
-      if (current()) toast.success(message, { id });
+      if (current()) actionToast(message).success({ id });
     } catch (error) {
       const conflict = error instanceof ApiClientError && error.status === 409;
       // The write may have landed; it is not sent again. The read below looks for it.
       if (!conflict && !confirmedRejection(error)) outcome = landed ? "unchecked" : "unknown";
       if (current() && outcome === "not_saved")
-        toast.error(
+        actionToast(
           conflict
             ? "This automation changed elsewhere. Nothing was saved; its latest state is shown."
             : `Automation not saved.${rejectionReason(error as Error)}`,
-          { id },
-        );
-      else if (current() && !landed) toast.error(unconfirmed, { id });
+        ).error({ id });
+      else if (current() && !landed) actionToast(unconfirmed).error({ id });
     }
     // The refresh runs behind the announced outcome; this hook stays busy until it settles.
     const refresh = client
@@ -99,13 +98,13 @@ export function useAutomationWrite(): {
         // Still unchecked: the caller keeps the write closed until the list can be read.
       }
       if (current()) {
-        if (outcome === "saved") toast.success(message, { id });
-        else toast.error(unconfirmed, { id });
+        if (outcome === "saved") actionToast(message).success({ id });
+        else actionToast(unconfirmed).error({ id });
       }
       await refresh;
     }
     if (!current()) {
-      toast.dismiss(id);
+      dismissToast(id);
       return "not_saved";
     }
     return outcome;
@@ -326,18 +325,18 @@ export function FinanceAutomationRegistrationScreen() {
     if (!unchecked || checkLock.current) return;
     checkLock.current = true;
     setChecking(true);
-    const id = toast.loading("Checking automations…");
+    const id = actionToast("Checking automations…").loading();
     try {
       const found = unchecked.landed(await readSchedules());
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       setUnchecked(null);
       if (found) {
-        toast.success(registered, { id });
+        actionToast(registered).success({ id });
         router.back();
-      } else toast.info("No confirmation yet. Retry to check the same request.", { id });
+      } else actionToast("No confirmation yet. Retry to check the same request.").info({ id });
     } catch {
-      if (!current()) return void toast.dismiss(id);
-      toast.error("Couldn’t read your automations. Check again before registering.", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Couldn’t read your automations. Check again before registering.").error({ id });
     } finally {
       checkLock.current = false;
       if (current()) setChecking(false);

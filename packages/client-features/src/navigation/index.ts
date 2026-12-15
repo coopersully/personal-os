@@ -9,6 +9,7 @@ export {
   calendarViews,
   parseCalendarDestination,
 } from "./calendar.js";
+export { ChatBubble, chatMessageParts } from "./chat.js";
 export {
   type Destination,
   type DestinationParseResult,
@@ -74,6 +75,7 @@ export {
   type TodayDestination,
   todayDestinationHref,
 } from "./today.js";
+export { type CardChange, saveTodayLayout, todayLayout, todayLayoutKey } from "./today-layout.js";
 export type {
   FamilyParse,
   NavigationFamily,
@@ -81,3 +83,4 @@ export type {
   NavigationRecovery,
 } from "./url.js";
 export { normalizedPath, trimTrailingSlashes } from "./url.js";
+export { managerWorkspaceLink } from "./workspace-link.js";

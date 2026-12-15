@@ -193,3 +193,27 @@ it("exposes edit and transaction commands without an overflow menu", () => {
     within(actions).getByRole("link", { name: "Transactions for Everyday checking" }),
   ).toHaveAttribute("href", "/finances/transactions?accountId=Everyday%20checking");
 });
+
+it("filters on multiple institutions and keeps planning and search when they are cleared", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    setup("/finances/accounts?planning=included&accountSearch=card");
+    const location = screen.getByLabelText("Location");
+    await user.click(screen.getByRole("button", { name: /^Institution:/ }));
+    const field = screen.getByRole("combobox", { name: "Search Institution" });
+    await user.type(field, "brokerage{Shift>}{Enter}{/Shift}");
+    expect(location).toHaveTextContent("institution=Example+Brokerage");
+    await user.type(field, "bank{Enter}");
+    expect(location).toHaveTextContent("institution=Example+Brokerage&institution=Example+Bank");
+    expect(screen.getByRole("button", { name: "Institution: 2 selected" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Institution:/ }));
+    await user.click(screen.getByRole("option", { name: "Example Bank" }));
+    expect(location).not.toHaveTextContent("institution=Example+Bank");
+    await user.click(screen.getByRole("option", { name: "All institutions" }));
+    expect(location).toHaveTextContent("?planning=included&accountSearch=card");
+    expect(location).not.toHaveTextContent("institution=");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

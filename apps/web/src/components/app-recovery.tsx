@@ -13,7 +13,12 @@ import {
   readConnectionSnoozes,
 } from "../features/connections/recovery-policy";
 import { BankAccount } from "../features/finances/bank-account";
-import { canRetryRead, ReadRecoveryContext, useReadRecovery } from "../lib/read-recovery";
+import {
+  blocksReadRecovery,
+  canRetryRead,
+  ReadRecoveryContext,
+  useReadRecovery,
+} from "../lib/read-recovery";
 import { ConnectedAccount } from "./connected-account";
 import { ArrowRightIcon } from "./icons";
 import { ModalRecoveryPriority } from "./modal-recovery-priority";
@@ -279,7 +284,7 @@ function SessionRecovery({
         .some(
           (query) =>
             query.queryKey[0] !== "me" &&
-            query.meta?.sessionIndependent !== true &&
+            blocksReadRecovery(query) &&
             typeof query.options.queryFn === "function" &&
             query.isActive() &&
             query.state.error === error,

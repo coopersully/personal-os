@@ -334,3 +334,40 @@ it("keeps a linked source with loading taxonomy distinct from uncategorized", as
 });
 
 vi.spyOn(toast, "error");
+
+it("keeps desktop transaction search independent from filters and clears stale details", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/finances/transactions?transactionId=source&sortBy=amount&pending=posted",
+        ]}
+      >
+        <FinanceTransactionControls accounts={[]} categories={[]} />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Search transactions" }));
+    const input = screen.getByRole("textbox", { name: "Search transactions" });
+    const location = screen.getByLabelText("Location");
+    await user.type(input, "groceries");
+    await waitFor(() => expect(location).toHaveTextContent("search=groceries"));
+    expect(location).not.toHaveTextContent("transactionId");
+    expect(location).toHaveTextContent("pending=posted");
+    await user.click(screen.getByRole("button", { name: "Posting state: Posted" }));
+    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Pending and posted" }));
+    expect(location).toHaveTextContent("?sortBy=amount&search=groceries");
+    await user.clear(input);
+    await waitFor(() => expect(location).not.toHaveTextContent("search="));
+    await user.click(screen.getByRole("button", { name: "From" }));
+    const date = screen.getByRole("combobox", { name: "Search From" });
+    expect(date).toHaveFocus();
+    await user.type(date, "yesterday{Enter}");
+    expect(location).toHaveTextContent(/from=\d{4}-\d{2}-\d{2}/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

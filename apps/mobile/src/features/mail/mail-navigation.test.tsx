@@ -188,12 +188,10 @@ it("announces the pending count and removes the badge when the queue clears", ()
   expect(screen.getByRole("tab", { name: "Decisions" })).not.toHaveTextContent("2");
 });
 
-it("counts only unread mail in selected inboxes", () => {
+it("never badges the inbox with an unread count, which is not an ask", () => {
   unread.count = 12;
   try {
     render(<MailNavigation />);
-    expect(screen.getByRole("tab", { name: "Inbox, 12 unread" })).toHaveTextContent("12");
-    fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
     expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("12");
   } finally {
     unread.count = 0;
@@ -223,12 +221,12 @@ it("returns to the originating conversation tab when compose closes or loses its
   expect(nav.replace).toHaveBeenCalledWith("/mail/chat");
   expect(screen.queryByText("Compose from a")).toBeNull();
 });
-it("caps the visible badges at 99+ while announcing exact counts", () => {
+it("caps the decision badge at 99+ while announcing the exact count", () => {
   unread.count = 123;
   queue.rows = Array.from({ length: 101 }, () => ({}));
   try {
     render(<MailNavigation />);
-    expect(screen.getByRole("tab", { name: "Inbox, 123 unread" })).toHaveTextContent("99+");
+    expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("99+");
     expect(screen.getByRole("tab", { name: "Decisions, 101 pending" })).toHaveTextContent("99+");
   } finally {
     unread.count = 0;

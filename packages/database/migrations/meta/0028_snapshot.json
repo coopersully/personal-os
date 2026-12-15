@@ -1,6 +1,6 @@
 {
-  "id": "5e09c2c7-a26c-4902-8990-ebcb0d18c81b",
-  "prevId": "3955260c-c25a-40a8-b877-10f9ad089f9f",
+  "id": "3955260c-c25a-40a8-b877-10f9ad089f9f",
+  "prevId": "3a96b8bc-7bff-402a-b071-396db94a3ec3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15524,152 +15524,6 @@
         "finance_period_reviews_status_check": {
           "name": "finance_period_reviews_status_check",
           "value": "\"finance_period_reviews\".\"status\" IN ('completed', 'completed_with_questions')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.finance_plaid_link_intents": {
-      "name": "finance_plaid_link_intents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "link_token_digest": {
-          "name": "link_token_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "encrypted_link_token": {
-          "name": "encrypted_link_token",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "public_token_digest": {
-          "name": "public_token_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duplicate_accounts": {
-          "name": "duplicate_accounts",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retained_at": {
-          "name": "retained_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed_at": {
-          "name": "failed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "finance_plaid_link_origin_idx": {
-          "name": "finance_plaid_link_origin_idx",
-          "columns": [
-            {
-              "expression": "link_token_digest",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_plaid_link_token_digest_idx": {
-          "name": "finance_plaid_link_token_digest_idx",
-          "columns": [
-            {
-              "expression": "public_token_digest",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_plaid_link_expires_idx": {
-          "name": "finance_plaid_link_expires_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_plaid_link_intents_user_id_users_id_fk": {
-          "name": "finance_plaid_link_intents_user_id_users_id_fk",
-          "tableFrom": "finance_plaid_link_intents",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_plaid_link_claim_shape": {
-          "name": "finance_plaid_link_claim_shape",
-          "value": "\n      (\"finance_plaid_link_intents\".\"encrypted_link_token\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"public_token_digest\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is null)\n      and (not \"finance_plaid_link_intents\".\"duplicate_accounts\" or \"finance_plaid_link_intents\".\"failed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"retained_at\" is null or (\"finance_plaid_link_intents\".\"claimed_at\" is not null and \"finance_plaid_link_intents\".\"failed_at\" is null))\n      and (\"finance_plaid_link_intents\".\"failed_at\" is null or \"finance_plaid_link_intents\".\"claimed_at\" is not null)\n    "
         }
       },
       "isRLSEnabled": false
@@ -33881,6 +33735,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33925,6 +33811,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

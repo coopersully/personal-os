@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { until, useFinanceWrite, useSettled } from "./cashflow-data";
@@ -65,7 +65,7 @@ function ImportForm(props: {
         }
       }
     } catch {
-      toast.error("Couldn’t read that file. Choose it again.");
+      actionToast("Couldn’t read that file. Choose it again.").error();
     } finally {
       picking.current = false;
       setChoosing(false);

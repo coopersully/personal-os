@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { useFinance, useFinanceRead } from "./data";
@@ -120,25 +120,27 @@ function StatementForm({ accountId, timezone }: { accountId: string; timezone: s
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    const id = toast.loading(
+    const id = actionToast(
       input.action === "preview" ? "Comparing statement…" : "Updating coverage…",
-    );
+    ).loading();
     try {
       const result = await api.manageFinanceStatementCoverage(input);
       if (input.action === "preview" && result.preview) {
         setReview({ signature, preview: result.preview });
-        toast.success("Statement totals ready", { id });
+        actionToast("Statement totals ready").success({ id });
       } else {
         setReview(null);
         setBefore(undefined);
         void client.invalidateQueries({ queryKey: ["finances", owner] });
-        toast.success(input.action === "revoke" ? "Statement revoked" : "Statement confirmed", {
+        actionToast(
+          input.action === "revoke" ? "Statement revoked" : "Statement confirmed",
+        ).success({
           id,
         });
       }
     } catch {
       setReview(null);
-      toast.error("Check the account, dates and USD currency, then compare again.", { id });
+      actionToast("Check the account, dates and USD currency, then compare again.").error({ id });
     } finally {
       setBusy(false);
       lock.current = false;

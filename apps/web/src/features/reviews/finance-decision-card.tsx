@@ -4,13 +4,14 @@ import {
   financeEvidenceLabels,
   loadCompleteFinanceReview,
 } from "@personal-os/api-client";
+import { applyTransactionReview, transactionReviewChoice } from "@personal-os/api-client/decisions";
 import {
   type AgentAccessWorkItem,
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
   idSchema,
 } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useRef, useState } from "react";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
@@ -47,7 +48,7 @@ type Decision = {
   reason?: string | null | undefined;
   accept?: (key: string) => Promise<unknown>;
   decline?: (key: string) => Promise<unknown>;
-  editor?: "category" | "answer";
+  editor?: "category" | "answer" | "note";
 };
 
 async function transactions(ids: (string | null | undefined)[]) {
@@ -77,8 +78,13 @@ async function answerCase(
   );
 }
 
-async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
-  const id = item.id.split(":")[1]!;
+async function loadDecision(
+  item: AgentAccessWorkItem,
+  client: QueryClient,
+  userId: string,
+): Promise<Decision> {
+  const id = item.id.split(":")[1];
+  if (!id) throw Error("Missing review ID");
   const decline = (revision: Revision) => (key: string) =>
     answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key, revision);
   if (item.id.startsWith("finance-contextual:")) {
@@ -140,10 +146,19 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
       expectedTransactionRevision: review.transactionRevision,
     };
     const tx = review.transaction;
-    const transfer = review.reason === "possible_transfer";
-    const category = tx.categoryId ? tx.category : review.suggestedCategory?.name;
-    const split = Boolean(tx.allocations?.length);
-    const ready = transfer || (category && !split);
+    const { transfer, category, protectedBreakdown, requiresContext } =
+      transactionReviewChoice(review);
+    if (requiresContext)
+      return {
+        title: protectedBreakdown
+          ? "Add context · Keep breakdown"
+          : `Add context · ${review.reason.replaceAll("_", " ")}`,
+        transactions: [tx],
+        proposal: [],
+        reason: review.rationale,
+        editor: "note",
+      };
+    const ready = transfer || !!category;
     return {
       title: transfer
         ? "Mark as a transfer?"
@@ -154,27 +169,20 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
       proposal: transfer
         ? ["Record this entry as a transfer between your accounts."]
         : ready
-          ? [category!]
+          ? [category ?? ""]
           : [],
       reason: review.rationale,
       editor: "category",
       revision,
       decline: decline(revision),
-      ...(ready
-        ? {
-            accept: () =>
-              api.resolveFinanceReview(id, {
-                action: transfer ? "confirm_transfer" : "approve",
-                expectedEditRevision: tx.editRevision,
-                expectedTransactionUpdatedAt: tx.updatedAt,
-                learnMerchant: "never",
-                rationale: null,
-              }),
-          }
-        : {}),
+      ...(ready ? { accept: () => applyTransactionReview(api, review) } : {}),
     };
   }
-  const inbox = requireFinanceResult(await api.getFinanceInbox());
+  const inbox = await client.fetchQuery({
+    queryKey: ["finance-inbox", userId],
+    queryFn: async () => requireFinanceResult(await api.getFinanceInbox()),
+    staleTime: 30000,
+  });
   const review = inbox.data.find((r) => r.id === id && r.status !== "resolved");
   if (!review) throw Error("This review is no longer open.");
   const parsed = financeReviewResolutionSchema.safeParse(review.proposedResolution);
@@ -195,7 +203,12 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   if (!resolution) return base;
   let proposal: string;
   if ("categoryId" in resolution) {
-    const category = (await api.getFinanceCategories()).find((c) => c.id === resolution.categoryId);
+    const categories = await client.fetchQuery({
+      queryKey: ["finance-categories", userId],
+      queryFn: () => api.getFinanceCategories(),
+      staleTime: 30000,
+    });
+    const category = categories.find((c) => c.id === resolution.categoryId);
     if (!category) return base;
     proposal = category.name;
     base.title = "Use this category?";
@@ -246,7 +259,8 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
   const queryKey = ["finance-card", userId, item.id, item.updatedAt];
   const query = useQuery({
     queryKey,
-    queryFn: () => loadDecision(item),
+    queryFn: () => loadDecision(item, client, userId),
+    staleTime: 30000,
   });
   const decision = query.data;
   async function refresh() {
@@ -345,7 +359,10 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         primary={
           decision?.accept
             ? { label: "Accept", run: () => mutation.mutate("accept") }
-            : { label: editorLabel, run: () => setEditing("editor") }
+            : {
+                label: editorLabel,
+                run: () => setEditing(decision?.editor === "note" ? "note" : "editor"),
+              }
         }
         primaryOnly={!decision?.decline}
         secondary={
@@ -435,7 +452,11 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
                 <Button disabled={!note.trim() || saveNote.isPending}>Save note</Button>
               </form>
             ) : (
-              <ReviewActions item={item} onChanged={refresh} editor={decision?.editor} />
+              <ReviewActions
+                item={item}
+                onChanged={refresh}
+                editor={decision?.editor === "note" ? undefined : decision?.editor}
+              />
             )}
           </ResponsiveDialogBody>
         </ResponsiveDialogContent>

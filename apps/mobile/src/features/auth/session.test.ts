@@ -47,6 +47,22 @@ describe("native human sessions", () => {
     expect(t.fetch.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/me");
     expect(t.states.map((state) => state.status)).toEqual(["checking", "signedIn"]);
   });
+  it("invalidates saved Undo after restore replaces or removes a stored token", async () => {
+    const t = setup("sess-one");
+    t.fetch.mockImplementation(async () => ok({ user }));
+    await t.session.restore();
+    const epoch = t.session.epoch();
+    await t.session.restore();
+    expect(t.session.epoch()).toBe(epoch);
+    await t.storage.write("sess-two");
+    await t.session.restore();
+    expect(t.session.epoch()).toBeGreaterThan(epoch);
+    const next = t.session.epoch();
+    await t.storage.write(null);
+    await t.session.restore();
+    expect(t.session.epoch()).toBeGreaterThan(next);
+  });
+
   it("purges expired sessions without restoring cached identity", async () => {
     const t = setup("sess-expired");
     t.fetch.mockResolvedValueOnce(denied());

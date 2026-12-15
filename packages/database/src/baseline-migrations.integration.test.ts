@@ -56,7 +56,7 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185), finance_account_gaps (0189), finance_plaid_link_intents (0196).
+        // project_members (0185), finance_account_gaps (0190), finance_plaid_link_intents (0197).
       ).toEqual([{ count: 217 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
@@ -73,9 +73,9 @@ describe.sequential("schema baseline migration", () => {
       const path = join(folder, "meta/_journal.json");
       const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
       const boundary = journal.entries.findIndex(
-        ({ tag }) => tag === "0187_finance_payroll_review",
+        ({ tag }) => tag === "0188_finance_payroll_review",
       );
-      expect(boundary).toBe(19);
+      expect(boundary).toBe(20);
       journal.entries = journal.entries.slice(0, boundary);
       await writeFile(path, JSON.stringify(journal));
       await migrateDatabase(client.db, folder);

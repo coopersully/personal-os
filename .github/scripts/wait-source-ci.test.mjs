@@ -153,8 +153,10 @@ const head = "a".repeat(40);
 const base = "b".repeat(40);
 const identity = { GH_REPO: "owner/repo", PR_NUMBER: "42", PR_HEAD_SHA: head, PR_BASE_SHA: base };
 
-test("the in-run gate accepts only a full-lane run whose aggregate succeeded", () => {
+test("the in-run gate accepts only a full- or merge-lane run whose aggregate succeeded", () => {
   assert.equal(gateDecision({ SOURCE_RESULT: "success", SOURCE_LANE: "full" }), undefined);
+  assert.equal(gateDecision({ SOURCE_RESULT: "success", SOURCE_LANE: "merge" }), undefined);
+  assert.match(gateDecision({ SOURCE_RESULT: "failure", SOURCE_LANE: "merge" }), /did not succeed/);
   assert.equal(gateDecision({ SOURCE_RESULT: "success", SOURCE_LANE: "fast" }), draftRemedy);
   assert.equal(gateDecision({ SOURCE_RESULT: "skipped", SOURCE_LANE: "fast" }), draftRemedy);
   for (const result of ["failure", "cancelled", "skipped", "", undefined, "SUCCESS"])

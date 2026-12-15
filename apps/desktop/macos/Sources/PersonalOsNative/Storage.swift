@@ -124,13 +124,14 @@ enum SharedSnapshotStore {
     guard let fileStore else {
       throw NativeError.message("Widgets require a signed App Group entitlement")
     }
-    try fileStore.write(snapshot.filtered(workspaces: workspaces))
-    WidgetCenter.shared.reloadAllTimelines()
+    // A failed replacement can also invalidate the previous timeline.
+    defer { WidgetCenter.shared.reloadAllTimelines() }
+    try fileStore.write(snapshot.widgetSnapshot(workspaces: workspaces))
   }
   static func read() -> NativeSnapshot? { fileStore?.read() }
-  static func removeCompleted(id: String, kind: String, identity: String) throws {
+  static func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     guard let fileStore else { throw NativeError.message("Widgets require App Group access") }
-    try fileStore.removeCompleted(id: id, kind: kind, identity: identity)
+    try fileStore.removeCompleted(id: id, kind: kind, from: snapshot)
     WidgetCenter.shared.reloadAllTimelines()
   }
   static func invalidateRevokedSession(server: String, account: String, rejectedToken: String)
@@ -238,7 +239,14 @@ struct WidgetSnapshotFileStore {
       if next.financeIdentity == nil || previous?.financeIdentity != next.financeIdentity {
         FinanceGlanceCache(container: container).clear()
       }
-      try writeUnlocked(next)
+      do {
+        try writeUnlocked(next)
+      } catch {
+        // The old file can include a workspace that was just disabled. Invalidate it
+        // before releasing the lock so a newer successful writer cannot be erased.
+        try removeIfPresent(url)
+        throw error
+      }
     }
   }
 
@@ -298,9 +306,13 @@ struct WidgetSnapshotFileStore {
     else { return nil }
     return snapshot
   }
-  func removeCompleted(id: String, kind: String, identity: String) throws {
+  func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     try locked {
-      guard var latest = readUnlocked(), latest.identity == identity else { return }
+      // A refresh during the request may already contain a reopened item.
+      guard var latest = readUnlocked(), latest.identity == snapshot.identity,
+        latest.generatedAt == snapshot.generatedAt,
+        latest.glance?.generatedAt == snapshot.glance?.generatedAt
+      else { return }
       if kind == "task" {
         latest.tasks.removeAll { $0.id == id }
       } else if kind == "reminder" {
@@ -308,6 +320,7 @@ struct WidgetSnapshotFileStore {
       } else {
         throw NativeError.message("Invalid completed widget item")
       }
+      latest.applyBriefingCompletion(id: id, kind: kind)
       try writeUnlocked(latest)
     }
   }

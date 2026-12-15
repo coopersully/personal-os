@@ -47,7 +47,10 @@ import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
 
-import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
+import {
+  financeAccountDuplicateEvidence,
+  financeProviderDuplicateGroups,
+} from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
@@ -594,12 +597,39 @@ export function createFinanceStatusService({ db, now }: Options) {
             throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
           return value;
         };
+        // A legacy Plaid account with a current replacement is a duplicate to resolve, not a
+        // blocked source: one stale leftover must not stop upkeep for the whole workspace.
+        // Exactly one eligible keeper must match, the same keeper duplicate resolution accepts,
+        // so a name-only match among several look-alikes never hides a real blocker.
+        const isCurrentKeeper = (replacement: (typeof accounts)[number]) =>
+          replacement.provider === "plaid" &&
+          replacement.status === "connected" &&
+          replacement.syncState === "current" &&
+          replacement.providerItemRecordId !== null &&
+          providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
+            "current";
+        const supersededAccountIds = new Set(
+          accounts
+            .filter(
+              (legacy) =>
+                legacy.provider === "plaid" &&
+                legacy.providerItemRecordId === null &&
+                accounts.filter(
+                  (replacement) =>
+                    replacement.id !== legacy.id &&
+                    isCurrentKeeper(replacement) &&
+                    financeAccountDuplicateEvidence(legacy, replacement) !== null,
+                ).length === 1,
+            )
+            .map((account) => account.id),
+        );
         const serializedAccounts = accounts.map((account) =>
           serializeFinanceAccount(
             account,
             providerItemById.get(account.providerItemRecordId ?? ""),
             asOfDate,
             includeArtwork,
+            supersededAccountIds.has(account.id),
           ),
         );
         const { totals: planningAccountTotals, accountSemantics } = summarizeFinanceAccounts(

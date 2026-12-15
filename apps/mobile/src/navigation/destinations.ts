@@ -62,6 +62,7 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   profile: "/settings/profile",
   setup: "/settings/profile",
   connections: "/settings/connections",
+  "agent-settings": "/settings/agents",
   "agent-connections": "/settings/agents/connected",
   security: "/settings/security",
   sessions: "/settings/security",
@@ -79,7 +80,8 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   tasks: "/settings/tasks",
   mail: "/settings/mail",
   finances: "/settings/finances",
-  appearance: "/settings/appearance",
+  // nohmi follows the system theme, so the old Appearance page opens Settings itself.
+  appearance: "/settings",
   notifications: "/settings/notifications",
   texting: "/settings/texting",
   wallpaper: null,

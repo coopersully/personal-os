@@ -4,7 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { PageLoading, QueryFeedback } from "@/components/async-state";
-import { FilterTrigger, SortOptionIcon, SortTrigger } from "@/components/data-view-controls";
+import {
+  choiceFilter,
+  FilterBubbles,
+  FilterTrigger,
+  SortOptionIcon,
+  SortTrigger,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { ListTodoIcon, ProjectIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -25,6 +32,7 @@ import {
 } from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceSearch } from "@/components/workspace-search";
 import { formatCalendarDate } from "@/lib/date-format";
 import { TaskContainerPin } from "./container-pins";
@@ -52,6 +60,65 @@ export function TaskContainerControls({ kind }: { kind: ContainerKind }) {
       next.set(key, value);
       return next;
     });
+  const sortControl = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <SortTrigger
+          compact
+          label={
+            sorts.find(([key]) => key === containerSort(kind, params))?.[1] ?? "Recently updated"
+          }
+          aria-label={`Sort ${kind}`}
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup
+          value={containerSort(kind, params)}
+          onValueChange={(value) => {
+            update("containerSort", value);
+            save.mutate({ taskContainerSort: value as "updated" | "name" | "newest" | "target" });
+          }}
+        >
+          {sorts
+            .filter(([key]) => kind !== "lists" || key !== "target")
+            .map(([key, label]) => (
+              <DropdownMenuRadioItem key={key} value={key}>
+                <SortOptionIcon value={key} />
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const bubbles = useDesktopFilters();
+  if (bubbles) {
+    const initial = kind === "archive" ? "all" : "active";
+    const statuses: [string, string][] = [
+      ["all", "All statuses"],
+      ["archived", "Archived"],
+    ];
+    if (kind !== "archive") statuses.unshift(["active", "Active"]);
+    if (kind !== "lists") statuses.push(["completed", "Completed"], ["cancelled", "Cancelled"]);
+    return (
+      <WorkspaceHeaderControls placement="filters" label="Container filters">
+        <FilterBubbles
+          filters={[
+            choiceFilter(
+              "containerStatus",
+              "Status",
+              params.get("containerStatus") ?? initial,
+              statuses,
+              (v) => update("containerStatus", v),
+              initial,
+            ),
+          ]}
+        >
+          {sortControl}
+        </FilterBubbles>
+      </WorkspaceHeaderControls>
+    );
+  }
   return (
     <>
       <Popover>
@@ -105,35 +172,7 @@ export function TaskContainerControls({ kind }: { kind: ContainerKind }) {
           </FieldGroup>
         </PopoverContent>
       </Popover>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <SortTrigger
-            compact
-            label={
-              sorts.find(([key]) => key === containerSort(kind, params))?.[1] ?? "Recently updated"
-            }
-            aria-label={`Sort ${kind}`}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuRadioGroup
-            value={containerSort(kind, params)}
-            onValueChange={(value) => {
-              update("containerSort", value);
-              save.mutate({ taskContainerSort: value as "updated" | "name" | "newest" | "target" });
-            }}
-          >
-            {sorts
-              .filter(([key]) => kind !== "lists" || key !== "target")
-              .map(([key, label]) => (
-                <DropdownMenuRadioItem key={key} value={key}>
-                  <SortOptionIcon value={key} />
-                  {label}
-                </DropdownMenuRadioItem>
-              ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {sortControl}
     </>
   );
 }

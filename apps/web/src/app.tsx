@@ -1433,6 +1433,8 @@ function AuthenticatedApp({ user }: { user: User }) {
       (deviceWeatherLocation.status !== "pending" && user.homeLocation !== null),
     queryFn: () => api.getWeather(deviceWeatherLocation.coordinates ?? undefined),
     queryKey: ["weather", deviceWeatherLocation.coordinates, user.homeLocation],
+    // Weather is optional context: its card hides when the provider is down.
+    meta: { optional: true },
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
   });

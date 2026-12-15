@@ -78,8 +78,8 @@ discovery proves the test partition, not hosted scheduling, installation reliabi
 With four shards the slowest job set the length of the whole run. Six shards split the heaviest
 file groups; the hosted list reporter records each test's duration so a later change can balance
 shards from measurements. Each job carries about 90 seconds of setup and application start, so
-more shards cost more runner time. Draft PRs defer both hosted matrices; see the draft fast lane
-in [delivery verification](delivery-verification.md).
+more shards cost more runner time. Pull requests defer both hosted matrices to the push to
+`main`; see the draft fast lane and the merge lane in [delivery verification](delivery-verification.md).
 
 Running two application stacks on one runner was tried locally and works, but was not adopted: a
 hosted Vitest trial showed a four-vCPU runner doing more total work with three workers than with
@@ -87,9 +87,14 @@ two, so a second stack is unlikely to pay for itself there.
 
 ## Sharded Node tests with one coverage gate
 
-Node tests run as six `Node tests` shards. `Node quality` waits for all six and for `Node build`,
-merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
-canonical hosted result for types, tests, coverage and builds: a shard or build that fails, is
+Node tests run as eight `Node tests` shards, each with four Vitest workers on the four-core
+hosted runner. Vitest's default split takes equal file counts in hash order, which left
+one shard with most of the slow DOM suites; `scripts/vitest-shard-sequencer.mjs` instead assigns
+files longest first to the least-loaded shard, using measured durations in
+`scripts/vitest-shard-weights.json`. Refresh the weights from a CI run's logs with
+`scripts/update-vitest-shard-weights.mjs` when shard times drift apart; a missing weight only
+worsens the balance. `Node quality` waits for all eight, for `Node types` and for `Node build`, merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
+canonical hosted result for types, tests, coverage and builds: a shard, type check or build that fails, is
 canceled or goes missing skips `Node quality`, which the required gate rejects. The local
 `pnpm check:node` command remains `pnpm typecheck && pnpm test:coverage && pnpm build`.
 
@@ -156,8 +161,10 @@ in two of eight executions of the same shard.
 
 ## Node phase budgets
 
-`Node build` runs a frozen install, the production audit, type checking and production builds, with
-5- and 10-minute budgets for the last two inside a 20-minute job. Each `Node tests` shard has a
+`Node types` runs a frozen install and type checking, with a 5-minute budget inside a 10-minute
+job. `Node build` runs a frozen install, the production audit and production builds, with a
+10-minute build budget inside a 20-minute job. The two run side by side, and each restores the
+Turbo cache of earlier runs so unchanged packages are not checked or built again. Each `Node tests` shard has a
 15-minute test budget inside a 20-minute job. `Node quality` has a 10-minute merge budget inside a
 15-minute job. A failed or canceled phase blocks its job and later source steps retain the default
 `success()` condition. The required aggregate still uses the actual `Node quality` result.
@@ -168,8 +175,8 @@ merge about a minute. The shards are uneven, so balancing them is the next gain.
 a whole run also depends on the account's 20-job limit: a full run starts 24 jobs.
 
 Attempt-bound diagnostics still record each phase. `Node quality` reports install and coverage from
-its own steps, and audit, type checking and builds from the `Node build` result it waited for; it
-cannot run unless that job succeeded as a whole. Missing reports after a successful merge remain an
+its own steps, type checking from the `Node types` result and audit and builds from the
+`Node build` result it waited for; it cannot run unless those jobs succeeded as a whole. Missing reports after a successful merge remain an
 incomplete diagnostic; artifacts never replace the required job.
 
 A partial rerun does not work for the Node jobs: `Node quality` merges only shards uploaded by its
@@ -178,7 +185,7 @@ own attempt, so rerun the whole workflow, as the source receipt already requires
 ## Early production audit
 
 `Node build` runs the unchanged `pnpm audit --prod` immediately after frozen dependency
-installation and before type checking. An audit failure fails that job within seconds and skips
+installation and before the build. An audit failure fails that job within seconds and skips
 `Node quality`. Other parallel jobs are not canceled, so earlier detection does not lower
 whole-workflow runner cost.
 

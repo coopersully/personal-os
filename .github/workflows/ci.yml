@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # Daily full regression on main. Every push to main already runs the merge-lane
+  # acceptance, so four scheduled full runs a day mostly held runners that pull
+  # requests were waiting for.
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 9 * * *"
   pull_request:
     types: [opened, ready_for_review, reopened, synchronize]
   push:

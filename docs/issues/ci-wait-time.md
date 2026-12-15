@@ -1,0 +1,34 @@
+# Cut the pull request CI wait
+
+Cooper asked on Dec 15 2026 for faster CI, keeping verification strong before merge. Earlier
+work got each CI job under 5 minutes; this effort removes what still made the wait long.
+
+## Before (measured Dec 15 from the Actions API)
+
+- With an idle queue, CI on a ready PR finished in 8 to 13 minutes, but CodeQL default setup
+  finished 17 to 25 minutes after the push: Swift took 8 to 20 minutes on macOS and Rust 8 to 13.
+- When several PRs ran at once (Dec 14 evening), jobs waited 15 to 75 minutes for a runner and a
+  PR took 2 to 4 hours. The repository is public, so minutes are free and the limit is GitHub's
+  concurrent-job cap (20 Linux jobs, 5 macOS). Every PR spent 13 CI jobs + 5 CodeQL jobs, plus
+  10 coverage-equivalence jobs whenever package.json or the lockfile changed (every Dependabot
+  PR), and a full scheduled run (about 30 jobs) started every six hours.
+
+## Changes
+
+- [x] CodeQL moves from default setup to `.github/workflows/codeql.yml`: PRs scan
+  JavaScript/TypeScript, Actions and Python; Swift and Rust scan on pushes to `main` that touch
+  them and weekly.
+- [x] Coverage equivalence skips PRs whose package.json or lockfile change does not touch Vitest
+  or V8 coverage versions.
+- [x] Dependabot groups weekly minor and patch bumps into one PR per ecosystem.
+- [x] The scheduled full CI run is daily instead of every six hours.
+- [ ] Disable CodeQL default setup (repository setting) so the workflow's results upload.
+- [ ] Verify the Swift and Rust scans on the hosted runner.
+- [ ] Measure the after time on a real PR.
+
+## Not done, and why
+
+- A self-hosted runner on the Mac Mini: this repository is public, so any fork PR could run code
+  on the machine that hosts production. GitHub advises against self-hosted runners on public
+  repositories.
+- A paid plan: GitHub Pro raises the cap to 40 concurrent jobs for $4 a month. Cooper's call.

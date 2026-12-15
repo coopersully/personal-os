@@ -1,0 +1,85 @@
+name: CodeQL
+
+# Replaces CodeQL default setup, which scanned every language on every pull request.
+# Swift (macOS, 8-20 minutes) and Rust (8-13 minutes) were the slowest checks on
+# each pull request and held macOS runners that desktop jobs also need.
+#
+# - Pull requests scan JavaScript/TypeScript, Actions and Python. They finish
+#   alongside the Node test shards, so they do not lengthen the wait.
+# - Swift and Rust are scanned on every push to main that touches them, and on the
+#   weekly schedule with everything else. A finding there opens a code scanning alert
+#   on main for the next change to fix.
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  languages:
+    name: Choose languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: pick
+        name: Pick languages for this event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          fast='{"language":"javascript-typescript","build-mode":"none","os":"ubuntu-latest"},{"language":"actions","build-mode":"none","os":"ubuntu-latest"},{"language":"python","build-mode":"none","os":"ubuntu-latest"}'
+          rust='{"language":"rust","build-mode":"none","os":"ubuntu-latest"}'
+          swift='{"language":"swift","build-mode":"autobuild","os":"macos-15"}'
+          include="$fast"
+          if [[ "$EVENT_NAME" == schedule || "$EVENT_NAME" == workflow_dispatch ]]; then
+            include="$include,$rust,$swift"
+          elif [[ "$EVENT_NAME" == push ]]; then
+            changed=""
+            if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              changed="$(git diff --name-only "$BEFORE" HEAD)"
+            else
+              changed="$(git ls-files)"
+            fi
+            if grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$' <<<"$changed"; then include="$include,$rust"; fi
+            if grep -qE '\.swift$|(^|/)Package\.(swift|resolved)$' <<<"$changed"; then include="$include,$swift"; fi
+          fi
+          echo "matrix={\"include\":[$include]}" >> "$GITHUB_OUTPUT"
+          echo "CodeQL languages: $include" >> "$GITHUB_STEP_SUMMARY"
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: languages
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.languages.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

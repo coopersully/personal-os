@@ -250,6 +250,8 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
               else setQuery(value);
             }}
             onFocus={() => close()}
+            // The Mac Find command (Command-F) focuses this field by id on web.
+            nativeID="nohmi-search"
             accessibilityLabel={
               isFinanceAccounts
                 ? "Search accounts"

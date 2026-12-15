@@ -16,10 +16,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import {
+  type DesktopAction,
   desktopHostFetch,
   desktopServerOrigin,
   followDesktopSession,
   isDesktopHost,
+  receiveDesktopActions,
   resetDesktopServer,
 } from "./desktop-host";
 
@@ -134,4 +136,47 @@ it("follows nothing outside the Mac app", () => {
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   const stop = followDesktopSession({ reread: vi.fn(), failed: vi.fn() });
   expect(stop()).toBeUndefined();
+});
+
+it("drains queued quick actions on start and on each desktop-action event", async () => {
+  tauriEvents.handlers.clear();
+  const queue: unknown[] = [
+    { action: "open", path: "/settings?page=desktop" },
+    { action: "capture", kind: "event" },
+    { action: "error", message: "nope" },
+    { action: "open", path: "https://elsewhere.test" },
+    null,
+  ];
+  invoke.mockImplementation(async (command: string) =>
+    command === "desktop_take_action" ? queue.shift() : undefined,
+  );
+  const run = vi.fn<(action: DesktopAction) => void>();
+  const failed = vi.fn();
+  const stop = receiveDesktopActions({ run, failed });
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(run).toHaveBeenLastCalledWith({ action: "open", path: "/settings?page=desktop" });
+  for (let event = 0; event < 4; event += 1) {
+    tauriEvents.handlers.get("desktop-action")?.({ payload: null });
+    await vi.waitFor(() => expect(queue).toHaveLength(3 - event > 0 ? 3 - event : 0));
+  }
+  expect(run.mock.calls.map(([action]) => action)).toEqual([
+    { action: "open", path: "/settings?page=desktop" },
+    { action: "capture", kind: "event" },
+    { action: "error", message: "nope" },
+  ]);
+  invoke.mockRejectedValueOnce(new Error("ipc"));
+  tauriEvents.handlers.get("desktop-action")?.({ payload: null });
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+  stop();
+  expect(tauriEvents.stops).toContain("desktop-action");
+});
+
+it("stops a quick-action listener that registers after cleanup, and nothing outside the Mac app", async () => {
+  tauriEvents.stops.length = 0;
+  invoke.mockResolvedValue(null);
+  const stop = receiveDesktopActions({ run: vi.fn(), failed: vi.fn() });
+  stop();
+  await vi.waitFor(() => expect(tauriEvents.stops).toContain("desktop-action"));
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  expect(receiveDesktopActions({ run: vi.fn(), failed: vi.fn() })()).toBeUndefined();
 });

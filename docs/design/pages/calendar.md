@@ -291,3 +291,14 @@ The phone view menu retains the arrows.
 The [Mac toolbar exception](../system.md) applies only above 900 px. Phone controls
 stay in the bottom-right floating surface with Choose date and Create event.
 Search stays in the top navigation. The phone uses its selectable title for view switching.
+
+### Provider calendar dates
+
+A provider DATE names a day, with an exclusive end. Calendar and the daily brief compare
+the ISO date prefixes of provider all-day events. UTC midnight carries the date through the
+API, independent of the viewing time zone. Local events and timed appointments use overlap
+with the planning day, so a local all-day end at 23:59 still occupies that day.
+
+For older Google all-day rows, valid raw DATE pairs can correct a sub-day offset before
+range filtering and duplicate detection. Reads keep the same record and revision. They do
+not rewrite stored rows or infer a new day from an invalid or missing pair.

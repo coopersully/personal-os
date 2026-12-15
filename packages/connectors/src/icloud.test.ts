@@ -1,6 +1,7 @@
 import { createServer } from "node:net";
 import { ConnectorError } from "./failures.js";
 import {
+  caldavTimezoneId,
   createICloudConnector,
   createICloudSmtpTransport,
   mailboxFingerprint,
@@ -91,6 +92,21 @@ function connector(client = davClient(), imap?: Record<string, unknown>) {
 }
 
 describe("iCloud connector", () => {
+  it("reads the IANA zone from CalDAV calendar-timezone metadata", () => {
+    const vtimezone = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VTIMEZONE",
+      "TZID:Asia/Tokyo",
+      "END:VTIMEZONE",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    expect(caldavTimezoneId(vtimezone)).toBe("Asia/Tokyo");
+    expect(caldavTimezoneId("Europe/Paris")).toBe("Europe/Paris");
+    expect(caldavTimezoneId("")).toBeUndefined();
+    expect(caldavTimezoneId(undefined)).toBeUndefined();
+    expect(caldavTimezoneId("TZID:Not/AZone")).toBeUndefined();
+  });
+
   it("submits a plain-text message once and closes the SMTP transport", async () => {
     const close = vi.fn();
     const sendMail = vi.fn(async () => ({ accepted: ["person@example.com"] }));
@@ -338,7 +354,13 @@ describe("iCloud connector", () => {
       kind: "upsert",
     });
     expect(sync.changes[1]).toMatchObject({
-      event: { allDay: true, status: "cancelled", title: "Untitled event" },
+      event: {
+        allDay: true,
+        status: "cancelled",
+        title: "Untitled event",
+        startsAt: new Date("2026-07-16T00:00:00Z"),
+        endsAt: new Date("2026-07-17T00:00:00Z"),
+      },
     });
 
     const updated = await value.updateEvent(
@@ -1619,6 +1641,40 @@ describe("iCloud attachment retrieval", () => {
       ),
     ).rejects.toThrow("download limit");
   });
+});
+
+it.each([
+  ["Asia/Tokyo", "2026-07-15T15:00:00Z", "2026-07-16T15:00:00Z"],
+  ["America/New_York", "2026-07-16T00:00:00Z", "2026-07-17T00:00:00Z"],
+])("preserves all-day source dates on edits in %s", async (timezone, startsAt, endsAt) => {
+  const client = davClient({
+    fetchCalendars: vi.fn(async () => [{ url: calendarId, timezone }]),
+    fetchCalendarObjects: vi.fn(async () => [
+      { data: allDayIcs, url: `${calendarId}event-2.ics`, etag: "etag-1" },
+    ]),
+  });
+  const { value } = connector(client);
+  const updated = await value.updateEvent(
+    credentials,
+    calendarId,
+    `${calendarId}event-2.ics`,
+    "etag-1",
+    {
+      startsAt,
+      endsAt,
+      allDay: true,
+      timezone,
+    },
+  );
+  expect(client.updateCalendarObject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      calendarObject: expect.objectContaining({
+        data: expect.stringContaining("DTSTART;VALUE=DATE:20260716"),
+      }),
+    }),
+  );
+  expect(updated.endsAt.toISOString()).toBe("2026-07-17T00:00:00.000Z");
+  expect(updated.startsAt.toISOString()).toBe("2026-07-16T00:00:00.000Z");
 });
 
 describe("iCloud look through Mail", () => {

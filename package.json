@@ -49,7 +49,7 @@
     "verify": "bash ./.codex/scripts/environment.sh verify",
     "test:desktop-release": "node --test apps/desktop/scripts/*.test.mjs",
     "test:expo-web-host": "node --test apps/mobile/web-host/*.test.mjs",
-    "test:web-release": "node --test deploy/check-static-output.test.mjs scripts/check-web-release.test.mjs",
+    "test:web-release": "node --test deploy/check-static-output.test.mjs scripts/check-web-release.test.mjs scripts/vitest-shard-sequencer.test.mjs",
     "build:web-release": "node scripts/build-web-release.mjs",
     "format:check": "biome format .",
     "test:expo-routes": "vitest run apps/mobile/src/features/tasks/web-route.test.ts apps/mobile/src/features/mail/web-route.test.ts apps/mobile/src/features/calendar/web-route.test.ts apps/mobile/src/features/finances/web-route.test.ts apps/mobile/src/app-tests/web-layout.test.tsx apps/mobile/src/navigation/dispatch.test.ts packages/client-features/src/navigation/destination.test.ts"

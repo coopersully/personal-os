@@ -56,3 +56,9 @@ At `9fcc32d2`, [single-run coverage](https://github.com/coopersully/personal-os/
 - In an isolated root-only install the web-host tests reproduced the missing `expo/package.json` failure after 14 passes.
 - In a clean fixture with the same lockfile, `CI=true pnpm test:expo-web-host` selected all 12 workspaces and passed 24/24. Lifecycle scripts were disabled locally. `node --test --test-concurrency=1 scripts/coverage-shards.test.mjs` then passed 6/6. The CI scope suite passed 58/58.
 - Confirm the complete hosted repository job on the corrected draft. The local checks covered only the affected contracts.
+
+## Decision on December 15
+
+Cooper chose to merge now. Measured on the same suite, the old 94% branch floor under Vitest 3 corresponds to about 91.7% under Vitest 4's syntax-mapped counting. Vitest 4 also counts more branches overall. So the branch floor is recalibrated to 91.5%, which keeps the previous strictness. Statements, functions and lines stay at 95%.
+
+The extra tests from the bounded follow-up are still worth writing. They now go toward raising the recalibrated floor, rather than blocking this upgrade.

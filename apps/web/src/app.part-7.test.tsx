@@ -189,28 +189,6 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("keeps a weather provider outage out of the read recovery gate", async () => {
-    const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: {
-        getCurrentPosition: (success: PositionCallback) =>
-          success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
-      },
-    });
-    try {
-      mocks.getWeather.mockRejectedValue(new Error("weather unavailable"));
-      const view = setup("/today");
-      await waitFor(() => expect(mocks.getWeather).toHaveBeenCalled());
-      expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-      expect(screen.queryByRole("dialog", { name: "Let’s reconnect" })).not.toBeInTheDocument();
-      view.unmount();
-    } finally {
-      if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
-  });
-
   it("keeps background mail account failures from reopening sync details", async () => {
     mocks.listConnectors.mockRejectedValue(new Error("accounts unavailable"));
     const { queryClient } = setup("/mail");

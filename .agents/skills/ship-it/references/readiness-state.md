@@ -153,7 +153,7 @@ Set `equivalenceVerified: true` after comparing commands/configuration, with `eq
 mapping `repository`, `lint`, `types-tests-coverage-builds`, and `browser` to the successful
 distinct current-head CI stage jobs. Each value is a job-name string or a nonempty list for a
 matrix stage. The Node row remains `Node quality`, which needs every `Node tests` shard and
-`Node build` and so cannot succeed without them; the browser row includes all six
+`Node types` and `Node build` and so cannot succeed without them; the browser row includes all six
 `Browser acceptance (<project>, <shard>/6)`
 jobs for each of `desktop-chromium` and `mobile-chromium`. Require every matrix member and never reuse a job across
 stages or fill multiple rows with a shared aggregate. These names must also appear in expected required/selected checks
@@ -194,7 +194,8 @@ All normal review, protection, metadata, ownership and production-plan gates sti
 It binds `schemaVersion: 1`, `state: success`, `stable: true`, repository/PR number, head/base/ref,
 body SHA-256 (matching `pr.bodySha256`), merge SHA, canonical workflow ID, run ID/attempt and
 `event: pull_request`. It includes the validated source `receipt`, artifact ID/provider digest and
-successful exact-attempt selected-job IDs/names. When `verification.sourceRun` is present, all its
+successful exact-attempt selected-job IDs/names. For full scope those are the merge-lane jobs
+when `receipt.forceFull` is false and the complete inventory when it is true. When `verification.sourceRun` is present, all its
 identities must agree. Missing/pending/malformed/stale data blocks readiness even with green checks.
 Use `collect_evidence.py`'s `sources.sourceObservation`; do not synthesize it from status names.
 The observer verifies provenance and bounded archive/job reads; the offline evaluator checks the

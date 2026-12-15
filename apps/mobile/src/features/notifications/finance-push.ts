@@ -43,7 +43,7 @@ export function financePushPayload(value: unknown): { eventId: string; audience:
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
   return data.version === 1 &&
-    (data.kind === "finance" || data.kind === "mail") &&
+    (data.kind === "finance" || data.kind === "mail" || data.kind === "today") &&
     typeof data.eventId === "string" &&
     data.eventId.length > 0 &&
     typeof data.audience === "string" &&
@@ -155,7 +155,10 @@ export function createFinancePush(ports: FinancePushPorts) {
         const payload = financePushPayload(data);
         if (!current()) return false;
         // Keep launch responses available while registration is waiting for connectivity.
-        const optedIn = (data as { kind?: string } | null)?.kind === "mail" ? mailEnabled : enabled;
+        const kind = (data as { kind?: string } | null)?.kind;
+        // The morning briefing reaches any registered device, so either opt-in covers its tap.
+        const optedIn =
+          kind === "today" ? enabled || mailEnabled : kind === "mail" ? mailEnabled : enabled;
         if (optedIn && !audience) return false;
         if (!optedIn || !payload || payload.audience !== audience || handled.has(payload.eventId))
           return true;

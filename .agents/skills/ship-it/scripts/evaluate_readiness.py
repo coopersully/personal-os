@@ -63,6 +63,12 @@ def equivalent_job_names(coverage):
     return list(FULL_SOURCE_JOBS)
 
 
+# A ready pull request without `ci:full` runs the merge lane: browser and desktop
+# acceptance run on the push to main instead, before production deployment.
+MERGE_SOURCE_JOBS = ["Classify changes", "Source verification", "Repository contracts",
+                     "Lint and format", "Node quality"]
+
+
 NARROW_JOBS = {
     "prose": ["Classify changes", "Repository contracts", "Source verification"],
     "feature": ["Classify changes", "Repository contracts", "Lint and format",
@@ -120,7 +126,7 @@ def source_observation_matches(observation, pr, verification):
     if full:
         if verification.get("mode") in ("prose", "feature"):
             return False
-        expected = FULL_SOURCE_JOBS
+        expected = FULL_SOURCE_JOBS if receipt.get("forceFull") is True else MERGE_SOURCE_JOBS
     else:
         mode = "feature" if feature else "prose"
         if (not (feature or prose) or receipt.get("forceFull") is not False

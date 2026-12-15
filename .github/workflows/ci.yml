@@ -55,6 +55,9 @@ jobs:
           # A draft runs the fast lane: the classifier omits the browser and desktop
           # matrices from required_jobs and the aggregate below reports nothing.
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+          # A ready pull request takes the merge lane: browser and desktop acceptance run on
+          # the push to main, whose Source verification gates production deployment.
+          CI_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -99,6 +102,10 @@ jobs:
         if: steps.scope.outputs.lane == 'fast'
         run: |
           echo "::notice title=Draft fast lane::Browser and desktop acceptance are deferred and Source verification is not reported. Mark the pull request ready for review, or add the ci:full label and push, to run complete verification."
+      - name: Explain the merge lane
+        if: steps.scope.outputs.lane == 'merge'
+        run: |
+          echo "::notice title=Merge lane::Browser and desktop acceptance run after merge, on main, before production deployment. Add the ci:full label and push to run them on this pull request."
 
   repository:
     name: Repository contracts
@@ -172,10 +179,10 @@ jobs:
           node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
 
   # Node quality is the canonical result for types, tests, coverage and builds. The
-  # two jobs below are its inputs: it needs both, so their failure, cancellation or
+  # three jobs below are its inputs: it needs all of them, so their failure, cancellation or
   # absence skips it and fails the required gate.
   tests:
-    name: Node tests (${{ matrix.shard }}/6)
+    name: Node tests (${{ matrix.shard }}/8)
     needs: changes
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
     runs-on: ubuntu-latest
@@ -183,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -203,7 +210,7 @@ jobs:
       - id: node
         env:
           NOHMI_COVERAGE_SHARD_DIR: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}
-        run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6
+        run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/8
         timeout-minutes: 15
       - name: Retain raw shard coverage for the merge
         uses: actions/upload-artifact@v7
@@ -212,6 +219,38 @@ jobs:
           path: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}/
           if-no-files-found: error
           retention-days: 1
+
+  # Type checking and the build run side by side so neither waits for the other.
+  types:
+    name: Node types
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - name: Reuse Turbo results for unchanged packages
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-types-${{ github.sha }}
+          restore-keys: turbo-types-
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: typecheck
+        run: pnpm typecheck
+        timeout-minutes: 5
+        env:
+          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
+          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
+          NODE_OPTIONS: --max-old-space-size=4096
 
   build:
     name: Node build
@@ -228,17 +267,16 @@ jobs:
         with:
           cache: pnpm
           node-version: 22
+      - name: Reuse Turbo results for unchanged packages
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-build-${{ github.sha }}
+          restore-keys: turbo-build-
       - id: install
         run: pnpm install --frozen-lockfile
       - id: audit
         run: pnpm audit --prod
-      - id: typecheck
-        run: pnpm typecheck
-        timeout-minutes: 5
-        env:
-          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
-          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
-          NODE_OPTIONS: --max-old-space-size=4096
       - id: build
         run: pnpm build
         timeout-minutes: 10
@@ -248,7 +286,7 @@ jobs:
 
   quality:
     name: Node quality
-    needs: [changes, tests, build]
+    needs: [changes, tests, types, build]
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -292,9 +330,9 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INSTALL_OUTCOME: ${{ steps.install.outcome }}
-          # This job runs only after Node build succeeded as a whole.
+          # This job runs only after Node types and Node build succeeded as a whole.
           AUDIT_OUTCOME: ${{ needs.build.result }}
-          TYPECHECK_OUTCOME: ${{ needs.build.result }}
+          TYPECHECK_OUTCOME: ${{ needs.types.result }}
           COVERAGE_OUTCOME: ${{ steps.node.outcome }}
           BUILD_OUTCOME: ${{ needs.build.result }}
         run: node .github/scripts/collect-node-coverage.mjs collect "$RUNNER_TEMP/node-coverage"
@@ -602,12 +640,13 @@ jobs:
             Object.entries(needs).map(([name, job]) => [name, job.result]),
           );
           const scope = needs.changes?.outputs?.scope_json ?? "{}";
+          const lane = needs.changes?.outputs?.lane ?? "";
           appendFileSync(
             process.env.GITHUB_STEP_SUMMARY,
             [
               "## Required CI result",
               "",
-              "### Scope",
+              `### Scope (${lane} lane)`,
               "```json",
               scope,
               "```",
@@ -619,7 +658,7 @@ jobs:
               "",
             ].join("\n"),
           );
-          if (!requiredGate(results, JSON.parse(scope))) {
+          if (!requiredGate(results, JSON.parse(scope), lane)) {
             console.error("One or more required CI dependencies are missing or did not satisfy the selected scope.", results);
             process.exit(1);
           }

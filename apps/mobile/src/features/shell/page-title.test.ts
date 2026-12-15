@@ -1,0 +1,27 @@
+import { expect, it } from "vitest";
+import { shellPageTitle } from "./page-title";
+
+it("names shared pages plainly in a browser and qualifies them in the Mac app", () => {
+  expect(shellPageTitle("/tasks", false)).toBe("To-do");
+  expect(shellPageTitle("/tasks", true)).toBe("To Do List");
+  expect(shellPageTitle("/mail", true)).toBe("Conversations");
+  expect(shellPageTitle("/finances", true)).toBe("My Finances");
+  expect(shellPageTitle("/finances/assistant", false)).toBe("Assistant");
+  expect(shellPageTitle("/finances/assistant", true)).toBe("Finances Chat");
+  expect(shellPageTitle("/mail/messages", true)).toBe("Mail Messages");
+  expect(shellPageTitle("/mail/messages", false)).toBe("Messages");
+  expect(shellPageTitle("/calendar/decisions", true)).toBe("Calendar Decisions");
+  expect(shellPageTitle("/calendar/decisions", false)).toBe("Decisions");
+});
+
+it("titles workspaces without pages and leaves editors and detail screens untitled", () => {
+  expect(shellPageTitle("/", false)).toBe("Today");
+  expect(shellPageTitle("/today", true)).toBe("Today");
+  expect(shellPageTitle("/calendar", false)).toBe("Calendar");
+  expect(shellPageTitle("/settings/account", true)).toBe("Settings");
+  expect(shellPageTitle("/messages", false)).toBe("Messages");
+  expect(shellPageTitle("/tasks/unknown", true)).toBeNull();
+  expect(shellPageTitle("/calendar/week", false)).toBeNull();
+  expect(shellPageTitle("/task-editor", true)).toBeNull();
+  expect(shellPageTitle("/constructor", false)).toBeNull();
+});

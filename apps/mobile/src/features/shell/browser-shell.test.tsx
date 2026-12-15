@@ -488,6 +488,8 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
+  // One page title above the content, named plainly outside the Mac app.
+  expect(screen.getByRole("heading", { name: "To-do" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "mail" }));
   expect(h.push).toHaveBeenCalledWith("/mail");
   fireEvent.click(screen.getByRole("link", { name: "today" }));
@@ -638,6 +640,8 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
     h.me = () => json(200, { user: account() });
     shell();
     await screen.findByRole("navigation", { name: "tasks pages" });
+    // The Mac app qualifies the shared page name.
+    expect(screen.getByRole("heading", { name: "To Do List" })).toBeInTheDocument();
     await waitFor(() =>
       expect(posted.at(-1)?.controls).toMatchObject({
         ready: true,

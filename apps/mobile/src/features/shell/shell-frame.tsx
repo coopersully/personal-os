@@ -25,6 +25,7 @@ import {
 } from "./mac-window";
 import { ManagerPane, ManagerPaneToggle, managerPaneApplies, useManagerPane } from "./manager-pane";
 import { shellNavigate } from "./navigate";
+import { shellPageTitle } from "./page-title";
 
 /** The web shell's desktop breakpoint: the rail and page sidebar replace the phone dock. */
 export const wideShellWidth = 768;
@@ -313,6 +314,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
     compose: false,
   };
   const titleBar = useMacWindowControls(controls);
+  const title = shellPageTitle(path, mac);
   useDesktopActions();
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
@@ -333,6 +335,16 @@ export function ShellFrame({ children }: PropsWithChildren) {
       {controls.sidebarOpen && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
+          {wide && title ? (
+            <Text
+              accessibilityRole="header"
+              aria-level={1}
+              numberOfLines={1}
+              style={[styles.pageTitle, { color: t.ink }]}
+            >
+              {title}
+            </Text>
+          ) : null}
           <View style={styles.header}>
             <WorkspaceHeader />
           </View>
@@ -396,5 +408,6 @@ const styles = StyleSheet.create({
   column: { flex: 1, minWidth: 0, minHeight: 0 },
   appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
   header: { flex: 1, minWidth: 0 },
+  pageTitle: { flexShrink: 0, maxWidth: 320, paddingLeft: 20, fontSize: 20, fontWeight: "700" },
   content: { flex: 1, minHeight: 0 },
 });

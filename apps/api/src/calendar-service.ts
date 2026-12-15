@@ -42,10 +42,10 @@ import {
   isNull,
   lt,
   or,
-  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
+import { repairableAllDayProviders, repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
 import { invalidateCalendarProfileSources } from "./calendar-profile.js";
 import { buildCalendarCommitmentProposal } from "./calendar-proposal.js";
 import {
@@ -558,7 +558,13 @@ export function createCalendarService({
     if (!record) {
       throw new AppError("not_found", "The calendar event was not found.");
     }
-    return record;
+    // Display and provider writes use the repaired DATE range; identity lookups keep matching the
+    // stored timestamps, so a legacy row still finds itself and its mirrors.
+    return {
+      ...record,
+      ...repairCalendarAllDayRange(record),
+      stored: { startsAt: record.startsAt, endsAt: record.endsAt },
+    };
   }
 
   async function findActiveBlocks(userId: string, sourceEventId: string) {
@@ -576,17 +582,18 @@ export function createCalendarService({
   }
 
   async function findMirrorEvents(
-    source: CalendarEventRecord,
+    source: CalendarEventRecord & { stored?: Pick<CalendarEventRecord, "startsAt" | "endsAt"> },
     executor: Pick<Database, "select"> = db,
   ): Promise<CalendarEventRecord[]> {
+    const range = source.stored ?? source;
     const candidates = await executor
       .select()
       .from(calendarEvents)
       .where(
         and(
           eq(calendarEvents.userId, source.userId),
-          eq(calendarEvents.startsAt, source.startsAt),
-          eq(calendarEvents.endsAt, source.endsAt),
+          eq(calendarEvents.startsAt, range.startsAt),
+          eq(calendarEvents.endsAt, range.endsAt),
           eq(calendarEvents.allDay, source.allDay),
           isNull(calendarEvents.blockSourceEventId),
           isNull(calendarEvents.deletedAt),
@@ -1428,12 +1435,25 @@ export function createCalendarService({
       query: EventListQuery,
       options: { includeRepeating?: boolean } = {},
     ): Promise<CalendarEvent[]> {
+      const from = new Date(query.from);
+      const to = new Date(query.to);
       const endsAfterFrom = options.includeRepeating
-        ? (or(
-            gt(calendarEvents.endsAt, new Date(query.from)),
+        ? or(
+            gt(calendarEvents.endsAt, from),
             sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
-          ) as SQL)
-        : gt(calendarEvents.endsAt, new Date(query.from));
+          )
+        : gt(calendarEvents.endsAt, from);
+      // Only provider DATE mirrors need a margin before read repair. Preserve the normal
+      // window for timed rows and the expansion caller's older repeating roots.
+      const candidates = or(
+        and(lt(calendarEvents.startsAt, to), endsAfterFrom),
+        and(
+          inArray(calendarEvents.provider, [...repairableAllDayProviders]),
+          eq(calendarEvents.allDay, true),
+          lt(calendarEvents.startsAt, new Date(to.getTime() + 86400000)),
+          gt(calendarEvents.endsAt, new Date(from.getTime() - 86400000)),
+        ),
+      );
       const calendarConditions = [eq(calendars.userId, userId), isNull(calendars.deletedAt)];
       if (query.calendarIds) {
         calendarConditions.push(inArray(calendars.id, query.calendarIds));
@@ -1458,11 +1478,18 @@ export function createCalendarService({
       const accountIdByCalendarId = new Map(
         allCalendarRecords.map((calendar) => [calendar.id, calendar.accountId]),
       );
+      const repairAndFilter = (records: Array<{ event: typeof calendarEvents.$inferSelect }>) =>
+        records
+          .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
+          .filter(
+            (event) =>
+              event.startsAt < to &&
+              (event.endsAt > from || (options.includeRepeating && event.recurrence.length > 0)),
+          );
       const conditions = [
         eq(calendarEvents.userId, userId),
         isNull(calendarEvents.deletedAt),
-        lt(calendarEvents.startsAt, new Date(query.to)),
-        endsAfterFrom,
+        candidates,
         inArray(calendarEvents.calendarId, calendarIds),
       ];
       if (query.query) {
@@ -1488,14 +1515,12 @@ export function createCalendarService({
         )
         .where(and(...conditions))
         .orderBy(asc(calendarEvents.startsAt));
-      const eventRecords = records
-        .map(({ event }) => event)
-        .sort(
-          (left, right) =>
-            left.startsAt.getTime() - right.startsAt.getTime() ||
-            calendarIds.indexOf(left.calendarId) - calendarIds.indexOf(right.calendarId) ||
-            left.id.localeCompare(right.id),
-        );
+      const eventRecords = repairAndFilter(records).sort(
+        (left, right) =>
+          left.startsAt.getTime() - right.startsAt.getTime() ||
+          calendarIds.indexOf(left.calendarId) - calendarIds.indexOf(right.calendarId) ||
+          left.id.localeCompare(right.id),
+      );
       const identityRecords = await db
         .select({ event: calendarEvents })
         .from(calendarEvents)
@@ -1508,26 +1533,22 @@ export function createCalendarService({
             eq(calendarEvents.userId, userId),
             isNull(calendarEvents.blockSourceEventId),
             isNull(calendarEvents.deletedAt),
-            lt(calendarEvents.startsAt, new Date(query.to)),
-            endsAfterFrom,
+            candidates,
           ),
         );
       const selectedCalendarPriority = new Map(
         calendarIds.map((calendarId, index) => [calendarId, index]),
       );
-      const identityEvents = identityRecords
-        .map(({ event }) => event)
-        .sort((left, right) => {
-          const leftPriority = selectedCalendarPriority.get(left.calendarId);
-          const rightPriority = selectedCalendarPriority.get(right.calendarId);
-          return (
-            left.startsAt.getTime() - right.startsAt.getTime() ||
-            (leftPriority ?? Number.MAX_SAFE_INTEGER) -
-              (rightPriority ?? Number.MAX_SAFE_INTEGER) ||
-            left.createdAt.getTime() - right.createdAt.getTime() ||
-            left.id.localeCompare(right.id)
-          );
-        });
+      const identityEvents = repairAndFilter(identityRecords).sort((left, right) => {
+        const leftPriority = selectedCalendarPriority.get(left.calendarId);
+        const rightPriority = selectedCalendarPriority.get(right.calendarId);
+        return (
+          left.startsAt.getTime() - right.startsAt.getTime() ||
+          (leftPriority ?? Number.MAX_SAFE_INTEGER) - (rightPriority ?? Number.MAX_SAFE_INTEGER) ||
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          left.id.localeCompare(right.id)
+        );
+      });
       const identity = deduplicateEvents(identityEvents, accountIdByCalendarId);
       const identityCalendarIdsByCanonicalId = new Map<string, Set<string>>();
       for (const record of identityEvents) {

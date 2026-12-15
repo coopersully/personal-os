@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { CreateEventInput, MailAddress, UpdateEventInput } from "@personal-os/domain";
+import {
+  type CreateEventInput,
+  type MailAddress,
+  normalizeProviderAllDayRange,
+  providerAllDayDate,
+  providerAllDayEndDate,
+  type UpdateEventInput,
+} from "@personal-os/domain";
 import ICAL from "ical.js";
 import { type FetchMessageObject, ImapFlow, type SearchObject } from "imapflow";
 import { type AddressObject, simpleParser } from "mailparser";
@@ -429,7 +436,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       const etag = response.headers.get("etag") ?? undefined;
       return normalizeCalendarObject(
         { data, ...(etag ? { etag } : {}), url: remoteEventId },
-        calendar.timezone ?? input.timezone,
+        caldavTimezoneId(calendar.timezone) ?? input.timezone ?? "UTC",
       );
     },
 
@@ -575,7 +582,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               Boolean(typeof object.data === "string" && object.data.includes("BEGIN:VEVENT")),
             )
             .map((object) => ({
-              event: normalizeCalendarObject(object, calendar.timezone ?? "UTC"),
+              event: normalizeCalendarObject(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
               kind: "upsert" as const,
             }));
           for (const [remoteEventId, state] of changedResources) {
@@ -1108,7 +1115,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           status: 404,
         });
       }
-      const data = updateEventDocument(String(existing.data), input);
+      const data = updateEventDocument(
+        String(existing.data),
+        input,
+        caldavTimezoneId(calendar.timezone) ?? "UTC",
+      );
       const response = await client.updateCalendarObject({
         calendarObject: {
           data,
@@ -1128,7 +1139,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       const updatedEtag = response.headers.get("etag") ?? existing.etag;
       return normalizeCalendarObject(
         { data, ...(updatedEtag ? { etag: updatedEtag } : {}), url: remoteEventId },
-        calendar.timezone ?? input.timezone ?? "UTC",
+        caldavTimezoneId(calendar.timezone) ?? input.timezone ?? "UTC",
       );
     },
   };
@@ -1153,7 +1164,7 @@ function remoteCalendar(calendar: DAVCalendar): RemoteCalendar {
     name,
     primary: name.toLowerCase() === "calendar",
     selected: true,
-    timezone: calendar.timezone ?? "UTC",
+    timezone: caldavTimezoneId(calendar.timezone) ?? "UTC",
     writable: true,
   };
 }
@@ -1186,7 +1197,7 @@ async function fullCalendarSync(
       Boolean(typeof object.data === "string" && object.data.includes("BEGIN:VEVENT")),
     )
     .map((object) => ({
-      event: normalizeCalendarObject(object, calendar.timezone ?? "UTC"),
+      event: normalizeCalendarObject(object, caldavTimezoneId(calendar.timezone) ?? "UTC"),
       kind: "upsert" as const,
     }));
   return {
@@ -1231,6 +1242,22 @@ function safeCalendarObjectUrl(href: string, calendarUrl: string): string | null
   }
 }
 
+/**
+ * The provider DATE pair of an all-day iCalendar object, read from its first VEVENT exactly as
+ * normalization does; the end comes from DTEND or DURATION. Null for timed or unreadable data.
+ */
+export function icalendarAllDayDates(data: string): { start: string; end: string } | null {
+  try {
+    const component = new ICAL.Component(ICAL.parse(data)).getFirstSubcomponent("vevent");
+    if (!component) return null;
+    const event = new ICAL.Event(component);
+    if (!event.startDate?.isDate || !event.endDate?.isDate) return null;
+    return { start: event.startDate.toString(), end: event.endDate.toString() };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeCalendarObject(
   object: DAVCalendarObject & { data: string },
   fallbackTimezone: string,
@@ -1259,6 +1286,10 @@ function normalizeCalendarObject(
     });
   }
   const eventTimezone = eventZone.tzid;
+  const timezone = eventTimezone === "floating" ? fallbackTimezone : eventTimezone;
+  const allDayRange = event.startDate.isDate
+    ? normalizeProviderAllDayRange(event.startDate.toString(), event.endDate.toString())
+    : null;
   const status = String(component.getFirstPropertyValue("status") ?? "confirmed").toLowerCase();
   const recurrence = component.getAllProperties("rrule").map((property) => {
     const value = property.getFirstValue();
@@ -1297,16 +1328,16 @@ function normalizeCalendarObject(
     allDay: event.startDate.isDate,
     attendees,
     conferenceUrl: extractConferenceUrl(event.description) ?? extractConferenceUrl(event.location),
-    endsAt: event.endDate.toJSDate(),
+    endsAt: allDayRange?.endsAt ?? event.endDate.toJSDate(),
     etag: object.etag ?? null,
     location: event.location || null,
     notes: event.description || null,
     raw: { data: object.data, url: object.url },
     recurrence,
     remoteEventId: object.url,
-    startsAt: event.startDate.toJSDate(),
+    startsAt: allDayRange?.startsAt ?? event.startDate.toJSDate(),
     status: status === "cancelled" || status === "tentative" ? status : "confirmed",
-    timezone: eventTimezone === "floating" ? fallbackTimezone : eventTimezone,
+    timezone,
     title: event.summary || "Untitled event",
   };
 }
@@ -1324,7 +1355,11 @@ function eventDocument(uid: string, input: CreateEventInput): string {
   return root.toString();
 }
 
-function updateEventDocument(data: string, input: UpdateEventInput): string {
+function updateEventDocument(
+  data: string,
+  input: UpdateEventInput,
+  fallbackTimezone: string,
+): string {
   const root = new ICAL.Component(ICAL.parse(data));
   const component = root.getFirstSubcomponent("vevent");
   if (!component) {
@@ -1336,11 +1371,21 @@ function updateEventDocument(data: string, input: UpdateEventInput): string {
       status: 502,
     });
   }
-  applyEvent(new ICAL.Event(component), input);
+  applyEvent(new ICAL.Event(component), input, fallbackTimezone);
   return root.toString();
 }
 
-function applyEvent(event: ICAL.Event, input: CreateEventInput | UpdateEventInput): void {
+function applyEvent(
+  event: ICAL.Event,
+  input: CreateEventInput | UpdateEventInput,
+  fallbackTimezone = "UTC",
+): void {
+  const allDay = input.allDay ?? event.startDate?.isDate ?? false;
+  const timezone =
+    input.timezone ??
+    validTimezone(event.startDate?.zone?.tzid) ??
+    validTimezone(fallbackTimezone) ??
+    "UTC";
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   if (input.title !== undefined) event.summary = input.title;
   if (input.notes !== undefined || conferenceUrl !== undefined) {
@@ -1352,17 +1397,39 @@ function applyEvent(event: ICAL.Event, input: CreateEventInput | UpdateEventInpu
   }
   if (input.location !== undefined) event.location = input.location ?? "";
   if (input.startsAt !== undefined) {
-    event.startDate = eventTime(input.startsAt, input.allDay ?? false);
+    event.startDate = eventTime(input.startsAt, allDay, timezone);
   }
   if (input.endsAt !== undefined) {
-    event.endDate = eventTime(input.endsAt, input.allDay ?? false);
+    event.endDate = allDay
+      ? ICAL.Time.fromDateString(providerAllDayEndDate(input.endsAt, timezone))
+      : eventTime(input.endsAt, allDay, timezone);
   }
 }
 
-function eventTime(value: string, allDay: boolean): ICAL.Time {
-  const time = ICAL.Time.fromJSDate(new Date(value), true);
-  time.isDate = allDay;
-  return time;
+/** An IANA zone Intl accepts, or undefined for floating, empty or unknown identifiers. */
+function validTimezone(value: string | undefined): string | undefined {
+  if (!value || value === "floating") return undefined;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * CalDAV `calendar-timezone` is an iCalendar document with a VTIMEZONE, not an IANA identifier.
+ * Read its TZID; treat empty or unrecognized metadata as absent.
+ */
+export function caldavTimezoneId(value: string | undefined | null): string | undefined {
+  if (!value) return undefined;
+  const tzid = /^TZID[^:\r\n]*:(.+)$/m.exec(value)?.[1]?.trim();
+  return validTimezone(tzid ?? value.trim());
+}
+
+function eventTime(value: string, allDay: boolean, timezone: string): ICAL.Time {
+  if (allDay) return ICAL.Time.fromDateString(providerAllDayDate(value, timezone));
+  return ICAL.Time.fromJSDate(new Date(value), true);
 }
 
 function imapMailboxRole(specialUse: string | undefined, path: string): RemoteMailbox["role"] {

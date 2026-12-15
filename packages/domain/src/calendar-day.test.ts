@@ -70,5 +70,8 @@ describe("calendar dates", () => {
     expect(providerAllDayEndDate("2026-10-13T03:59:00Z", "America/New_York")).toBe("2026-10-13");
     expect(providerAllDayEndDate("2026-10-13T04:00:00Z", "America/New_York")).toBe("2026-10-13");
     expect(providerAllDayEndDate("2026-10-13T00:00:00Z", "America/New_York")).toBe("2026-10-13");
+    // Cairo skips midnight on April 24, 2026; 01:00 local is that day's first instant.
+    expect(providerAllDayEndDate("2026-04-23T22:00:00Z", "Africa/Cairo")).toBe("2026-04-24");
+    expect(providerAllDayEndDate("2026-04-23T22:30:00Z", "Africa/Cairo")).toBe("2026-04-25");
   });
 });

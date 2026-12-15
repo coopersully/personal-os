@@ -1,3 +1,4 @@
+import { icalendarAllDayDates } from "@personal-os/connectors";
 import { normalizeProviderAllDayRange } from "@personal-os/domain";
 
 /** Providers whose stored all-day rows can carry a legacy, timezone-shifted range. */
@@ -20,20 +21,9 @@ function providerDates(provider: string, raw: Record<string, unknown>) {
       return { start: start.date, end: end.date };
     return null;
   }
-  if (provider === "icloud" && typeof raw.data === "string") {
-    // An older normalizer could turn a floating DATE into the prior UTC day east of UTC.
-    // The stored iCalendar document still holds the provider's own DATE values.
-    const date = (name: string) => {
-      const match = new RegExp(
-        `^${name}[^:\\r\\n]*VALUE=DATE[^:\\r\\n]*:(\\d{4})(\\d{2})(\\d{2})\\s*$`,
-        "m",
-      ).exec(raw.data as string);
-      return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
-    };
-    const start = date("DTSTART");
-    const end = date("DTEND");
-    return start && end ? { start, end } : null;
-  }
+  // An older normalizer could turn a floating DATE into the prior UTC day east of UTC. The
+  // stored iCalendar document still holds the provider's own DATE values.
+  if (provider === "icloud" && typeof raw.data === "string") return icalendarAllDayDates(raw.data);
   return null;
 }
 

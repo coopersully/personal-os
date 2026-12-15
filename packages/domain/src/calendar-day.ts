@@ -42,8 +42,11 @@ export function providerAllDayEndDate(value: string, timezone: string) {
   const iso = instant.toISOString();
   if (iso.endsWith("T00:00:00.000Z")) return iso.slice(0, 10);
   const day = localDateAt(instant, timezone);
-  const midnight = Date.parse(localDateRange(day, addLocalDays(day, 1), timezone).from);
-  return localDateToIso(instant.getTime() === midnight ? day : addLocalDays(day, 1));
+  // The first valid instant of a local day (midnight, or later where a transition skips it)
+  // is already an exclusive end. Anything later keeps its last day.
+  const startsDay =
+    localDateToIso(localDateAt(new Date(instant.getTime() - 1), timezone)) !== localDateToIso(day);
+  return localDateToIso(startsDay ? day : addLocalDays(day, 1));
 }
 
 export function calendarDayFilter(day: LocalDate, planningTimezone: string) {

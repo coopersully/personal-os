@@ -52,6 +52,35 @@ describe("legacy calendar date repair", () => {
       startsAt: new Date("2026-07-16T00:00:00Z"),
       endsAt: new Date("2026-07-17T00:00:00Z"),
     });
+    const withOverride = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:trip",
+      "DTSTART;VALUE=DATE:20260716",
+      "DURATION:P3D",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:trip",
+      "RECURRENCE-ID;VALUE=DATE:20260716",
+      "DTSTART;VALUE=DATE:20260716",
+      "DTEND;VALUE=DATE:20260718",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    expect(
+      repairCalendarAllDayRange({
+        ...legacy,
+        endsAt: new Date("2026-07-18T15:00:00Z"),
+        raw: { data: withOverride },
+      }),
+    ).toEqual({
+      startsAt: new Date("2026-07-16T00:00:00Z"),
+      endsAt: new Date("2026-07-19T00:00:00Z"),
+    });
+    const hostile = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART-EXT;X-NOTE="${"VALUE=DATE;".repeat(8000)}":bad\r\nDTSTART;VALUE=DATE:20260716\r\nDTEND;VALUE=DATE:20260717\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+    const started = performance.now();
+    repairCalendarAllDayRange({ ...legacy, raw: { data: hostile } });
+    expect(performance.now() - started).toBeLessThan(100);
     expect(
       repairCalendarAllDayRange({ ...legacy, raw: { data: "DTSTART:20260716T090000Z" } }),
     ).toEqual({ startsAt: legacy.startsAt, endsAt: legacy.endsAt });

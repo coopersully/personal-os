@@ -1230,6 +1230,22 @@ function safeCalendarObjectUrl(href: string, calendarUrl: string): string | null
   }
 }
 
+/**
+ * The provider DATE pair of an all-day iCalendar object, read from its first VEVENT exactly as
+ * normalization does; the end comes from DTEND or DURATION. Null for timed or unreadable data.
+ */
+export function icalendarAllDayDates(data: string): { start: string; end: string } | null {
+  try {
+    const component = new ICAL.Component(ICAL.parse(data)).getFirstSubcomponent("vevent");
+    if (!component) return null;
+    const event = new ICAL.Event(component);
+    if (!event.startDate?.isDate || !event.endDate?.isDate) return null;
+    return { start: event.startDate.toString(), end: event.endDate.toString() };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeCalendarObject(
   object: DAVCalendarObject & { data: string },
   fallbackTimezone: string,

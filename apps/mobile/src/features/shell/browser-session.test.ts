@@ -158,7 +158,7 @@ describe("createBrowserSession", () => {
 
   it("runs one session operation at a time", async () => {
     let release = () => {};
-    const { session } = harness({
+    const { session, fetch } = harness({
       "/v1/me": () =>
         new Promise((resolve) => {
           release = () => resolve(json(200, { user: account }));
@@ -166,9 +166,17 @@ describe("createBrowserSession", () => {
       "/v1/auth/logout": () => json(204),
     });
     const restoring = session.restore();
-    await expect(session.restore()).resolves.toBeUndefined();
     await expect(session.logout()).rejects.toThrow("already in progress");
+    // A restore asked for meanwhile waits for the current read, then reads again; two such asks
+    // share that one read.
+    const queued = session.restore();
+    expect(session.restore()).toBe(queued);
     release();
     await restoring;
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/v1/me"))).toHaveLength(2),
+    );
+    release();
+    await queued;
   });
 });

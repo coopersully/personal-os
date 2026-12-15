@@ -1605,7 +1605,7 @@ describe.sequential("Finance status service", () => {
     };
     await database.db
       .update(financeAccounts)
-      .set({ ...identity, providerItemRecordId: item.id })
+      .set({ ...identity, providerItemId: item.providerItemId, providerItemRecordId: item.id })
       .where(eq(financeAccounts.id, replacement.id));
     // The legacy leftover has no mask, as production rows from before a reconnect do.
     await database.db
@@ -1672,7 +1672,12 @@ describe.sequential("Finance status service", () => {
     const identity = { institution: "Card Bank", name: "Rewards Card" };
     await database.db
       .update(financeAccounts)
-      .set({ ...identity, providerAccountMask: "5136", providerItemRecordId: item.id })
+      .set({
+        ...identity,
+        providerAccountMask: "5136",
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+      })
       .where(eq(financeAccounts.id, replacement.id));
     await database.db
       .update(financeAccounts)
@@ -1692,7 +1697,12 @@ describe.sequential("Finance status service", () => {
     const lookAlike = await account(userId, "current", "plaid");
     await database.db
       .update(financeAccounts)
-      .set({ ...identity, providerAccountMask: "4242", providerItemRecordId: item.id })
+      .set({
+        ...identity,
+        providerAccountMask: "4242",
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+      })
       .where(eq(financeAccounts.id, lookAlike.id));
     const ambiguous = await service().getFinanceStatus(userId, { type: "all_outstanding" });
     expect(ambiguous.details.accounts.items.find((row) => row.id === legacy.id)).toMatchObject({

@@ -37,6 +37,7 @@ import { and, desc, eq, getTableColumns, gte, inArray, lte, or } from "drizzle-o
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import {
+  effectiveFinanceAccountSync,
   effectiveSynchronization,
   isFinanceAccountSourceIdentified,
   serializeFinanceAccount,
@@ -601,13 +602,16 @@ export function createFinanceStatusService({ db, now }: Options) {
         // blocked source: one stale leftover must not stop upkeep for the whole workspace.
         // Exactly one eligible keeper must match, the same keeper duplicate resolution accepts,
         // so a name-only match among several look-alikes never hides a real blocker.
+        // The keeper must be current by the same rule its own serialized state uses.
         const isCurrentKeeper = (replacement: (typeof accounts)[number]) =>
           replacement.provider === "plaid" &&
           replacement.status === "connected" &&
-          replacement.syncState === "current" &&
           replacement.providerItemRecordId !== null &&
-          providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
-            "current";
+          effectiveFinanceAccountSync(
+            replacement,
+            providerItemById.get(replacement.providerItemRecordId),
+            asOfDate,
+          ).state === "current";
         const supersededAccountIds = new Set(
           accounts
             .filter(

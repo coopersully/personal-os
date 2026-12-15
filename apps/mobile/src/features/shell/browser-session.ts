@@ -46,14 +46,30 @@ export function createBrowserSession(options: {
   };
   // Unowned reads and sign-in calls: they decide the session rather than belong to one.
   const client = () => createApiClient({ baseUrl: options.origin, fetch: send });
-  const exclusive = async (action: () => Promise<void>) => {
-    if (busy) throw new Error("A session operation is already in progress.");
+  let inFlight: Promise<void> = Promise.resolve();
+  const exclusive = (action: () => Promise<void>) => {
+    if (busy) return Promise.reject(new Error("A session operation is already in progress."));
     busy = true;
-    try {
-      await action();
-    } finally {
-      busy = false;
-    }
+    const run = (async () => {
+      try {
+        await action();
+      } finally {
+        busy = false;
+      }
+    })();
+    inFlight = run.catch(() => undefined);
+    return run;
+  };
+  // A restore asked for during another operation (a server change in the Mac app, say) waits
+  // for it and then reads, so the newer request is never dropped. Concurrent asks share one read.
+  let queuedRestore: Promise<void> | null = null;
+  const restore = (): Promise<void> => {
+    if (!busy) return exclusive(() => read(true));
+    queuedRestore ??= inFlight.then(() => {
+      queuedRestore = null;
+      return restore();
+    });
+    return queuedRestore;
   };
   const accept = (user: User, newSession = false) => {
     // A different tab can replace the cookie without a local sign-out. Explicit sign-in
@@ -98,7 +114,7 @@ export function createBrowserSession(options: {
       };
     },
     /** Reads the cookie session: signed in, signed out on 401, else unavailable (and throws). */
-    restore: () => (busy ? Promise.resolve() : exclusive(() => read(true))),
+    restore,
     /** Re-reads the account without leaving the screen; a failure other than 401 throws. */
     revalidate: () => (busy || !owner ? Promise.resolve() : exclusive(() => read(false))),
     login: (input: LoginInput) =>

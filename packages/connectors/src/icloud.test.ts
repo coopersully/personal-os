@@ -1958,6 +1958,7 @@ describe("iCloud incremental Mail sync", () => {
     expect(mailboxFingerprint({ uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
     expect(mailboxFingerprint({ highestModseq: 5n }, "100", 1)).toBeNull();
     expect(mailboxFingerprint(undefined, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 0n, uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
     expect(mailboxFingerprint({ highestModseq: 5n, uidNext: 8 }, "100", 1)).toBe("100:8:1:0:5");
   });
 

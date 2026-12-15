@@ -834,7 +834,12 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             if (total === 0) continue;
             // CONDSTORE's HIGHESTMODSEQ moves on every flag change, so an equal fingerprint
             // proves nothing in this mailbox changed. Without it, refetch the recent window.
-            const fingerprint = mailboxFingerprint(mailbox.status, mailboxRevision, total);
+            // LIST and SELECT can straddle a mailbox rebuild; mod-sequences from another
+            // UIDVALIDITY epoch prove nothing about this one.
+            const sameEpoch = mailbox.status?.uidValidity?.toString() === mailboxRevision;
+            const fingerprint = sameEpoch
+              ? mailboxFingerprint(mailbox.status, mailboxRevision, total)
+              : null;
             if (fingerprint) {
               nextMailboxes[mailbox.path] = fingerprint;
               if (previousMailboxes?.[mailbox.path] === fingerprint) continue;
@@ -1520,7 +1525,13 @@ export function mailboxFingerprint(
   uidValidity: string,
   messages: number,
 ): string | null {
-  if (status?.highestModseq === undefined || status.uidNext === undefined) return null;
+  // A zero HIGHESTMODSEQ means the mailbox keeps no persistent mod-sequences (RFC 7162 3.1.7).
+  if (
+    status?.highestModseq === undefined ||
+    status.highestModseq <= 0n ||
+    status.uidNext === undefined
+  )
+    return null;
   return [
     uidValidity,
     status.uidNext,

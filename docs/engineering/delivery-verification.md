@@ -48,8 +48,10 @@ start CI. Do not accept narrow evidence for a change requiring escalation.
 The production controller consumes successful exact-main push CI. Focused pushes additionally
 build the API, exercise its health integration, export the production-mode web bundle with
 fixture configuration and check nginx delivery. The controller still builds with live configuration
-and verifies health. A scheduled full run every six hours covers global coverage, both browser
-matrices and native builds. Pull requests defer both matrices to the push to `main`; see the
+and verifies health. A scheduled full run once a day covers global coverage, both browser
+matrices and native builds. CodeQL scans JavaScript/TypeScript, Actions and Python on each pull
+request; Swift and Rust are scanned on pushes to `main` that touch them and weekly
+(`.github/workflows/codeql.yml`). Pull requests defer both matrices to the push to `main`; see the
 merge lane below. Scheduled runs cannot deploy. GitHub Actions failure notifications
 go to subscribed maintainers. The delivery owner checks the failing job, alerts the responsible
 agent with its run URL, prioritizes repair and verifies recovery on main. A failed scheduled

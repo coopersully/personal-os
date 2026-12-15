@@ -3,8 +3,11 @@ name: Coverage equivalence
 # CI splits the Node tests across machines and merges raw V8 coverage before
 # conversion (scripts/coverage-shard-provider.mjs). This workflow keeps that honest:
 # it runs the suite once on one machine, runs the same shards CI runs, and fails if
-# the two reports disagree. It runs whenever the coverage machinery or its
-# dependencies change, weekly, and on request. It is evidence, not a merge gate.
+# the two reports disagree. It runs whenever the coverage machinery changes, when a
+# pull request changes the Vitest or V8 coverage versions or a test:coverage script, weekly, and on request.
+# Other dependency bumps touch package.json and the lockfile too, but cannot change
+# coverage, so the first job skips them instead of spending ten runners on each.
+# It is evidence, not a merge gate.
 on:
   pull_request:
     paths:
@@ -29,8 +32,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  relevant:
+    name: Check coverage relevance
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          files="$(git diff --name-only "$base" "$HEAD_SHA")"
+          versions="$(git diff "$base" "$HEAD_SHA" -- package.json pnpm-lock.yaml | grep -E '^[-+][^-+]' || true)"
+          run=false
+          if grep -qE '^(vitest\.config\.ts|vitest\.setup\.ts|scripts/(coverage-shard-provider|merge-coverage-shards|compare-coverage)\.mjs|\.github/workflows/(ci|coverage-equivalence)\.yml)$' <<<"$files"; then
+            run=true
+          elif grep -qE 'vitest|v8-to-istanbul|istanbul-lib|@bcoe/v8-coverage|"test:coverage' <<<"$versions"; then
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Coverage equivalence needed: $run" >> "$GITHUB_STEP_SUMMARY"
+
   single:
     name: Single-run coverage
+    needs: relevant
+    if: needs.relevant.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -59,6 +98,8 @@ jobs:
 
   shards:
     name: Shard coverage (${{ matrix.shard }}/8)
+    needs: relevant
+    if: needs.relevant.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

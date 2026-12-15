@@ -27,11 +27,11 @@ export function createBrowserSession(options: {
 }) {
   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
   let epoch = 0;
-  let signedIn = false;
+  let owner: string | undefined;
   let busy = false;
   let userVersion = 0;
   const signedOut = () => {
-    signedIn = false;
+    owner = undefined;
     epoch += 1;
     options.onChange({ status: "signedOut", user: null });
   };
@@ -40,7 +40,7 @@ export function createBrowserSession(options: {
       if (generation !== epoch) throw new Error("Your session changed. Please try again.");
       const response = await send(input, init);
       if (generation !== epoch) throw new Error("Your session changed. Please try again.");
-      if (response.status === 401 && signedIn) signedOut();
+      if (response.status === 401 && owner) signedOut();
       return response;
     };
   };
@@ -55,9 +55,11 @@ export function createBrowserSession(options: {
       busy = false;
     }
   };
-  const accept = (user: User) => {
-    if (!signedIn) epoch += 1;
-    signedIn = true;
+  const accept = (user: User, newSession = false) => {
+    // A different tab can replace the cookie without a local sign-out. Explicit sign-in
+    // also replaces the session when it returns the very same account.
+    if (newSession || owner !== user.id) epoch += 1;
+    owner = user.id;
     userVersion += 1;
     options.onChange({ status: "signedIn", user });
   };
@@ -78,17 +80,17 @@ export function createBrowserSession(options: {
   return {
     epoch: () => epoch,
     acceptUserUpdate: (user: User, expectedEpoch: number) => {
-      if (!signedIn || epoch !== expectedEpoch) return false;
+      if (owner !== user.id || epoch !== expectedEpoch) return false;
       userVersion += 1;
       options.onChange({ status: "signedIn", user });
       return true;
     },
     api: () => {
-      if (!signedIn) throw new Error("Sign in to continue.");
+      if (!owner) throw new Error("Sign in to continue.");
       return createApiClient({ baseUrl: options.origin, fetch: owned(epoch) });
     },
     transport: (): ClientTransport => {
-      if (!signedIn) throw new Error("Sign in to continue.");
+      if (!owner) throw new Error("Sign in to continue.");
       return {
         kind: options.kind ?? "browser-cookie",
         origin: options.origin,
@@ -98,10 +100,10 @@ export function createBrowserSession(options: {
     /** Reads the cookie session: signed in, signed out on 401, else unavailable (and throws). */
     restore: () => (busy ? Promise.resolve() : exclusive(() => read(true))),
     /** Re-reads the account without leaving the screen; a failure other than 401 throws. */
-    revalidate: () => (busy || !signedIn ? Promise.resolve() : exclusive(() => read(false))),
+    revalidate: () => (busy || !owner ? Promise.resolve() : exclusive(() => read(false))),
     login: (input: LoginInput) =>
       exclusive(async () => {
-        accept(await client().login(input));
+        accept(await client().login(input), true);
       }),
     logout: () =>
       exclusive(async () => {
@@ -116,13 +118,13 @@ export function createBrowserSession(options: {
     /** Confirms an email verification link and signs in as its account. */
     confirmEmail: (token: string) =>
       exclusive(async () => {
-        accept(await client().confirmEmailVerification({ token }));
+        accept(await client().confirmEmailVerification({ token }), true);
       }),
     /** Resets the password from a reset link. The reset revokes every session, so this one ends. */
     resetPassword: (token: string, password: string) =>
       exclusive(async () => {
         await client().resetPassword({ token, password });
-        if (signedIn) signedOut();
+        if (owner) signedOut();
       }),
   } satisfies ReturnType<typeof createSession> & Record<string, unknown>;
 }

@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Platform, RefreshControl } from "react-native";
-import { toast } from "sonner-native";
 import { useTheme } from "../theme";
+import { actionToast } from "./action-toast";
 
 import { RefreshClient, RefreshScope } from "./refresh-context";
 
@@ -40,7 +40,7 @@ export function usePageRefresh(scope?: readonly string[], custom?: () => Promise
         { throwOnError: true },
       );
     } catch {
-      if (live.current) toast.error("Couldn’t refresh. Pull down to try again.");
+      if (live.current) actionToast("Couldn’t refresh. Pull down to try again.").error();
     } finally {
       busy.current = false;
       if (live.current) setRefreshing(false);

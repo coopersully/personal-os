@@ -222,6 +222,27 @@ it("blocks failed reads, retries safely, and retains content until success witho
   expect(screen.getByText("Loaded records")).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+it("leaves an optional read such as weather out of the reconnect gate", async () => {
+  function OptionalRead() {
+    const optional = useQuery({
+      queryKey: ["optional-read"],
+      queryFn: () =>
+        Promise.reject(
+          new ApiClientError({
+            status: 503,
+            code: "service_unavailable",
+            message: "Weather unavailable",
+          }),
+        ),
+      meta: { optional: true },
+      retry: false,
+    });
+    return <p>{optional.isError ? "Weather hidden" : "Loading weather"}</p>;
+  }
+  setup(<OptionalRead />);
+  expect(await screen.findByText("Weather hidden")).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Let’s reconnect" })).not.toBeInTheDocument();
+});
 it("keeps retry failures in the gate with one loading-to-error toast", async () => {
   setup(<Read fetcher={vi.fn().mockRejectedValue(new Error("private"))} />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));

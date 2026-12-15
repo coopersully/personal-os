@@ -3,12 +3,13 @@ import { defaultNotificationPreferences, notificationPreferencesSchema } from "@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useAuth } from "../auth/context";
+import { MorningBriefingSettings } from "../briefing/morning-settings";
 import { NotificationSettings } from "../notifications/provider";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -30,6 +31,7 @@ function Notifications() {
     <FormBody>
       <Stack.Screen options={{ title: "Notifications" }} />
       <NotificationSettings />
+      <MorningBriefingSettings />
       <Section title="Text Messages">
         <SettingsRow
           label="Global Policy"
@@ -118,7 +120,7 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Check notification preferences.");
+      actionToast(parsed.error.issues[0]?.message ?? "Check notification preferences.").error();
       return;
     }
     void action

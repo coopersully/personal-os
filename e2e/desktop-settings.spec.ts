@@ -1,9 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fixtureWeather } from "./weather-fixtures.js";
 
 for (const width of [390, 1100, 1440]) {
   test.describe(`desktop preferences at ${width}px`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
+      // Today's weather card assertions must not depend on the external weather provider.
+      await fixtureWeather(page);
       // Keep the real application/API flow; stub only the native process boundary.
       await page.addInitScript(() => {
         const settings = {

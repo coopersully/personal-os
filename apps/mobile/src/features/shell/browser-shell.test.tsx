@@ -2,10 +2,12 @@
 
 import type { User } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
+import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
+import { useMacCompose } from "./mac-window";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -696,7 +698,7 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
     expect(field.selectionStart).toBe(0);
     expect(field.selectionEnd).toBe(5);
     field.remove();
-    // Compose stays with AppKit's fallback until Mail owns it in the frame.
+    // Compose stays with AppKit's fallback until a page such as Mail registers a composer.
     expect(send("compose")).toBe(false);
     expect(send("unknown")).toBe(false);
   } finally {
@@ -731,6 +733,59 @@ it("floats the agent chat inside the Mac window and docks it again with the same
     expect(window.localStorage.getItem("agent-chat-floating")).toBe("false");
     expect(screen.queryByRole("button", { name: "Move agent chat" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});
+
+it("opens Mail's composer from File and asks an open reply before Go leaves it", async () => {
+  const posted: { controls: Record<string, boolean> }[] = [];
+  Object.assign(window, {
+    webkit: {
+      messageHandlers: {
+        nohmiGlass: {
+          postMessage: async (message: { controls: Record<string, boolean> }) => {
+            posted.push(message);
+            return true;
+          },
+        },
+      },
+    },
+  });
+  const compose = vi.fn();
+  const reply = vi.fn<(proceed: () => void) => void>();
+  function MailPage() {
+    useMacCompose(compose);
+    useEffect(() => guardConversationComposer(reply), []);
+    return <p>mail page</p>;
+  }
+  const send = (command: string) => {
+    const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  try {
+    h.me = () => json(200, { user: account() });
+    h.path = "/mail";
+    render(
+      <ExpoBrowserShell>
+        <MailPage />
+      </ExpoBrowserShell>,
+    );
+    await screen.findByText("mail page");
+    await waitFor(() => expect(posted.at(-1)?.controls).toMatchObject({ compose: true }));
+    expect(send("compose")).toBe(true);
+    expect(compose).toHaveBeenCalledOnce();
+    // The reply keeps the window until it agrees to close.
+    expect(send("today")).toBe(true);
+    expect(reply).toHaveBeenCalledOnce();
+    expect(h.replace).not.toHaveBeenCalledWith("/today");
+    act(() => reply.mock.calls[0]?.[0]());
+    expect(
+      [...h.replace.mock.calls, ...h.navigate.mock.calls, ...h.push.mock.calls].flat(),
+    ).toContain("/today");
   } finally {
     delete (window as { webkit?: unknown }).webkit;
   }

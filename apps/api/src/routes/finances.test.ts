@@ -964,9 +964,9 @@ describe("finance routes", () => {
         why: "The selected account is unavailable.",
       },
     ];
-    const listQuestions = vi.fn(async () => questions);
-    const listReviews = vi.fn(async () => []);
-    const listReviewQueue = vi.fn(async () => []);
+    const listQuestionPage = vi.fn(async () => ({ nextOffset: 1, questions, total: 2 }));
+    const listReviewPage = vi.fn(async () => ({ nextOffset: null, reviews: [], total: 0 }));
+    const listReviewQueuePage = vi.fn(async () => ({ nextOffset: null, reviews: [], total: 0 }));
     const approve = vi.fn();
     const answerQuestion = vi.fn(async () => ({
       result: { reimbursementId: id },
@@ -986,11 +986,11 @@ describe("finance routes", () => {
       context.json({ error: error instanceof Error ? error.message : "unknown" }, 400),
     );
     registerFinanceRoutes({
-      actions: { answerQuestion, approve, listQuestions, listReviews } as never,
+      actions: { answerQuestion, approve, listQuestionPage, listReviewPage } as never,
       app,
       financeMaintenance: {} as FinanceMaintenanceService,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: { listReviewQueue } as unknown as ReturnType<typeof createFinanceService>,
+      finances: { listReviewQueuePage } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -999,15 +999,30 @@ describe("finance routes", () => {
 
     const listed = await app.request("/v1/finances/questions?limit=2");
     expect(listed.status).toBe(200);
-    await expect(listed.json()).resolves.toEqual({ questions });
-    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined);
+    // A capped page always carries its total and continuation.
+    await expect(listed.json()).resolves.toEqual({ nextOffset: 1, questions, total: 2 });
+    expect(listQuestionPage).toHaveBeenLastCalledWith(id, { id: undefined, limit: 2, offset: 0 });
+    expect((await app.request("/v1/finances/action-reviews?status=pending&offset=50")).status).toBe(
+      200,
+    );
+    expect(listReviewPage).toHaveBeenLastCalledWith(id, {
+      id: undefined,
+      limit: 50,
+      offset: 50,
+      status: "pending",
+    });
+    expect((await app.request("/v1/finances/action-reviews?status=settled")).status).toBe(400);
+    expect((await app.request("/v1/finances/review?offset=-1")).status).toBe(400);
     for (const [path, read] of [
-      ["review", listReviewQueue],
-      ["action-reviews", listReviews],
-      ["questions", listQuestions],
+      ["review", listReviewQueuePage],
+      ["action-reviews", listReviewPage],
+      ["questions", listQuestionPage],
     ] as const) {
       expect((await app.request(`/v1/finances/${path}?limit=1&id=${id}`)).status).toBe(200);
-      expect(read).toHaveBeenLastCalledWith(id, 1, id);
+      expect(read).toHaveBeenLastCalledWith(
+        id,
+        expect.objectContaining({ id, limit: 1, offset: 0 }),
+      );
       const calls = read.mock.calls.length;
       expect((await app.request(`/v1/finances/${path}?id=invalid`)).status).toBe(400);
       expect((await app.request(`/v1/finances/${path}?id=`)).status).toBe(400);

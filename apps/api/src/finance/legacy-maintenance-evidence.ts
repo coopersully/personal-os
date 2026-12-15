@@ -35,6 +35,22 @@ function isUserDecision(provenance: Record<string, unknown>): boolean {
   return provenance.actorType === "user" && maintenanceRunId(provenance) === null;
 }
 
+/**
+ * A decision the person stated to an agent and the agent recorded. It keeps the
+ * agent as actor; it is never relabeled as a user-session decision. Only a
+ * non-retracted record verifies a classification effect.
+ */
+export function isStatedOwnerDecision(provenance: Record<string, unknown>): boolean {
+  return (
+    provenance.actorType === "agent" &&
+    provenance.decidedBy === "owner" &&
+    typeof provenance.statement === "string" &&
+    provenance.statement.trim().length > 0 &&
+    typeof provenance.statedAt === "string" &&
+    maintenanceRunId(provenance) === null
+  );
+}
+
 function sameTransactions(left: string[], right: string[]): boolean {
   const ids = [...new Set(left)].sort();
   const other = [...new Set(right)].sort();
@@ -233,6 +249,15 @@ export async function findUnverifiedLegacyFinanceEffects(
       : { code: "finance_maintenance_evidence_missing", legacyRunId: null };
   };
 
+  const retractedStatedDecisions = new Set(
+    revisions.flatMap((revision) =>
+      typeof revision.provenance.retractsStatedDecision === "string"
+        ? [revision.provenance.retractsStatedDecision]
+        : [],
+    ),
+  );
+  const statedDecision = (revision: (typeof revisions)[number]) =>
+    isStatedOwnerDecision(revision.provenance) && !retractedStatedDecisions.has(revision.id);
   const effects: LegacyFinanceEffect[] = [];
   for (const revision of revisions) {
     const provenance = unverifiedProvenance(revision.provenance);
@@ -249,7 +274,9 @@ export async function findUnverifiedLegacyFinanceEffects(
           later.transactionId === revision.transactionId &&
           later.version > revision.version &&
           Object.hasOwn(later.changes, "category") &&
-          (unverifiedProvenance(later.provenance) !== null || isUserDecision(later.provenance)),
+          (unverifiedProvenance(later.provenance) !== null ||
+            isUserDecision(later.provenance) ||
+            statedDecision(later)),
       )
     )
       continue;

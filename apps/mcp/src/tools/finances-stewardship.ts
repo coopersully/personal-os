@@ -191,11 +191,14 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: readAnnotations,
       description:
-        "Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status.",
-      inputSchema: z.object({ limit: z.number().int().min(1).max(200).default(50) }),
+        "Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status. Returns total and nextOffset; pass nextOffset back until it is null to see every held transaction.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(200).default(50),
+        offset: z.number().int().min(0).default(0),
+      }),
       title: "Get finance review queue",
     },
-    async ({ limit }) => apiResult(() => api.getFinanceReviewQueue(limit)),
+    async ({ limit, offset }) => apiResult(() => api.getFinanceReviewQueuePage({ limit, offset })),
   );
 
   server.registerTool(

@@ -1,5 +1,5 @@
 import type { Task, TaskListQuery } from "@personal-os/domain";
-import { createDailyBriefService } from "./daily-brief-service.js";
+import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 
 const taskBase: Task = {
   cancelledAt: null,
@@ -153,5 +153,26 @@ describe("daily brief source calendar dates", () => {
     const brief = await service.dailyBrief("owner", "America/New_York");
     expect(brief.tomorrow.map((event) => event.id)).toEqual(day === 11 ? ["holiday"] : []);
     expect(brief.allDay.map((event) => event.id)).toEqual(day === 12 ? ["holiday"] : []);
+  });
+});
+
+describe("listAllIncompleteReminders", () => {
+  it("reads every page so the oldest overdue reminders are never dropped", async () => {
+    const newest = Array.from({ length: 100 }, (_, index) => ({ id: `new-${index}` }));
+    const oldestOverdue = { id: "oldest-overdue" };
+    const list = vi.fn(async (_userId: string, query: { cursor?: string }) =>
+      query.cursor
+        ? { items: [oldestOverdue], nextCursor: null }
+        : { items: newest, nextCursor: "page-2" },
+    );
+    const reminders = await listAllIncompleteReminders(list as never)("user");
+    expect(reminders).toHaveLength(101);
+    expect(reminders.at(-1)).toEqual(oldestOverdue);
+    expect(list).toHaveBeenNthCalledWith(1, "user", { completed: false, limit: 100 });
+    expect(list).toHaveBeenNthCalledWith(2, "user", {
+      completed: false,
+      cursor: "page-2",
+      limit: 100,
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { collectPages } from "./today-glance-service.js";
 
 type DailyBriefServiceOptions = {
   db: Database;
@@ -23,6 +24,22 @@ type DailyBriefServiceOptions = {
 };
 
 const maximumTaskPagesPerBrief = 100;
+
+/**
+ * Every incomplete reminder, not only the newest page. Reminders list newest first, so a
+ * single capped page would drop the oldest ones, which are the likeliest to be overdue.
+ */
+export function listAllIncompleteReminders(
+  list: (
+    userId: string,
+    query: { completed: false; cursor?: string; limit: number },
+  ) => Promise<{ items: DailyBrief["today"]; nextCursor: string | null }>,
+): DailyBriefServiceOptions["listReminders"] {
+  return (userId) =>
+    collectPages((cursor) =>
+      list(userId, { completed: false, limit: 100, ...(cursor ? { cursor } : {}) }),
+    );
+}
 
 async function listAllTasks(
   options: DailyBriefServiceOptions,

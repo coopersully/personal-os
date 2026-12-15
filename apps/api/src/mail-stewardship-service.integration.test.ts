@@ -1098,13 +1098,24 @@ describe.sequential("Mail stewardship service", () => {
       state: "needs_work",
       work: { awaitingInput: 0 },
     });
+    // The derived question behind the count is listed, never only counted.
+    expect(before.details.pendingQuestions).toEqual({
+      total: 1,
+      items: [
+        expect.objectContaining({
+          kind: "needs_disposition",
+          threadId: assessment.questions[0]?.threadId,
+          fingerprint: assessment.questions[0]?.fingerprint,
+        }),
+      ],
+    });
 
     await service.reconcileAssessment(principal.userId, sourceSnapshot, assessment);
     const after = await service.getStatus(principal.userId);
     expect(after.details.openQuestionCount).toBe(after.details.openQuestions.length);
     expect(after.work.awaitingInput).toBe(after.details.openQuestions.length);
     expect(after).toMatchObject({
-      details: { openQuestionCount: 1 },
+      details: { openQuestionCount: 1, pendingQuestions: { items: [], total: 0 } },
       state: "needs_input",
       work: { actionable: before.work.actionable - 1, awaitingInput: 1 },
     });

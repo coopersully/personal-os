@@ -2655,6 +2655,52 @@ export function createFinanceService({
       sourceType: "finance_recurring_obligation",
     };
   }
+  /** The open review queue with its total, so a capped page never hides held reviews. */
+  async function listReviewQueuePage(
+    userId: string,
+    { id, limit = 50, offset = 0 }: { id?: string | undefined; limit?: number; offset?: number },
+  ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
+    const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
+    const where = and(
+      eq(financeReviewCases.userId, userId),
+      id ? eq(financeReviewCases.id, id) : undefined,
+      inArray(financeReviewCases.status, ["deferred", "open"]),
+    );
+    const reviews = await db
+      .select()
+      .from(financeReviewCases)
+      .where(where)
+      .orderBy(desc(financeReviewCases.updatedAt), desc(financeReviewCases.id))
+      .limit(limit)
+      .offset(offset);
+    const [count] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(financeReviewCases)
+      .where(where);
+    const total = count?.total ?? 0;
+    return {
+      nextOffset: offset + reviews.length < total ? offset + reviews.length : null,
+      reviews: await Promise.all(
+        reviews.map(async (review) => {
+          const current = await ownedTransaction(userId, review.transactionId);
+          const suggestedCategory = review.suggestedCategoryId
+            ? categories.get(review.suggestedCategoryId)
+            : undefined;
+          return {
+            createdAt: review.createdAt.toISOString(),
+            id: review.id,
+            rationale: review.rationale,
+            reason: review.reason,
+            status: review.status,
+            suggestedCategory: suggestedCategory ? categoryValue(suggestedCategory) : null,
+            transaction: await enrichTransaction(current),
+          };
+        }),
+      ),
+      total,
+    };
+  }
+
   async function enrichTransaction(
     row: typeof financeTransactions.$inferSelect,
     executor: FinanceReadExecutor = db,
@@ -6762,37 +6808,9 @@ export function createFinanceService({
       return listTransactionsPage(userId, query);
     },
     async listReviewQueue(userId: string, limit = 50, id?: string): Promise<FinanceReviewCase[]> {
-      const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
-      const reviews = await db
-        .select()
-        .from(financeReviewCases)
-        .where(
-          and(
-            eq(financeReviewCases.userId, userId),
-            id ? eq(financeReviewCases.id, id) : undefined,
-            inArray(financeReviewCases.status, ["deferred", "open"]),
-          ),
-        )
-        .orderBy(desc(financeReviewCases.updatedAt))
-        .limit(limit);
-      return Promise.all(
-        reviews.map(async (review) => {
-          const current = await ownedTransaction(userId, review.transactionId);
-          const suggestedCategory = review.suggestedCategoryId
-            ? categories.get(review.suggestedCategoryId)
-            : undefined;
-          return {
-            createdAt: review.createdAt.toISOString(),
-            id: review.id,
-            rationale: review.rationale,
-            reason: review.reason,
-            status: review.status,
-            suggestedCategory: suggestedCategory ? categoryValue(suggestedCategory) : null,
-            transaction: await enrichTransaction(current),
-          };
-        }),
-      );
+      return (await listReviewQueuePage(userId, { id, limit })).reviews;
     },
+    listReviewQueuePage,
     async qualifyBatchCategorization(raw: unknown, userId: string, executor: FinanceReadExecutor) {
       const decision = financeReviewBatchDecisionSchema.parse(raw);
       if (decision.kind !== "categorization") return false;

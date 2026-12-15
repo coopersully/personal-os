@@ -307,6 +307,26 @@ export const mailStatusDetailsSchema = z.object({
   obligationCounts: z.record(mailObligationStateSchema, z.int().nonnegative()),
   openQuestionCount: z.int().nonnegative(),
   openQuestions: z.array(mailStewardshipQuestionSchema).max(100),
+  /**
+   * Questions the current assessment raises that maintenance has not stored yet.
+   * Every one is listed with its thread so a count is never shown without its items;
+   * run maintain_mail to store them as answerable questions.
+   */
+  pendingQuestions: z
+    .object({
+      total: z.int().nonnegative(),
+      items: z.array(
+        z.object({
+          accountId: idSchema,
+          fingerprint: z.string().min(1),
+          kind: z.literal("needs_disposition"),
+          options: z.array(z.object({ label: z.string(), value: z.string() })),
+          reason: z.string().min(1),
+          threadId: idSchema,
+        }),
+      ),
+    })
+    .optional(),
   playbookVersion: semanticVersionSchema,
   rulebookVersion: z.string().trim().min(1).max(200),
 });

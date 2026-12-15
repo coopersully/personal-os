@@ -52,6 +52,23 @@ For the general SMS inbox, workspace notification intents, or Texting maintenanc
 - Treat `get_texting_status` and `maintain_texting` as target high-level general-inbox tools, not
   workspace tools. Keep routing and child-intent coordination in the API; MCP remains an adapter.
 
+## Show the agent everything the app shows
+
+Cooper's rule: the MCP tooling must be as good an interface as the UI and show everything it
+shows (code standard CS-19).
+
+- A count, blocker, queue or "N need attention" message ships with the items behind it: the full
+  list, or a total plus `nextOffset`/`nextCursor` the agent can follow to the end.
+- Never pick a representative (`items[0]`, `find`, "Review transaction X") for a blocker,
+  recovery hint or recommended operation when several items share it. Point to the whole stack.
+- No silent caps. A `limit` without a total and a continuation hides work. Default list filters
+  to what the app shows (for example, pending reviews) and let the agent ask for more.
+- When the app shows a stack of decisions, give the agent the same stack and a typed batch tool
+  to answer it. Record decisions the person stated to the agent as agent-actor, owner-decided,
+  with their words and time (as `record_finance_stated_decisions` does). Never relabel them
+  as in-app decisions. Approvals and declines that policy reserves for the owner stay owner-only.
+- Add a regression test with more items than the old representative or page.
+
 ## Add a tool safely
 
 1. Add or verify the API contract and its authorization scope first.

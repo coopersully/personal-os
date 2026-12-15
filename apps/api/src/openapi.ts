@@ -28,6 +28,8 @@ import {
   financeReviewBatchContinuationSchema,
   financeReviewBatchRunSchema,
   financeReviewBatchUndoSchema,
+  financeStatedDecisionsResultSchema,
+  financeStatedDecisionUndoSchema,
   financeToolResultSchema,
   idSchema,
   loadManagedMailHostSchema,
@@ -45,6 +47,7 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
@@ -286,6 +289,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceDecisionDecline: z.toJSONSchema(financeDecisionDeclineSchema, { io: "input" }),
+        RecordFinanceStatedDecisions: z.toJSONSchema(recordFinanceStatedDecisionsInputSchema, {
+          io: "input",
+        }),
+        FinanceStatedDecisions: z.toJSONSchema(financeStatedDecisionsResultSchema, { io: "input" }),
+        FinanceStatedDecisionUndo: z.toJSONSchema(financeStatedDecisionUndoSchema, { io: "input" }),
         FinanceAgentCardInput: z.toJSONSchema(financeConversationAgentCardInputSchema, {
           io: "input",
         }),
@@ -566,6 +574,25 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceBudgetStart",
           ["finances:write"],
           "ApplyFinanceBudgetStart",
+        ),
+      },
+      "/v1/finances/stated-decisions": {
+        post: workspaceOperation(
+          "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
+          "FinanceStatedDecisions",
+          ["finances:read", "finances:write"],
+          "RecordFinanceStatedDecisions",
+          201,
+        ),
+      },
+      "/v1/finances/stated-decisions/{id}/undo": {
+        post: workspaceOperation(
+          "Agent retracts a stated decision; the historical change becomes unverified again",
+          "FinanceStatedDecisionUndo",
+          ["finances:read", "finances:write"],
+          undefined,
+          200,
+          true,
         ),
       },
       "/v1/finances/budget-start/previews/{id}/decline": {

@@ -128,26 +128,45 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance questions",
       description:
-        "Read bounded outstanding Finance questions, including the evidence required to answer each. Requires finances:read.",
+        "Read outstanding Finance questions, including the evidence required to answer each. Returns total and nextOffset; pass nextOffset back until it is null to see every question. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
+        offset: z.number().int().min(0).default(0),
         questionId: idSchema.optional(),
       },
     },
-    async ({ limit, questionId }) => apiResult(() => api.listFinanceQuestions(limit, questionId)),
+    async ({ limit, offset, questionId }) =>
+      apiResult(() =>
+        api.listFinanceQuestionPage({
+          limit,
+          offset,
+          ...(questionId === undefined ? {} : { questionId }),
+        }),
+      ),
   );
   server.registerTool(
     "list_finance_action_reviews",
     {
       title: "List finance action reviews",
       description:
-        "Inspect pending Finance action approvals and their exact proposed effects. Requires finances:read.",
+        "Inspect Finance action approvals and their exact proposed effects. status defaults to pending, matching the Finance review queue; use all to include settled reviews. Returns total and nextOffset; pass nextOffset back until it is null to see every review. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
+        offset: z.number().int().min(0).default(0),
         reviewId: idSchema.optional(),
+        status: z.enum(["pending", "all"]).default("pending"),
       },
     },
-    async ({ limit, reviewId }) => apiResult(() => api.listFinanceActionReviews(limit, reviewId)),
+    async ({ limit, offset, reviewId, status }) =>
+      apiResult(() =>
+        api.listFinanceActionReviewPage({
+          limit,
+          offset,
+          // An exact review is returned whatever its state.
+          status: reviewId === undefined ? status : "all",
+          ...(reviewId === undefined ? {} : { reviewId }),
+        }),
+      ),
   );
   server.registerTool(
     "list_finance_budget_policies",

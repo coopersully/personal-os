@@ -835,17 +835,67 @@ export function createFinanceStatusService({ db, now }: Options) {
           message: source.synchronization.message ?? "A Finance account is blocked.",
           recovery: source.synchronization.recovery,
         }));
+        // Every effect is returned; a blocker never names only a representative item.
+        const effectTransactionIds = [
+          ...new Set(legacyEffects.flatMap((effect) => effect.transactionIds)),
+        ];
+        const effectTransactions = new Map(
+          (effectTransactionIds.length
+            ? await tx
+                .select()
+                .from(financeTransactions)
+                .where(
+                  and(
+                    eq(financeTransactions.userId, userId),
+                    inArray(financeTransactions.id, effectTransactionIds),
+                  ),
+                )
+            : []
+          ).map((row) => [row.id, row]),
+        );
+        const unverifiedEffects = legacyEffects
+          .map((effect) => ({
+            acceptsStatedDecision: effect.kind === "classification",
+            code: effect.code,
+            effectId: effect.effectId,
+            kind: effect.kind,
+            legacyRunId: effect.legacyRunId,
+            repair: effect.repair,
+            transactionIds: effect.transactionIds,
+            transactions: effect.transactionIds.flatMap((id) => {
+              const row = effectTransactions.get(id);
+              return row
+                ? [
+                    {
+                      amount: row.amount / 100,
+                      category: row.category,
+                      categoryId: row.categoryId,
+                      currencyCode: row.currencyCode,
+                      date: row.transactionDate,
+                      id: row.id,
+                      merchant: row.merchant,
+                      updatedAt: row.updatedAt.toISOString(),
+                    },
+                  ]
+                : [];
+            }),
+          }))
+          .toSorted(
+            (a, b) =>
+              (a.transactions[0]?.date ?? "").localeCompare(b.transactions[0]?.date ?? "") ||
+              a.effectId.localeCompare(b.effectId),
+          );
         for (const code of [
           "legacy_maintenance_unverified",
           "finance_maintenance_evidence_missing",
         ] as const) {
-          const effects = legacyEffects.filter((effect) => effect.code === code);
-          const first = effects[0];
-          if (!first) continue;
+          const effects = unverifiedEffects.filter((effect) => effect.code === code);
+          if (effects.length === 0) continue;
+          const stated = effects.filter((effect) => effect.acceptsStatedDecision).length;
           blockers.push({
             code,
-            message: `${effects.length} Finance effect(s) ${code === "finance_maintenance_evidence_missing" ? "have unresolved maintenance provenance" : "still need an explicit financial decision"}. Review transaction ${first.transactionIds[0]}.`,
-            recovery: `${first.repair.label}: ${first.repair.href}. Notes and clarifications do not verify this financial change.`,
+            message: `${effects.length} Finance effect(s) ${code === "finance_maintenance_evidence_missing" ? "have unresolved maintenance provenance" : "still need an explicit financial decision"}. Every affected transaction is listed in details.unverifiedEffects.items.`,
+            recovery: `Review all ${effects.length} in Finances Review (/finances/transactions)${stated > 0 ? `, or record the categories the person states for the ${stated} category change(s) with record_finance_stated_decisions` : ""}. Notes and clarifications do not verify this financial change.`,
           });
         }
         const byReason: Record<string, number> = {};
@@ -1100,7 +1150,13 @@ export function createFinanceStatusService({ db, now }: Options) {
           })),
         });
         const recommendedNextOperation = firstLegacyEffect
-          ? firstLegacyEffect.repair
+          ? legacyEffects.length === 1
+            ? firstLegacyEffect.repair
+            : {
+                href: "/finances/transactions",
+                label: `Review ${legacyEffects.length} unverified Finance change(s)`,
+                operation: "review_finance_unverified_effects",
+              }
           : blockers.length > 0
             ? {
                 href: "/finances/accounts",
@@ -1267,6 +1323,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               },
             },
             rulebookVersion,
+            unverifiedEffects: { items: unverifiedEffects, total: unverifiedEffects.length },
             wealth: {
               cash,
               debt,
@@ -1282,7 +1339,18 @@ export function createFinanceStatusService({ db, now }: Options) {
           freshness: { blockers, observedAt: asOf, state: freshnessState },
           recommendedNextOperation,
           state,
-          validNextOperations: [recommendedNextOperation],
+          validNextOperations: [
+            recommendedNextOperation,
+            ...(unverifiedEffects.some((effect) => effect.acceptsStatedDecision)
+              ? [
+                  {
+                    href: null,
+                    label: "Record categories the person stated",
+                    operation: "record_finance_stated_decisions",
+                  },
+                ]
+              : []),
+          ],
           work,
         });
       };

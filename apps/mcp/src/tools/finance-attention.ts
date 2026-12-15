@@ -7,6 +7,7 @@ import {
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
+  recordFinanceStatedDecisionsInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
@@ -20,6 +21,26 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
       inputSchema: z.strictObject({ id: idSchema }),
     },
     async ({ id }) => apiResult(() => api.getFinanceBatchContinuation(id)),
+  );
+  server.registerTool(
+    "record_finance_stated_decisions",
+    {
+      title: "Record categories the person stated",
+      description:
+        "Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Relationship and other changes still need review in nohmi. Requires finances:read and finances:write.",
+      inputSchema: recordFinanceStatedDecisionsInputSchema,
+    },
+    async (input) => apiResult(() => api.recordFinanceStatedDecisions(input)),
+  );
+  server.registerTool(
+    "undo_finance_stated_decision",
+    {
+      title: "Undo a stated decision",
+      description:
+        "Retract a decision recorded with record_finance_stated_decisions, restoring the earlier category. The historical change becomes unverified again. Refused when the category changed after the decision. Requires finances:read and finances:write.",
+      inputSchema: z.strictObject({ decisionId: idSchema }),
+    },
+    async ({ decisionId }) => apiResult(() => api.undoFinanceStatedDecision(decisionId)),
   );
   server.registerTool(
     "get_finance_attention",

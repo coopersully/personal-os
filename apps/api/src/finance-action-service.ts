@@ -3318,8 +3318,74 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     return { candidateId, status: "committed" as const };
   }
 
+  /** A page with its total, so a capped list never hides pending approvals. */
+  async function listReviewPage(
+    userId: string,
+    {
+      id,
+      limit = 50,
+      offset = 0,
+      status = "all",
+    }: { id?: string | undefined; limit?: number; offset?: number; status?: "all" | "pending" },
+  ) {
+    const where = and(
+      eq(financeAgentActionReviews.userId, userId),
+      id ? eq(financeAgentActionReviews.id, id) : undefined,
+      ne(financeAgentActionReviews.actionKind, "question"),
+      status === "pending" ? eq(financeAgentActionReviews.status, "pending") : undefined,
+    );
+    const rows = await db
+      .select()
+      .from(financeAgentActionReviews)
+      .where(where)
+      .orderBy(desc(financeAgentActionReviews.createdAt), desc(financeAgentActionReviews.id))
+      .limit(limit)
+      .offset(offset);
+    const [count] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(financeAgentActionReviews)
+      .where(where);
+    const total = count?.total ?? 0;
+    return {
+      nextOffset: offset + rows.length < total ? offset + rows.length : null,
+      reviews: rows.map(reviewFromRow),
+      total,
+    };
+  }
+
+  async function listQuestionPage(
+    userId: string,
+    { id, limit = 50, offset = 0 }: { id?: string | undefined; limit?: number; offset?: number },
+  ) {
+    const where = and(
+      eq(financeAgentActionReviews.userId, userId),
+      id ? eq(financeAgentActionReviews.id, id) : undefined,
+      eq(financeAgentActionReviews.actionKind, "question"),
+      eq(financeAgentActionReviews.status, "pending"),
+    );
+    const rows = await db
+      .select()
+      .from(financeAgentActionReviews)
+      .where(where)
+      .orderBy(desc(financeAgentActionReviews.createdAt), desc(financeAgentActionReviews.id))
+      .limit(limit)
+      .offset(offset);
+    const [count] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(financeAgentActionReviews)
+      .where(where);
+    const total = count?.total ?? 0;
+    return {
+      nextOffset: offset + rows.length < total ? offset + rows.length : null,
+      questions: await Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row))),
+      total,
+    };
+  }
+
   return {
     prepare,
+    listReviewPage,
+    listQuestionPage,
     async prepareMaintenanceCandidateDraft(
       actionKind: SupportedActionKind,
       input: Record<string, unknown>,
@@ -3787,35 +3853,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       return { result: (await applyPrepared(prepared, context)) as T, status: "applied" };
     },
     async listReviews(userId: string, limit = 50, id?: string) {
-      const rows = await db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(
-          and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            ne(financeAgentActionReviews.actionKind, "question"),
-          ),
-        )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
-      return rows.map(reviewFromRow);
+      return (await listReviewPage(userId, { id, limit })).reviews;
     },
     async listQuestions(userId: string, limit = 50, id?: string) {
-      const rows = await db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(
-          and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            eq(financeAgentActionReviews.actionKind, "question"),
-            eq(financeAgentActionReviews.status, "pending"),
-          ),
-        )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
-      return Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row)));
+      return (await listQuestionPage(userId, { id, limit })).questions;
     },
     async approve<T>(
       id: string,

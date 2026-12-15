@@ -777,6 +777,33 @@ The stable bootstrap and dynamic instruction version are independent. Host sched
 obedience remain external evidence, never inferred from issuance or acknowledgment.
 
 
+### Complete lists and stated decisions
+
+The agent interface shows everything the app shows (code standard CS-19). `get_finance_status`
+lists every historical change that still needs an explicit financial decision in
+`details.unverifiedEffects` (`total` and `items`). Each item gives the effect, its legacy run,
+its transactions with date, merchant, amount and current category, its repair link, and
+`acceptsStatedDecision`. Blockers count the whole stack and never name one representative.
+
+`record_finance_stated_decisions` records up to 50 categories the person stated to the agent for
+unverified historical category changes. Each decision binds the effect, the transaction's current
+`updatedAt`, the stated category, the person's words and when they said them. The immutable
+transaction revision and the `finance.stated_decision_recorded` audit event keep the agent as
+actor and record `decidedBy: owner`. They are never relabeled as an in-app user decision. The
+decision confirms or corrects the category and clears that blocker.
+`undo_finance_stated_decision` retracts the decision, restores the earlier category and makes the
+change unverified again. Undo is refused once the category has changed again.
+
+This needs `finances:read` and `finances:write`. It works only with an agent credential, and only
+for categorization effects. Relationship and other historical changes, budget approvals, starting
+months and declines keep their owner-only or review paths. The agent must record only what the
+person actually said.
+
+Capped lists report their totals. `get_finance_review_queue`, `list_finance_questions`,
+`list_finance_action_reviews` (pending by default) and `list_attention_items` return `total` and
+`nextOffset`. `get_mail_status` lists each derived question that maintenance has not stored yet in
+`details.pendingQuestions`. `read_text_conversation` pages older history with `beforeCursor`.
+
 ### Finance attention, evidence and corrections
 
 `get_finance_attention` is the authoritative current-period projection. It separates active

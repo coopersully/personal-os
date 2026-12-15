@@ -952,14 +952,21 @@ export function registerFinanceRoutes({
       ),
     ),
   );
+  const pageOffset = (context: Context<AppEnv>) =>
+    z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .parse(context.req.query("offset") ?? 0);
   app.get("/v1/finances/review", async (context) =>
-    context.json({
-      reviews: await finances.listReviewQueue(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-      ),
-    }),
+    context.json(
+      await finances.listReviewQueuePage(context.get("principal").userId, {
+        id: idSchema.optional().parse(context.req.query("id")),
+        limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
+        offset: pageOffset(context),
+      }),
+    ),
   );
   app.get("/v1/finances/inbox", async (context) =>
     context.json(await finances.getFinanceInbox(context.get("principal").userId)),
@@ -1027,22 +1034,23 @@ export function registerFinanceRoutes({
       }),
   );
   app.get("/v1/finances/action-reviews", async (context) =>
-    context.json({
-      reviews: await requireActions().listReviews(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-      ),
-    }),
+    context.json(
+      await requireActions().listReviewPage(context.get("principal").userId, {
+        id: idSchema.optional().parse(context.req.query("id")),
+        limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
+        offset: pageOffset(context),
+        status: z.enum(["all", "pending"]).parse(context.req.query("status") ?? "all"),
+      }),
+    ),
   );
   app.get("/v1/finances/questions", async (context) =>
-    context.json({
-      questions: await requireActions().listQuestions(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-      ),
-    }),
+    context.json(
+      await requireActions().listQuestionPage(context.get("principal").userId, {
+        id: idSchema.optional().parse(context.req.query("id")),
+        limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
+        offset: pageOffset(context),
+      }),
+    ),
   );
   app.post(
     "/v1/finances/action-reviews/:id/approve",

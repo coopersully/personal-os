@@ -92,6 +92,35 @@ const financeProposalSummarySchema = z.object({
   status: z.string().trim().min(1).max(100),
 });
 
+/**
+ * One historical Finance effect that still needs an explicit financial decision.
+ * Status returns every item, never a representative, so an agent can review the
+ * same complete stack the person sees in Finances Review.
+ */
+export const financeUnverifiedEffectSchema = z.object({
+  effectId: z.uuid(),
+  kind: z.enum(["classification", "relationship", "transaction_change"]),
+  code: z.enum(["legacy_maintenance_unverified", "finance_maintenance_evidence_missing"]),
+  legacyRunId: z.string().min(1).max(200).nullable(),
+  transactionIds: z.array(z.uuid()).min(1),
+  transactions: z.array(
+    z.object({
+      amount: z.number().finite(),
+      category: z.string().nullable(),
+      categoryId: z.uuid().nullable(),
+      currencyCode: z.string().min(1).max(10).nullable(),
+      date: z.iso.date(),
+      id: z.uuid(),
+      merchant: z.string(),
+      updatedAt: z.iso.datetime(),
+    }),
+  ),
+  repair: maintenanceOperationSchema,
+  /** Whether `record_finance_stated_decisions` can record the person's stated answer. */
+  acceptsStatedDecision: z.boolean(),
+});
+export type FinanceUnverifiedEffect = z.infer<typeof financeUnverifiedEffectSchema>;
+
 export const financeStatusDetailsSchema = z.object({
   accountRoles: z.object({
     missingInputs: z.array(z.literal("account_roles")).length(1),
@@ -196,6 +225,13 @@ export const financeStatusDetailsSchema = z.object({
     total: z.int().nonnegative(),
   }),
   rulebookVersion: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+  // Optional only for historical status snapshots; live status lists every effect.
+  unverifiedEffects: z
+    .object({
+      total: z.int().nonnegative(),
+      items: z.array(financeUnverifiedEffectSchema),
+    })
+    .optional(),
   wealth: z.object({
     cash: nullableMoneySchema,
     debt: nullableMoneySchema,

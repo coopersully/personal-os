@@ -143,7 +143,7 @@ export function createMailMaintenanceService({
         settlement === "completed"
           ? "Mail maintenance completed with current evidence and no outstanding questions or effects."
           : settlement === "completed_with_questions"
-            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user.`
+            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user. Every open question is listed in get_mail_status details.openQuestions.`
             : "Mail maintenance is blocked by source or provider-effect evidence.";
       const run = await workspace.settle({
         claimId,

@@ -158,7 +158,7 @@ describe("Mail maintenance orchestration edges", () => {
         ],
       }),
       "completed_with_questions",
-      "Mail maintenance completed with 1 question for the user.",
+      "Mail maintenance completed with 1 question for the user. Every open question is listed in get_mail_status details.openQuestions.",
       "questions",
     ],
     [
@@ -191,7 +191,7 @@ describe("Mail maintenance orchestration edges", () => {
         ],
       }),
       "completed_with_questions",
-      "Mail maintenance completed with 2 questions for the user.",
+      "Mail maintenance completed with 2 questions for the user. Every open question is listed in get_mail_status details.openQuestions.",
       "questions",
     ],
     [

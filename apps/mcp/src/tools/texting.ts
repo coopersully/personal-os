@@ -67,7 +67,7 @@ export function registerTextingTools(
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes.",
+        "Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor to read the whole history.",
       inputSchema: {
         limit: z
           .number()
@@ -76,6 +76,13 @@ export function registerTextingTools(
           .max(100)
           .default(100)
           .describe("Recent messages to return. Use 100 unless the thread is known to be short."),
+        beforeCursor: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Read older messages: pass earlierCursor from a previous result while hasEarlierMessages is true. A cursor read returns no send receipt; read the latest messages again before sending.",
+          ),
       },
       title: "Read text conversation",
     },

@@ -200,9 +200,22 @@ describe.sequential("Legacy Finance maintenance evidence", () => {
     expect(blocked.freshness.blockers).toContainEqual(
       expect.objectContaining({
         code: "legacy_maintenance_unverified",
-        message: expect.stringContaining(setup.first.id),
+        message: expect.stringContaining("details.unverifiedEffects.items"),
       }),
     );
+    expect(blocked.details.unverifiedEffects).toEqual({
+      total: 1,
+      items: [
+        expect.objectContaining({
+          acceptsStatedDecision: true,
+          effectId: setup.revision.id,
+          transactionIds: [setup.first.id],
+          transactions: [
+            expect.objectContaining({ id: setup.first.id, category: "Groceries", amount: 10 }),
+          ],
+        }),
+      ],
+    });
     await expect(
       database.db
         .select({ needsReview: financeTransactions.needsReview })

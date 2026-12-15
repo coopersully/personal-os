@@ -64,7 +64,7 @@ describe("assistant setup routes", () => {
         domain: "mail" as const,
       })),
       getSetupStatus: vi.fn(async () => ({ domains: [] })),
-      listAttentionItems: vi.fn(async () => [item]),
+      listAttentionItemPage: vi.fn(async () => ({ items: [item], nextOffset: null, total: 1 })),
       updateAttentionItem: vi.fn(async () => ({ ...item, status: "resolved" as const })),
       upsertProfile: vi.fn(async () => profile),
     };
@@ -182,7 +182,9 @@ describe("assistant setup routes", () => {
         })
       ).status,
     ).toBe(200);
-    expect((await app.request("/v1/assistant/attention?domain=mail")).status).toBe(200);
+    const attentionPage = await app.request("/v1/assistant/attention?domain=mail&offset=0");
+    expect(attentionPage.status).toBe(200);
+    await expect(attentionPage.json()).resolves.toMatchObject({ nextOffset: null, total: 1 });
     expect(
       (
         await app.request("/v1/assistant/attention", {

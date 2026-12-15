@@ -193,6 +193,20 @@ function actionResult<T, Key extends string>(
   return "status" in response ? response : response[legacyKey];
 }
 
+function pageQuery(
+  input: { limit?: number; offset?: number },
+  id?: string,
+  status?: "all" | "pending",
+) {
+  const query = new URLSearchParams({
+    limit: String(input.limit ?? 50),
+    offset: String(input.offset ?? 0),
+  });
+  if (id !== undefined) query.set("id", id);
+  if (status !== undefined) query.set("status", status);
+  return query.toString();
+}
+
 /** Typed Finance operations sharing the authenticated client transport. */
 export function createFinanceApi(request: FinanceRequest) {
   function createFinanceBudget(
@@ -1284,6 +1298,29 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
       );
       return response.reviews;
+    },
+    /** A page with total and nextOffset; status "pending" excludes settled approvals. */
+    async listFinanceActionReviewPage(
+      input: {
+        limit?: number;
+        offset?: number;
+        reviewId?: string;
+        status?: "all" | "pending";
+      } = {},
+    ): Promise<{ nextOffset: number | null; reviews: FinanceActionReview[]; total: number }> {
+      return request(
+        `/v1/finances/action-reviews?${pageQuery(input, input.reviewId, input.status)}`,
+      );
+    },
+    async listFinanceQuestionPage(
+      input: { limit?: number; offset?: number; questionId?: string } = {},
+    ): Promise<{ nextOffset: number | null; questions: FinanceQuestion[]; total: number }> {
+      return request(`/v1/finances/questions?${pageQuery(input, input.questionId)}`);
+    },
+    async getFinanceReviewQueuePage(
+      input: { limit?: number; offset?: number; reviewId?: string } = {},
+    ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
+      return request(`/v1/finances/review?${pageQuery(input, input.reviewId)}`);
     },
     async listFinanceQuestions(limit = 50, id?: string): Promise<FinanceQuestion[]> {
       const response = await request<{ questions: FinanceQuestion[] }>(

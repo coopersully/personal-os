@@ -4,7 +4,7 @@ name: Coverage equivalence
 # conversion (scripts/coverage-shard-provider.mjs). This workflow keeps that honest:
 # it runs the suite once on one machine, runs the same shards CI runs, and fails if
 # the two reports disagree. It runs whenever the coverage machinery changes, when a
-# pull request changes the Vitest or V8 coverage versions, weekly, and on request.
+# pull request changes the Vitest or V8 coverage versions or a test:coverage script, weekly, and on request.
 # Other dependency bumps touch package.json and the lockfile too, but cannot change
 # coverage, so the first job skips them instead of spending ten runners on each.
 # It is evidence, not a merge gate.
@@ -60,7 +60,7 @@ jobs:
           run=false
           if grep -qE '^(vitest\.config\.ts|vitest\.setup\.ts|scripts/(coverage-shard-provider|merge-coverage-shards|compare-coverage)\.mjs|\.github/workflows/(ci|coverage-equivalence)\.yml)$' <<<"$files"; then
             run=true
-          elif grep -qE 'vitest|v8-to-istanbul|istanbul-lib|@bcoe/v8-coverage' <<<"$versions"; then
+          elif grep -qE 'vitest|v8-to-istanbul|istanbul-lib|@bcoe/v8-coverage|"test:coverage' <<<"$versions"; then
             run=true
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"

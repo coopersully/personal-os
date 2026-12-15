@@ -23,7 +23,7 @@ work got each CI job under 5 minutes; this effort removes what still made the wa
 - [x] Dependabot groups weekly minor and patch bumps into one PR per ecosystem.
 - [x] The scheduled full CI run is daily instead of every six hours.
 - [ ] Disable CodeQL default setup (repository setting) so the workflow's results upload.
-- [ ] Verify the Swift and Rust scans on the hosted runner.
+- [x] Rust scan verified on the hosted runner (10 to 12 min). Swift could not get a macOS arm64 runner (GitHub capacity notice, Dec 15); verify with a manual run after merge.
 - [ ] Measure the after time on a real PR.
 
 ## Not done, and why

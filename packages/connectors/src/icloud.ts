@@ -776,7 +776,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     },
 
     /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
-    async syncMail(credentials, _syncToken, operation) {
+    async syncMail(credentials, syncToken, operation) {
+      const previousMailboxes = parseMailboxCursor(syncToken);
+      const nextMailboxes: Record<string, string> = {};
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);
       let connected = false;
@@ -794,7 +796,13 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         connected = true;
         throwIfProviderOperationCancelled(operation);
         const listed = await client.list({
-          statusQuery: { messages: true, uidValidity: true, unseen: true },
+          statusQuery: {
+            highestModseq: true,
+            messages: true,
+            uidNext: true,
+            uidValidity: true,
+            unseen: true,
+          },
         });
         const selectable = listed.filter((mailbox) => !mailbox.flags.has("\\Noselect"));
         const mailboxes: RemoteMailbox[] = [];
@@ -824,6 +832,18 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               unreadCount: mailbox.status?.unseen ?? 0,
             });
             if (total === 0) continue;
+            // CONDSTORE's HIGHESTMODSEQ moves on every flag change, so an equal fingerprint
+            // proves nothing in this mailbox changed. Without it, refetch the recent window.
+            // LIST and SELECT can straddle a mailbox rebuild; mod-sequences from another
+            // UIDVALIDITY epoch prove nothing about this one.
+            const sameEpoch = mailbox.status?.uidValidity?.toString() === mailboxRevision;
+            const fingerprint = sameEpoch
+              ? mailboxFingerprint(mailbox.status, mailboxRevision, total)
+              : null;
+            if (fingerprint) {
+              nextMailboxes[mailbox.path] = fingerprint;
+              if (previousMailboxes?.[mailbox.path] === fingerprint) continue;
+            }
             const start = Math.max(1, total - 24);
             for await (const message of client.fetch(`${start}:*`, {
               envelope: true,
@@ -933,8 +953,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         return {
           deletedThreadIds: [],
           mailboxes,
-          nextSyncToken: null,
-          reset: true,
+          nextSyncToken:
+            Object.keys(nextMailboxes).length > 0
+              ? JSON.stringify({ mailboxes: nextMailboxes, version: MAILBOX_CURSOR_VERSION })
+              : null,
+          reset: previousMailboxes === null,
           threads,
         };
       } catch (error) {
@@ -1486,4 +1509,56 @@ export function rawHeaderValues(
         .trim()
         .slice(0, 4_096),
     );
+}
+
+const MAILBOX_CURSOR_VERSION = 1;
+
+/** A mailbox's unchanged-since fingerprint, or null when the server cannot prove it unchanged. */
+export function mailboxFingerprint(
+  status:
+    | {
+        highestModseq?: bigint | undefined;
+        uidNext?: number | undefined;
+        unseen?: number | undefined;
+      }
+    | undefined,
+  uidValidity: string,
+  messages: number,
+): string | null {
+  // A zero HIGHESTMODSEQ means the mailbox keeps no persistent mod-sequences (RFC 7162 3.1.7).
+  if (
+    status?.highestModseq === undefined ||
+    status.highestModseq <= 0n ||
+    status.uidNext === undefined
+  )
+    return null;
+  return [
+    uidValidity,
+    status.uidNext,
+    messages,
+    status.unseen ?? 0,
+    status.highestModseq.toString(),
+  ].join(":");
+}
+
+export function parseMailboxCursor(token: string | null): Record<string, string> | null {
+  if (!token) return null;
+  try {
+    const parsed: unknown = JSON.parse(token);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      (parsed as { version?: unknown }).version !== MAILBOX_CURSOR_VERSION
+    )
+      return null;
+    const mailboxes = (parsed as { mailboxes?: unknown }).mailboxes;
+    if (typeof mailboxes !== "object" || mailboxes === null) return null;
+    return Object.fromEntries(
+      Object.entries(mailboxes).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return null;
+  }
 }

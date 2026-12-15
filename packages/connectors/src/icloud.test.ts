@@ -1,6 +1,12 @@
 import { createServer } from "node:net";
 import { ConnectorError } from "./failures.js";
-import { caldavTimezoneId, createICloudConnector, createICloudSmtpTransport } from "./icloud.js";
+import {
+  caldavTimezoneId,
+  createICloudConnector,
+  createICloudSmtpTransport,
+  mailboxFingerprint,
+  parseMailboxCursor,
+} from "./icloud.js";
 import {
   calendarAttachmentProjectionOverflow,
   MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE,
@@ -1894,5 +1900,76 @@ describe("iCloud look through Mail", () => {
       connector(davClient(), f.imap).value.scanMailPage?.(credentials, query()),
     ).rejects.toBeInstanceOf(Error);
     expect(f.imap.close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("iCloud incremental Mail sync", () => {
+  function changingImap() {
+    const state = { modseq: 50n, uidNext: 8 };
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      fetch: vi.fn(async function* () {
+        yield { source: Buffer.from("Subject: Hello\r\n\r\nBody"), uid: 7 };
+      }),
+      mailbox: { exists: 1, path: "INBOX", uidValidity: 100n },
+      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      list: vi.fn(async () => [
+        {
+          flags: new Set<string>(),
+          name: "Inbox",
+          path: "INBOX",
+          status: {
+            highestModseq: state.modseq,
+            messages: 1,
+            uidNext: state.uidNext,
+            uidValidity: 100n,
+            unseen: 1,
+          },
+        },
+      ]),
+      logout: vi.fn(async () => undefined),
+    };
+    return { imap, state };
+  }
+
+  it("skips mailboxes whose CONDSTORE fingerprint is unchanged and refetches when it moves", async () => {
+    const { imap, state } = changingImap();
+    const { value } = connector(davClient(), imap);
+
+    const first = await value.syncMail(credentials, null);
+    expect(first).toMatchObject({ reset: true, threads: [expect.anything()] });
+    expect(first.nextSyncToken).toEqual(expect.any(String));
+
+    const unchanged = await value.syncMail(credentials, first.nextSyncToken);
+    expect(unchanged).toMatchObject({
+      mailboxes: [expect.objectContaining({ id: "INBOX", totalCount: 1 })],
+      reset: false,
+      threads: [],
+    });
+    expect(imap.fetch).toHaveBeenCalledTimes(1);
+
+    state.modseq = 51n;
+    const flagged = await value.syncMail(credentials, unchanged.nextSyncToken);
+    expect(flagged.threads).toHaveLength(1);
+    expect(imap.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("always refetches when the server cannot prove a mailbox unchanged", () => {
+    expect(mailboxFingerprint({ uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 5n }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint(undefined, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 0n, uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 5n, uidNext: 8 }, "100", 1)).toBe("100:8:1:0:5");
+  });
+
+  it("ignores cursors it did not write", () => {
+    expect(parseMailboxCursor(null)).toBeNull();
+    expect(parseMailboxCursor("not json")).toBeNull();
+    expect(parseMailboxCursor("null")).toBeNull();
+    expect(parseMailboxCursor(JSON.stringify({ version: 2, mailboxes: {} }))).toBeNull();
+    expect(parseMailboxCursor(JSON.stringify({ version: 1 }))).toBeNull();
+    expect(
+      parseMailboxCursor(JSON.stringify({ version: 1, mailboxes: { INBOX: "a", Bad: 3 } })),
+    ).toEqual({ INBOX: "a" });
   });
 });

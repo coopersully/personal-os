@@ -36,6 +36,17 @@ describe("financeAccountDuplicateEvidence", () => {
       ),
     ).toBeNull();
     expect(financeAccountDuplicateEvidence({ ...card, currencyCode: "CAD" }, card)).toBeNull();
+    // An equal persistent ID does not outweigh a populated mask or institution that differs.
+    const persistent = { ...card, providerPersistentAccountId: "p" };
+    expect(
+      financeAccountDuplicateEvidence({ ...persistent, providerAccountMask: "9999" }, persistent),
+    ).toBeNull();
+    expect(
+      financeAccountDuplicateEvidence(
+        { ...persistent, providerInstitutionId: "ins_1" },
+        persistent,
+      ),
+    ).toBeNull();
   });
 
   it("rejects accounts with different display identity and no provider match", () => {

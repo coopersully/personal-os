@@ -735,11 +735,15 @@ export function createFinanceStatusService({ db, now }: Options) {
               (account) =>
                 account.provider === "plaid" &&
                 account.providerItemRecordId === null &&
-                !supersededAccountIds.has(account.id),
+                // A replaced account still in planning would count its balance twice, so it keeps
+                // blocking (with the duplicate-resolution message) until it leaves planning.
+                (!supersededAccountIds.has(account.id) || account.includeInPlanning),
             )
             .map((account) => ({
               accountIds: [account.id],
-              synchronization: migrationBlockedSynchronization,
+              synchronization: supersededAccountIds.has(account.id)
+                ? supersededSynchronization
+                : migrationBlockedSynchronization,
             })),
         ];
         const evidenceCutoff =

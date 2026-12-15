@@ -1535,7 +1535,12 @@ describe.sequential("Finance status service", () => {
     // The legacy leftover has no mask, as production rows from before a reconnect do.
     await database.db
       .update(financeAccounts)
-      .set({ ...identity, providerAccountMask: null, status: "needs_reauth" })
+      .set({
+        ...identity,
+        includeInPlanning: false,
+        providerAccountMask: null,
+        status: "needs_reauth",
+      })
       .where(eq(financeAccounts.id, legacy.id));
     await database.db
       .update(financeAccounts)
@@ -1559,6 +1564,17 @@ describe.sequential("Finance status service", () => {
     await database.db.delete(financeAccounts).where(eq(financeAccounts.id, unrelated.id));
     const unblocked = await service().getFinanceStatus(userId, { type: "all_outstanding" });
     expect(unblocked.freshness).toMatchObject({ blockers: [], state: "current" });
+
+    // Back in planning, the replaced account would count its balance twice: it blocks again,
+    // with the duplicate-resolution message, until it leaves planning.
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: true })
+      .where(eq(financeAccounts.id, legacy.id));
+    const inPlanning = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(inPlanning.freshness.blockers).toEqual([
+      expect.objectContaining({ code: "finance_account_superseded" }),
+    ]);
   });
 
   it("keeps a legacy Plaid account blocking when its look-alike conflicts or is not current", async () => {

@@ -93,7 +93,9 @@ export function financeAccountDuplicateEvidence(
     normalized(redundant.institution) === normalized(kept.institution) &&
     normalized(redundant.name) === normalized(kept.name);
   if (
-    (!strong && (!possible || conflicting)) ||
+    // A populated identifier that differs rules out a replacement, however strong the rest is.
+    conflicting ||
+    (!strong && !possible) ||
     (redundant.currencyCode && kept.currencyCode && redundant.currencyCode !== kept.currencyCode)
   )
     return null;

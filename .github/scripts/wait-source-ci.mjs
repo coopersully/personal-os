@@ -39,7 +39,8 @@ export function gateDecision(env) {
   if (env.SOURCE_LANE === "fast") return draftRemedy;
   if (env.SOURCE_RESULT !== "success")
     return "Source verification did not succeed in this run; inspect its jobs";
-  if (env.SOURCE_LANE !== "full") return "Source lane is unknown; the run cannot be accepted";
+  if (!["full", "merge"].includes(env.SOURCE_LANE))
+    return "Source lane is unknown; the run cannot be accepted";
   return undefined;
 }
 

@@ -147,6 +147,18 @@ export const todayDashboardSettings = pgTable(
   {
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
     morningHour: integer("morning_hour").notNull().default(8),
+    /**
+     * The morning briefing time, its only source of truth. Independent of `morning_hour`, which
+     * times the published dashboard and the Mail digest; migration 0187 copied a non-default hour once.
+     */
+    morningMinute: integer("morning_minute").notNull().default(450),
+    /** The daily morning notification. On by default; the person can switch it off. */
+    morningBriefingEnabled: boolean("morning_briefing_enabled").notNull().default(true),
+    /** First time the Today setup sequence opened for this account. It shows once per account. */
+    setupSeenAt: timestamp("setup_seen_at", { withTimezone: true }),
+    setupCompletedAt: timestamp("setup_completed_at", { withTimezone: true }),
+    /** When Today asked "Is this the right order for today?" after an agent was added. */
+    agentOrderAskedAt: timestamp("agent_order_asked_at", { withTimezone: true }),
     userId: uuid("user_id")
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -155,6 +167,10 @@ export const todayDashboardSettings = pgTable(
   },
   (t) => [
     check("today_dashboard_settings_morning_hour_check", sql`${t.morningHour} between 0 and 23`),
+    check(
+      "today_dashboard_settings_morning_minute_check",
+      sql`${t.morningMinute} between 0 and 1439`,
+    ),
   ],
 );
 export const managerSpecialistRequests = pgTable(
@@ -7504,6 +7520,8 @@ export const nativePushEvents = pgTable(
         | "contextual_question"
         | "review_case"
         | "action_review"
+        // The daily morning briefing: source is the user, revision is the local date.
+        | "today_briefing"
       >()
       .notNull()
       .default("conversation_message"),

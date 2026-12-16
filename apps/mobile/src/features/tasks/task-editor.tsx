@@ -25,6 +25,7 @@ import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
+import { useLeaveGuard } from "../shell/leave-guard";
 import {
   actWithUndo,
   errorMessage,
@@ -172,6 +173,10 @@ function TaskEditor({
   const [persisted, setPersisted] = useState(initial);
   const task = kind === "task" ? (persisted as Task | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
+  useLeaveGuard(edited, (proceed) =>
+    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
+  );
   const markEdited = () => setEdited(true);
   const [title, setTitle] = useDraftField(initial?.title ?? "", markEdited);
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);

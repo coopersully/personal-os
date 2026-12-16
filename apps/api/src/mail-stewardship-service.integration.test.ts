@@ -1312,6 +1312,22 @@ describe.sequential("Mail stewardship service", () => {
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
     expect(seen).toEqual([...result.details.openQuestions.map((item) => item.id), omitted.id]);
+    // The cursor is exact: deleting the boundary row neither repeats nor skips a question.
+    const head = await service.listQuestions(principal.userId, { limit: 2, status: "open" });
+    const boundary = head.items.at(-1);
+    if (!boundary) throw new Error("Expected a boundary question.");
+    await database.db
+      .delete(mailStewardshipQuestions)
+      .where(eq(mailStewardshipQuestions.id, boundary.id));
+    const after = await service.listQuestions(principal.userId, {
+      cursor: head.nextCursor ?? undefined,
+      limit: 1,
+      status: "open",
+    });
+    expect(after.items.map((item) => item.id)).toEqual([seen[2]]);
+    await expect(
+      service.listQuestions(principal.userId, { cursor: "not-a-cursor", limit: 1, status: "open" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     // Another owner's cursor anchor and questions are never read.
     await expect(
       service.listQuestions(crypto.randomUUID(), { limit: 10, status: "open" }),

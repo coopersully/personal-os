@@ -927,8 +927,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ),
               );
             })()
-          : // A personal view includes shared Tasks owned by others, so the anchor is not owner-scoped.
-            createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor));
+          : // Personal views (today, upcoming, scheduled) always have an ordering, so this
+            // createdAt path lists only the tenant's rows; its anchor is read from them alone.
+            createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor), {
+              userId: tenantUserId,
+            });
         if (cursorCondition) conditions.push(cursorCondition);
       }
       const rows = ordering

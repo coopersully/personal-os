@@ -211,6 +211,39 @@ describe("new-sender screening through MCP", () => {
     });
     expect(half.isError).toBe(true);
 
+    // A busy sender's many threads never hide a quieter sender from the complete list.
+    await f.db.insert(mailThreads).values(
+      Array.from({ length: 501 }, (_, index) => ({
+        accountId: account.id,
+        bodyText: "",
+        from: { address: "busy@new.example", name: "Busy" },
+        provider: "google" as const,
+        receivedAt: new Date(at(0.2).getTime() + index),
+        remoteMailboxIds: ["INBOX"],
+        remoteThreadId: `busy-${index}`,
+        snippet: "",
+        subject: `Busy ${index}`,
+        unread: false,
+        userId: f.owner.id,
+      })),
+    );
+    const quiet = await thread("quiet", "quiet@new.example", 5);
+    const crowded = (await call("list_waiting_mail_senders")) as {
+      senders: { address: string; threadId: string }[];
+      total: number;
+    };
+    expect(crowded.total).toBe(3);
+    expect(crowded.senders.map((sender) => sender.address)).toEqual([
+      "busy@new.example",
+      "sam@intranet",
+      "quiet@new.example",
+    ]);
+    expect(crowded.senders.at(-1)?.threadId).toBe(quiet);
+    expect(await call("get_mail_sender_screening")).toMatchObject({
+      next: { address: "busy@new.example", subject: "Busy 500" },
+      pending: 3,
+    });
+
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({
       name: "get_mail_sender_screening",

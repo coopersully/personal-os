@@ -915,8 +915,10 @@ export function createMailService({
       mailboxRole: "inbox",
     } as MailListQuery);
     const sender = screenedSenderSql;
+    // One row per sender, their newest qualifying thread, with no cap: every sender the card
+    // waits on is counted and listed, however many threads a busier sender has.
     const rows = await db
-      .select({
+      .selectDistinctOn([sender], {
         from: mailThreads.from,
         id: mailThreads.id,
         receivedAt: mailThreads.receivedAt,
@@ -961,15 +963,13 @@ export function createMailService({
           )`,
         ),
       )
-      .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
-      .limit(500);
-    const newest = new Map<string, (typeof rows)[number]>();
-    for (const row of rows) {
-      const address = row.from.address.trim().toLowerCase();
-      if (!newest.has(address)) newest.set(address, row);
-    }
-    return [...newest.entries()].map(([address, row]) => ({
-      address,
+      .orderBy(sender, desc(mailThreads.receivedAt), desc(mailThreads.id));
+    rows.sort(
+      (left, right) =>
+        right.receivedAt.getTime() - left.receivedAt.getTime() || right.id.localeCompare(left.id),
+    );
+    return rows.map((row) => ({
+      address: row.from.address.trim().toLowerCase(),
       name: row.from.name?.trim() || null,
       receivedAt: row.receivedAt.toISOString(),
       snippet: row.snippet,

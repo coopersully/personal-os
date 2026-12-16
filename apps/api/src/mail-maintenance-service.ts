@@ -141,8 +141,11 @@ export function createMailMaintenanceService({
       const reviewResult = completedResult<ReviewStepResult>(records, "publish_review");
       if (!reviewResult) throw new AppError("internal_error", "Mail review evidence is missing.");
       const questionCount = reviewResult.assessment.openQuestionCount;
+      // Status reads all outstanding Mail, so only that scope's flag shows there.
       const limitedNote = verificationResult.evidenceLimited
-        ? " This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained."
+        ? scope.type === "all_outstanding"
+          ? " This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained."
+          : " This pass read the first 500 threads in its scope; the rest were not maintained."
         : "";
       const summary =
         (settlement === "completed"

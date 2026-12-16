@@ -45,7 +45,12 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
-import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
+import {
+  afterExactCursor,
+  decodeExactCursor,
+  encodeExactCursor,
+  exactCreatedAtKey,
+} from "./pagination.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
@@ -155,6 +160,59 @@ function serializeReview(row: typeof mailReviews.$inferSelect): MailReview {
     scope: row.scope,
     sourceFreshness: row.sourceFreshness,
     state: row.state,
+  };
+}
+
+const readSnapshotOptions = {
+  accessMode: "read only",
+  isolationLevel: "repeatable read",
+} as const;
+
+type MailQuestionPageQuery = {
+  cursor?: string | undefined;
+  limit: number;
+  status: "open" | "answered" | "dismissed";
+};
+
+/** One page of stored questions, oldest first, with its total and an exact cursor. */
+async function questionPage(
+  executor: Pick<Database, "select">,
+  userId: string,
+  query: MailQuestionPageQuery,
+) {
+  const where = and(
+    eq(mailStewardshipQuestions.userId, userId),
+    eq(mailStewardshipQuestions.status, query.status),
+  );
+  const rows = await executor
+    .select({
+      key: exactCreatedAtKey(mailStewardshipQuestions.createdAt),
+      row: mailStewardshipQuestions,
+    })
+    .from(mailStewardshipQuestions)
+    .where(
+      and(
+        where,
+        query.cursor
+          ? afterExactCursor(mailStewardshipQuestions, decodeExactCursor(query.cursor))
+          : undefined,
+      ),
+    )
+    .orderBy(asc(mailStewardshipQuestions.createdAt), asc(mailStewardshipQuestions.id))
+    .limit(query.limit + 1);
+  const [count] = await executor
+    .select({ total: sql<number>`count(*)::int` })
+    .from(mailStewardshipQuestions)
+    .where(where);
+  const page = rows.slice(0, query.limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(({ row }) => serializeQuestion(row)),
+    nextCursor:
+      rows.length > query.limit && last
+        ? encodeExactCursor({ createdAt: last.key, id: last.row.id })
+        : null,
+    total: count?.total ?? 0,
   };
 }
 
@@ -1463,55 +1521,8 @@ export function createMailStewardshipService({ db, now }: Options) {
      * Stored questions, oldest first (as status shows them), with the total and a cursor
      * that continues past any cap. One snapshot keeps the page and total in agreement.
      */
-    async listQuestions(
-      userId: string,
-      query: {
-        cursor?: string | undefined;
-        limit: number;
-        status: "open" | "answered" | "dismissed";
-      },
-    ) {
-      const where = and(
-        eq(mailStewardshipQuestions.userId, userId),
-        eq(mailStewardshipQuestions.status, query.status),
-      );
-      return db.transaction(
-        async (tx) => {
-          const rows = await tx
-            .select()
-            .from(mailStewardshipQuestions)
-            .where(
-              and(
-                where,
-                query.cursor
-                  ? createdAtCursorCondition(
-                      mailStewardshipQuestions,
-                      mailStewardshipQuestions,
-                      decodeCursor(query.cursor),
-                      { direction: "asc", userId },
-                    )
-                  : undefined,
-              ),
-            )
-            .orderBy(asc(mailStewardshipQuestions.createdAt), asc(mailStewardshipQuestions.id))
-            .limit(query.limit + 1);
-          const [count] = await tx
-            .select({ total: sql<number>`count(*)::int` })
-            .from(mailStewardshipQuestions)
-            .where(where);
-          const page = rows.slice(0, query.limit);
-          const last = page.at(-1);
-          return {
-            items: page.map(serializeQuestion),
-            nextCursor:
-              rows.length > query.limit && last
-                ? encodeCursor({ createdAt: last.createdAt, id: last.id })
-                : null,
-            total: count?.total ?? 0,
-          };
-        },
-        { accessMode: "read only", isolationLevel: "repeatable read" },
-      );
+    async listQuestions(userId: string, query: MailQuestionPageQuery) {
+      return db.transaction((tx) => questionPage(tx, userId, query), readSnapshotOptions);
     },
 
     /** Obligations in the given states, oldest first, with the total and a cursor. */
@@ -1523,43 +1534,35 @@ export function createMailStewardshipService({ db, now }: Options) {
         eq(mailObligations.userId, userId),
         inArray(mailObligations.state, query.states),
       );
-      return db.transaction(
-        async (tx) => {
-          const rows = await tx
-            .select()
-            .from(mailObligations)
-            .where(
-              and(
-                where,
-                query.cursor
-                  ? createdAtCursorCondition(
-                      mailObligations,
-                      mailObligations,
-                      decodeCursor(query.cursor),
-                      { direction: "asc", userId },
-                    )
-                  : undefined,
-              ),
-            )
-            .orderBy(asc(mailObligations.createdAt), asc(mailObligations.id))
-            .limit(query.limit + 1);
-          const [count] = await tx
-            .select({ total: sql<number>`count(*)::int` })
-            .from(mailObligations)
-            .where(where);
-          const page = rows.slice(0, query.limit);
-          const last = page.at(-1);
-          return {
-            items: page.map(serializeObligation),
-            nextCursor:
-              rows.length > query.limit && last
-                ? encodeCursor({ createdAt: last.createdAt, id: last.id })
-                : null,
-            total: count?.total ?? 0,
-          };
-        },
-        { accessMode: "read only", isolationLevel: "repeatable read" },
-      );
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .select({ key: exactCreatedAtKey(mailObligations.createdAt), row: mailObligations })
+          .from(mailObligations)
+          .where(
+            and(
+              where,
+              query.cursor
+                ? afterExactCursor(mailObligations, decodeExactCursor(query.cursor))
+                : undefined,
+            ),
+          )
+          .orderBy(asc(mailObligations.createdAt), asc(mailObligations.id))
+          .limit(query.limit + 1);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(mailObligations)
+          .where(where);
+        const page = rows.slice(0, query.limit);
+        const last = page.at(-1);
+        return {
+          items: page.map(({ row }) => serializeObligation(row)),
+          nextCursor:
+            rows.length > query.limit && last
+              ? encodeExactCursor({ createdAt: last.key, id: last.row.id })
+              : null,
+          total: count?.total ?? 0,
+        };
+      }, readSnapshotOptions);
     },
 
     async getReview(userId: string, id: string): Promise<MailReview> {
@@ -1601,29 +1604,14 @@ export function createMailStewardshipService({ db, now }: Options) {
         )
         .orderBy(desc(workspaceMaintenanceRuns.updatedAt))
         .limit(1);
-      const openQuestions = await db
-        .select()
-        .from(mailStewardshipQuestions)
-        .where(
-          and(
-            eq(mailStewardshipQuestions.userId, userId),
-            eq(mailStewardshipQuestions.status, "open"),
-          ),
-        )
-        .orderBy(asc(mailStewardshipQuestions.createdAt), asc(mailStewardshipQuestions.id))
-        .limit(100);
-      const [openQuestionTotal] = await db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(mailStewardshipQuestions)
-        .where(
-          and(
-            eq(mailStewardshipQuestions.userId, userId),
-            eq(mailStewardshipQuestions.status, "open"),
-          ),
-        );
+      // The page, its total and its cursor come from one snapshot, so they always agree.
+      const openQuestionPage = await db.transaction(
+        (tx) => questionPage(tx, userId, { limit: 100, status: "open" }),
+        readSnapshotOptions,
+      );
       // Only stored questions can be answered. Questions the assessment derives but maintenance
       // has not stored yet are maintenance work, so status never promises input it cannot show.
-      const openQuestionCount = openQuestionTotal?.total ?? 0;
+      const openQuestionCount = openQuestionPage.total;
       const unmaterializedQuestionCount = assessment.questions.length;
       const unresolvedObligations =
         assessment.obligationCounts.open +
@@ -1684,15 +1672,9 @@ export function createMailStewardshipService({ db, now }: Options) {
           },
           obligationCounts: assessment.obligationCounts,
           openQuestionCount,
-          openQuestions: openQuestions.map(serializeQuestion),
+          openQuestions: openQuestionPage.items,
           // Past the first 100, list_mail_questions continues from this cursor.
-          openQuestionsNextCursor:
-            openQuestionCount > openQuestions.length && openQuestions.at(-1)
-              ? encodeCursor({
-                  createdAt: (openQuestions.at(-1) as (typeof openQuestions)[number]).createdAt,
-                  id: (openQuestions.at(-1) as (typeof openQuestions)[number]).id,
-                })
-              : null,
+          openQuestionsNextCursor: openQuestionPage.nextCursor,
           pendingQuestions: {
             items: assessment.questions.map((question) => ({
               accountId: question.accountId,

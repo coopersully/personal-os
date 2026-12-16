@@ -861,8 +861,13 @@ continues after a full page with the last row's `receivedAt` and `id` as `before
 `beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on, and
 `screen_mail_senders` answers up to 100 of them at once, all or none.
 
-Every `createdAt` cursor compares against the anchor row's stored microsecond key, read from the
-caller's own rows, so a row written in the same millisecond as a page boundary is never skipped.
+Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
+question and obligation cursors carry the exact microsecond timestamp and ID, so they need no
+lookup and survive deletion of the boundary row. Task list, project, reminder, Task and activity
+cursors compare against the boundary row's stored timestamp, read only from the rows that list
+can return: the owner's, or a shared Project owner's for that Project's Tasks. If that row was
+deleted they fall back to the cursor's millisecond. Which rows a list returns is decided
+by its own owner and visibility conditions, not by the anchor lookup.
 
 ### Finance attention, evidence and corrections
 

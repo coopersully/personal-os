@@ -217,6 +217,16 @@ describe("Mail maintenance orchestration edges", () => {
     });
   });
 
+  it("describes a partial window pass without promising the status flag", async () => {
+    const scope = { end: "2026-08-31", start: "2026-08-01", type: "window" } as const;
+    const { activeRun, service } = harness([snapshot({ evidenceLimited: true })]);
+    Object.assign(activeRun, { scope });
+    await expect(service.maintain(userId, { scope })).resolves.toMatchObject({
+      summary:
+        "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the first 500 threads in its scope; the rest were not maintained.",
+    });
+  });
+
   it("restarts a blocked run before collecting fresh evidence", async () => {
     const { activeRun, service, workspace } = harness([snapshot()]);
     activeRun.status = "blocked";

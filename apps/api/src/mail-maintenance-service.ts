@@ -12,9 +12,10 @@ import type { createManagedMailHostService } from "./mail-host-service.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import type { MailStewardshipService } from "./mail-stewardship-service.js";
 import type { Principal } from "./types.js";
-import type {
-  WorkspaceMaintenanceService,
-  WorkspaceMaintenanceStepRecord,
+import {
+  createBlockedRunSweep,
+  type WorkspaceMaintenanceService,
+  type WorkspaceMaintenanceStepRecord,
 } from "./workspace-maintenance-service.js";
 
 export const MAIL_MAINTENANCE_STEPS = [
@@ -359,7 +360,38 @@ export function createMailMaintenanceService({
     return results;
   }
 
+  /** Supersede a parked run once its source and provider-effect blockers have cleared. */
+  async function reconcileBlockedRun(run: MaintenanceRun): Promise<"superseded" | "unchanged"> {
+    const assessment = assessMail(await stewardship.snapshot(run.userId, run.scope), MAIL_PLAYBOOK);
+    if (assessment.blockers.length > 0) return "unchanged";
+    await workspace.restartBlocked({
+      audit: {
+        action: "mail.maintenance_superseded",
+        principal: {
+          actorId: "mail-maintenance-scheduler",
+          actorType: "system",
+          userId: run.userId,
+        },
+        requestId: `mail-blocked-sweep:${run.id}`,
+      },
+      expectedRulebookVersion: run.rulebookVersion,
+      recovery: "superseded_blockers_cleared",
+      runId: run.id,
+      successorRulebookVersion: maintenanceRulebookVersion,
+    });
+    return "superseded";
+  }
+
   return {
+    /** Supersede parked runs whose blockers have cleared with a queued successor. */
+    resumeClearedBlocked: createBlockedRunSweep({
+      domain: "mail",
+      now,
+      outcomes: ["superseded"],
+      reconcile: reconcileBlockedRun,
+      workspace,
+    }),
+
     async maintain(
       userId: string,
       request: MailMaintenanceRequest,

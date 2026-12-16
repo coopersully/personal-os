@@ -50,7 +50,7 @@ import { createCalendarStewardshipService } from "./calendar-stewardship-service
 import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
-import { createDailyBriefService } from "./daily-brief-service.js";
+import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
 import { createEmailDelivery } from "./email-delivery.js";
@@ -87,6 +87,7 @@ import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
 import { createFinanceSpendingService } from "./finance/spending-service.js";
+import { createFinanceStatedDecisionService } from "./finance/stated-decision-service.js";
 import { resolveFinanceWorks } from "./finance/work-resolver.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceChallengeService } from "./finance-challenge-service.js";
@@ -149,6 +150,7 @@ import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-main
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
+import { registerFinanceStatedDecisionRoutes } from "./routes/finance-stated-decisions.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -532,8 +534,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const dailyBrief = createDailyBriefService({
     db: dependencies.db,
     listEvents: calendar.listEvents,
-    listReminders: async (userId) =>
-      (await reminders.list(userId, { completed: false, limit: 100 })).items,
+    listReminders: listAllIncompleteReminders(reminders.list),
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
@@ -1858,6 +1859,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     now,
     getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
+  });
+  registerFinanceStatedDecisionRoutes({
+    app,
+    service: createFinanceStatedDecisionService({ db: dependencies.db, now }),
   });
   registerFinanceRoutes({
     reviewBacklog: createFinanceReviewBacklogService(dependencies.db, { now }),

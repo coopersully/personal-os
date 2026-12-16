@@ -967,7 +967,7 @@ describe("finance routes", () => {
     ];
     const listQuestions = vi.fn(async () => questions);
     const listReviews = vi.fn(async () => []);
-    const listReviewQueue = vi.fn(async () => []);
+    const listReviewQueuePage = vi.fn(async () => ({ nextOffset: 1, reviews: [], total: 2 }));
     const approve = vi.fn();
     const answerQuestion = vi.fn(async () => ({
       result: { reimbursementId: id },
@@ -991,7 +991,7 @@ describe("finance routes", () => {
       app,
       financeMaintenance: {} as FinanceMaintenanceService,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: { listReviewQueue } as unknown as ReturnType<typeof createFinanceService>,
+      finances: { listReviewQueuePage } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -1002,13 +1002,23 @@ describe("finance routes", () => {
     expect(listed.status).toBe(200);
     await expect(listed.json()).resolves.toEqual({ questions });
     expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined, undefined);
+    // The held-review queue reports its total and continuation, never a silent cap.
+    const queue = await app.request("/v1/finances/review?limit=1&offset=1");
+    await expect(queue.json()).resolves.toEqual({ nextOffset: 1, reviews: [], total: 2 });
+    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, {
+      id: undefined,
+      limit: 1,
+      offset: 1,
+    });
+    expect((await app.request("/v1/finances/review?offset=-1")).status).toBe(400);
+    expect((await app.request(`/v1/finances/review?limit=1&id=${id}`)).status).toBe(200);
+    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, { id, limit: 1, offset: 0 });
     for (const [path, read] of [
-      ["review", listReviewQueue],
       ["action-reviews", listReviews],
       ["questions", listQuestions],
     ] as const) {
       expect((await app.request(`/v1/finances/${path}?limit=1&id=${id}`)).status).toBe(200);
-      expect(read).toHaveBeenLastCalledWith(id, 1, id, ...(path === "review" ? [] : [undefined]));
+      expect(read).toHaveBeenLastCalledWith(id, 1, id, undefined);
       const calls = read.mock.calls.length;
       expect((await app.request(`/v1/finances/${path}?id=invalid`)).status).toBe(400);
       expect((await app.request(`/v1/finances/${path}?id=`)).status).toBe(400);

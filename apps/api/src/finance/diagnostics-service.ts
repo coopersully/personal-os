@@ -367,7 +367,10 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
       missingSourceFacts(userId),
     ]);
     const blockers: FinanceUpkeepExplanation["blockers"] = [];
+    // Status already lists every unverified historical effect; count from it, never re-derive.
+    const unverified = status.details.unverifiedEffects?.items ?? [];
     for (const blocker of status.freshness.blockers) {
+      const effects = unverified.filter((effect) => effect.code === blocker.code);
       const leftover =
         blocker.code === "finance_account_superseded" ||
         blocker.code === "finance_provider_item_migration_required";
@@ -381,13 +384,18 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
               ? "ledger"
               : "maintenance",
         message: blocker.message,
-        count: 1,
+        count: Math.max(1, effects.length),
         nextStep: leftover
           ? step(
               "Resolve the leftover account from before a reconnect.",
               "find_finance_leftover_accounts",
             )
-          : recoveryStep(blocker.recovery),
+          : effects.some((effect) => effect.acceptsStatedDecision)
+            ? step(
+                blocker.recovery ?? "Record the categories the person states.",
+                "record_finance_stated_decisions",
+              )
+            : recoveryStep(blocker.recovery),
       });
     }
     const planningLeftovers = leftovers.accounts.filter((account) => account.includeInPlanning);

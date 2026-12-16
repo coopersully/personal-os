@@ -803,6 +803,50 @@ The stable bootstrap and dynamic instruction version are independent. Host sched
 obedience remain external evidence, never inferred from issuance or acknowledgment.
 
 
+### Complete lists and stated decisions
+
+The agent interface shows everything the app shows (code standard CS-19). `get_finance_status`
+lists every historical change that still needs an explicit financial decision in
+`details.unverifiedEffects` (`total` and `items`). Each item gives the effect, its legacy run,
+its transactions with date, merchant, amount and current category, its repair link, and
+`acceptsStatedDecision`. Blockers count the whole stack and never name one representative.
+
+`record_finance_stated_decisions` records up to 50 categories the person stated to the agent for
+unverified historical category changes. Each decision binds the effect, the transaction's current
+`updatedAt`, the stated category, the person's words and when they said them. The immutable
+transaction revision and the `finance.stated_decision_recorded` audit event keep the agent as
+actor and record `decidedBy: owner`. They are never relabeled as an in-app user decision. The
+decision confirms or corrects the category and clears that blocker.
+
+A stated decision passes the same ledger guards as an agent categorization. It is refused for a
+possible transfer (a `candidate` reconciliation or an open `possible_transfer` review), a split
+(current breakdown or legacy split relationship) and reimbursement evidence; the error tells the
+agent to ask the person to use Finances Review. A correction moves the single personal allocation
+with the category, so spending stays consistent, and records an agent classification decision.
+Other open reviews on the transaction stay open and keep `needsReview` set.
+
+`undo_finance_stated_decision` restores every field the decision changed: category and category
+ID, source, confidence, decision time, rationale, the review flag and the allocation. The
+classification decision is retracted and the change becomes unverified again. Undo takes the
+`transactionUpdatedAt` the record returned and is refused unless the transaction, its category ID
+and its revisions are exactly as the decision left them, so it never overwrites a later choice by
+the owner. A signed-in owner may retract a stated decision through
+`POST /v1/finances/stated-decisions/{id}/undo`; the retraction reopens the change and is not
+itself a decision.
+
+Policy default, pending Cooper's confirmation: recording and undoing need `finances:read`,
+`finances:write` and `finances:execute`, with an `approve_each` MCP policy. Like an agent
+categorization, an agent also needs an active, unexpired grant and the owner's review bypass
+(`requireWorkspaceExecution`); a signed-in owner can always retract. Recording works only
+with an agent credential, and only for categorization effects. Relationship and other historical
+changes, budget approvals, starting months and declines keep their owner-only or review paths. The
+agent must record only what the person actually said.
+
+Capped lists report their totals. `get_finance_review_queue` and `list_attention_items` return
+`total` and `nextOffset`; `list_finance_questions` and `list_finance_action_reviews` list pending
+items and page with `after`. `get_mail_status` lists each derived question that maintenance has not stored yet in
+`details.pendingQuestions`. `read_text_conversation` pages older history with `beforeCursor`.
+
 ### Finance attention, evidence and corrections
 
 `get_finance_attention` is the authoritative current-period projection. It separates active

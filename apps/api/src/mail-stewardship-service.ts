@@ -1575,6 +1575,17 @@ export function createMailStewardshipService({ db, now }: Options) {
           obligationCounts: assessment.obligationCounts,
           openQuestionCount,
           openQuestions: openQuestions.map(serializeQuestion),
+          pendingQuestions: {
+            items: assessment.questions.map((question) => ({
+              accountId: question.accountId,
+              fingerprint: question.fingerprint,
+              kind: question.kind,
+              options: question.options,
+              reason: question.reason,
+              threadId: question.threadId,
+            })),
+            total: assessment.questions.length,
+          },
           playbookVersion: MAIL_PLAYBOOK.version,
           rulebookVersion: snapshot.rulebookVersion,
         },

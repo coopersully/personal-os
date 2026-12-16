@@ -1,7 +1,7 @@
 # nohmi acceptance contract
 
 - Status: Accepted policy
-- Policy revision: 5
+- Policy revision: 6
 - Adopted: 2026-10-18
 
 This contract defines how nohmi changes earn acceptance. It applies to human and agent authors

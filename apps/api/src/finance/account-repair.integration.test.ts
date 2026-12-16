@@ -463,8 +463,22 @@ describe.sequential("Finance account repair and diagnostics", () => {
               },
               { code: "plaid_rate_limited", message: "Busy.", recovery: "automatic" },
               { code: "legacy_ledger_evidence", message: "Old rows.", recovery: null },
+              {
+                code: "legacy_maintenance_unverified",
+                message: "2 Finance effect(s) still need an explicit financial decision.",
+                recovery: "Review all 2 in Finances Review.",
+              },
               { code: "budget_stale", message: "Stale.", recovery: "Open the budget." },
             ],
+          },
+          details: {
+            unverifiedEffects: {
+              total: 2,
+              items: [
+                { code: "legacy_maintenance_unverified", acceptsStatedDecision: true },
+                { code: "legacy_maintenance_unverified", acceptsStatedDecision: false },
+              ],
+            },
           },
         }) as never,
     });
@@ -480,7 +494,16 @@ describe.sequential("Finance account repair and diagnostics", () => {
           source: "connection",
           nextStep: expect.objectContaining({ tool: null }),
         }),
-        expect.objectContaining({ source: "ledger" }),
+        expect.objectContaining({ source: "ledger", count: 1 }),
+        expect.objectContaining({
+          code: "legacy_maintenance_unverified",
+          source: "ledger",
+          count: 2,
+          nextStep: expect.objectContaining({
+            label: "Review all 2 in Finances Review.",
+            tool: "record_finance_stated_decisions",
+          }),
+        }),
         expect.objectContaining({
           source: "maintenance",
           nextStep: expect.objectContaining({ label: "Open the budget." }),
@@ -518,7 +541,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const blockedByLeftover = await createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
     }).explainUpkeep(user.id);
     expect(blockedByLeftover).toMatchObject({
       state: "blocked",
@@ -720,7 +743,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const clearDiagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
     });
     const explanation = await clearDiagnostics.explainUpkeep(user.id);
     expect(explanation).toMatchObject({
@@ -1359,7 +1382,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
     });
     const [item] = await database.db
       .update(financeProviderItems)
@@ -1429,7 +1452,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
     });
     const app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {

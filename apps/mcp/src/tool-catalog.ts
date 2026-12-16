@@ -262,6 +262,16 @@ export const personalOsToolCatalog = {
     stage: "prepare",
     idempotent: true,
   }),
+  record_finance_stated_decisions: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approve_each", idempotent: false },
+  ),
+  undo_finance_stated_decision: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approve_each", stage: "recover", idempotent: false },
+  ),
   execute_finance_review_batch_undo: write(
     "finances",
     ["finances:read", "finances:write", "finances:execute"],

@@ -213,6 +213,20 @@ function actionResult<T, Key extends string>(
   return "status" in response ? response : response[legacyKey];
 }
 
+function pageQuery(
+  input: { limit?: number; offset?: number },
+  id?: string,
+  status?: "all" | "pending",
+) {
+  const query = new URLSearchParams({
+    limit: String(input.limit ?? 50),
+    offset: String(input.offset ?? 0),
+  });
+  if (id !== undefined) query.set("id", id);
+  if (status !== undefined) query.set("status", status);
+  return query.toString();
+}
+
 /** Typed Finance operations sharing the authenticated client transport. */
 export function createFinanceApi(request: FinanceRequest) {
   function createFinanceBudget(
@@ -1421,6 +1435,11 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.reviews;
+    },
+    async getFinanceReviewQueuePage(
+      input: { limit?: number; offset?: number; reviewId?: string } = {},
+    ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
+      return request(`/v1/finances/review?${pageQuery(input, input.reviewId)}`);
     },
     async listFinanceQuestions(
       limit = 50,

@@ -9,7 +9,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useSettingsResource } from "../settings/data";
 import {
@@ -37,12 +37,12 @@ export async function confirmMailRead(read: Promise<{ isError: boolean }>) {
 /** An explicit "Try again": one toast from loading to the confirmed outcome. */
 export async function retryMailRead(read: () => Promise<{ isError: boolean }>) {
   const id = "mail-read-retry";
-  toast.loading("Loading mail…", { id });
+  actionToast("Loading mail…").loading({ id });
   try {
     await confirmMailRead(read());
-    toast.success("Mail loaded", { id });
+    actionToast("Mail loaded").success({ id });
   } catch {
-    toast.error("Couldn’t load mail.", {
+    actionToast("Couldn’t load mail.").error({
       id,
       action: { label: "Retry", onClick: () => void retryMailRead(read) },
     });
@@ -237,18 +237,18 @@ export function useMailThreadRead() {
   return async (id: string): Promise<MailThreadSummary | null> => {
     const toastId = `mail-open-${owner}`;
     const epoch = session.epoch();
-    toast.loading("Opening conversation…", { id: toastId });
+    actionToast("Opening conversation…").loading({ id: toastId });
     try {
       const thread = mailThreadSummarySchema.parse(await api.getMailThread(id));
-      toast.dismiss(toastId);
+      dismissToast(toastId);
       // A conversation that arrives after the account changed belongs to nobody on screen.
       return session.epoch() === epoch ? thread : null;
     } catch (error) {
-      if (session.epoch() !== epoch) toast.dismiss(toastId);
+      if (session.epoch() !== epoch) dismissToast(toastId);
       else if (error instanceof ApiClientError && error.status === 404)
-        toast.error("This conversation is no longer available.", { id: toastId });
+        actionToast("This conversation is no longer available.").error({ id: toastId });
       else
-        toast.error("Couldn’t open this conversation. Check your connection and try again.", {
+        actionToast("Couldn’t open this conversation. Check your connection and try again.").error({
           id: toastId,
         });
       return null;

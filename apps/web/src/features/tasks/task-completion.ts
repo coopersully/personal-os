@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { api } from "../../api";
 import { classifyMutationError } from "../../lib/feedback.js";
 import { invalidateMaterial } from "../../lib/material-queries.js";
+import { recordTaskMotion } from "./task-motion";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 
 export type { TaskCompletionResult };
@@ -70,6 +71,8 @@ export function useTaskCompletion({
       if (result.kind === "unknown")
         unresolved.current.set(target.id, { target: prior?.target ?? target, cause: result.error });
       else unresolved.current.delete(target.id);
+      if (result.kind === "completed")
+        recordTaskMotion(queryClient, `task:${target.id}`, "complete");
       if (result.kind !== "rejected")
         await applyTaskCachePlan(queryClient, taskCompletionCachePlan(started, target.id, result));
       // Today's brief, agenda and commitment counts all read from these material queries.

@@ -3,7 +3,7 @@ import { updateUserInputSchema } from "@personal-os/domain";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
@@ -230,12 +230,12 @@ function Profile({ initial }: { initial: User }) {
         disabled={!edited || userSettings.pending}
         onPress={() => {
           if (draft.start >= draft.end) {
-            toast.error("Day end must be after day start.");
+            actionToast("Day end must be after day start.").error();
             return;
           }
           const parsed = updateUserInputSchema.safeParse(patch);
           if (!parsed.success) {
-            toast.error(parsed.error.issues[0]?.message ?? "Check your profile fields.");
+            actionToast(parsed.error.issues[0]?.message ?? "Check your profile fields.").error();
             return;
           }
           void userSettings.save(parsed.data, "Profile updated").then((result) => {

@@ -82,6 +82,58 @@ describe.sequential("Finance account disconnection", () => {
     return { accounts, context, input, principal, provider, service, target };
   }
 
+  it("keeps the chosen alias across sync and relink while refreshing bank identity", async () => {
+    const { context, input, principal, provider, service, target } = await fixture();
+    const renamed = await service.update(
+      target.id,
+      { name: "Household", idempotencyKey: "rename" },
+      context,
+    );
+    expect(renamed.data.name).toBe("Household");
+    const accounts = input.accounts.map((account) => ({
+      ...account,
+      name: "Bank checking",
+      officialName: "Official checking",
+    }));
+    const sync = createFinanceProviderItemSyncService({
+      db: database.db,
+      now,
+      encryptionKey,
+      plaid: {
+        validateCredentials: vi.fn(),
+        createLinkToken: vi.fn(),
+        exchangePublicToken: vi.fn(),
+        getItem: vi.fn(),
+        getAccounts: async () => accounts,
+        syncTransactions: async () => ({
+          added: [],
+          modified: [],
+          removed: [],
+          nextCursor: "aliased",
+          hasMore: false,
+          transactionsUpdateStatus: "HISTORICAL_UPDATE_COMPLETE",
+        }),
+      },
+      prepareTransaction: vi.fn(),
+      resolveProjectionLookups: vi.fn(),
+      resolveScopeAccountId: vi.fn(),
+    });
+    await sync.syncAccount(target.id, { principal, requestId: "alias" });
+    expect(
+      await database.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.id, target.id),
+      }),
+    ).toMatchObject({
+      name: "Household",
+      userAlias: "Household",
+      providerAccountName: "Bank checking",
+    });
+    await service.disconnect(target.id, "stop", context);
+    await expect(provider.upsertConnection({ ...input, accounts })).resolves.toMatchObject([
+      { id: target.id, name: "Household" },
+    ]);
+  });
+
   it("stops local provider access, erases the last Item credential and reuses ledger identity on reconnect", async () => {
     const { context, input, principal, provider, service, target } = await fixture();
     const [transaction] = await database.db
@@ -384,6 +436,65 @@ describe.sequential("Finance account disconnection", () => {
         f.context,
       ),
     ).toEqual(result);
+  });
+
+  it("rejects a keeper crossing the freshness threshold between comparison and confirmation", async () => {
+    const f = await duplicateFixture();
+    const { data } = await f.service.previewDuplicate(f.target.id, f.keep.id, f.context);
+    const service = createFinanceAccountService({
+      db: database.db,
+      now: () => new Date(now().getTime() + 86400001),
+    });
+    expect(
+      (await service.list(f.context.userId, { includeExcluded: true })).accounts.find(
+        (row) => row.id === f.keep.id,
+      )?.synchronization.state,
+    ).toBe("stale");
+    await expect(
+      service.resolveDuplicate(
+        f.target.id,
+        { keepAccountId: f.keep.id, revision: data.revision, idempotencyKey: "aged" },
+        f.context,
+      ),
+    ).rejects.toThrow("current account");
+  });
+
+  it("rejects a live lease acquired by a different keeper Item after preview", async () => {
+    const f = await duplicateFixture();
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        userId: f.context.userId,
+        provider: "plaid",
+        providerItemId: crypto.randomUUID(),
+        syncState: "current",
+        lastSyncedAt: now(),
+        encryptedCredentials: { ciphertext: "synthetic", iv: "iv", tag: "tag", version: 1 },
+      })
+      .returning();
+    if (!item) throw new Error("Missing second Item");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerItemId: item.providerItemId, providerItemRecordId: item.id })
+      .where(eq(financeAccounts.id, f.keep.id));
+    const { data } = await f.service.previewDuplicate(f.target.id, f.keep.id, f.context);
+    await database.db
+      .update(financeProviderItems)
+      .set({
+        syncClaimId: crypto.randomUUID(),
+        syncClaimStartedAt: new Date(),
+        syncClaimOwner: "fixture",
+        syncClaimGeneration: 1,
+        syncClaimExpiresAt: new Date(Date.now() + 60000),
+      })
+      .where(eq(financeProviderItems.id, item.id));
+    await expect(
+      f.service.resolveDuplicate(
+        f.target.id,
+        { keepAccountId: f.keep.id, revision: data.revision, idempotencyKey: "claimed" },
+        f.context,
+      ),
+    ).rejects.toThrow("synchronizing");
   });
 
   it("rejects stale previews when ledger evidence changes", async () => {

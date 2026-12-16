@@ -91,6 +91,13 @@ export function createFinanceConversationApi(request: FinanceRequest) {
         `${root}/messages/${encodeURIComponent(messageId)}/context`,
       );
     },
+    async getFinanceConversationReceipt(key: string) {
+      return (
+        await request<{ message: FinanceConversationMessage | null }>(
+          `${root}/receipts/${encodeURIComponent(key)}`,
+        )
+      ).message;
+    },
     async sendFinanceConversationMessage(input: FinanceConversationSendInput) {
       return (
         await request<{ message: FinanceConversationMessage }>(`${root}/messages`, post(input))

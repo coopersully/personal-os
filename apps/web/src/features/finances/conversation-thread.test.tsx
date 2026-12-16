@@ -168,3 +168,29 @@ it("reports only intersecting sequenced rows while the document is visible and d
   view.unmount();
   expect(disconnect).toHaveBeenCalledOnce();
 });
+
+it("skips empty messages without losing an attachment-only transaction", () => {
+  render(
+    <MemoryRouter>
+      <FinanceConversationThread
+        onRendered={vi.fn()}
+        messages={[
+          { ...message, id: "empty", text: "  " },
+          {
+            ...message,
+            id: "transaction",
+            sequence: "9007199254740994",
+            text: "",
+            recordRefs: [{ kind: "transaction", id: "tx-1" }],
+          },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "View transaction" })).toHaveAttribute(
+    "href",
+    "/finances/transactions?transactionId=tx-1",
+  );
+  expect(document.querySelector(".chat-bubble")).toBeNull();
+});

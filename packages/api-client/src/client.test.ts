@@ -1061,7 +1061,8 @@ function apiFetch() {
           transactions: [financeTransaction],
         },
       });
-    if (url.pathname === "/v1/finances/plaid/link-token") return json({ linkToken: "link-token" });
+    if (url.pathname === "/v1/finances/plaid/link-token")
+      return json({ linkToken: "link-token", intentId: "018f6f2e-0000-7000-8000-000000000001" });
     if (url.pathname === "/v1/finances/plaid/exchange") return json({ accounts: [financeAccount] });
     if (url.pathname === "/v1/finances/account-connections")
       return json(financeEnvelope({ connectionId: id, status: "pending" }));
@@ -1104,6 +1105,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/status")
       return json({ budgets: [{ budget: financeBudget, remaining: 231.5, spent: 18.5 }] });
+    if (url.pathname === "/v1/finances/setup/budget/recover" && method === "POST")
+      return json({ state: "missing" });
     if (url.pathname === "/v1/finances/budget-plans")
       return json(financeEnvelope(canonicalFinanceBudget), method === "POST" ? 201 : 200);
     if (url.pathname === `/v1/finances/budget-plans/${id}/revisions`)
@@ -1167,6 +1170,8 @@ function apiFetch() {
       return json({ result: { applied: true, threshold: 0.985, transaction: financeTransaction } });
     if (url.pathname === "/v1/finances/transactions" && method === "GET")
       return json({ items: [financeTransaction], nextCursor: null });
+    if (url.pathname === "/v1/finances/creations/recover" && method === "POST")
+      return json({ state: "completed", id });
     if (url.pathname === "/v1/finances/accounts" && method === "POST")
       return json({ account: financeAccount }, 201);
     if (url.pathname === "/v1/finances/budgets" && method === "POST")
@@ -1632,7 +1637,12 @@ describe("Personal OS API client", () => {
       baseUrl: "https://api.example.com",
       fetch: async (_input, init) => {
         bodies.push(init?.body ? JSON.parse(String(init.body)) : null);
-        return json({ linkToken: "link-token" });
+        return json({
+          linkToken: "link-token",
+          intentId: String(init?.body).includes("accountId")
+            ? null
+            : "018f6f2e-0000-7000-8000-000000000001",
+        });
       },
     });
     const accountId = "018f6f2e-0000-7000-8000-000000000001";
@@ -1953,9 +1963,9 @@ describe("Personal OS API client", () => {
         role: null,
       }),
     ).resolves.toEqual(pending);
-    await expect(api.updateFinanceRecurringObligation(id, { status: "active" })).resolves.toEqual(
-      needsInput,
-    );
+    await expect(
+      api.updateFinanceRecurringObligation(id, { expectedRevision: 2, status: "active" }),
+    ).resolves.toEqual(needsInput);
   });
 
   it("targets exact Finance reads without losing the bounded limit", async () => {
@@ -2049,15 +2059,20 @@ describe("Personal OS API client", () => {
       },
     });
     await expect(
-      api.answerFinanceQuestion(id, {
-        amount: 220,
-        dueDate: null,
-        kind: "reimbursable",
-        payer: "Alex",
-        rationale: "Alex owes their share.",
-      }),
+      api.answerFinanceQuestion(
+        id,
+        {
+          amount: 220,
+          dueDate: null,
+          kind: "reimbursable",
+          payer: "Alex",
+          rationale: "Alex owes their share.",
+        },
+        "e".repeat(64),
+      ),
     ).resolves.toMatchObject({ status: "applied" });
     expect(JSON.parse(body ?? "{}")).toEqual({
+      expectedQuestionRevision: "e".repeat(64),
       answer: JSON.stringify({
         answer: {
           amount: 220,
@@ -2606,6 +2621,13 @@ describe("Personal OS API client", () => {
         provider: "manual",
       }),
     ).resolves.toEqual(financeAccount);
+    await expect(
+      api.recoverFinanceCreation({
+        kind: "account",
+        expectedOwnerId: id,
+        idempotencyKey: "attempt-1",
+      }),
+    ).resolves.toEqual({ state: "completed", id });
     await expect(api.setupFinances({ operation: "start" })).resolves.toMatchObject({
       data: { sessionId: id },
     });
@@ -2635,6 +2657,9 @@ describe("Personal OS API client", () => {
         resources: [{ amount: 8000, key: "income", kind: "income" }],
       }),
     ).resolves.toMatchObject({ data: { balanceDelta: 0, planId: id } });
+    await expect(
+      api.recoverFinanceSetupBudget({ create: id, approve: accountId }),
+    ).resolves.toEqual({ state: "missing" });
     await expect(api.getFinanceBudget()).resolves.toMatchObject({ data: { planId: id } });
     await expect(
       api.reviseFinanceBudget({
@@ -2720,12 +2745,14 @@ describe("Personal OS API client", () => {
       }),
     ).resolves.toMatchObject({ employer: "Acme" });
     await expect(api.listFinanceIncomeStreams()).resolves.toEqual([]);
-    await expect(api.updateFinanceIncomeStream(id, { status: "active" })).resolves.toMatchObject({
+    await expect(
+      api.updateFinanceIncomeStream(id, { expectedRevision: 2, status: "active" }),
+    ).resolves.toMatchObject({
       status: "active",
     });
     await expect(api.listFinanceRecurringObligations()).resolves.toEqual([]);
     await expect(
-      api.updateFinanceRecurringObligation(id, { status: "active" }),
+      api.updateFinanceRecurringObligation(id, { expectedRevision: 2, status: "active" }),
     ).resolves.toMatchObject({
       status: "active",
     });
@@ -2820,7 +2847,10 @@ describe("Personal OS API client", () => {
       }),
     ).resolves.toMatchObject({ applied: true });
     await expect(api.getPlaidStatus()).resolves.toEqual({ available: true });
-    await expect(api.getPlaidLinkToken()).resolves.toBe("link-token");
+    await expect(api.getPlaidLinkToken()).resolves.toEqual({
+      linkToken: "link-token",
+      intentId: "018f6f2e-0000-7000-8000-000000000001",
+    });
     await expect(
       api.startFinanceAccountConnection({ idempotencyKey: "connect-1", provider: "plaid" }),
     ).resolves.toMatchObject({ data: { connectionId: id } });
@@ -2837,7 +2867,11 @@ describe("Personal OS API client", () => {
       api.disconnectFinanceAccount(id, { idempotencyKey: "disconnect-1" }),
     ).resolves.toMatchObject({ data: financeAccount });
     await expect(
-      api.exchangePlaidToken({ institution: "Test bank", publicToken: "public-token" }),
+      api.exchangePlaidToken({
+        intentId: "018f6f2e-0000-7000-8000-000000000001",
+        institution: "Test bank",
+        publicToken: "public-token",
+      }),
     ).resolves.toEqual([financeAccount]);
     await expect(
       api.updateFinanceTransaction(accountId, { category: "Dining" }),
@@ -2855,7 +2889,11 @@ describe("Personal OS API client", () => {
       data: financeTransaction,
     });
     await expect(
-      api.removeFinanceTransaction(id, { idempotencyKey: "remove-1" }),
+      api.removeFinanceTransaction(id, {
+        idempotencyKey: "remove-1",
+        expectedEditRevision: "a".repeat(64),
+        expectedTransactionUpdatedAt: "2026-11-01T12:00:00.000Z",
+      }),
     ).resolves.toMatchObject({ data: { removed: true } });
     await expect(
       api.splitFinanceTransaction({
@@ -2885,6 +2923,11 @@ describe("Personal OS API client", () => {
     await expect(
       api.linkFinanceTransactions({
         idempotencyKey: "link-1",
+        expectedEdits: [id, accountId].map((transactionId) => ({
+          transactionId,
+          expectedEditRevision: "a".repeat(64),
+          expectedTransactionUpdatedAt: "2026-09-03T12:00:00.000Z",
+        })),
         rationale: "Matching transfer",
         relationship: "transfer",
         transactionIds: [id, accountId],
@@ -2895,6 +2938,7 @@ describe("Personal OS API client", () => {
       api.manageFinanceRule({
         category: "Dining",
         idempotencyKey: "rule-1",
+        rulePreviewRevision: "a".repeat(64),
         merchant: "Cafe",
         operation: "create",
       }),
@@ -2905,6 +2949,7 @@ describe("Personal OS API client", () => {
     await expect(
       api.manageFinanceRecurringItem({
         idempotencyKey: "recurring-1",
+        expectedRevision: 2,
         itemId: id,
         itemType: "obligation",
         operation: "pause",

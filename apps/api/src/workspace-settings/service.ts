@@ -12,6 +12,7 @@ import {
   tasksWorkspaceSettings,
 } from "@personal-os/database";
 import {
+  financePreferenceAccountKinds,
   isFinanceGlanceFlexibleCategory,
   resolveWorkspaceSettings,
   type Workspace,
@@ -107,11 +108,10 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
         }
         if (resolved.workspace === "finances") {
           const changes = workspaceSettingsUpdateSchemas.finances.parse(value).preferences;
-          for (const [key, kind] of [
-            ["spendAccountIds", null],
-            ["cashAccountIds", "cash"],
-            ["investmentAccountIds", "investment"],
-          ] as const) {
+          for (const key of Object.keys(
+            financePreferenceAccountKinds,
+          ) as (keyof typeof financePreferenceAccountKinds)[]) {
+            const kind = financePreferenceAccountKinds[key];
             const ids = changes[key];
             if (!ids?.length) continue;
             const owned = await tx

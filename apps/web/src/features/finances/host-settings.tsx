@@ -9,14 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "../../api.js";
-
 import { QueryFeedback } from "../../components/async-state.js";
+import { usePreferenceSession } from "../workspace-settings/account-save-session";
 import { HostPromptPanel } from "./host-prompt-panel.js";
+import { register } from "./register-host.js";
 
 type HostScheduleStatus = Awaited<ReturnType<typeof api.listAutomationHostSchedules>>[number];
 
 export function FinanceHostSettings() {
   const queryClient = useQueryClient();
+  const session = usePreferenceSession(queryClient);
   const schedules = useQuery({
     queryKey: ["finance-host-schedules"],
     queryFn: api.listAutomationHostSchedules,
@@ -50,6 +52,7 @@ export function FinanceHostSettings() {
       ]);
       toast.success("Host settings updated.", { id: notification });
     } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: ["finance-answer-continuations"] });
       toast.error(
         error instanceof Error
           ? error.message
@@ -85,7 +88,7 @@ export function FinanceHostSettings() {
             onSubmit={(event) => {
               event.preventDefault();
               void perform(() =>
-                api.createAutomationHostSchedule({
+                register(queryClient, session, {
                   tenantAuthorizationConnectionId: connection,
                   label,
                   requestedScopes: ["finances:maintain"],
@@ -223,7 +226,7 @@ export function FinanceHostSettings() {
                   : answer.state === "unavailable"
                     ? "Source unavailable"
                     : answer.automationScheduleId
-                      ? "Waiting for the bound host"
+                      ? `Waiting for ${schedules.data?.find(({ schedule }) => schedule.id === answer.automationScheduleId)?.schedule.label ?? "the bound host"}`
                       : "Choose a host to continue"}
               </p>
               <Link
@@ -261,7 +264,19 @@ export function FinanceHostSettings() {
                   value=""
                   onChange={(event) => {
                     const id = event.target.value;
-                    if (id) void perform(() => api.bindFinanceAnswerContinuation(answer.id, id));
+                    const expectedFireState = answer.fireState;
+                    if (
+                      id &&
+                      (expectedFireState === "pending" || expectedFireState === "unavailable")
+                    )
+                      void perform(() =>
+                        api.bindFinanceAnswerContinuation(answer.id, {
+                          scheduleId: id,
+                          expectedUpdatedAt: answer.updatedAt,
+                          expectedScheduleId: answer.automationScheduleId,
+                          expectedFireState,
+                        }),
+                      );
                   }}
                 >
                   <NativeSelectOption value="">Choose continuation host</NativeSelectOption>

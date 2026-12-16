@@ -165,6 +165,17 @@ test("search and revision history use the real API, with bounded private downloa
     });
   });
   expect(tabsFit).toBeTruthy();
+  for (const name of ["Add memory", "Manage tags", "Download memory"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    await expect(button).toBeVisible();
+    expect(
+      await button.evaluate(
+        (control) =>
+          control.scrollWidth <= control.clientWidth + 1 &&
+          control.scrollHeight <= control.clientHeight + 1,
+      ),
+    ).toBeTruthy();
+  }
   await row.click();
   await expect(detail.getByText("Please allow a quiet morning", { exact: true })).toBeVisible();
   const metrics = await detail.evaluate((element) => ({

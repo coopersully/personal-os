@@ -1000,28 +1000,37 @@ describe("finance routes", () => {
     const listed = await app.request("/v1/finances/questions?limit=2");
     expect(listed.status).toBe(200);
     await expect(listed.json()).resolves.toEqual({ questions });
-    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined);
+    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined, undefined);
     for (const [path, read] of [
       ["review", listReviewQueue],
       ["action-reviews", listReviews],
       ["questions", listQuestions],
     ] as const) {
       expect((await app.request(`/v1/finances/${path}?limit=1&id=${id}`)).status).toBe(200);
-      expect(read).toHaveBeenLastCalledWith(id, 1, id);
+      expect(read).toHaveBeenLastCalledWith(id, 1, id, ...(path === "review" ? [] : [undefined]));
       const calls = read.mock.calls.length;
       expect((await app.request(`/v1/finances/${path}?id=invalid`)).status).toBe(400);
       expect((await app.request(`/v1/finances/${path}?id=`)).status).toBe(400);
       expect(read.mock.calls).toHaveLength(calls);
     }
+    const unbound = await app.request(`/v1/finances/questions/${id}/answer`, {
+      body: JSON.stringify({ answer: JSON.stringify({ payAccountId: id }) }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(unbound.status).toBe(400);
     const oversizedAnswer = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: "😀".repeat(2001) }),
+      body: JSON.stringify({ expectedQuestionRevision: "f".repeat(64), answer: "😀".repeat(2001) }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
     expect(oversizedAnswer.status).toBe(400);
     expect(answerQuestion).not.toHaveBeenCalled();
     const answered = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }) }),
+      body: JSON.stringify({
+        expectedQuestionRevision: "f".repeat(64),
+        answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }),
+      }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
@@ -1032,7 +1041,10 @@ describe("finance routes", () => {
     expect(answerQuestion).toHaveBeenCalledWith(
       id,
       JSON.stringify({ answer: { kind: "not_reimbursement" } }),
-      expect.objectContaining({ requestId: "question-list" }),
+      expect.objectContaining({
+        requestId: "question-list",
+        expectedQuestionRevision: "f".repeat(64),
+      }),
     );
     expect(
       (await app.request("/v1/finances/action-reviews/not-an-id/approve", { method: "POST" }))
@@ -1086,12 +1098,24 @@ describe("finance routes", () => {
     });
   });
 
-  it("returns an authoritative Finance snapshot from the status and budget reads", async () => {
+  it("returns an authoritative Finance snapshot from a single status read", async () => {
     const app = new Hono<AppEnv>();
     const getFinanceStatus = vi.fn(async () => ({
       asOf: "2026-08-28T12:00:00.000Z",
       details: {
-        accounts: { blocked: 0, current: 2, retrying: 0, stale: 0 },
+        accounts: {
+          blocked: 0,
+          current: 2,
+          retrying: 0,
+          stale: 0,
+          semantics: {
+            excludedAccountIds: [],
+            possibleDuplicateGroups: [],
+            trustworthy: true,
+            unresolvedOwnershipAccountIds: [],
+          },
+        },
+        budget: { month: "2026-08" },
         closeReadiness: {
           missingProvenance: 0,
           possibleDuplicates: 0,
@@ -1108,38 +1132,8 @@ describe("finance routes", () => {
       recommendedNextOperation: null,
       work: { awaitingInput: 0 },
     }));
-    const getFinanceBudget = vi.fn(async () => ({
-      changes: [],
-      communication: {
-        headline: "No budget exists yet.",
-        optionalDetails: [],
-        requiredDisclosures: [],
-      },
-      data: null,
-      outcome: "completed",
-      remainingWork: { categories: [], count: 0 },
-      schemaVersion: 1,
-    }));
-    const getWealthSummary = vi.fn(async () => ({
-      accountSemantics: {
-        excludedAccountIds: [],
-        possibleDuplicateGroups: [],
-        trustworthy: true,
-        unresolvedOwnershipAccountIds: [],
-      },
-      annualIncome: 60_000,
-      cash: 12_000,
-      debt: 2_000,
-      incomeBasis: "stated" as const,
-      investments: 10_000,
-      monthlyIncome: 5_000,
-      monthlyPlanRemaining: 1_000,
-      netWorth: 20_000,
-      observedAnnualIncome: 60_000,
-      otherAssets: 0,
-      plannedThisMonth: 4_000,
-      statedAnnualIncome: 60_000,
-    }));
+    const getFinanceBudget = vi.fn();
+    const getWealthSummary = vi.fn();
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -1171,8 +1165,8 @@ describe("finance routes", () => {
       presentation: { kind: "finance_snapshot", trust: { trustworthy: true } },
     });
     expect(getFinanceStatus).toHaveBeenCalledWith(id, { type: "all_outstanding" });
-    expect(getFinanceBudget).toHaveBeenCalledWith(id);
-    expect(getWealthSummary).toHaveBeenCalledWith(id);
+    expect(getFinanceBudget).not.toHaveBeenCalled();
+    expect(getWealthSummary).not.toHaveBeenCalled();
   });
 
   it("keeps the raw period review while exposing its exact presentation route", async () => {
@@ -1262,4 +1256,37 @@ it("creates categories only for the authenticated human with write access", asyn
   scopes = new Set(["finances:read"]);
   expect((await send({ name: "Hobbies" })).status).toBe(403);
   expect(createCategory).toHaveBeenCalledTimes(1);
+});
+
+it("permits Finance read without Mail and demands separate scope on receipt search", async () => {
+  const app = new Hono<AppEnv>();
+  const scopes = new Set<AccessScope>(["finances:read"]);
+  app.use("*", async (c, next) => {
+    c.set("principal", { actorId: id, actorType: "user", userId: id, scopes });
+    await next();
+  });
+  app.onError(errorResponse);
+  const reviewReceipt = vi.fn(async () => ({}));
+  registerFinanceRoutes({
+    app,
+    finances: { reviewReceipt } as unknown as ReturnType<typeof createFinanceService>,
+    financeMaintenance: {} as FinanceMaintenanceService,
+    financeStatus: {} as FinanceStatusService,
+    mutationContext: (c) => ({ principal: c.get("principal"), requestId: "receipt" }),
+  });
+  const call = (searchMail: boolean) =>
+    app.request(`/v1/finances/transactions/${id}/receipt-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ searchMail, mailAccountIds: [id] }),
+    });
+  const response = await call(false);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect((await call(true)).status).toBe(403);
+  scopes.add("mail:read");
+  expect((await call(true)).status).toBe(200);
+  scopes.delete("finances:read");
+  expect((await call(false)).status).toBe(403);
+  expect(reviewReceipt).toHaveBeenCalledTimes(2);
 });

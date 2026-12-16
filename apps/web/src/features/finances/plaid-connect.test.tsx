@@ -8,10 +8,14 @@ import { renderWithFeedback as render } from "@/test-utils/feedback";
 import { api } from "../../api.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
 
-const link = vi.hoisted(() => ({ onSuccess: (_token: string, _metadata: unknown) => {} }));
+const link = vi.hoisted(() => ({
+  token: null as string | null,
+  onSuccess: (_token: string, _metadata: unknown) => {},
+}));
 vi.mock("react-plaid-link", () => ({
   usePlaidLink: (options: typeof link) => {
     link.onSuccess = options.onSuccess;
+    link.token = options.token;
     return { open: vi.fn(), ready: false };
   },
 }));
@@ -42,12 +46,35 @@ async function expectToast(type: "success" | "error", message: string) {
   ).not.toBeInTheDocument();
 }
 
-async function setup(accountId?: string) {
+async function setup(
+  accountId?: string,
+  resume = false,
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  }),
+) {
+  vi.spyOn(api, "getPlaidLinkToken").mockResolvedValue({
+    linkToken: "link",
+    intentId: accountId ? null : "intent",
+  });
+  vi.spyOn(api, "listRecoverableFinanceConnections")
+    .mockResolvedValueOnce(
+      resume
+        ? [
+            {
+              id: "receipt",
+              createdAt: "2026-12-11T10:00:00Z",
+              expiresAt: "2026-12-12T10:00:00Z",
+              busy: false,
+            },
+          ]
+        : [],
+    )
+    .mockResolvedValue([]);
   vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: true });
   const exchange = vi.spyOn(api, "exchangePlaidToken").mockResolvedValue([]);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+
+  client.setQueryData(["me"], { id: "owner" });
   render(
     <QueryClientProvider client={client}>
       <section aria-label="Bank connection controls">
@@ -55,7 +82,11 @@ async function setup(accountId?: string) {
       </section>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Connect bank" });
+  const open = await screen.findByRole("button", { name: "Connect bank" });
+  if (!resume) {
+    act(() => open.click());
+    await waitFor(() => expect(link.token).toBe("link"));
+  }
   return exchange;
 }
 
@@ -69,6 +100,7 @@ it("passes actual Link account metadata to the server duplicate preflight", asyn
   );
   await waitFor(() =>
     expect(exchange).toHaveBeenCalledWith({
+      intentId: "intent",
       publicToken: "synthetic-public",
       institution: "Fixture Bank",
       metadata: { institutionId: "ins-fixture", accounts: [{ name: "Checking", mask: "0042" }] },
@@ -170,4 +202,179 @@ it("replays the same reconnect receipt after an uncertain HTTP 503 response", as
   await waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
   await expectToast("success", reconnectSuccess);
   expect(complete.mock.calls[1]?.[1]).toBe(complete.mock.calls[0]?.[1]);
+});
+
+it("finishes a saved authorization in a fresh session without opening Link or exchanging again", async () => {
+  const complete = vi
+    .spyOn(api, "completeFinanceAccountConnection")
+    .mockResolvedValue({ data: { status: "connected" } } as never);
+  const exchange = await setup(undefined, true);
+  const resume = await screen.findByRole("button", { name: /Finish connecting bank/ });
+  act(() => resume.click());
+  await expectToast("success", "Bank connected.");
+  expect(complete).toHaveBeenCalledExactlyOnceWith("receipt");
+  expect(exchange).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
+});
+
+it("distinguishes a terminal duplicate from a saved authorization without inline feedback", async () => {
+  const exchange = await setup();
+  exchange.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "conflict",
+      status: 409,
+      message: "Already connected",
+      details: { reason: "duplicate_bank_accounts" },
+    }),
+  );
+  act(() => link.onSuccess("synthetic-public", {}));
+  await expectToast(
+    "error",
+    "These bank accounts are already connected. Review your existing accounts.",
+  );
+  expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
+});
+
+it("drops both a saved and current callback after signing out and switching people", async () => {
+  const client = new QueryClient();
+  const exchange = await setup(undefined, false, client);
+  const delayed = link.onSuccess;
+  act(() => {
+    client.removeQueries({ queryKey: ["me"] });
+    client.setQueryData(["me"], { id: "other" });
+  });
+  await waitFor(() => expect(link.token).toBeNull());
+  await act(async () => {
+    delayed("old", {});
+    link.onSuccess("old", {});
+  });
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["check_connection", "Bank sign-in is already being saved. Check Accounts for its status."],
+  ["restart_connection", "Check Accounts first. If the bank is missing, start a new sign-in."],
+  ["complete_connection", "Bank sign-in was saved. Finish connecting from Accounts."],
+])("gives recovery instructions for %s without retrying the callback", async (recovery, message) => {
+  const exchange = await setup();
+  exchange.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "conflict",
+      status: 409,
+      message: "internal",
+      details: { recovery },
+    }),
+  );
+  act(() => link.onSuccess("synthetic-public", {}));
+  await expectToast("error", message);
+  expect(exchange).toHaveBeenCalledTimes(1);
+});
+
+it("recovers the compact bank control and labels a development connection before opening Link", async () => {
+  vi.spyOn(api, "getPlaidStatus")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ available: true, environment: "development" });
+  const request = vi.spyOn(api, "getPlaidLinkToken").mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["me"], { id: "owner" });
+  render(
+    <QueryClientProvider client={client}>
+      <PlaidConnectButton
+        accountId="checking"
+        label="Reconnect Checking"
+        iconOnly
+        onConnected={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByRole("button", { name: "Checking bank connection availability" }),
+  ).toBeDisabled();
+  const retry = await screen.findByRole("button", {
+    name: "Retry checking bank connection availability",
+  });
+  expect(request).not.toHaveBeenCalled();
+  act(() => retry.click());
+  const connect = await screen.findByRole("button", {
+    name: "Reconnect Checking · Development test bank",
+  });
+  expect(connect.textContent).toBe("");
+  act(() => connect.click());
+  expect(await screen.findByRole("button", { name: "Connecting bank" })).toBeDisabled();
+  expect(request).toHaveBeenCalledExactlyOnceWith("checking");
+});
+
+it("keeps the compact account control unavailable if the bank service is not configured", async () => {
+  vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: false });
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <PlaidConnectButton iconOnly onConnected={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const button = await screen.findByRole("button", {
+    name: "Bank connection unavailable: Plaid needs keys",
+  });
+  expect(button).toBeDisabled();
+  expect(button.textContent).toBe("");
+});
+
+it("retries the saved authorizations read and prevents resubmitting a busy receipt", async () => {
+  vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: true });
+  const receipt = {
+    id: "receipt-12345678",
+    createdAt: "2026-12-11T10:00:00Z",
+    expiresAt: "2026-12-12T10:00:00Z",
+    busy: true,
+  };
+  vi.spyOn(api, "listRecoverableFinanceConnections")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([receipt]);
+  const complete = vi.spyOn(api, "completeFinanceAccountConnection");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["me"], { id: "owner" });
+  render(
+    <QueryClientProvider client={client}>
+      <PlaidConnectButton onConnected={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const retry = await screen.findByRole("button", { name: "Check saved bank connections" });
+  act(() => retry.click());
+  const busy = await screen.findByRole("button", { name: /Saving bank accounts.*12345678/ });
+  expect(busy).toBeDisabled();
+  act(() => busy.click());
+  expect(complete).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
+});
+
+it("keeps incomplete authorization separate from a confirmed bank connection", async () => {
+  vi.spyOn(api, "completeFinanceAccountConnection").mockResolvedValue({
+    data: { status: "pending" },
+  } as never);
+  const exchange = await setup(undefined, true);
+  const resume = await screen.findByRole("button", { name: /Finish connecting bank/ });
+  act(() => resume.click());
+  await expectToast("error", "Couldn’t finish connecting this bank. Try again.");
+  expect(screen.queryByText("Bank connected.")).toBeNull();
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it("locks the full control while bank sign-in is opening", async () => {
+  vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: true });
+  vi.spyOn(api, "listRecoverableFinanceConnections").mockResolvedValue([]);
+  const request = vi.spyOn(api, "getPlaidLinkToken").mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient();
+  client.setQueryData(["me"], { id: "owner" });
+  render(
+    <QueryClientProvider client={client}>
+      <PlaidConnectButton onConnected={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const start = await screen.findByRole("button", { name: "Connect bank" });
+  act(() => start.click());
+  const pending = await screen.findByRole("button", { name: "Connecting bank" });
+  expect(pending).toBeDisabled();
+  expect(pending).toHaveTextContent("Connecting bank");
+  act(() => pending.click());
+  expect(request).toHaveBeenCalledOnce();
 });

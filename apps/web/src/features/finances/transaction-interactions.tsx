@@ -1,4 +1,4 @@
-import type { FinanceTransaction } from "@personal-os/domain";
+import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useRef, useState } from "react";
 import { api } from "@/api";
@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
+import { useTransactionConflict } from "./transaction-conflict";
 
 export function TransactionContextMenu({
   transaction,
@@ -64,19 +65,28 @@ export function TransactionContextMenu({
 }
 
 export function TransactionContextEditor({
-  transaction,
+  transaction: initial,
+  categories = [],
   onClose,
 }: {
   transaction: FinanceTransaction;
+  categories?: FinanceCategory[];
   onClose: () => void;
 }) {
+  const [transaction, setTransaction] = useState(initial);
   const [notes, setNotes] = useState(transaction.notes ?? "");
   const client = useQueryClient();
   const save = useFeedbackMutation({
-    feedback: { action: "save transaction context", safeToRetry: true, form: true },
+    feedback: {
+      action: "save transaction context",
+      pending: "Saving context…",
+      success: "Context updated",
+      form: true,
+    },
     mutationFn: async () => {
       const result = await api.updateFinanceTransaction(transaction.id, {
         notes: notes.trim() || null,
+        expectedEditRevision: transaction.editRevision,
         expectedTransactionUpdatedAt: transaction.updatedAt,
       });
       if ("status" in result && result.status !== "applied")
@@ -94,6 +104,16 @@ export function TransactionContextEditor({
       onClose();
     },
   });
+  const { blocked, comparison } = useTransactionConflict(
+    transaction,
+    save,
+    categories,
+    notes.trim() || "Remove note",
+    (latest, keepDraft) => {
+      setTransaction(latest);
+      if (!keepDraft) setNotes(latest.notes ?? "");
+    },
+  );
   return (
     <ResponsiveDialog open onOpenChange={(open) => !open && onClose()}>
       <ResponsiveDialogContent data-finance-dialog data-finance-size="default">
@@ -109,7 +129,7 @@ export function TransactionContextEditor({
           feedback={save.feedback}
           onSubmit={(event) => {
             event.preventDefault();
-            save.mutate();
+            if (!blocked && !save.isPending) save.mutate();
           }}
         >
           <ResponsiveDialogBody>
@@ -125,12 +145,13 @@ export function TransactionContextEditor({
                 onChange={(event) => setNotes(event.target.value)}
               />
             </Field>
+            {comparison}
           </ResponsiveDialogBody>
           <ResponsiveDialogFooter>
             <ActionButton type="button" variant="ghost" onClick={onClose}>
               Cancel
             </ActionButton>
-            <ActionButton type="submit" disabled={save.isPending}>
+            <ActionButton type="submit" disabled={blocked || save.isPending}>
               Save context
             </ActionButton>
           </ResponsiveDialogFooter>
@@ -145,15 +166,20 @@ export function TransactionContextEditor({
  * evidence, so a synced transaction gets no input at all.
  */
 export function TransactionDateEditor({
-  transaction,
+  transaction: initial,
+  categories = [],
+  onReviewed,
   manual,
   onSaved,
 }: {
   transaction: FinanceTransaction;
+  categories?: FinanceCategory[];
+  onReviewed?: (record: FinanceTransaction) => void;
   manual: boolean;
   /** The transaction this was opened with is stale once its date is saved. */
   onSaved?: () => void;
 }) {
+  const [transaction, setTransaction] = useState(initial);
   const [date, setDate] = useState(transaction.date);
   const client = useQueryClient();
   // A date change is guarded by the observed revision, but an unknown outcome is never retried.
@@ -167,6 +193,7 @@ export function TransactionDateEditor({
     mutationFn: async () => {
       const result = await api.updateFinanceTransaction(transaction.id, {
         date,
+        expectedEditRevision: transaction.editRevision,
         expectedTransactionUpdatedAt: transaction.updatedAt,
       });
       if ("status" in result && result.status !== "applied")
@@ -184,6 +211,17 @@ export function TransactionDateEditor({
       onSaved?.();
     },
   });
+  const { blocked, comparison } = useTransactionConflict(
+    transaction,
+    save,
+    categories,
+    date,
+    (latest, keepDraft) => {
+      setTransaction(latest);
+      onReviewed?.(latest);
+      if (!keepDraft) setDate(latest.date);
+    },
+  );
   if (!manual) return null;
   return (
     <FeedbackForm
@@ -191,7 +229,7 @@ export function TransactionDateEditor({
       className="flex flex-wrap items-end gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (date && date !== transaction.date && !save.isPending) save.mutate();
+        if (date && date !== transaction.date && !blocked && !save.isPending) save.mutate();
       }}
     >
       <Field>
@@ -208,10 +246,11 @@ export function TransactionDateEditor({
       <ActionButton
         type="submit"
         variant="outline"
-        disabled={save.isPending || !date || date === transaction.date}
+        disabled={blocked || save.isPending || !date || date === transaction.date}
       >
         Save date
       </ActionButton>
+      {comparison}
     </FeedbackForm>
   );
 }

@@ -1,0 +1,675 @@
+import {
+  type Database,
+  financeAccounts,
+  financeBalanceInclusions,
+  financeCashBalanceBases,
+  financeIncomeStreams,
+  financeOnboardingStates,
+  financeProviderItems,
+  financeRecurringObligations,
+  financeRecurringScheduleVersions,
+  financeTransactionAllocations,
+  financeTransactions,
+} from "@personal-os/database";
+import {
+  classifyFinanceSpendingAccounts,
+  type FinanceBudgetResource,
+  type FinanceLeftToSpend,
+  type FinanceRecurringOccurrencesView,
+  type FinanceSetupVerdict,
+  financeOwnedBalanceCents,
+  financeSetupOccurrencesBetween,
+  financeSpendingAccount,
+  localDateAt,
+  localDateToIso,
+  nextPayCalendarDate,
+  projectFinanceLeftToSpend,
+  selectedBudgetPayday,
+} from "@personal-os/domain";
+import { and, eq, inArray, lte, ne, or, sql } from "drizzle-orm";
+import { AppError } from "../errors.js";
+import { forecastCashflow } from "../finance-cashflow.js";
+import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
+import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
+import { movementDirection } from "./recognition.js";
+import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
+
+type Reader = Pick<Database, "select">;
+
+export { readFinancePlanningDate } from "./posting-day.js";
+/**
+ * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
+ * reads. Setup uses connected accounts. A completed workspace also honors manual balances.
+ */
+export async function readFinanceLeftToSpendRows(
+  tx: Reader,
+  userId: string,
+  at: Date,
+  manual = false,
+) {
+  // A transaction holds one connection: read one after another, never concurrently.
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  const obligations = await tx
+    .select({ bill: financeRecurringObligations, anchorDate: ownerPostingDay(userId) })
+    .from(financeRecurringObligations)
+    .leftJoin(
+      financeTransactions,
+      and(
+        eq(financeTransactions.userId, userId),
+        eq(financeTransactions.accountId, financeRecurringObligations.accountId),
+        eq(financeTransactions.id, financeRecurringObligations.anchorTransactionId),
+      ),
+    )
+    .where(eq(financeRecurringObligations.userId, userId));
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId));
+  const items = await tx
+    .select()
+    .from(financeProviderItems)
+    .where(eq(financeProviderItems.userId, userId));
+  const itemMap = new Map(items.map((row) => [row.id, row]));
+  const synced = accounts.filter((account) => account.provider === "plaid");
+  // CSV wallets have no live balance. They cannot establish checking
+  // liquidity. An actual bill or paycheck tied to one is still checked by
+  // the source-reference guard and prevents a speculative verdict.
+  const relevant = (
+    manual
+      ? accounts.filter((row) => row.provider === "manual" || row.provider === "plaid")
+      : synced
+  ).filter(
+    (row) =>
+      // An abandoned Link draft has never represented bank funds. A lost
+      // connection with prior evidence must still block the projection.
+      !(
+        row.provider === "plaid" &&
+        row.status === "needs_reauth" &&
+        !row.providerItemRecordId &&
+        !row.providerAccountId &&
+        !row.providerItemId &&
+        !row.lastSyncedAt &&
+        row.balance === null
+      ) &&
+      row.syncErrorCode !== "finance_account_disconnected" &&
+      row.syncErrorCode !== "finance_account_legacy_disconnected",
+  );
+  const duplicates = new Set(
+    financeProviderDuplicateGroups(relevant.filter((row) => row.includeInPlanning)).flat(),
+  );
+  const setupAccounts = relevant.map((account) => ({
+    provider: account.provider,
+    id: account.id,
+    kind: account.kind,
+    providerType: account.providerType ?? null,
+    providerSubtype: account.providerSubtype ?? null,
+    connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+    confirmedRole: account.confirmedRole,
+    name: account.name,
+    connected:
+      account.status === "connected" ||
+      (account.provider === "manual" && account.status === "manual"),
+    syncCurrent:
+      effectiveFinanceAccountSync(
+        account,
+        account.providerItemRecordId ? itemMap.get(account.providerItemRecordId) : undefined,
+        at,
+      ).state === "current",
+    ownershipKnown:
+      !duplicates.has(account.id) &&
+      account.ownershipType !== "unknown" &&
+      account.ownershipShareBps !== null,
+    includeInPlanning: account.includeInPlanning,
+    balanceCents: financeOwnedBalanceCents(
+      account.balance,
+      account.ownershipType === "unknown" ? null : account.ownershipShareBps,
+    ),
+    currencyCode: account.currencyCode,
+  }));
+  const accountsById = new Map(accounts.map((row) => [row.id, row]));
+  const incomeStreams = streams.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    payCalendarDays: row.payCalendarDays,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    nextExpectedDate: row.nextExpectedDate,
+    lastObservedDate: row.lastObservedDate,
+    reviewed: Boolean(row.setupPayReviewedAt),
+    jobId: row.payrollJobId,
+    transition: row.payrollTransition,
+    accountId: row.accountId,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
+    accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
+    confidenceBasisPoints: row.confidence,
+    status: row.status,
+  }));
+  const obligationRows = obligations.map(({ bill: row, anchorDate }) => ({
+    accountId: row.accountId,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
+    anchorDate: row.anchorTransactionId ? (anchorDate ?? row.lastObservedDate) : null,
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    merchant: row.merchant,
+    merchantId: row.merchantId,
+    kind: row.kind,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    amountToleranceCents: row.amountTolerance,
+    nextExpectedDate: row.nextExpectedDate,
+    status: row.status,
+  }));
+  return {
+    synced,
+    rawAccounts: relevant,
+    accounts: setupAccounts,
+    incomeStreams,
+    obligations: obligationRows,
+    obligationRecords: obligations.map((row) => row.bill),
+  };
+}
+
+type Facts = Awaited<ReturnType<typeof readFinanceLeftToSpendRows>>;
+type Reason = Extract<FinanceSetupVerdict, { state: "unknown" }>["reason"];
+
+export async function readPaydayBasis(db: Database, tx: Reader, userId: string, at: Date) {
+  const today = await readFinancePlanningDate(tx, userId, at);
+  const facts = await readFinanceLeftToSpendRows(tx, userId, at, true);
+  return qualifyPayday(db, tx, userId, at, today, facts, false);
+}
+
+/** Pay can be confirmed before the first bill review. Once setup is complete, only active
+ * bills affect the verdict and a new suggestion cannot take a working estimate away. */
+async function pendingSetupBills(tx: Reader, userId: string, facts: Facts) {
+  const candidates = facts.obligations.filter(
+    (row) => row.status === "needs_review" && row.kind !== "savings",
+  );
+  if (!candidates.length) return [];
+  const [onboarding] = await tx
+    .select({ completedAt: financeOnboardingStates.completedAt })
+    .from(financeOnboardingStates)
+    .where(eq(financeOnboardingStates.userId, userId))
+    .limit(1);
+  return onboarding?.completedAt ? [] : candidates;
+}
+
+async function billReadStarts(
+  tx: Reader,
+  userId: string,
+  bills: Pick<FinanceLeftToSpend["bills"][number], "id" | "nextDate">[],
+  today: string,
+) {
+  const starts = new Map<string, string>();
+  if (!bills.length) return starts;
+  for (const row of bills) {
+    if (row.nextDate && row.nextDate < today) starts.set(row.id, row.nextDate);
+  }
+  // A confirmed schedule may have a different date from the older source
+  // or no legacy cursor at all. Include every open date since confirmation
+  // without turning imported history before confirmation into arrears.
+  const versions = await tx
+    .select({
+      id: financeRecurringScheduleVersions.obligationId,
+      recordedAt: financeRecurringScheduleVersions.recordedAt,
+      timezone: financeRecurringScheduleVersions.timezone,
+      effectiveFrom: financeRecurringScheduleVersions.effectiveFrom,
+      anchor: financeRecurringScheduleVersions.anchorLocalDate,
+    })
+    .from(financeRecurringScheduleVersions)
+    .where(
+      and(
+        eq(financeRecurringScheduleVersions.userId, userId),
+        inArray(
+          financeRecurringScheduleVersions.obligationId,
+          bills.map((row) => row.id),
+        ),
+      ),
+    )
+    .limit(1001);
+  if (versions.length > 1000) return null;
+  const coverage = new Map<string, string>();
+  for (const version of versions) {
+    if (!version.id) continue;
+    const first = version.anchor > version.effectiveFrom ? version.anchor : version.effectiveFrom;
+    const prior = coverage.get(version.id);
+    if (!prior || first < prior) coverage.set(version.id, first);
+    const recorded = localDateToIso(localDateAt(version.recordedAt, version.timezone));
+    const start = [version.effectiveFrom, version.anchor, recorded].sort()[2] as string;
+    if (start < (starts.get(version.id) ?? today)) starts.set(version.id, start);
+  }
+  // An overdue cursor before the first schedulable date is unresolved evidence.
+  // Starting at the later version would silently drop that debt.
+  for (const [id, start] of starts) {
+    const first = coverage.get(id);
+    if (first && start < first) return null;
+  }
+  return starts;
+}
+
+/**
+ * Read disjoint date ranges inside the caller's snapshot. A paid occurrence can
+ * be reversed later, so no earlier page may be skipped or treated as settled.
+ * Bound both the number of reads and the total history the projection can use.
+ */
+async function readPaydaySchedule(
+  db: Database,
+  tx: Reader,
+  userId: string,
+  at: Date,
+  starts: Map<string, string>,
+  today: string,
+  horizon: string,
+) {
+  const day = 86_400_000;
+  const windowDays = 366;
+  const maxWindows = 10;
+  const first = Date.parse([today, ...starts.values()].sort()[0] as string);
+  const end = Date.parse(horizon);
+  if (!Number.isFinite(end - first) || end - first >= maxWindows * windowDays * day) return null;
+  const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
+    db,
+    now: () => at,
+  });
+  const occurrences: FinanceRecurringOccurrencesView["occurrences"] = [];
+  const matchEvents: FinanceRecurringOccurrencesView["matchEvents"] = [];
+  const versionGaps = new Map<
+    string,
+    FinanceRecurringOccurrencesView["unavailableSources"][number]["reason"]
+  >();
+  for (let start = first; start <= end; start += windowDays * day) {
+    const from = new Date(start).toISOString().slice(0, 10);
+    const to = new Date(Math.min(end, start + (windowDays - 1) * day)).toISOString().slice(0, 10);
+    const page = await listFinanceRecurringOccurrences(userId, { from, to }, tx).catch(
+      (error: unknown) => {
+        if (error instanceof AppError && error.code === "conflict") return null;
+        throw error;
+      },
+    );
+    if (
+      !page ||
+      occurrences.length + page.occurrences.length > 5000 ||
+      matchEvents.length + page.matchEvents.length > 10000
+    )
+      return null;
+    occurrences.push(...page.occurrences);
+    matchEvents.push(...page.matchEvents);
+    for (const { source, reason } of page.unavailableSources) {
+      // An old bill must not drag historical income schedules into today's forecast.
+      const relevantFrom = source.kind === "income" ? today : (starts.get(source.id) ?? today);
+      if (to >= relevantFrom) versionGaps.set(`${source.kind}:${source.id}`, reason);
+    }
+  }
+  return { occurrences, matchEvents, versionGaps };
+}
+
+/** All amounts are integer cents. Explicit versioned schedules supersede the
+ * reviewed next-date projection. A broken version must never fall back to it. */
+export async function qualifyPayday(
+  db: Database,
+  tx: Reader,
+  userId: string,
+  at: Date,
+  today: string,
+  facts: Facts,
+  preview: boolean,
+) {
+  const accounts = facts.rawAccounts;
+  const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
+  const spendingAccounts = accounts.filter(
+    (account) =>
+      split.spendingIds.includes(account.id) && ["manual", "connected"].includes(account.status),
+  );
+  const base = { asOf: at, today, accounts, split, spendingAccounts, facts };
+  const left: FinanceLeftToSpend = projectFinanceLeftToSpend({
+    asOf: today,
+    ...facts,
+    obligations: facts.obligations.filter((row) => preview || row.status === "active"),
+  });
+  const unavailable = (reason: Reason) => ({
+    ...base,
+    horizon: null,
+    forecast: null,
+    left: { ...left, verdict: { state: "unknown", reason } as const },
+  });
+  if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
+  const ids = spendingAccounts.map((account) => account.id);
+  if (!ids.length) return unavailable("no_spending_account");
+  const funding = new Set(ids);
+  const pay = left.pay.filter(
+    (row) =>
+      row.reviewed &&
+      row.status === "active" &&
+      row.cadence !== "irregular" &&
+      row.accountId &&
+      funding.has(row.accountId),
+  );
+  const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
+  const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  const horizon = selected
+    ? pay.find((row) => row.id === selected)?.nextDate
+    : left.verdict.untilDate;
+  if (!horizon || horizon <= today || Date.parse(horizon) - Date.parse(today) > 365 * 86400000)
+    return unavailable("no_payday");
+  if (pay.some((row) => !row.nextDate || row.nextDate <= today))
+    return unavailable("unconfirmed_schedule");
+  const through = new Date(Date.parse(horizon) + 86400000).toISOString().slice(0, 10);
+  if (facts.incomeStreams.length > 1000 || facts.obligations.length > 1000)
+    return unavailable("unconfirmed_schedule");
+  // A confirmed bill only advances after settlement. Walk back to its
+  // outstanding due date without pulling other bills or old paychecks back
+  // into this forecast. Fail closed if the full range cannot be inspected.
+  const candidates = await pendingSetupBills(tx, userId, facts);
+  const readBills = preview
+    ? left.bills
+    : [...left.bills, ...candidates.map((row) => ({ id: row.id, nextDate: row.nextExpectedDate }))];
+  const starts = await billReadStarts(tx, userId, readBills, today);
+  if (!starts) return unavailable("unconfirmed_schedule");
+  const schedule = await readPaydaySchedule(db, tx, userId, at, starts, today, horizon);
+  if (!schedule) return unavailable("unconfirmed_schedule");
+  const { versionGaps } = schedule;
+  const current = schedule.occurrences.filter((row) => row.inCurrentSchedule);
+  const billReviewRequired = candidates.some((bill) => {
+    if (versionGaps.has(`obligation:${bill.id}`))
+      return bill.nextExpectedDate !== null && bill.nextExpectedDate <= horizon;
+    const start = starts.get(bill.id) ?? today;
+    return current.some(
+      (event) =>
+        event.source.kind === "obligation" &&
+        event.source.id === bill.id &&
+        event.localDate >= start &&
+        event.remainingExpectedCents !== 0,
+    );
+  });
+  if (!preview && billReviewRequired) return unavailable("unconfirmed_schedule");
+  const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
+  const income: { date: string; amount: number; kind: "income" }[] = [];
+  const matched = new Set<string>();
+  const anchors = new Map(facts.obligations.map((row) => [row.id, row.anchorDate]));
+  const adjustedBills = new Map<
+    string,
+    { amountCents: number; nextDate: string; outstanding: true } | null
+  >();
+  for (const row of [...left.bills, ...pay]) {
+    const isPay = "steady" in row;
+    const gap = versionGaps.get((isPay ? "income:" : "obligation:") + row.id);
+    if (gap && gap !== "unconfirmed_schedule") return unavailable("unconfirmed_schedule");
+    if (!row.accountId || row.currencyCode !== "USD") return unavailable("missing_source");
+    if (gap === "unconfirmed_schedule") {
+      if (!row.nextDate || row.nextDate < today || row.cadence === "irregular")
+        return unavailable("unconfirmed_schedule");
+      if (isPay) {
+        const dates = payDatesThrough(row.nextDate, row.cadence, row.payCalendarDays, horizon);
+        if (!dates) return unavailable("unconfirmed_schedule");
+        for (const date of dates) income.push({ date, amount: row.amountCents, kind: "income" });
+      } else {
+        for (const date of financeSetupOccurrencesBetween(
+          row.nextDate,
+          row.cadence,
+          today,
+          through,
+          anchors.get(row.id),
+        ))
+          billEvents.push({
+            key: `${row.id}:${date}`,
+            name: row.name,
+            date,
+            amountCents: row.amountCents,
+          });
+      }
+      continue;
+    }
+    const start = isPay ? today : (starts.get(row.id) ?? today);
+    const occurrences = current.filter(
+      (event) =>
+        event.source.id === row.id &&
+        event.source.kind === (isPay ? "income" : "obligation") &&
+        event.localDate >= start,
+    );
+    if (!isPay && (occurrences.length || (row.nextDate && row.nextDate <= horizon))) {
+      const due = occurrences
+        .filter((event) => event.remainingExpectedCents)
+        .sort((a, b) => a.localDate.localeCompare(b.localDate))[0];
+      adjustedBills.set(
+        row.id,
+        due?.remainingExpectedCents
+          ? { amountCents: due.remainingExpectedCents, nextDate: due.localDate, outstanding: true }
+          : null,
+      );
+    }
+    for (const event of occurrences) {
+      if (
+        event.matchState === "invalidated" ||
+        event.amountBasis !== "fixed" ||
+        event.remainingExpectedCents === null ||
+        event.currencyCode !== "USD" ||
+        event.accountId !== row.accountId
+      )
+        return unavailable("unconfirmed_schedule");
+      for (const id of event.matchIds) matched.add(id);
+      if (!event.remainingExpectedCents) continue;
+      if (isPay)
+        income.push({
+          date: event.localDate,
+          amount: event.remainingExpectedCents,
+          kind: "income",
+        });
+      else
+        billEvents.push({
+          key: event.key,
+          name: row.name,
+          date: event.localDate,
+          amountCents: event.remainingExpectedCents,
+        });
+    }
+    if (
+      isPay &&
+      row.nextDate === horizon &&
+      !occurrences.some((event) => event.localDate === horizon && event.remainingExpectedCents)
+    )
+      return unavailable("unconfirmed_schedule");
+  }
+  // A paid or partially matched occurrence must not reappear in the Glance as a full bill.
+  left.bills = left.bills.flatMap((bill) => {
+    const current = adjustedBills.get(bill.id);
+    return current === null ? [] : [{ ...bill, ...current }];
+  });
+  const pending = await tx
+    .select()
+    .from(financeTransactions)
+    .where(
+      and(
+        eq(financeTransactions.userId, userId),
+        inArray(financeTransactions.accountId, ids),
+        eq(financeTransactions.pending, true),
+        // A pending credit may already be in today's balance, even if its posting
+        // date falls after payday. Only unreflected expenses have a horizon.
+        or(
+          ne(
+            sql<string>`coalesce(${financeTransactions.providerDirection}, ${financeTransactions.direction})`,
+            "expense",
+          ),
+          lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
+        ),
+      ),
+    )
+    .limit(1001);
+  if (pending.length > 1000) return unavailable("balance_review");
+  let pendingCents = 0;
+  let reflectedCents = 0;
+  if (pending.length || matched.size) {
+    const events = schedule.matchEvents.filter((row) => matched.has(row.id));
+    const allocationIds = events.flatMap((row) => (row.allocationId ? [row.allocationId] : []));
+    const allocations = allocationIds.length
+      ? await tx
+          .select()
+          .from(financeTransactionAllocations)
+          .where(
+            and(
+              eq(financeTransactionAllocations.userId, userId),
+              inArray(financeTransactionAllocations.id, allocationIds),
+            ),
+          )
+      : [];
+    const actualIds = events.map(
+      (row) =>
+        row.incomeTransactionId ??
+        allocations.find((a) => a.id === row.allocationId)?.transactionId,
+    );
+    const needed = [
+      ...pending.map((row) => row.id),
+      ...actualIds.filter((id): id is string => !!id),
+    ];
+    if (needed.length !== pending.length + events.length) return unavailable("balance_review");
+    if (matched.size !== events.length || needed.length > 5000)
+      return unavailable("balance_review");
+    const active = await tx
+      .select()
+      .from(financeCashBalanceBases)
+      .where(
+        and(
+          eq(financeCashBalanceBases.userId, userId),
+          inArray(
+            financeCashBalanceBases.accountId,
+            accounts.map((row) => row.id),
+          ),
+          eq(
+            financeCashBalanceBases.basisRevision,
+            sql`(select max(b.basis_revision) from finance_cash_balance_bases b where b.user_id=${financeCashBalanceBases.userId} and b.account_id=${financeCashBalanceBases.accountId})`,
+          ),
+        ),
+      );
+    const reflections = active.length
+      ? await tx
+          .select()
+          .from(financeBalanceInclusions)
+          .where(
+            and(
+              eq(financeBalanceInclusions.userId, userId),
+              inArray(
+                financeBalanceInclusions.basisId,
+                active.map((b) => b.id),
+              ),
+              inArray(financeBalanceInclusions.transactionId, needed),
+            ),
+          )
+      : [];
+    const actuals = await tx
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, needed)));
+    for (const id of new Set(needed)) {
+      const row = actuals.find((a) => a.id === id);
+      const account = accounts.find((a) => a.id === row?.accountId);
+      if (!row || !account || (row.currencyCode ?? account.currencyCode) !== "USD")
+        return unavailable("missing_source");
+      const basis = active.find(
+        (b) =>
+          b.accountId === account.id &&
+          b.currencyCode === "USD" &&
+          b.accountContextualRevision === account.contextualRevision &&
+          b.amountCents === account.balance &&
+          b.asOf <= at &&
+          b.validUntil >= at &&
+          b.recordedAt <= at,
+      );
+      const ref = reflections.find(
+        (r) =>
+          r.basisId === basis?.id &&
+          r.transactionId === row.id &&
+          r.transactionContextualRevision === row.contextualRevision &&
+          r.reimbursementRelationshipRevision === row.reimbursementRelationshipRevision &&
+          r.recordedAt <= at,
+      );
+      if (!ref) return unavailable("balance_review");
+      const direction = movementDirection(row);
+      if (!direction) return unavailable("balance_review");
+      if (row.pending) {
+        // A pending credit included by the bank is not yet spendable. An
+        // excluded debit has to be reserved. Apply the account's own share.
+        if ((direction === "expense") !== (ref.reflection === "included")) {
+          const owned = financeOwnedBalanceCents(row.amount, account.ownershipShareBps);
+          if (owned === null) return unavailable("missing_source");
+          pendingCents += owned;
+        }
+      } else {
+        if (ref.reflection !== "included") return unavailable("balance_review");
+        if (direction === "expense")
+          reflectedCents += events.reduce(
+            (sum, e, i) => sum + (actualIds[i] === id ? e.amountCents : 0),
+            0,
+          );
+      }
+    }
+  }
+  billEvents.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const obligations = billEvents.map((event) => ({
+    // Reserve overdue debits immediately, keeping the actual due date for display.
+    date: event.date < today ? today : event.date,
+    amount: event.amountCents,
+    kind: "obligation" as const,
+  }));
+  const cash = left.verdict.balanceCents;
+  const forecast = forecastCashflow({
+    asOf: today,
+    cash: cash - pendingCents,
+    horizon,
+    income,
+    obligations,
+  });
+  const spending = spendingAccounts.map((row) => ({
+    id: row.id,
+    name: row.name,
+    shareBps: row.ownershipShareBps ?? 0,
+    amountCents: financeOwnedBalanceCents(row.balance, row.ownershipShareBps) ?? 0,
+    asOf: (row.lastSyncedAt ?? row.updatedAt).toISOString(),
+  }));
+  if (cash !== spending.reduce((sum, row) => sum + row.amountCents, 0))
+    return unavailable("missing_source");
+  const verdict: FinanceSetupVerdict = {
+    ...left.verdict,
+    untilDate: horizon,
+    // A selected payday can be later than another deposit. The forecast reserves every
+    // same-day debit first and never lets a future deposit raise today's spending limit.
+    amountCents: forecast.lowestBalance,
+    ...(billReviewRequired ? { billReviewRequired: true } : {}),
+    billsBeforePaydayCents: forecast.upcomingObligations,
+    billsBeforePaydayCount: billEvents.length,
+    spendingAccounts: spending,
+    remainingBills: billEvents,
+    pendingCents,
+    reflectedCents,
+  };
+  return { ...base, horizon, forecast, left: { ...left, verdict } };
+}
+
+/** Called only inside the bounded (one year) projection. Never guess a
+ * second payday from a single date or roll a month-end anchor into the 28th. */
+export function payDatesThrough(
+  first: string,
+  cadence: string,
+  days: readonly number[] | null | undefined,
+  horizon: string,
+) {
+  const dates: string[] = [];
+  const anchors = days ?? (cadence === "monthly" ? [Number(first.slice(8))] : null);
+  let date = first;
+  while (date <= horizon) {
+    dates.push(date);
+    if (date === horizon) break;
+    const next = nextPayCalendarDate(date, cadence, anchors);
+    if (!next || next <= date || dates.length > 54) return null;
+    date = next;
+  }
+  return dates;
+}

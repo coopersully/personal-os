@@ -32,7 +32,7 @@ describe.sequential("Finance channel copy", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     const prior = await migrationsWithout(migrations, "nohmi-finance-copy-", [
-      "0188_finance_channel_copy",
+      "0227_finance_channel_copy",
     ]);
     try {
       await migrateDatabase(database.db, prior);

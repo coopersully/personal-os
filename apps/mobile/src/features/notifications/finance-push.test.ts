@@ -222,3 +222,20 @@ it("registers Mail independently, restores Finance on Mail opt-out, and routes o
   );
   expect(ports.api.disableNativePushDevice).not.toHaveBeenCalled();
 });
+
+it("routes a verified morning briefing tap to Today for any opted-in device", async () => {
+  const { ports, push } = setup();
+  await push.change(true);
+  vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({
+    audience: "audience",
+    destination: "today",
+  });
+  await push.tap({ ...payload, kind: "today" });
+  expect(ports.open).toHaveBeenCalledWith("today", {
+    eventId: "event",
+    installationId: "installation",
+  });
+  await push.change(false);
+  await push.tap({ ...payload, kind: "today", eventId: "later" });
+  expect(ports.open).toHaveBeenCalledTimes(1);
+});

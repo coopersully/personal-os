@@ -537,7 +537,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
                 kindSource: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN 'user' ELSE 'provider' END`,
                 lastSyncAttemptAt: null,
                 lastSyncedAt: null,
-                name: remote.officialName ?? remote.name,
+                name: sql`coalesce(${financeAccounts.userAlias}, ${remote.officialName ?? remote.name})`,
                 nextSyncAt: connectedAt,
                 providerInstitutionId: remote.institutionId ?? null,
                 providerAccountMask: remote.mask ?? null,
@@ -603,6 +603,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
       return serializeFinanceAccountRows(
         executor ?? db,
         rows,
+        now(),
         input.context.principal.actorType === "user",
       );
     },

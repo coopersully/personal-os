@@ -219,7 +219,7 @@ describe("explicit user planning evidence", () => {
   });
 });
 
-it("keeps prior recurring operations and requires an exact obligation statement for confirm_cost", () => {
+it("rejects unversioned recurring operations and requires an exact obligation statement for confirm_cost", () => {
   expect(
     manageFinanceRecurringItemInputSchema.safeParse({
       operation: "pause",
@@ -227,7 +227,7 @@ it("keeps prior recurring operations and requires an exact obligation statement 
       itemType: "income",
       idempotencyKey: "old-pause",
     }).success,
-  ).toBe(true);
+  ).toBe(false);
   const input = {
     operation: "confirm_cost",
     itemType: "obligation",

@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { Keyboard, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTheme } from "../../theme";
 import { GlassButton } from "../glass-button";
 import type { IconName } from "../icons";
-import { useSettingsAccent } from "../settings-accent";
 /** Floating bottom-right form action; the shared glass button owns its size and contrast. */
 export function FormSave({
   disabled,
   onPress,
-  workspace = "tasks",
   keyboardOffset,
   label = "Save changes",
   icon = "save",
@@ -17,10 +16,11 @@ export function FormSave({
   icon?: IconName;
   disabled: boolean;
   onPress: () => void;
+  /** @deprecated Primary actions are monochrome ink in every workspace; kept for callers. */
   workspace?: string;
   keyboardOffset?: number;
 }) {
-  const accent = useSettingsAccent(workspace);
+  const t = useTheme();
   const insets = useSafeAreaInsets();
   const defaultKeyboardOffset = useFormKeyboardOffset(keyboardOffset === undefined);
   return (
@@ -32,7 +32,7 @@ export function FormSave({
         size="floating"
         label={label}
         icon={icon}
-        tint={accent}
+        tint={t.ink}
         disabled={disabled}
         onPress={onPress}
         style={{ marginBottom: Math.max(insets.bottom, 16) }}

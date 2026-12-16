@@ -315,13 +315,12 @@ it("normalizes a legacy entry before the shell decides", () => {
   );
 });
 
-it("keeps the Mac app on the compatibility web host", async () => {
+it("opens the Mac app in the Expo shell when the flag is on", () => {
   window.history.replaceState(null, "", "/tasks");
   Object.assign(window, { __TAURI_INTERNALS__: {} });
   try {
     render(<WebRootLayout nativeShell />);
-    expect(await screen.findByText("shared web ui")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+    expect(screen.getByRole("region", { name: "expo shell" })).toBeInTheDocument();
   } finally {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   }

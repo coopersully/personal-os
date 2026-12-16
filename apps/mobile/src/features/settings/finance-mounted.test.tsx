@@ -781,13 +781,13 @@ it("keeps independent account selections partial and revisioned while distinguis
   render(<FinanceConfigurationSettings />);
   const spending = within(screen.getByRole("region", { name: "Spending" }));
   await act(async () => fireEvent.click(spending.getByLabelText("Follow all eligible accounts")));
-  await waitFor(() => expect(spending.getByLabelText("Bank · Checking")).toBeEnabled());
+  await waitFor(() => expect(spending.getByLabelText("Checking · Bank")).toBeEnabled());
   expect(h.writeWorkspace.mock.calls[0]).toEqual([
     "finances",
     { expectedRevision: 8, preferences: { spendAccountIds: [] } },
   ]);
-  await act(async () => fireEvent.click(spending.getByLabelText("Bank · Checking")));
-  await act(async () => fireEvent.click(spending.getByLabelText("Bank · Checking")));
+  await act(async () => fireEvent.click(spending.getByLabelText("Checking · Bank")));
+  await act(async () => fireEvent.click(spending.getByLabelText("Checking · Bank")));
   await act(async () => fireEvent.click(spending.getByLabelText("Follow all eligible accounts")));
   expect(h.writeWorkspace.mock.calls.map((call) => call[1].preferences)).toEqual([
     { spendAccountIds: [] },
@@ -815,7 +815,9 @@ it("retains unavailable selected accounts and removes them only after named revi
     preferences: { ...workspacePreferenceSchemas.finances.parse({}), ...input.preferences },
   }));
   render(<FinanceConfigurationSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Remove unavailable selected account" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove unavailable selections · Unavailable account" }),
+  );
   expect(h.writeWorkspace).not.toHaveBeenCalled();
   await accept();
   expect(h.writeWorkspace).toHaveBeenCalledWith("finances", {

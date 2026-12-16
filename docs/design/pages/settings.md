@@ -262,10 +262,10 @@ drafts or change persistence.
 
 ## Search
 
-The search button sits inline with Settings in the sidebar header and remains
-available with the sidebar collapsed. At narrow widths the same search appears
-in the page heading, alongside the existing dock's section navigation. If both
-rails are collapsed, reserve a separate header row for the workspace switcher.
+On Mac, use Search nohmi in the window title bar and select Settings to
+narrow results. Elsewhere keep the search trigger with the page heading.
+The desktop sidebar begins with its first group below the primary navigation.
+Collapsing the rail reserves room for the workspace picker in that navigation.
 
 Compose a shadcn Dialog and InputGroup with ordinary navigable links. Rank individual
 field names before aliases and section context; retain section results for browsing.

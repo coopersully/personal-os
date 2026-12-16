@@ -7,8 +7,9 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { DataChoice, FilterBar } from "@/components/data-view-controls";
+import { DataChoice, FilterBar, useDesktopFilters } from "@/components/data-view-controls";
 import { ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon } from "@/components/icons";
+import { PageSearchHeader } from "@/components/page-search";
 import { SettingsRecordAction, SettingsRecordContent } from "@/components/settings-record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -234,74 +235,84 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
     if (name !== "q") headingRef.current?.focus();
   }
 
+  const desktop = useDesktopFilters();
+  const field = <WorkspaceSearch label="Search reviews" />;
+  const filters = (
+    <FilterBar
+      filters={[
+        {
+          id: "kind",
+          label: "Work Type",
+          active: kind !== "all",
+          all: kind === "all",
+          control: (
+            <DataChoice
+              label="Filter by work type"
+              ariaLabel="Filter by work type"
+              value={kind}
+              active={kind !== "all"}
+              choices={[
+                ["all", "All work"],
+                ...kinds.map((value) => [value, kindLabels[value]] as const),
+              ]}
+              onChange={(value) => selectFilter("kind", value)}
+            />
+          ),
+        },
+        ...(!workspace
+          ? [
+              {
+                id: "workspace",
+                label: "Workspace",
+                active: domain !== "all",
+                all: domain === "all",
+                control: (
+                  <DataChoice
+                    label="Filter by workspace"
+                    ariaLabel="Filter by workspace"
+                    value={domain}
+                    active={domain !== "all"}
+                    choices={[
+                      ["all", "All workspaces"],
+                      ...domains.map((value) => [value, workspaceIdentities[value].label] as const),
+                    ]}
+                    onChange={(value) => selectFilter("workspace", value)}
+                  />
+                ),
+              },
+            ]
+          : []),
+      ]}
+    >
+      <DataChoice
+        label="Sort"
+        ariaLabel="Sort reviews"
+        compact
+        sorting
+        value={sort}
+        choices={[
+          ["priority", "Priority"],
+          ["oldest", "Oldest updated"],
+          ["newest", "Recently updated"],
+        ]}
+        onChange={(value) => selectFilter("sort", value)}
+      />
+    </FilterBar>
+  );
   return (
     <div className="wide-page reviews-page flex w-full flex-col gap-4 pb-8">
       <h2 className="sr-only" ref={headingRef} tabIndex={-1}>
         Reviews
       </h2>
 
-      <section aria-label="Review filters" className="reviews-page__filters">
-        <WorkspaceSearch label="Search reviews" />
-        <FilterBar
-          filters={[
-            {
-              id: "kind",
-              label: "Work Type",
-              active: kind !== "all",
-              control: (
-                <DataChoice
-                  label="Filter by work type"
-                  ariaLabel="Filter by work type"
-                  value={kind}
-                  active={kind !== "all"}
-                  choices={[
-                    ["all", "All work"],
-                    ...kinds.map((value) => [value, kindLabels[value]] as const),
-                  ]}
-                  onChange={(value) => selectFilter("kind", value)}
-                />
-              ),
-            },
-            ...(!workspace
-              ? [
-                  {
-                    id: "workspace",
-                    label: "Workspace",
-                    active: domain !== "all",
-                    control: (
-                      <DataChoice
-                        label="Filter by workspace"
-                        ariaLabel="Filter by workspace"
-                        value={domain}
-                        active={domain !== "all"}
-                        choices={[
-                          ["all", "All workspaces"],
-                          ...domains.map(
-                            (value) => [value, workspaceIdentities[value].label] as const,
-                          ),
-                        ]}
-                        onChange={(value) => selectFilter("workspace", value)}
-                      />
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-        >
-          <DataChoice
-            label="Sort"
-            ariaLabel="Sort reviews"
-            sorting
-            value={sort}
-            choices={[
-              ["priority", "Priority"],
-              ["oldest", "Oldest updated"],
-              ["newest", "Recently updated"],
-            ]}
-            onChange={(value) => selectFilter("sort", value)}
-          />
-        </FilterBar>
-      </section>
+      {desktop ? (
+        <PageSearchHeader label="Reviews" search={field} filters={filters} />
+      ) : (
+        <section aria-label="Review filters" className="reviews-page__filters">
+          {field}
+          {filters}
+        </section>
+      )}
       <div className="flex min-w-0 flex-col gap-4">
         {query.isPending ? <QueueSkeleton /> : null}
         <QueryFeedback query={{ ...query, refetch: retry }} title="Couldn’t load your reviews." />
@@ -314,7 +325,7 @@ export function ReviewsPage({ workspace }: { workspace?: AgentAccessDomain }) {
               <EmptyTitle>
                 {query.data.unavailableDomains.length
                   ? "Available work is clear"
-                  : "You’re caught up"}
+                  : "Nothing needs you"}
               </EmptyTitle>
               <EmptyDescription>
                 Nothing needs your review or attention in this view.

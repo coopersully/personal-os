@@ -250,3 +250,35 @@ export const financeSpendingReferencePageSchema = z.object({
   contributions: z.array(financeSpendingContributionSchema),
 });
 export type FinanceSpendingReferencePage = z.infer<typeof financeSpendingReferencePageSchema>;
+
+const statementScope = z.strictObject({
+  accountId: z.uuid(),
+  from: z.iso.date(),
+  through: z.iso.date(),
+  timezone,
+  currencyCode: z.literal("USD"),
+  evidenceRef: z.string().trim().min(1).max(100),
+});
+export const financeStatementActionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list"), accountId: z.uuid(), before: z.uuid().optional() }),
+  statementScope.extend({ action: z.literal("preview") }),
+  statementScope.extend({
+    action: z.literal("confirm"),
+    id: z.uuid(),
+    reviewRevision: z.string().regex(/^[a-f0-9]{64}$/),
+    allPostingsMatch: z.literal(true),
+  }),
+  z.strictObject({ action: z.literal("revoke"), accountId: z.uuid(), id: z.uuid() }),
+]);
+export type FinanceStatementAction = z.infer<typeof financeStatementActionSchema>;
+export type FinanceStatementResult = {
+  statements: Array<z.infer<typeof statementScope> & { id: string; recordedAt: string }>;
+  next: string | null;
+  preview: {
+    id: string;
+    reviewRevision: string;
+    postedCount: number;
+    debitsCents: number;
+    creditsCents: number;
+  } | null;
+};

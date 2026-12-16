@@ -7,12 +7,14 @@ import type {
 } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { GlassButton } from "../../components/glass-button";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
+import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { RowActions } from "../../components/row-actions";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import {
   type DraftForm,
@@ -246,11 +248,7 @@ export function CompactComposer({
           </Pressable>
         </GlassSurface>
       </View>
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: spacing.page }}
-      >
+      <KeyboardScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: spacing.page }}>
         {recipient("to", "To")}
         {ccOpen && recipient("cc", "Cc")}
         {accounts.length > 1 && !form.threadId ? (
@@ -260,7 +258,7 @@ export function CompactComposer({
             disabled={pending}
             value={form.accountId}
             valueLabel={from}
-            options={accounts.map((a) => ({
+            options={byDisplayName(accounts, (a) => a.email ?? a.label).map((a) => ({
               value: a.accountId,
               label: a.email ?? a.label,
               icon: "profile",
@@ -293,7 +291,7 @@ export function CompactComposer({
           value={form.body}
           onChangeText={(body) => edit({ body })}
         />
-      </ScrollView>
+      </KeyboardScrollView>
     </>
   );
 }

@@ -5,6 +5,14 @@ import { createContext, useEffect, useState } from "react";
 export const ReadRecoveryContext = createContext<(error: unknown) => boolean>(() => false);
 
 /** Permission/validation responses require their own correction, not an endless Retry gate. */
+/**
+ * Whether a failed read should hold the app behind the reconnect surface. Installation reads and
+ * optional reads (such as weather, whose card simply hides) never block the signed-in session.
+ */
+export function blocksReadRecovery(query: { meta?: Record<string, unknown> | undefined }) {
+  return query.meta?.sessionIndependent !== true && query.meta?.optional !== true;
+}
+
 export function canRetryRead(error: unknown) {
   return (
     !(error instanceof ApiClientError) ||
@@ -29,7 +37,7 @@ export function useReadRecovery(enabled: boolean) {
         const retained = previous.filter(
           (query) =>
             all.includes(query) &&
-            query.meta?.sessionIndependent !== true &&
+            blocksReadRecovery(query) &&
             typeof query.options.queryFn === "function" &&
             query.state.status !== "success" &&
             canRetryRead(query.state.error),
@@ -37,7 +45,7 @@ export function useReadRecovery(enabled: boolean) {
         for (const query of all) {
           if (
             query.queryKey[0] === "me" ||
-            query.meta?.sessionIndependent === true ||
+            !blocksReadRecovery(query) ||
             typeof query.options.queryFn !== "function" ||
             !query.isActive() ||
             query.state.status !== "error" ||

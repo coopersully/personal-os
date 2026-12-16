@@ -1,13 +1,27 @@
 import { ConnectedAccount } from "@/components/connected-account";
+import {
+  choiceFilter,
+  FilterBubble,
+  FilterBubbles,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
+import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
+import { ChatInfoSlot } from "@/features/agent-chat/chat-info";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
-import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
+import {
+  DemoChatReviews,
+  DemoConversation,
+  isLocalChatDemo,
+} from "@/features/texting/demo-conversation";
+import { desktopPageTitle } from "@/navigation/desktop-title";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
   formatTimelineClock,
   localDateTimeAt,
+  minimumWeekDayWidth,
   positionTimelineEvents,
   TimelineAxis,
   type TimelineEventLayout,
@@ -17,11 +31,16 @@ import {
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
 import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
+import { hasGlass, onWindowCommand, showGlassMenu } from "./features/desktop/glass.js";
+import { managedMailKey } from "./features/mail/managed-navigation";
 import { LoginDestination } from "./features/public-site/login-destination";
+import { ChatReviews } from "./features/reviews/chat-reviews";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
+import { TaskStack } from "./features/tasks/task-stack";
 import { TextConversation } from "./features/texting/conversation.js";
+import { MacDashboard, TodayCardHeader } from "./features/today/mac-dashboard";
 
 export {
   positionTimelineEvents,
@@ -58,7 +77,6 @@ import type {
   PinterestWallpaperSettings,
   Reminder,
   Task,
-  Theme,
   User,
   WeatherCoordinates,
   WeatherLocationOption,
@@ -92,6 +110,7 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -123,7 +142,6 @@ import {
 } from "@/components/auth-fields";
 import { BrandMark, brandTitle, hasBrandMark, PersonalOsBrandMark } from "@/components/brand-marks";
 import { BrandPattern } from "@/components/brand-pattern";
-import { ChoiceCardGroup } from "@/components/choice-card-group";
 import { ConnectionCard } from "@/components/connection-card";
 import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
 import { DateInput } from "@/components/date-input";
@@ -142,6 +160,7 @@ import {
   AlertTriangleIcon,
   ArrowRightIcon,
   BankIcon,
+  BubblesIcon,
   CalendarIcon,
   CalendarPlusIcon,
   CheckIcon,
@@ -165,13 +184,14 @@ import {
   LayersIcon,
   ListChecksIcon,
   LockIcon,
+  LogOutIcon,
   MailIcon,
   MapPinIcon,
   MonitorIcon,
   MoonIcon,
-  PaintBrushIcon,
+  NotificationIcon,
+  PanelLeftIcon,
   PauseIcon,
-  PinIcon,
   PlayIcon,
   PlugIcon,
   PlusIcon,
@@ -309,7 +329,6 @@ import {
   SidebarGroup as ShadcnSidebarGroup,
   SidebarGroupContent as ShadcnSidebarGroupContent,
   SidebarGroupLabel as ShadcnSidebarGroupLabel,
-  SidebarHeader as ShadcnSidebarHeader,
   SidebarMenu as ShadcnSidebarMenu,
   SidebarMenuButton as ShadcnSidebarMenuButton,
   SidebarMenuItem as ShadcnSidebarMenuItem,
@@ -324,6 +343,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
+import { embeddedFinanceChatPath } from "@/features/finances/automation-recovery";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -339,6 +359,7 @@ import { MutationFeedback } from "./components/mutation-feedback.js";
 import { SettingsRecord, SettingsRecordAction } from "./components/settings-record.js";
 import { WorkspaceAppBar } from "./components/workspace-app-bar.js";
 import {
+  WorkspaceHeaderControls,
   WorkspaceHeaderControlsSlot,
   WorkspaceTitleSentence,
 } from "./components/workspace-header-controls.js";
@@ -384,15 +405,17 @@ import {
 import {
   MailPage as MailFeaturePage,
   MailSidebar as MailFeatureSidebar,
+  mailListScopeFromSearch,
 } from "./features/mail/mail.js";
 import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
 import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
 import { ProductLanding } from "./features/public-site/landing.js";
 import { RemindersCreateButton } from "./features/reminders/page.js";
 import { ReviewFlowHost } from "./features/reviews/flow.js";
-import { ReviewNavigation } from "./features/reviews/navigation.js";
+import { ReviewNavigation, ReviewsInChat } from "./features/reviews/navigation.js";
 import { AccountIdentity, AccountOverview } from "./features/settings/account-overview.js";
 import {
+  AgentSettings,
   ConnectedAgentsSettings,
   useWorkspaceSettingsActions,
   WorkspaceAccessSettings,
@@ -426,6 +449,7 @@ import {
 } from "./features/today/commitment-scope";
 import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
+import { GlobalSearch } from "./features/workspace-search/global-search.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
 import { WorkspacePreferencesSection } from "./features/workspace-settings/section";
@@ -453,7 +477,13 @@ import { timeToMinute } from "./time.js";
 
 type Editor =
   | { kind: "calendar" }
-  | { draft?: EventDraft; event?: CalendarEvent; kind: "event"; mode?: "details" | "edit" }
+  | {
+      draft?: EventDraft;
+      event?: CalendarEvent;
+      kind: "event";
+      mode?: "details" | "edit";
+      opener?: HTMLButtonElement;
+    }
   | { kind: "reminder"; reminder?: Reminder }
   | { kind: "task"; task?: Task; placement?: { listId: string; projectId: string | null } }
   | null;
@@ -503,6 +533,9 @@ const ManagedMailPage = lazyPage(() =>
 );
 const DesktopDownloads = lazyPage(() =>
   import("./features/desktop/downloads.js").then((module) => module.DesktopDownloads),
+);
+const FinanceSetupPage = lazyPage<{ embedded: boolean }>(() =>
+  import("./features/finances/setup-page.js").then((module) => module.FinanceSetupPage),
 );
 const FinanceSettings = lazyPage(() =>
   import("./features/finances/settings.js").then((module) => module.FinanceSettings),
@@ -563,6 +596,13 @@ type NavigationItemDefinition = {
 };
 
 type WorkspaceTransitionDirection = "down" | "none" | "up";
+
+function workspaceLanding(path: string) {
+  if (!hasGlass()) return path;
+  if (path === "/tasks") return "/tasks?view=today";
+  if (path === "/calendar") return "/calendar?view=day&follow=1";
+  return path;
+}
 
 const workspaceShortcuts: WorkspaceDefinition[] = workspaceDefinitions;
 
@@ -648,9 +688,7 @@ function SessionApp() {
   const me = useQuery({ queryFn: api.getMe, queryKey: ["me"] });
   return (
     <>
-      <Toaster
-        theme={typeof window.matchMedia === "function" ? (me.data?.theme ?? "system") : "light"}
-      />
+      <Toaster theme={typeof window.matchMedia === "function" ? "system" : "light"} />
       <AppRecovery
         owner={tokens.get("verifyEmail") || tokens.get("resetPassword") ? undefined : me.data?.id}
         accountBlocked={!me.isSuccess}
@@ -735,7 +773,7 @@ function sameWrittenLocation(
 
 function AuthenticatedExperience({ user }: { user: User }) {
   const expo = useContext(ExpoWorkspaceContext);
-  useDocumentTheme(user.theme);
+  useDocumentTheme();
   const location = useLocation();
   // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
   // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
@@ -824,7 +862,7 @@ function useDeviceWeatherLocation(enabled: boolean): DeviceWeatherLocation {
 }
 
 function AuthScreen() {
-  useDocumentTheme("system");
+  useDocumentTheme();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const verificationToken = params.get("verifyEmail");
@@ -1276,7 +1314,6 @@ function AuthenticatedApp({ user }: { user: User }) {
   const [calendarTodaySnap, setCalendarTodaySnap] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
   const [chatTriggerTarget, setChatTriggerTarget] = useState<HTMLDivElement | null>(null);
-  const [pinned, setPinned] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try {
@@ -1340,6 +1377,17 @@ function AuthenticatedApp({ user }: { user: User }) {
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
   const sectionOwner = activeWorkspace?.id ?? "settings";
+  const automationsPath =
+    sectionOwner === "mail"
+      ? "/mail?managed=setup"
+      : sectionOwner === "finances"
+        ? "/finances/automations"
+        : null;
+  useEffect(() => {
+    if (!hasGlass() || !location.state?.revealChat) return;
+    window.dispatchEvent(new Event("nohmi-reveal-chat"));
+    navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
+  }, [location, navigate]);
   const sectionPages =
     navigationOwnerForLocation(location.pathname).kind === "shared-channel"
       ? []
@@ -1362,6 +1410,11 @@ function AuthenticatedApp({ user }: { user: User }) {
       : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
   const expoWorkspace = useContext(ExpoWorkspaceContext);
+  const isFinanceConversation =
+    (shellPathname === "/finances/chat" ||
+      (shellPathname === "/finances/assistant" &&
+        new URLSearchParams(location.search).get("view") === "Conversation")) &&
+    expoWorkspace?.owns(shellPathname, location.search);
   const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
@@ -1386,6 +1439,8 @@ function AuthenticatedApp({ user }: { user: User }) {
       (deviceWeatherLocation.status !== "pending" && user.homeLocation !== null),
     queryFn: () => api.getWeather(deviceWeatherLocation.coordinates ?? undefined),
     queryKey: ["weather", deviceWeatherLocation.coordinates, user.homeLocation],
+    // Weather is optional context: its card hides when the provider is down.
+    meta: { optional: true },
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
   });
@@ -1413,7 +1468,10 @@ function AuthenticatedApp({ user }: { user: User }) {
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
   const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings");
   const activeSettingsSection = settingsSectionFromSearch(location.search);
-  const pageTitle = workspaceTitleForLocation(shellPathname, location.search);
+  const pageTitle =
+    shellPathname === "/finances/plan" && expoWorkspace?.owns(shellPathname, location.search)
+      ? "Plan"
+      : workspaceTitleForLocation(shellPathname, location.search);
   const activeFinanceSection = financeSectionFromPath(location.pathname);
   const financeInbox = useQuery({
     enabled: sidebarMode === "finances",
@@ -1445,25 +1503,44 @@ function AuthenticatedApp({ user }: { user: User }) {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
 
-  const togglePin = async () => {
-    const next = !pinned;
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().setAlwaysOnTop(next);
-    setPinned(next);
-  };
-
   const updateSidebarWidth = (width: number, persist: boolean) => {
     if (isMobileWorkspaceDock || !sidebarMode) return;
     const normalized = normalizeSidebarWidth(width);
     if (
       normalized === collapsedSidebarWidth &&
-      document.getElementById("app-sidebar")?.contains(document.activeElement)
+      (document.getElementById("app-sidebar")?.contains(document.activeElement) ||
+        document.activeElement?.matches('button[aria-controls="app-sidebar"]'))
     ) {
-      document.querySelector<HTMLElement>('[aria-controls="app-sidebar"]')?.focus();
+      document
+        .querySelector<HTMLElement>('.sidebar-collapse-handle[aria-controls="app-sidebar"]')
+        ?.focus();
     }
     setSidebarWidth(normalized);
     if (persist) persistSidebarWidth(normalized);
   };
+
+  const toggleSidebar = () =>
+    updateSidebarWidth(
+      sidebarState === "expanded" ? collapsedSidebarWidth : defaultSidebarWidth,
+      true,
+    );
+
+  useEffect(() => {
+    if (!hasGlass()) return;
+    return onWindowCommand((command) => {
+      if (command === "rail" && !isMobileWorkspaceDock) updateRailCollapsed(!railCollapsed);
+      else if (command === "sidebar" && sidebarMode && !isMobileWorkspaceDock) toggleSidebar();
+      else if (command === "task" || command === "reminder" || command === "event")
+        desktopCapture(command);
+      else if (command === "automations" && automationsPath) navigate(automationsPath);
+      else {
+        const destination = workspaceShortcuts.find((item) => item.id === command);
+        if (!destination) return false;
+        navigate(workspaceLanding(destination.path));
+      }
+      return true;
+    });
+  });
 
   return (
     <ShadcnSidebarProvider
@@ -1480,7 +1557,14 @@ function AuthenticatedApp({ user }: { user: User }) {
         data-rail-collapsed={!isMobileWorkspaceDock && railCollapsed ? "true" : undefined}
         data-sidebar-state={!isMobileWorkspaceDock && sidebarMode ? sidebarState : undefined}
         style={
-          sidebarMode ? ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties) : undefined
+          sidebarMode
+            ? ({
+                "--sidebar-width":
+                  sidebarState === "expanded"
+                    ? "var(--sidebar-expanded-width)"
+                    : `${sidebarWidth}px`,
+              } as CSSProperties)
+            : undefined
         }
       >
         <a className="skip-link" href="#main-content">
@@ -1507,7 +1591,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             />
           </div>
         ) : null}
-        {!isMobileWorkspaceDock && shellPathname !== "/today" ? (
+        {!isMobileWorkspaceDock && (hasGlass() || shellPathname !== "/today") ? (
           <div
             ref={compactSwitcher}
             className="workspace-switcher-floating"
@@ -1523,60 +1607,6 @@ function AuthenticatedApp({ user }: { user: User }) {
               weather={weather.data}
             />
           </div>
-        ) : null}
-        {!isMobileWorkspaceDock && sidebarMode ? (
-          <ShadcnSidebar
-            collapsible="none"
-            role="complementary"
-            aria-label={
-              navigationOwner.kind !== "workspace"
-                ? "Account utility navigation"
-                : sidebarMode
-                  ? `${sidebarMode.charAt(0).toUpperCase()}${sidebarMode.slice(1)} Sidebar`
-                  : "Today Sidebar"
-            }
-            className={`sidebar${sidebarMode ? " sidebar--context" : ""}`}
-            data-state={sidebarState}
-            data-workspace={sidebarMode}
-            id="app-sidebar"
-          >
-            <ShadcnSidebarHeader className="workspace-sidebar__header">
-              <span className="truncate text-sm font-semibold">
-                {sidebarMode === "settings" ? "Settings" : activeWorkspace?.label}
-              </span>
-            </ShadcnSidebarHeader>
-            <ShadcnSidebarContent
-              className={`sidebar__content${sidebarMode ? " sidebar__content--context" : " sidebar__content--app"}`}
-              key={sidebarMode ?? "application-navigation"}
-              data-direction={routeDirection}
-            >
-              <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
-              {sidebarMode === "settings" ? (
-                <SettingsSidebarNavigation
-                  canManageInvitations={user.canManageInvitations === true}
-                  onNavigate={closeMobileMenu}
-                  section={activeSettingsSection}
-                  workspaceActions={workspaceSettingsActions}
-                  counts={settingsCounts}
-                />
-              ) : sidebarMode === "finances" ? (
-                <FinanceSidebarNavigation
-                  ownerId={user.id}
-                  sessionKey={financeUnreadSessionKey}
-                  onNavigate={closeMobileMenu}
-                  reviewCount={financeInbox.data?.remainingWork.count ?? 0}
-                  section={activeFinanceSection}
-                />
-              ) : sidebarMode === "tasks" ? (
-                <TasksSidebar onNavigate={closeMobileMenu} />
-              ) : sidebarMode === "mail" ? (
-                <MailFeatureSidebar onNavigate={closeMobileMenu} />
-              ) : null}
-            </ShadcnSidebarContent>
-          </ShadcnSidebar>
-        ) : null}
-        {!isMobileWorkspaceDock && sidebarMode ? (
-          <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
         ) : null}
         {hasMobileAppBar ? (
           <MobileWorkspaceDock
@@ -1598,194 +1628,327 @@ function AuthenticatedApp({ user }: { user: User }) {
                 : activeWorkspace?.id
           }
         />
-        <WorkspaceLayout
-          contentMode={
-            !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
-              ? "panes"
-              : "page"
+        <ReviewsInChat.Provider
+          value={
+            hasGlass() &&
+            !isMobileWorkspaceDock &&
+            !isMessageView &&
+            !isFinanceConversation &&
+            shellPathname !== "/finances/chat"
           }
-          banner={
-            !online && (
-              <div className="offline-banner">
-                <WifiOffIcon className="size-[15px]" /> Offline — changes are paused until you
-                reconnect.
-              </div>
-            )
-          }
-          primaryNavigation={
-            navigationSection ? (
-              <WorkspaceAppBar
-                actionsRef={setChatTriggerTarget}
-                workspace={activeWorkspace?.id ?? "account"}
-                identity={
-                  isMobileWorkspaceDock ? (
-                    <WorkspaceSwitcher
-                      compact
-                      onNavigate={closeMobileMenu}
-                      pathname={location.pathname}
-                      user={user}
-                      weather={weather.data}
-                    />
-                  ) : null
-                }
-                title={
-                  <WorkspaceTitleSentence>
-                    <h1>{navigationSection.label}</h1>
-                  </WorkspaceTitleSentence>
-                }
-                context={
-                  activeWorkspace && activeWorkspace.id !== "today" ? (
-                    <WorkspaceFinder
-                      workspace={activeWorkspace.id}
-                      timeZone={user.planningTimezone}
-                      onAction={handleWorkspaceSearchAction}
-                    />
-                  ) : (
-                    <SettingsSearch
-                      groups={searchableSettingsNavigation(user.canManageInvitations === true)}
-                    />
-                  )
-                }
-                attention={
-                  activeWorkspace && activeWorkspace.id !== "today" ? (
-                    <ReviewNavigation workspace={activeWorkspace.id} />
-                  ) : null
-                }
-              />
-            ) : shellPathname === "/settings" ? (
-              <WorkspaceAppBar
-                actionsRef={setChatTriggerTarget}
-                workspace="account"
-                identity={
-                  isMobileWorkspaceDock ? (
-                    <WorkspaceSwitcher
-                      compact
-                      onNavigate={closeMobileMenu}
-                      pathname={location.pathname}
-                      user={user}
-                      weather={weather.data}
-                    />
-                  ) : null
-                }
-                title={
-                  <WorkspaceTitleSentence>
-                    <WorkspaceHeaderControlsSlot placement="title" />
-                  </WorkspaceTitleSentence>
-                }
-              />
-            ) : (
-              <WorkspaceAppBarForRoute
-                actionsRef={setChatTriggerTarget}
-                workspaceSwitcher={
-                  isMobileWorkspaceDock ? (
-                    <WorkspaceSwitcher
-                      compact
-                      onNavigate={closeMobileMenu}
-                      pathname={location.pathname}
-                      user={user}
-                      weather={weather.data}
-                    />
-                  ) : shellPathname === "/today" && railCollapsed ? (
-                    <div ref={compactSwitcher}>
+        >
+          <WorkspaceLayout
+            sidebar={
+              !isMobileWorkspaceDock && sidebarMode ? (
+                <>
+                  <ShadcnSidebar
+                    collapsible="none"
+                    role="complementary"
+                    aria-label={
+                      navigationOwner.kind !== "workspace"
+                        ? "Account utility navigation"
+                        : `${sidebarMode.charAt(0).toUpperCase()}${sidebarMode.slice(1)} Sidebar`
+                    }
+                    className="sidebar sidebar--context"
+                    data-state={sidebarState}
+                    data-workspace={sidebarMode}
+                    id="app-sidebar"
+                  >
+                    <SidebarCards
+                      ownerId={user.id}
+                      enabled={hasGlass() && sidebarMode !== "settings"}
+                    >
+                      <ShadcnSidebarContent
+                        className="sidebar__content sidebar__content--context"
+                        key={sidebarMode}
+                        data-direction={routeDirection}
+                      >
+                        <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
+                        {sidebarMode === "settings" ? (
+                          <SettingsSidebarNavigation
+                            canManageInvitations={user.canManageInvitations === true}
+                            onNavigate={closeMobileMenu}
+                            section={activeSettingsSection}
+                            workspaceActions={workspaceSettingsActions}
+                            counts={settingsCounts}
+                          />
+                        ) : sidebarMode === "finances" ? (
+                          <FinanceSidebarNavigation
+                            ownerId={user.id}
+                            sessionKey={financeUnreadSessionKey}
+                            onNavigate={closeMobileMenu}
+                            reviewCount={financeInbox.data?.remainingWork.count ?? 0}
+                            section={activeFinanceSection}
+                          />
+                        ) : sidebarMode === "tasks" ? (
+                          <TasksSidebar onNavigate={closeMobileMenu} />
+                        ) : sidebarMode === "mail" ? (
+                          <MailFeatureSidebar onNavigate={closeMobileMenu} />
+                        ) : null}
+                      </ShadcnSidebarContent>
+                    </SidebarCards>
+                  </ShadcnSidebar>
+                  <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
+                </>
+              ) : null
+            }
+            contentMode={
+              !navigationSection &&
+              !isMessageView &&
+              (isCalendarWorkspace || isMailInbox || isFinanceConversation)
+                ? "panes"
+                : "page"
+            }
+            banner={
+              !online && (
+                <div className="offline-banner">
+                  <WifiOffIcon className="size-[15px]" /> Offline — changes are paused until you
+                  reconnect.
+                </div>
+              )
+            }
+            primaryNavigation={
+              navigationSection ? (
+                <WorkspaceAppBar
+                  actionsRef={setChatTriggerTarget}
+                  workspace={activeWorkspace?.id ?? "account"}
+                  identity={
+                    isMobileWorkspaceDock ? (
                       <WorkspaceSwitcher
                         compact
-                        onShowRail={() => updateRailCollapsed(false)}
                         onNavigate={closeMobileMenu}
-                        pathname={shellPathname}
+                        pathname={location.pathname}
                         user={user}
                         weather={weather.data}
                       />
-                    </div>
-                  ) : null
-                }
-                onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
-                pageTitle={pageTitle}
-                pathname={shellPathname}
-                pinned={pinned}
-                setEditor={setEditor}
-                todayBrief={todayBrief.data}
-                togglePin={togglePin}
-                user={user}
-                weather={weather.data}
-              />
-            )
-          }
-        >
-          <main
-            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
-            id="main-content"
-            data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
-          >
-            <div className="workspace-stage">
-              <div
-                className="workspace-route"
-                data-direction={routeDirection}
-                key={activeWorkspace?.path ?? location.pathname}
-              >
-                {!navigationSection && pageTitle && navigationOwner.kind !== "account-utility" ? (
-                  <h1 className="sr-only">{pageTitle}</h1>
-                ) : null}
-                {navigationSection ? (
-                  <WorkspaceNavigationPage
-                    section={navigationSection.id}
-                    shortcuts={
-                      hasMobileAppBar
-                        ? sectionPages
-                            .filter((page) => page.kind === "destination")
-                            .map((page) => page.id)
-                        : []
-                    }
-                  >
-                    {sectionOwner === "tasks" ? (
-                      <TasksSidebar onNavigate={closeMobileMenu} />
-                    ) : sectionOwner === "mail" ? (
-                      <MailFeatureSidebar onNavigate={closeMobileMenu} />
-                    ) : sectionOwner === "finances" ? (
-                      <FinanceSidebarNavigation
-                        ownerId={user.id}
-                        sessionKey={financeUnreadSessionKey}
-                        onNavigate={closeMobileMenu}
-                        reviewCount={financeInbox.data?.remainingWork.count ?? 0}
-                        section={activeFinanceSection}
+                    ) : null
+                  }
+                  title={
+                    <WorkspaceTitleSentence>
+                      <h1>{desktopPageTitle(sectionOwner, navigationSection.label)}</h1>
+                    </WorkspaceTitleSentence>
+                  }
+                  context={
+                    hasGlass() &&
+                    sectionOwner !== "tasks" &&
+                    sectionOwner !== "mail" ? null : activeWorkspace &&
+                      activeWorkspace.id !== "today" ? (
+                      <WorkspaceFinder
+                        workspace={activeWorkspace.id}
+                        timeZone={user.planningTimezone}
+                        onAction={handleWorkspaceSearchAction}
                       />
                     ) : (
-                      <SettingsSidebarNavigation
-                        canManageInvitations={user.canManageInvitations === true}
-                        onNavigate={closeMobileMenu}
-                        section={activeSettingsSection}
-                        workspaceActions={workspaceSettingsActions}
-                        counts={settingsCounts}
+                      <SettingsSearch
+                        groups={searchableSettingsNavigation(user.canManageInvitations === true)}
                       />
-                    )}
-                  </WorkspaceNavigationPage>
-                ) : (
-                  <WorkspaceRoutes
-                    calendarTodaySnap={calendarTodaySnap}
-                    calendars={calendars.data ?? []}
-                    deviceWeatherLocation={deviceWeatherLocation}
-                    setEditor={setEditor}
-                    todayBrief={todayBrief}
-                    user={user}
-                    weather={weather}
-                  />
-                )}
+                    )
+                  }
+                  attention={
+                    activeWorkspace && activeWorkspace.id !== "today" ? (
+                      <ReviewNavigation workspace={activeWorkspace.id} />
+                    ) : null
+                  }
+                />
+              ) : shellPathname === "/settings" ? (
+                <WorkspaceAppBar
+                  actionsRef={setChatTriggerTarget}
+                  workspace="account"
+                  identity={
+                    isMobileWorkspaceDock ? (
+                      <WorkspaceSwitcher
+                        compact
+                        onNavigate={closeMobileMenu}
+                        pathname={location.pathname}
+                        user={user}
+                        weather={weather.data}
+                      />
+                    ) : null
+                  }
+                  title={
+                    <WorkspaceTitleSentence>
+                      <WorkspaceHeaderControlsSlot placement="title" />
+                    </WorkspaceTitleSentence>
+                  }
+                />
+              ) : (
+                <WorkspaceAppBarForRoute
+                  actionsRef={setChatTriggerTarget}
+                  workspaceSwitcher={
+                    isMobileWorkspaceDock ? (
+                      <WorkspaceSwitcher
+                        compact
+                        onNavigate={closeMobileMenu}
+                        pathname={location.pathname}
+                        user={user}
+                        weather={weather.data}
+                      />
+                    ) : !hasGlass() && shellPathname === "/today" && railCollapsed ? (
+                      <div ref={compactSwitcher}>
+                        <WorkspaceSwitcher
+                          compact
+                          onShowRail={() => updateRailCollapsed(false)}
+                          onNavigate={closeMobileMenu}
+                          pathname={shellPathname}
+                          user={user}
+                          weather={weather.data}
+                        />
+                      </div>
+                    ) : null
+                  }
+                  onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
+                  pageTitle={pageTitle}
+                  pathname={shellPathname}
+                  setEditor={setEditor}
+                  todayBrief={todayBrief.data}
+                  user={user}
+                />
+              )
+            }
+          >
+            <main
+              className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
+              id="main-content"
+              data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
+            >
+              <div className="workspace-stage">
+                <div
+                  className="workspace-route"
+                  data-direction={routeDirection}
+                  key={activeWorkspace?.path ?? location.pathname}
+                >
+                  {!navigationSection && pageTitle && navigationOwner.kind !== "account-utility" ? (
+                    <h1 className="sr-only">{pageTitle}</h1>
+                  ) : null}
+                  {navigationSection ? (
+                    <WorkspaceNavigationPage
+                      section={navigationSection.id}
+                      shortcuts={
+                        hasMobileAppBar
+                          ? sectionPages
+                              .filter((page) => page.kind === "destination")
+                              .map((page) => page.id)
+                          : []
+                      }
+                    >
+                      {sectionOwner === "tasks" ? (
+                        <TasksSidebar onNavigate={closeMobileMenu} />
+                      ) : sectionOwner === "mail" ? (
+                        <MailFeatureSidebar onNavigate={closeMobileMenu} />
+                      ) : sectionOwner === "finances" ? (
+                        <FinanceSidebarNavigation
+                          ownerId={user.id}
+                          sessionKey={financeUnreadSessionKey}
+                          onNavigate={closeMobileMenu}
+                          reviewCount={financeInbox.data?.remainingWork.count ?? 0}
+                          section={activeFinanceSection}
+                        />
+                      ) : (
+                        <SettingsSidebarNavigation
+                          canManageInvitations={user.canManageInvitations === true}
+                          onNavigate={closeMobileMenu}
+                          section={activeSettingsSection}
+                          workspaceActions={workspaceSettingsActions}
+                          counts={settingsCounts}
+                        />
+                      )}
+                    </WorkspaceNavigationPage>
+                  ) : (
+                    <ChatInfoSlot.Provider value={isMessageView ? chatTriggerTarget : null}>
+                      <WorkspaceRoutes
+                        calendarTodaySnap={calendarTodaySnap}
+                        calendars={calendars.data ?? []}
+                        deviceWeatherLocation={deviceWeatherLocation}
+                        setEditor={setEditor}
+                        todayBrief={todayBrief}
+                        user={user}
+                        weather={weather}
+                      />
+                    </ChatInfoSlot.Provider>
+                  )}
+                </div>
               </div>
-            </div>
-          </main>
-        </WorkspaceLayout>
-        {!isMessageView && shellPathname !== "/finances/chat" && (
+            </main>
+          </WorkspaceLayout>
+        </ReviewsInChat.Provider>
+        {hasGlass() &&
+          !isMobileWorkspaceDock &&
+          sidebarMode &&
+          chatTriggerTarget &&
+          createPortal(
+            <ActionButton
+              size="icon-sm"
+              variant="ghost"
+              aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
+              aria-controls="app-sidebar"
+              aria-expanded={sidebarState === "expanded"}
+              onClick={toggleSidebar}
+            >
+              <PanelLeftIcon aria-hidden="true" />
+            </ActionButton>,
+            chatTriggerTarget,
+          )}
+        {hasGlass() &&
+          chatTriggerTarget &&
+          createPortal(
+            <>
+              {automationsPath && (
+                <ActionButton
+                  data-workspace-automations
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Workspace Automations"
+                  title="Workspace Automations"
+                  onClick={() => navigate(automationsPath)}
+                >
+                  <SparklesIcon aria-hidden />
+                </ActionButton>
+              )}
+              <GlobalSearch
+                key={user.id}
+                owner={user.id}
+                current={sectionOwner}
+                timeZone={user.planningTimezone}
+                settings={searchableSettingsNavigation(user.canManageInvitations === true)}
+                onAction={handleWorkspaceSearchAction}
+              />
+            </>,
+            chatTriggerTarget,
+          )}
+        {hasGlass() &&
+          chatTriggerTarget &&
+          createPortal(
+            <div
+              className="mac-profile-slot"
+              inert={!isMobileWorkspaceDock && !railCollapsed}
+              aria-hidden={!isMobileWorkspaceDock && !railCollapsed}
+            >
+              <MacProfile user={user} pathname={shellPathname} header />
+            </div>,
+            chatTriggerTarget,
+          )}
+        {!isMessageView && !isFinanceConversation && shellPathname !== "/finances/chat" && (
           <AgentChatPane
             workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}
+            reviews={
+              hasGlass() &&
+              !isMobileWorkspaceDock &&
+              (isLocalChatDemo(user.email) ? (
+                <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
+              ) : (
+                <ChatReviews userId={user.id} />
+              ))
+            }
             content={
               sectionOwner === "mail" ? (
                 <Suspense fallback={<PageLoading workspace="mail" />}>
                   <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
                 </Suspense>
               ) : sectionOwner === "finances" ? (
-                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                <div className="flex min-h-0 flex-1 flex-col">
                   <Suspense fallback={<PageLoading workspace="finances" />}>
-                    <FinanceConversationPage key={user.id} ownerId={user.id} />
+                    <FinanceConversationPage embedded key={user.id} ownerId={user.id} />
                   </Suspense>
                 </div>
               ) : (
@@ -1793,7 +1956,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               )
             }
             demo={isLocalChatDemo(user.email)}
-            key={`${user.id}:${sectionOwner === "finances" ? "finances" : "default"}`}
+            key={user.id}
             userId={user.id}
             timeZone={user.planningTimezone}
           />
@@ -1852,9 +2015,9 @@ function LegacyReviewRedirect({ workspace }: { workspace: "mail" | "calendar" | 
     : contextual
       ? `finance-contextual:${contextual}`
       : question
-        ? `${workspace === "mail" ? "mail-question" : "finance-action"}:${question}`
+        ? `${workspace === "mail" ? "mail-question" : "finance-question"}:${question}`
         : approval
-          ? `finance-action:${approval}`
+          ? `finance-approval:${approval}`
           : "open";
   return <Navigate replace to={`/${workspace}?review=${encodeURIComponent(id)}`} />;
 }
@@ -1885,6 +2048,38 @@ function WorkspaceRoutes({
 }) {
   const expo = useExpoWorkspace();
   const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const path = normalizeShellPathname(location.pathname);
+  if (hasGlass()) {
+    if (path === "/finances/setup" || path === "/finances/profile") {
+      params.set("page", "finances");
+      params.delete("subpage");
+      const section = path === "/finances/profile" ? "profile" : params.get("section");
+      params.delete("section");
+      if (section) params.set("financeSection", section);
+      return <Navigate replace to={`/settings?${params}${location.hash}`} />;
+    }
+    if (
+      path.endsWith("/messages") ||
+      path === "/agent-chat" ||
+      path === "/finances/chat" ||
+      (path === "/finances/assistant" && params.get("view") === "Conversation")
+    ) {
+      const channel = path === "/messages" ? params.get("workspace") : path.split("/")[1];
+      const destination = workspaceShortcuts.find((item) => item.id === channel);
+      return (
+        <Navigate
+          replace
+          to={
+            destination?.id === "finances"
+              ? embeddedFinanceChatPath(params, location.hash)
+              : workspaceLanding(destination?.path ?? "/today")
+          }
+          state={{ revealChat: true }}
+        />
+      );
+    }
+  }
   const routes = (
     <Routes>
       {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
@@ -2116,7 +2311,6 @@ const navigationIcons = {
   "Activity Log": PulseIcon,
   Account: UserCircleIcon,
   "Connected Agents": PlugIcon,
-  Appearance: PaintBrushIcon,
   Calendar: CalendarIcon,
   Calendars: CalendarIcon,
   Connections: CloudIcon,
@@ -2185,24 +2379,18 @@ function WorkspaceAppBarForRoute({
   onCalendarToday,
   pageTitle,
   pathname,
-  pinned,
   setEditor,
   todayBrief,
-  togglePin,
   user,
-  weather,
   workspaceSwitcher,
 }: {
   actionsRef: (element: HTMLDivElement | null) => void;
   onCalendarToday: () => void;
   pageTitle: string | null;
   pathname: string;
-  pinned: boolean;
   setEditor: (editor: Editor) => void;
   todayBrief: DailyBrief | undefined;
-  togglePin: () => void;
   user: User;
-  weather: WeatherSnapshot | undefined;
   workspaceSwitcher: ReactNode;
 }) {
   const handleSearchAction = useWorkspaceSearchAction(setEditor);
@@ -2212,12 +2400,14 @@ function WorkspaceAppBarForRoute({
   const isReviewQueue = pathname.endsWith("/decisions");
   const isMessages = sharedChannel || pathname.endsWith("/messages");
   const identity = isReviewQueue ? (
-    <span className="workspace-app-bar__title">Needs review</span>
+    <span className="workspace-app-bar__title">{desktopPageTitle(workspace, "Needs review")}</span>
   ) : pathname === "/tasks" ? null : isSpatialCalendar ? (
     <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
   ) : pathname === "/today" ? (
     <div className="calendar-app-bar__identity-cluster">
-      {todayBrief ? (
+      {hasGlass() ? (
+        <span className="workspace-app-bar__title">Today</span>
+      ) : todayBrief ? (
         <TodayNavigationTitle
           generatedAt={todayBrief.generatedAt}
           timeZone={user.planningTimezone}
@@ -2232,7 +2422,9 @@ function WorkspaceAppBarForRoute({
     <span className="workspace-app-bar__title">
       {/* Account routes always supply a page title, so the workspace registry
             covers the remaining identities. */}
-      {pageTitle ?? workspaceDefinitions.find((item) => item.id === workspace)?.label}
+      {pageTitle
+        ? desktopPageTitle(workspace, pageTitle)
+        : workspaceDefinitions.find((item) => item.id === workspace)?.label}
     </span>
   );
   const context =
@@ -2263,13 +2455,11 @@ function WorkspaceAppBarForRoute({
     ) : workspace === "mail" ? (
       <MailAppBarControls
         accounts={<MailAccountsControl />}
-        sync={<MailSyncButton />}
+        sync={<MailSyncButton variant={hasGlass() ? "ghost" : "outline"} />}
         search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
       />
-    ) : workspace === "finances" ? (
-      <>
-        <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
-      </>
+    ) : workspace === "finances" && !hasGlass() ? (
+      <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
     ) : null;
 
   return (
@@ -2277,26 +2467,6 @@ function WorkspaceAppBarForRoute({
       <WorkspaceAppBar
         actionsRef={actionsRef}
         compact={isMessages}
-        actions={
-          <>
-            {"__TAURI_INTERNALS__" in window && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ShadcnButton
-                    aria-label="Keep window on top"
-                    aria-pressed={pinned}
-                    onClick={togglePin}
-                    size="icon"
-                    variant={pinned ? "secondary" : "ghost"}
-                  >
-                    <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
-                  </ShadcnButton>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Keep window on top</TooltipContent>
-              </Tooltip>
-            )}
-          </>
-        }
         attention={
           isSpatialCalendar ? (
             <ReviewNavigation workspace="calendar" />
@@ -2328,6 +2498,112 @@ function WorkspaceAppBarForRoute({
   );
 }
 
+function useLogout() {
+  const queryClient = useQueryClient();
+  const { confirm, confirmation } = useConfirmAction();
+  const logout = useFeedbackMutation({
+    feedback: {
+      action: "log out",
+      safeToRetry: true,
+      pending: "Logging out…",
+      success: "Logged out.",
+    },
+    mutationFn: api.logout,
+    onSuccess: () => {
+      if (isTauri()) {
+        void resetDesktopSession(queryClient);
+        return;
+      }
+      queryClient.clear();
+      window.location.assign("/");
+    },
+  });
+  const requestLogout = () =>
+    confirm({
+      title: "Log out?",
+      description: "You’ll be logged out on this device. You can sign in again at any time.",
+      actionLabel: "Log out",
+      onConfirm: () => logout.mutate(),
+    });
+  return { logout, confirmation, requestLogout };
+}
+
+function MacProfile({
+  user,
+  pathname,
+  header = false,
+}: {
+  user: User;
+  pathname: string;
+  header?: boolean;
+}) {
+  const workspace = workspaceForPath(pathname);
+  const { logout, confirmation, requestLogout } = useLogout();
+  const links = [
+    { label: "Settings", to: "/settings", Icon: SettingsIcon },
+    ...(workspace
+      ? [
+          {
+            label: workspace.id === "today" ? "Today Settings" : `${workspace.label} Settings`,
+            to: settingsPath(workspace.id === "today" ? "rituals" : workspace.id),
+            Icon: GridIcon,
+          },
+        ]
+      : []),
+    { label: "Agent Settings", to: settingsPath("agent-settings"), Icon: TargetIcon },
+  ];
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <ActionButton
+            className="mac-account"
+            size="icon"
+            variant="ghost"
+            aria-label="Account menu"
+          >
+            <UserIcon aria-hidden="true" />
+          </ActionButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label="Account menu"
+          side={header ? "bottom" : "right"}
+          align="end"
+          sideOffset={8}
+          className="mac-profile-menu"
+        >
+          <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
+            <UserIcon aria-hidden="true" />
+            <span className="min-w-0" data-user-content>
+              <strong className="block truncate">{user.displayName}</strong>
+              <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+            </span>
+          </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event("nohmi-reveal-chat"))}>
+            <ReplyIcon aria-hidden /> Agent Chat
+          </DropdownMenuItem>
+          {links.map(({ label, to, Icon }) => (
+            <DropdownMenuItem key={to} className={to === "/settings" ? undefined : "pl-8"} asChild>
+              <Link to={to}>
+                <Icon aria-hidden="true" />
+                {label}
+              </Link>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={logout.isPending} onSelect={requestLogout}>
+            <LogOutIcon aria-hidden="true" />
+            Log out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {confirmation}
+      <MutationFeedback feedback={logout.feedback} />
+    </>
+  );
+}
+
 function WorkspaceRail({
   pathname,
   user,
@@ -2338,8 +2614,20 @@ function WorkspaceRail({
   weather: WeatherSnapshot | undefined;
 }) {
   const owner = navigationOwnerForLocation(pathname);
+  const glass = hasGlass();
+  const pressed = useRef<HTMLAnchorElement | null>(null);
   return (
-    <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
+    <nav
+      aria-label="Workspace navigation"
+      className="workspace-rail"
+      id="workspace-rail"
+      onPointerLeave={() => {
+        pressed.current = null;
+      }}
+      onPointerCancel={() => {
+        pressed.current = null;
+      }}
+    >
       <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
       <div className="workspace-rail__destinations">
         {workspaceDefinitions.map((workspace) => {
@@ -2361,7 +2649,25 @@ function WorkspaceRail({
                     aria-current={active ? "page" : undefined}
                     aria-label={workspace.label}
                     data-workspace={workspace.id}
-                    to={workspace.path}
+                    draggable={glass ? false : undefined}
+                    onPointerDown={(event) => {
+                      pressed.current =
+                        glass &&
+                        event.button === 0 &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.shiftKey &&
+                        !event.altKey
+                          ? event.currentTarget
+                          : null;
+                    }}
+                    onPointerUp={(event) => {
+                      const start = pressed.current;
+                      pressed.current = null;
+                      if (start && start !== event.currentTarget && event.button === 0)
+                        event.currentTarget.click();
+                    }}
+                    to={workspaceLanding(workspace.path)}
                   >
                     <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
                   </Link>
@@ -2373,45 +2679,51 @@ function WorkspaceRail({
         })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ShadcnButton
-              asChild
-              className="workspace-rail__link"
-              size="icon"
-              variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
-            >
-              <Link
-                aria-current={owner.kind === "shared-channel" ? "page" : undefined}
-                aria-label="Messages"
-                to="/messages"
-              >
-                <ReplyIcon aria-hidden="true" />
-              </Link>
-            </ShadcnButton>
-          </TooltipTrigger>
-          <TooltipContent side="right">Messages</TooltipContent>
-        </Tooltip>
-        {isTauri() ? <DesktopRailUtilities accountId={user.id} /> : null}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ShadcnButton
-              asChild
-              className="workspace-rail__link"
-              size="icon"
-              variant={owner.kind === "account-utility" ? "secondary" : "ghost"}
-            >
-              <Link
-                aria-current={owner.kind === "account-utility" ? "page" : undefined}
-                aria-label="Settings"
-                to="/settings"
-              >
-                <SettingsIcon aria-hidden="true" />
-              </Link>
-            </ShadcnButton>
-          </TooltipTrigger>
-          <TooltipContent side="right">Settings</TooltipContent>
-        </Tooltip>
+        {glass ? (
+          <MacProfile user={user} pathname={pathname} />
+        ) : (
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  asChild
+                  className="workspace-rail__link"
+                  size="icon"
+                  variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
+                >
+                  <Link
+                    aria-current={owner.kind === "shared-channel" ? "page" : undefined}
+                    aria-label="Messages"
+                    to="/messages"
+                  >
+                    <ReplyIcon aria-hidden="true" />
+                  </Link>
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="right">Messages</TooltipContent>
+            </Tooltip>
+            {isTauri() ? <DesktopRailUtilities accountId={user.id} /> : null}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  asChild
+                  className="workspace-rail__link"
+                  size="icon"
+                  variant={owner.kind === "account-utility" ? "secondary" : "ghost"}
+                >
+                  <Link
+                    aria-current={owner.kind === "account-utility" ? "page" : undefined}
+                    aria-label="Settings"
+                    to="/settings"
+                  >
+                    <SettingsIcon aria-hidden="true" />
+                  </Link>
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="right">Settings</TooltipContent>
+            </Tooltip>
+          </>
+        )}
       </div>
     </nav>
   );
@@ -2443,6 +2755,37 @@ function WorkspaceSwitcher({
       ? todayWeatherIcon(currentWeather, user.planningTimezone)
       : (workspace?.icon ?? GridIcon);
 
+  const navigate = useNavigate();
+  if (hasGlass()) {
+    const go = (path: string) => () => {
+      onNavigate();
+      navigate(path);
+    };
+    return (
+      <ActionButton
+        aria-label="Switch workspace"
+        aria-haspopup="menu"
+        className="sidebar__workspace-trigger workspace-navigation-item"
+        data-compact={compact || undefined}
+        size={compact ? "icon" : "default"}
+        variant="secondary"
+        onClick={(event) =>
+          void showGlassMenu(event.currentTarget, [
+            ...workspaceShortcuts.map(({ label, path, id }) => ({
+              label,
+              active: workspace?.id === id,
+              workspace: id,
+              run: go(workspaceLanding(path)),
+            })),
+            ...(onShowRail ? [null, { label: "Show workspace rail", run: onShowRail }] : []),
+          ])
+        }
+      >
+        <CurrentWorkspaceIcon aria-hidden="true" weight="Filled" />
+        {!compact && section}
+      </ActionButton>
+    );
+  }
   return (
     <ShadcnSidebarMenu>
       <ShadcnSidebarMenuItem>
@@ -2611,6 +2954,34 @@ function focusTodayContent() {
   main.focus({ preventScroll: true });
 }
 
+function TodayWeatherCard({
+  weather,
+  generatedAt,
+  user,
+  deviceWeatherLocation,
+}: Pick<ComponentProps<typeof TodayPage>, "weather" | "user" | "deviceWeatherLocation"> & {
+  generatedAt: string;
+}) {
+  return (
+    <section aria-label="Weather" className="today-weather">
+      {weather.data ? (
+        <WeatherConditionsPopoverContent
+          weather={weather.data}
+          generatedAt={generatedAt}
+          planningTimezone={user.planningTimezone}
+          WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
+          alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
+        />
+      ) : (
+        <TodayConditions
+          deviceWeatherLocation={deviceWeatherLocation}
+          savedLocation={user.homeLocation}
+          weather={weather}
+        />
+      )}
+    </section>
+  );
+}
 function TodayPage({
   brief,
   calendars,
@@ -2632,7 +3003,24 @@ function TodayPage({
 }) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [scheduleExpanded, setScheduleExpanded] = useState<boolean | null>(null);
-  const expanded = scheduleExpanded ?? !mobile;
+  const expanded = scheduleExpanded ?? (!mobile && !hasGlass());
+  const scheduleCard = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
+  useLayoutEffect(() => {
+    const card = scheduleCard.current;
+    if (!card || !lastHeight.current || !card.animate) return;
+    const start = lastHeight.current;
+    lastHeight.current = 0;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = card.animate(
+      [
+        { height: `${start}px`, overflow: "clip" },
+        { height: `${card.offsetHeight}px`, overflow: "clip" },
+      ],
+      { duration: expanded ? 280 : 220, easing: "cubic-bezier(0.2,0,0,1)" },
+    );
+    return () => animation.cancel();
+  }, [expanded]);
   if (brief.isError && !brief.data)
     return <InlineError error={brief.error} retry={brief.refetch} />;
   if (brief.isPending || !brief.data) return <PageLoading workspace="today" />;
@@ -2695,121 +3083,140 @@ function TodayPage({
     timelineItems.length === 0
       ? "Nothing scheduled today"
       : `${timelineItems.length} total ${timelineItems.length === 1 ? "event" : "events"}, ${eventsLeftToday} left today${ongoingEventCount > 0 ? `, ${ongoingEventCount} ongoing` : ""}`;
-  const nextItem = timelineItems.find((item) => item.material.kind === "event") ?? timelineItems[0];
+  const nextItem = timelineItems[0];
   const demo = isLocalChatDemo(user.email);
-  const conditions = weather.data ? (
-    <WeatherConditionsPopoverContent
-      weather={weather.data}
-      generatedAt={agenda.generatedAt}
-      planningTimezone={user.planningTimezone}
-      WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
-      alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
-    />
-  ) : (
-    <TodayConditions
-      deviceWeatherLocation={deviceWeatherLocation}
-      savedLocation={user.homeLocation}
+  const conditions = (
+    <TodayWeatherCard
       weather={weather}
+      generatedAt={agenda.generatedAt}
+      user={user}
+      deviceWeatherLocation={deviceWeatherLocation}
     />
   );
-
   const schedule = (
     <section className="day-column">
       <ShadcnCollapsible
         open={expanded}
-        onOpenChange={setScheduleExpanded}
+        onOpenChange={(open) => {
+          lastHeight.current = scheduleCard.current?.getBoundingClientRect().height ?? 0;
+          setScheduleExpanded(open);
+        }}
         aria-label="Today's calendar"
         role="region"
         className="today-schedule"
       >
-        <div className="settings-subsection__label today-section-label">
-          <h2>schedule</h2>
-          <ShadcnCollapsibleTrigger asChild>
-            <ShadcnButton
-              variant="ghost"
-              className="today-schedule-toggle"
-              aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
+        <div ref={scheduleCard} className="schedule-card">
+          <TodayCardHeader>
+            <div
+              className={
+                hasGlass()
+                  ? "today-section-label"
+                  : "settings-subsection__label today-section-label"
+              }
             >
-              <span>{expanded ? "show less" : "show schedule"}</span>
-            </ShadcnButton>
-          </ShadcnCollapsibleTrigger>
-        </div>
-        <ShadcnCard className="today-section-card">
-          <ShadcnCardContent className="today-section-content">
-            {timelineItems.length > 0 ? (
-              <p className="today-section-summary">{eventSummary}</p>
-            ) : null}
-            {!expanded ? (
-              <>
-                {agenda.allDay.map((event) => (
-                  <TodayAllDayEventCard
-                    key={event.id}
-                    calendarColor={calendarColorsById.get(event.calendarId)}
-                    event={event}
-                    onEdit={() => setEditor({ event, kind: "event" })}
-                    timeZone={user.planningTimezone}
-                  />
-                ))}
-                {nextItem ? (
+              <h2>{hasGlass() ? "Schedule" : "schedule"}</h2>
+              <ShadcnCollapsibleTrigger asChild>
+                <ActionButton
+                  variant="ghost"
+                  size="icon-sm"
+                  className="today-schedule-toggle"
+                  aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
+                >
+                  <ChevronDownIcon aria-hidden />
+                </ActionButton>
+              </ShadcnCollapsibleTrigger>
+            </div>
+          </TodayCardHeader>
+          <ShadcnCard className="today-section-card">
+            <ShadcnCardContent className="today-section-content">
+              {timelineItems.length > 0 ? (
+                <p className="today-section-summary">{eventSummary}</p>
+              ) : null}
+              {!expanded ? (
+                <>
+                  {agenda.allDay.map((event) => (
+                    <TodayAllDayEventCard
+                      key={event.id}
+                      calendarColor={calendarColorsById.get(event.calendarId)}
+                      event={event}
+                      onEdit={() => setEditor({ event, kind: "event" })}
+                      timeZone={user.planningTimezone}
+                    />
+                  ))}
+                  {nextItem ? (
+                    <button
+                      type="button"
+                      className="today-schedule-preview"
+                      data-user-content
+                      onClick={() =>
+                        setEditor(
+                          nextItem.material.kind === "event"
+                            ? { kind: "event", event: nextItem.material.event }
+                            : { kind: "task", task: nextItem.material.task },
+                        )
+                      }
+                    >
+                      <time dateTime={nextItem.startsAt}>
+                        {formatTime(nextItem.startsAt, user.planningTimezone)} –{" "}
+                        {formatTime(nextItem.endsAt, user.planningTimezone)}
+                      </time>
+                      <strong>
+                        {nextItem.material.kind === "event"
+                          ? nextItem.material.event.title
+                          : nextItem.material.task.title}
+                      </strong>
+                    </button>
+                  ) : agenda.allDay.length ? null : (
+                    <DataViewEmpty
+                      icon={CalendarIcon}
+                      title="nothing else scheduled today"
+                      description="your schedule is clear"
+                    />
+                  )}
+                </>
+              ) : null}
+              <ShadcnCollapsibleContent>
+                {agenda.allDay.length > 0 ? (
+                  <section aria-label="All-day occasions" className="today-all-day-strip">
+                    <ShadcnItemGroup className="today-all-day-strip__events">
+                      {agenda.allDay.map((event) => (
+                        <TodayAllDayEventCard
+                          calendarColor={calendarColorsById.get(event.calendarId)}
+                          event={event}
+                          key={event.id}
+                          onEdit={() => setEditor({ event, kind: "event" })}
+                          timeZone={user.planningTimezone}
+                        />
+                      ))}
+                    </ShadcnItemGroup>
+                  </section>
+                ) : null}
+                {timelineItems.length > 0 ? (
                   <TodayTimeline
-                    preview
                     calendars={calendars}
                     calendarColorsById={calendarColorsById}
                     currentTime={currentTime}
-                    items={[nextItem]}
+                    items={timelineItems}
                     onEditTask={(task) => setEditor({ kind: "task", task })}
                     timeZone={user.planningTimezone}
                   />
-                ) : agenda.allDay.length ? null : (
+                ) : (
                   <DataViewEmpty
                     icon={CalendarIcon}
                     title="nothing else scheduled today"
                     description="your schedule is clear"
                   />
                 )}
-              </>
-            ) : null}
-            <ShadcnCollapsibleContent>
-              {!demo && conditions}
-              {agenda.allDay.length > 0 ? (
-                <section aria-label="All-day occasions" className="today-all-day-strip">
-                  <ShadcnItemGroup className="today-all-day-strip__events">
-                    {agenda.allDay.map((event) => (
-                      <TodayAllDayEventCard
-                        calendarColor={calendarColorsById.get(event.calendarId)}
-                        event={event}
-                        key={event.id}
-                        onEdit={() => setEditor({ event, kind: "event" })}
-                        timeZone={user.planningTimezone}
-                      />
-                    ))}
-                  </ShadcnItemGroup>
-                </section>
-              ) : null}
-              {timelineItems.length > 0 ? (
-                <TodayTimeline
-                  calendars={calendars}
-                  calendarColorsById={calendarColorsById}
-                  currentTime={currentTime}
-                  items={timelineItems}
-                  onEditTask={(task) => setEditor({ kind: "task", task })}
-                  timeZone={user.planningTimezone}
-                />
-              ) : (
-                <DataViewEmpty
-                  icon={CalendarIcon}
-                  title="nothing else scheduled today"
-                  description="your schedule is clear"
-                />
-              )}
-            </ShadcnCollapsibleContent>
-          </ShadcnCardContent>
-        </ShadcnCard>
+              </ShadcnCollapsibleContent>
+            </ShadcnCardContent>
+          </ShadcnCard>
+        </div>
       </ShadcnCollapsible>
     </section>
   );
   const tasks = (
     <aside aria-labelledby="today-queue-title" className="today-queue">
+      {!demo && !hasGlass() && conditions}
       <TodayCommitmentList
         overdueReminders={overdueReminders}
         overdueTasks={overdueTasks}
@@ -2822,13 +3229,28 @@ function TodayPage({
     </aside>
   );
   const feedback = <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />;
+  if (hasGlass())
+    return (
+      <>
+        {feedback}
+        <MacDashboard
+          key={user.id}
+          owner={user.id}
+          zone={user.planningTimezone}
+          weather={weather.data}
+          ritual={<DueRitualCard externalHeading userId={user.id} onSettled={focusTodayContent} />}
+        >
+          {{ schedule, tasks, weather: conditions }}
+        </MacDashboard>
+      </>
+    );
   if (demo)
     return (
       <>
         {feedback}
         <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
-          key={user.id}
+          key={`dashboard-${user.id}`}
           userId={user.id}
           timeZone={user.planningTimezone}
           decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
@@ -2950,21 +3372,23 @@ function TodayCommitmentList({
 
   return (
     <>
-      <CommitmentControls
-        kind={filter}
-        onKind={selectFilter}
-        period={period}
-        range={range}
-        onPeriod={(value) => {
-          setPeriod(value as CommitmentPeriod);
-          setRequestedPage(1);
-        }}
-        onDates={(from, through) => {
-          setCustom({ from, through });
-          setPeriod("custom");
-          setRequestedPage(1);
-        }}
-      />
+      <TodayCardHeader>
+        <CommitmentControls
+          kind={filter}
+          onKind={selectFilter}
+          period={period}
+          range={range}
+          onPeriod={(value) => {
+            setPeriod(value as CommitmentPeriod);
+            setRequestedPage(1);
+          }}
+          onDates={(from, through) => {
+            setCustom({ from, through });
+            setPeriod("custom");
+            setRequestedPage(1);
+          }}
+        />
+      </TodayCardHeader>
       <div className="today-commitments">
         {period !== "today" ? (
           <>
@@ -2982,36 +3406,39 @@ function TodayCommitmentList({
           />
         ) : rangePending ? (
           <DataViewLoading label="Loading commitments" />
-        ) : visibleCommitments.length > 0 ? (
-          <ShadcnScrollArea aria-label="Commitments" className="today-commitments__scroll">
-            <ShadcnItemGroup aria-label="Commitments" className="today-commitments__list">
-              {visibleCommitments.map((commitment) =>
-                commitment.kind === "task" ? (
-                  <TodayCommitmentRow
-                    key={`task:${commitment.task.id}`}
-                    kind="task"
-                    record={commitment.task}
-                    onOpen={() => setEditor({ kind: "task", task: commitment.task })}
-                    timeZone={timeZone}
-                  />
-                ) : (
-                  <TodayCommitmentRow
-                    key={`reminder:${commitment.reminder.id}`}
-                    kind="reminder"
-                    record={commitment.reminder}
-                    onOpen={() => setEditor({ kind: "reminder", reminder: commitment.reminder })}
-                    timeZone={timeZone}
-                  />
-                ),
-              )}
-            </ShadcnItemGroup>
-          </ShadcnScrollArea>
         ) : (
-          <DataViewEmpty
-            icon={CircleCheckIcon}
-            title="nothing in this range"
-            description="choose another date range or commitment type."
-          />
+          <>
+            <ShadcnScrollArea aria-label="Commitments" className="today-commitments__scroll">
+              <TaskStack label="Commitments" className="today-commitments__list">
+                {visibleCommitments.map((commitment) =>
+                  commitment.kind === "task" ? (
+                    <TodayCommitmentRow
+                      key={`task:${commitment.task.id}`}
+                      kind="task"
+                      record={commitment.task}
+                      onOpen={() => setEditor({ kind: "task", task: commitment.task })}
+                      timeZone={timeZone}
+                    />
+                  ) : (
+                    <TodayCommitmentRow
+                      key={`reminder:${commitment.reminder.id}`}
+                      kind="reminder"
+                      record={commitment.reminder}
+                      onOpen={() => setEditor({ kind: "reminder", reminder: commitment.reminder })}
+                      timeZone={timeZone}
+                    />
+                  ),
+                )}
+              </TaskStack>
+            </ShadcnScrollArea>
+            {!visibleCommitments.length && (
+              <DataViewEmpty
+                icon={CircleCheckIcon}
+                title="nothing in this range"
+                description="choose another date range or commitment type."
+              />
+            )}
+          </>
         )}
         {!rangePending && !rangeFailed && filteredCommitments.length > 0 ? (
           <div className="today-commitments__pagination">
@@ -3219,6 +3646,7 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/motives") return "Motives";
   if (pathname === "/finances") return "Overview";
   if (pathname === "/finances/chat") return "Chat";
+  if (pathname === "/finances/assistant") return "Assistant";
   if (pathname === "/finances/automations") return "Automations";
   if (pathname === "/finances/activity") return "Activity";
   if (pathname === "/finances/spending") return "Spending";
@@ -3264,7 +3692,10 @@ function CalendarPage({
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [draggedEventId, setDraggedEventId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<CalendarDropPreview | null>(null);
-  const [inspectedEvent, setInspectedEvent] = useState<CalendarEvent | null>(null);
+  const [inspection, setInspection] = useState<{
+    event: CalendarEvent;
+    opener: HTMLButtonElement | null;
+  } | null>(null);
   const [floatingDraft, setFloatingDraft] = useState<EventDraft | null>(null);
   const initializedFollow = useRef(false);
   const requestedView = searchParams.get("view");
@@ -3386,7 +3817,7 @@ function CalendarPage({
   useEffect(() => {
     const selected = visibleLinkedEvent ?? linkedEvent.data;
     if (!requestedEventId || !selected) return;
-    setInspectedEvent(selected);
+    setInspection({ event: selected, opener: null });
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -3450,7 +3881,10 @@ function CalendarPage({
   };
   const setCalendarEditor = (nextEditor: Editor) => {
     if (nextEditor?.kind === "event" && nextEditor.event && nextEditor.mode !== "edit") {
-      setInspectedEvent(nextEditor.event);
+      setInspection({
+        event: nextEditor.event,
+        opener: hasGlass() ? (nextEditor.opener ?? null) : null,
+      });
       return;
     }
     setEditor(nextEditor);
@@ -3559,16 +3993,17 @@ function CalendarPage({
           events={events.data ?? []}
           {...(floatingDraft ? { draft: floatingDraft } : {})}
           eventDetails={
-            inspectedEvent ? (
+            inspection ? (
               <EventInspector
                 calendars={calendars.data ?? []}
-                close={() => setInspectedEvent(null)}
+                close={() => setInspection(null)}
                 edit={() => {
-                  setInspectedEvent(null);
-                  setEditor({ event: inspectedEvent, kind: "event", mode: "edit" });
+                  setInspection(null);
+                  setEditor({ event: inspection.event, kind: "event", mode: "edit" });
                 }}
-                event={inspectedEvent}
-                key={inspectedEvent.id}
+                event={inspection.event}
+                key={inspection.event.id}
+                opener={inspection.opener}
                 presentation="floating"
                 user={user}
               />
@@ -3584,7 +4019,38 @@ function CalendarPage({
   );
 }
 
+function AccountFilterSearch({
+  label,
+  query,
+  setQuery,
+}: {
+  label: string;
+  query: string;
+  setQuery: (text: string) => void;
+}) {
+  return (
+    <ShadcnInput
+      type="search"
+      className="rounded-full"
+      placeholder={label}
+      aria-label={label}
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || !["Enter", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const first = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+          '[role="switch"]:not(:disabled)',
+        );
+        if (event.key === "Enter") first?.click();
+        else first?.focus();
+      }}
+    />
+  );
+}
 function CalendarAccountsControl() {
+  const desktop = useDesktopFilters();
+  const [query, setQuery] = useState("");
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: calendarQueryKeys.calendars });
   const accounts = useQuery({
     queryFn: api.listConnectors,
@@ -3593,6 +4059,9 @@ function CalendarAccountsControl() {
   });
   const enabledAccounts = (accounts.data ?? []).filter((account) => account.calendarEnabled);
   const records = calendars.data ?? [];
+  const matchingCalendars = records.filter((c) =>
+    c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
   const selectedCount = records.filter((calendar) => calendar.isSelected).length;
   const label = `${selectedCount} of ${records.length} calendars`;
   const attentionCount = enabledAccounts.filter(
@@ -3601,7 +4070,11 @@ function CalendarAccountsControl() {
   const needsAttention = attentionCount > 0 || accounts.isError || calendars.isError;
   const triggerLabel = `${label}${needsAttention ? ", attention required" : ""}`;
   return (
-    <ShadcnPopover>
+    <ShadcnPopover
+      onOpenChange={(open) => {
+        if (!open) setQuery("");
+      }}
+    >
       <ShadcnPopoverTrigger asChild>
         <AccountSelectionTrigger
           ariaLabel={triggerLabel}
@@ -3646,11 +4119,16 @@ function CalendarAccountsControl() {
         }
         title="Calendars"
       >
+        {desktop && (
+          <AccountFilterSearch label="Search calendars" query={query} setQuery={setQuery} />
+        )}
         {records.length === 0 ? (
           <p className="calendar-accounts-popover__empty">No calendars are available.</p>
+        ) : !matchingCalendars.length ? (
+          <p className="calendar-accounts-popover__empty">No matching calendars</p>
         ) : (
           <ShadcnFieldGroup className="calendar-accounts-popover__list">
-            {groupCalendarsByAccount(enabledAccounts, records).map((group) => (
+            {groupCalendarsByAccount(enabledAccounts, matchingCalendars).map((group) => (
               <div key={group.accountId} className="flex min-w-0 flex-col gap-3">
                 <ConnectedAccount
                   account={{
@@ -4008,6 +4486,11 @@ function WeekCalendarView({
       ),
     [days, eventsByDay, timeZone],
   );
+  const dayWidth = useMemo(
+    () => (hasGlass() ? minimumWeekDayWidth(layoutsByDay.values()) : 80),
+    [layoutsByDay],
+  );
+  const gridTemplateColumns = `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(${dayWidth}px, 1fr))`;
   const weekEvents = useMemo(
     () =>
       Array.from(
@@ -4078,8 +4561,8 @@ function WeekCalendarView({
       <div
         className="week-calendar-grid"
         style={{
-          gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
-          minWidth: `calc(var(--calendar-time-gutter-width) + ${days.length * 80}px)`,
+          gridTemplateColumns,
+          minWidth: `calc(var(--calendar-time-gutter-width) + ${days.length * dayWidth}px)`,
         }}
       >
         <WorkspaceSecondaryAppBar
@@ -4089,9 +4572,7 @@ function WeekCalendarView({
         >
           <WorkspaceSecondaryAppBarContent
             className="calendar-secondary-app-bar__week-grid"
-            style={{
-              gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
-            }}
+            style={{ gridTemplateColumns }}
           >
             <div data-calendar-axis="corner" className="week-time-corner">
               All day
@@ -4595,7 +5076,7 @@ function TimelineEventItem({
       compact={compact}
       isDragging={draggedEventId === layout.event.id}
       layout={layout}
-      onEdit={() => setEditor({ event: layout.event, kind: "event" })}
+      onEdit={(opener) => setEditor({ event: layout.event, kind: "event", opener })}
       onDragEnd={onDragEnd}
       setDraggedEventId={setDraggedEventId}
       timeZone={timeZone}
@@ -4625,7 +5106,7 @@ function TimelineEvent({
   calendar: Calendar | undefined;
   compact?: boolean;
   layout: TimelineEventLayout;
-  onEdit: () => void;
+  onEdit: (opener: HTMLButtonElement) => void;
   onDragEnd: () => void;
   orbit?: {
     clusterEndMinute: number;
@@ -4640,6 +5121,8 @@ function TimelineEvent({
   topOffsetMinute?: number;
 } & Omit<ComponentProps<"button">, "onDragEnd">) {
   const { column, endMinute, event, startMinute } = layout;
+  const preview = compact && layout.columns > 1 && hasGlass();
+  const lane = timelineLaneStyle(column, layout.columns, preview && layout.columns >= 3);
   const writable = calendar?.isWritable ?? false;
   const [moveBlocked, setMoveBlocked] = useState(false);
   const blockedHoldTriggered = useRef(false);
@@ -4691,6 +5174,7 @@ function TimelineEvent({
     <CalendarEventContextMenu
       blockedMessage={blockedMessage}
       blockedOpen={moveBlocked}
+      preview={preview}
       calendar={calendar}
       event={event}
       timeZone={timeZone}
@@ -4709,7 +5193,7 @@ function TimelineEvent({
             clickEvent.stopPropagation();
             return;
           }
-          onEdit();
+          onEdit(clickEvent.currentTarget);
         }}
         onPointerCancel={clearBlockedHoldTimer}
         onPointerDown={() => {
@@ -4727,11 +5211,11 @@ function TimelineEvent({
             "--calendar-event-height": `${Math.max(minuteToTimelinePixels(endMinute - startMinute), 18)}px`,
             "--calendar-event-left": orbit
               ? `calc(${(column / laneCount) * 100}% + ${2 + stackInset}px)`
-              : timelineLaneStyle(column, layout.columns).left,
+              : lane.left,
             "--calendar-event-top": `${minuteToTimelinePixels(startMinute - topOffsetMinute)}px`,
             "--calendar-event-width": orbit
               ? `calc(${100 / laneCount}% - ${4 + stackInset}px)`
-              : timelineLaneStyle(column, layout.columns).width,
+              : lane.width,
             "--overlap-orbit-rotation": `${orbitPoint?.rotation ?? 0}deg`,
             "--overlap-orbit-width": compact
               ? `clamp(88px, calc(100% - ${Math.abs(orbitPoint?.x ?? 0) * 2 + 6}px), 160px)`
@@ -4742,7 +5226,11 @@ function TimelineEvent({
           } as CSSProperties
         }
         title={
-          writable && allowDrag ? "Drag to reschedule · Open for precise editing" : "Open event"
+          preview
+            ? undefined
+            : writable && allowDrag
+              ? "Drag to reschedule · Open for precise editing"
+              : "Open event"
         }
         type="button"
         {...buttonProps}
@@ -4863,6 +5351,7 @@ function parseClipboardCalendarEvent(value: string): CalendarEvent | undefined {
 function CalendarEventContextMenu({
   blockedMessage,
   blockedOpen = false,
+  preview = false,
   calendar,
   children,
   event,
@@ -4870,6 +5359,7 @@ function CalendarEventContextMenu({
 }: {
   blockedMessage?: string;
   blockedOpen?: boolean;
+  preview?: boolean;
   calendar: Calendar | undefined;
   children: ReactNode;
   event: CalendarEvent;
@@ -4877,6 +5367,7 @@ function CalendarEventContextMenu({
 }) {
   const { confirm, confirmation } = useConfirmAction();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const queryClient = useQueryClient();
   const canCopy = typeof navigator.clipboard?.writeText === "function";
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: ["calendars"] });
@@ -4944,10 +5435,29 @@ function CalendarEventContextMenu({
     <>
       <ContextMenu>
         {blockedMessage ? (
-          <Tooltip open={blockedOpen}>
+          <Tooltip
+            open={blockedOpen || (preview && previewOpen)}
+            {...(preview ? { onOpenChange: setPreviewOpen } : {})}
+          >
             <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-            <TooltipContent className="calendar-move-blocked-tooltip" side="top">
-              {blockedMessage}
+            <TooltipContent
+              className={
+                blockedOpen
+                  ? "calendar-move-blocked-tooltip"
+                  : "max-w-xs flex-col items-start gap-1"
+              }
+              side="top"
+            >
+              {blockedOpen || !preview ? (
+                blockedMessage
+              ) : (
+                <>
+                  <strong data-user-content className="wrap-anywhere">
+                    {event.title}
+                  </strong>
+                  <span>{formatTimelineTimeRange(event, timeZone)}</span>
+                </>
+              )}
             </TooltipContent>
           </Tooltip>
         ) : (
@@ -5120,7 +5630,9 @@ function CalendarAllDayEvents({
             aria-label={`All day ${layout.event.title}, ${accessibleDate}`}
             className="week-all-day-event"
             key={layout.event.id}
-            onClick={() => setEditor({ event: layout.event, kind: "event" })}
+            onClick={({ currentTarget: opener }) =>
+              setEditor({ event: layout.event, kind: "event", opener })
+            }
             style={
               {
                 ...eventStyle,
@@ -5258,7 +5770,9 @@ function MonthCalendarView({
                     onDragStart={(dragEvent) =>
                       startCalendarDrag(dragEvent, event, setDraggedEventId)
                     }
-                    onClick={() => setEditor({ event, kind: "event" })}
+                    onClick={({ currentTarget: opener }) =>
+                      setEditor({ event, kind: "event", opener })
+                    }
                     style={calendarEventColorStyle(calendarsById.get(event.calendarId)?.color)}
                     type="button"
                   >
@@ -5769,7 +6283,41 @@ function MotivesPage() {
 }
 
 function MailAccountsControl() {
+  const [query, setQuery] = useState("");
   const [params, setParams] = useSearchParams();
+  const managedLists = params.get("managed") === "lists";
+  const bubbles = useDesktopFilters() && (!params.has("managed") || managedLists);
+  const lists = useQuery({
+    queryKey: managedMailKey,
+    queryFn: api.getManagedMailState,
+    enabled: bubbles,
+    staleTime: 30_000,
+  });
+  const listFilter = choiceFilter(
+    "list",
+    "List",
+    managedLists ? (params.get("list") ?? "") : "",
+    [
+      ["", "All"],
+      ...(lists.data?.lists ?? [])
+        .filter((list) => list.enabled || list.kind === "custom")
+        .map((list) => [list.id, list.title] as const),
+    ],
+    (value) =>
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete("thread");
+        if (value) {
+          next.set("managed", "lists");
+          next.set("list", value);
+        } else {
+          next.delete("managed");
+          next.delete("list");
+        }
+        return next;
+      }),
+  );
+  const mailboxActive = params.has("mailbox") || mailListScopeFromSearch(params) !== "all";
   const accounts = useQuery({
     queryFn: api.listConnectors,
     queryKey: ["connectors"],
@@ -5781,6 +6329,13 @@ function MailAccountsControl() {
   const selectedIds = requestedIds.length
     ? new Set(requestedIds)
     : new Set(enabledAccounts.map((account) => account.id));
+  const matchingAccounts = enabledAccounts.filter((account) =>
+    [account.label, account.email, account.provider]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
+  const allInboxes = selectedIds.size > 0 && selectedIds.size === enabledAccounts.length;
   const label = `${selectedIds.size} of ${enabledAccounts.length} mail accounts`;
   const attentionCount = enabledAccounts.filter(
     (account) => !["ready", "syncing"].includes(connectionHealth(account).state),
@@ -5807,23 +6362,39 @@ function MailAccountsControl() {
     });
   };
 
-  return (
-    <ShadcnPopover>
+  const accountMenu = (
+    <ShadcnPopover
+      onOpenChange={(open) => {
+        if (!open) setQuery("");
+      }}
+    >
       <ShadcnPopoverTrigger asChild>
-        <AccountSelectionTrigger
-          ariaLabel={triggerLabel}
-          className="mail-accounts-trigger"
-          disabled={accounts.isPending}
-          needsAttention={needsAttention}
-          allSynced={
-            enabledAccounts.length > 0 &&
-            enabledAccounts.every((account) =>
-              ["ready", "syncing"].includes(connectionHealth(account).state),
-            )
-          }
-          selectedCount={selectedIds.size}
-          totalCount={enabledAccounts.length}
-        />
+        {bubbles ? (
+          <FilterBubble
+            label="Inboxes"
+            title={needsAttention ? "Inboxes · Check connection" : "Inboxes"}
+            aria-label={`Inboxes, ${allInboxes ? "All, " : ""}${triggerLabel}`}
+            active={selectedIds.size !== enabledAccounts.length}
+            disabled={accounts.isPending}
+          >
+            {selectedIds.size} of {enabledAccounts.length}
+          </FilterBubble>
+        ) : (
+          <AccountSelectionTrigger
+            ariaLabel={triggerLabel}
+            className="mail-accounts-trigger"
+            disabled={accounts.isPending}
+            needsAttention={needsAttention}
+            allSynced={
+              enabledAccounts.length > 0 &&
+              enabledAccounts.every((account) =>
+                ["ready", "syncing"].includes(connectionHealth(account).state),
+              )
+            }
+            selectedCount={selectedIds.size}
+            totalCount={enabledAccounts.length}
+          />
+        )}
       </ShadcnPopoverTrigger>
       <AccountSelectionPopoverContent
         className="mail-accounts-popover"
@@ -5850,8 +6421,14 @@ function MailAccountsControl() {
         }
         title="Mail accounts"
       >
+        {bubbles && (
+          <AccountFilterSearch label="Search inboxes" query={query} setQuery={setQuery} />
+        )}
         <ShadcnFieldGroup className="mail-accounts-popover__list">
-          {enabledAccounts.map((account) => {
+          {query.trim() && !matchingAccounts.length && (
+            <p className="px-2 text-sm text-muted-foreground">No matching inboxes</p>
+          )}
+          {matchingAccounts.map((account) => {
             const health = connectionHealth(account);
             const accountLabel = account.label || account.email || "Connected account";
             const selected = selectedIds.has(account.id);
@@ -5881,6 +6458,34 @@ function MailAccountsControl() {
         </ShadcnFieldGroup>
       </AccountSelectionPopoverContent>
     </ShadcnPopover>
+  );
+  if (!bubbles) return accountMenu;
+  return (
+    <WorkspaceHeaderControls label="Mail filters" placement="filters">
+      <FilterBubbles
+        filters={
+          managedLists
+            ? [listFilter]
+            : [
+                {
+                  id: "mailbox",
+                  label: "Mailbox",
+                  active: mailboxActive,
+                  all: !mailboxActive,
+                  control: <MailAppBarTitle bubble />,
+                },
+                {
+                  id: "accounts",
+                  label: "Inboxes",
+                  active: selectedIds.size !== enabledAccounts.length,
+                  all: allInboxes,
+                  control: accountMenu,
+                },
+                listFilter,
+              ]
+        }
+      />
+    </WorkspaceHeaderControls>
   );
 }
 
@@ -6080,8 +6685,8 @@ type SettingsSectionId =
   | "security"
   | "setup"
   | "activity"
+  | "agent-settings"
   | "agent-connections"
-  | "appearance"
   | "calendar"
   | "connections"
   | "finances"
@@ -6113,6 +6718,7 @@ const secondarySettings: Array<{
   { icon: ActivityIcon, id: "ritual-history", label: "History", parent: "rituals" },
   { icon: CheckIcon, id: "completed-outcomes", label: "Completed Outcomes", parent: "goals" },
   { icon: SparklesIcon, id: "setup", label: "Setup", parent: "profile" },
+  { icon: TargetIcon, id: "agent-settings", label: "Agent Settings", parent: "connections" },
   { icon: PlugIcon, id: "agent-connections", label: "Connected Agents", parent: "connections" },
   { icon: ShieldCheckIcon, id: "workspace-access", label: "Workspace Access", parent: "security" },
   { icon: LockIcon, id: "sessions", label: "Signed-In Devices", parent: "security" },
@@ -6151,12 +6757,11 @@ const settingsNavigation: Array<{
   {
     label: "App",
     items: [
-      { icon: PaintBrushIcon, id: "appearance", label: "Appearance" },
-      { icon: PulseIcon, id: "notifications", label: "Notifications" },
+      { icon: NotificationIcon, id: "notifications", label: "Notifications" },
       { ...textingSettingsNavigationItem, id: "texting", label: "Texting" },
       { icon: ImageIcon, id: "wallpaper", label: "Wallpaper" },
       { icon: MonitorIcon, id: "desktop", label: "Desktop App" },
-      { icon: SparklesIcon, id: "pet", label: "Desktop Pet" },
+      { icon: BubblesIcon, id: "pet", label: "Desktop Pet" },
     ],
   },
 ];
@@ -6351,7 +6956,7 @@ function SettingsPageContent({
     return <Navigate replace to={`/reviews${next.size ? `?${next}` : ""}`} />;
   }
   if (section === "wallpaper" && !isTauri()) {
-    return <Navigate replace to="/settings?page=appearance" />;
+    return <Navigate replace to="/settings?page=profile" />;
   }
   if (["pet", "notifications"].includes(section) && !isTauri()) {
     return <Navigate replace to="/settings?page=desktop" />;
@@ -6382,7 +6987,11 @@ function SettingsPageContent({
       title={settingsSectionLabel(section)}
       description={settingsDescriptions[section]}
       search={
-        <SettingsSearch groups={searchableSettingsNavigation(user.canManageInvitations === true)} />
+        !hasGlass() && (
+          <SettingsSearch
+            groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+          />
+        )
       }
     >
       <FinanceRecoveryReturn />
@@ -6398,6 +7007,7 @@ function SettingsPageContent({
         <div className="settings-stack">
           <WorkspacePreferencesSection workspace="finances" />
           {isTauri() ? <DesktopSettingsPanel section="finances" /> : null}
+          {hasGlass() && <FinanceSetupPage embedded />}
           <FinanceSettings />
           <WorkspaceSettings domain="finances" />
         </div>
@@ -6462,14 +7072,10 @@ function SettingsPageContent({
           />
         </div>
       ) : null}
+      {section === "agent-settings" ? <AgentSettings /> : null}
       {section === "agent-connections" ? <ConnectedAgentsSettings /> : null}
       {section === "workspace-access" ? <WorkspaceAccessSettings /> : null}
       {section === "activity" ? <ActivityPage /> : null}
-      {section === "appearance" ? (
-        <div className="settings-stack">
-          <ThemeSettings user={user} />
-        </div>
-      ) : null}
       {section === "rituals" ? (
         <RitualSettings view="overview" timeZone={user.planningTimezone} />
       ) : null}
@@ -8225,31 +8831,13 @@ function ProfileSettings({ user }: { user: User }) {
 
 function ProfileSecurity({ user }: { user: User }) {
   const [action, setAction] = useState<"password" | null>(null);
-  const queryClient = useQueryClient();
-  const { confirm, confirmation } = useConfirmAction();
+  const { logout, confirmation, requestLogout } = useLogout();
   const passwordReset = useFeedbackMutation({
     feedback: { action: "send a password reset link", safeToRetry: true },
     mutationFn: () => api.requestPasswordReset({ email: user.email }),
     onSuccess: () => {
       setAction(null);
       toast.success(`Password reset link sent to ${user.email}.`);
-    },
-  });
-  const logout = useFeedbackMutation({
-    feedback: {
-      action: "log out",
-      safeToRetry: true,
-      pending: "Logging out…",
-      success: "Logged out.",
-    },
-    mutationFn: api.logout,
-    onSuccess: () => {
-      if (isTauri()) {
-        void resetDesktopSession(queryClient);
-        return;
-      }
-      queryClient.clear();
-      window.location.assign("/");
     },
   });
   return (
@@ -8261,15 +8849,7 @@ function ProfileSecurity({ user }: { user: User }) {
           ariaLabel="Log out"
           variant="danger"
           disabled={logout.isPending}
-          onClick={() =>
-            confirm({
-              title: "Log out?",
-              description:
-                "You’ll be logged out on this device. You can sign in again at any time.",
-              actionLabel: "Log out",
-              onConfirm: () => logout.mutate(),
-            })
-          }
+          onClick={requestLogout}
         />
       </ProfileSection>
       <Dialog
@@ -8656,88 +9236,18 @@ function SessionsSettings() {
   );
 }
 
-const appearanceThemes: Array<{
-  icon: Icon;
-  label: string;
-  value: Theme;
-}> = [
-  {
-    icon: MonitorIcon,
-    label: "System",
-    value: "system",
-  },
-  {
-    icon: SunIcon,
-    label: "Light",
-    value: "light",
-  },
-  {
-    icon: MoonIcon,
-    label: "Dark",
-    value: "dark",
-  },
-];
-
-function ThemeSettings({ user }: { user: User }) {
-  const queryClient = useQueryClient();
-  const updateTheme = useFeedbackMutation({
-    feedback: { action: "save your appearance", safeToRetry: true },
-    mutationFn: (input: { theme: Theme }) => api.updateUser(input),
-    onSuccess: (nextUser) => queryClient.setQueryData(["me"], nextUser),
-  });
-  return (
-    <SettingsSection title="Appearance">
-      <ShadcnFieldSet className="settings-choice-group">
-        <ShadcnFieldLegend variant="label">Color mode</ShadcnFieldLegend>
-        <ChoiceCardGroup
-          aria-label="Color mode"
-          className="appearance-picker"
-          disabled={updateTheme.isPending}
-          onValueChange={(theme) => updateTheme.mutate({ theme: theme as Theme })}
-          options={appearanceThemes.map(({ icon: Icon, label, value }) => ({
-            icon: <Icon className="size-[18px]" />,
-            label,
-            preview: <AppearancePreview mode={value} />,
-            value,
-          }))}
-          value={user.theme}
-        />
-      </ShadcnFieldSet>
-
-      <MutationFeedback feedback={updateTheme.feedback} />
-    </SettingsSection>
-  );
-}
-
-function AppearancePreview({ mode }: { mode: Theme }) {
-  const panes = mode === "system" ? ["light", "dark"] : [mode];
-  return (
-    <span aria-hidden="true" className="appearance-preview" data-mode={mode}>
-      {panes.map((tone) => (
-        <span className={`appearance-preview__pane appearance-preview__pane--${tone}`} key={tone}>
-          <span className="appearance-preview__rail" />
-          <span className="appearance-preview__content">
-            <span />
-            <span />
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function useDocumentTheme(theme: Theme) {
+/** nohmi follows the system's light or dark setting; there is no in-app theme choice. */
+function useDocumentTheme() {
   useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const apply = () => {
-      const resolved = theme === "system" ? (media?.matches ? "dark" : "light") : theme;
+      const resolved = media?.matches ? "dark" : "light";
       root.classList.toggle("dark", resolved === "dark");
       root.style.colorScheme = resolved;
     };
     apply();
     if (
-      theme !== "system" ||
       !media ||
       typeof media.addEventListener !== "function" ||
       typeof media.removeEventListener !== "function"
@@ -8746,7 +9256,7 @@ function useDocumentTheme(theme: Theme) {
     }
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [theme]);
+  }, []);
 }
 
 function SessionRow({ revoke, session }: { revoke: () => void; session: Session }) {
@@ -8998,7 +9508,6 @@ function TodayTimeline({
   items,
   onEditTask,
   timeZone,
-  preview = false,
 }: {
   calendars: Calendar[];
   calendarColorsById: Map<string, string | null>;
@@ -9006,14 +9515,12 @@ function TodayTimeline({
   items: TodayTimelineItem[];
   onEditTask: (task: Task) => void;
   timeZone: string;
-  preview?: boolean;
 }) {
   return (
     <DayTimeline
       currentTime={currentTime}
       items={items}
       timeZone={timeZone}
-      preview={preview}
       renderItem={(item, layoutStyle, density, layout, startMinute) =>
         item.material.kind === "event" ? (
           <TodayEventCard
@@ -9200,6 +9707,7 @@ function EventInspector({
   close,
   edit,
   event,
+  opener,
   presentation = "sheet",
   user,
 }: {
@@ -9207,6 +9715,7 @@ function EventInspector({
   close: () => void;
   edit: () => void;
   event: CalendarEvent;
+  opener?: HTMLButtonElement | null;
   presentation?: "floating" | "sheet";
   user: User;
 }) {
@@ -9506,6 +10015,12 @@ function EventInspector({
     <ResponsiveDialog open onOpenChange={(open) => !open && close()}>
       <ResponsiveDialogContent
         className="event-details-dialog sm:max-w-lg"
+        onCloseAutoFocus={(dismissal) => {
+          // An edit dialog may already own focus, or the event may have disappeared.
+          if (!opener?.isConnected || document.activeElement !== document.body) return;
+          dismissal.preventDefault();
+          opener.focus();
+        }}
         showCloseButton={false}
         aria-describedby={undefined}
       >

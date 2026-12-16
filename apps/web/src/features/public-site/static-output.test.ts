@@ -20,6 +20,8 @@ const files = [
   "/privacy/index.html",
   "/docs/index.html",
   "/docs/mail/index.html",
+  "/docs/guide/index.html",
+  "/docs/research/calm-technology/index.html",
   "/.well-known/apple-app-site-association",
   "/_expo/static/js/web/entry-abc.js",
   "/assets/index-abc.css",
@@ -127,6 +129,7 @@ describe("static delivery contract", () => {
           "/static-output.json",
           "/unexpected.bin",
           "/about/extra.html",
+          "/docs/research/Not_A_Slug/index.html",
         ].map((path) => [path, ownerOf(path)]),
       ),
     ).toEqual({
@@ -135,6 +138,8 @@ describe("static delivery contract", () => {
       "/privacy/index.html": "public-document",
       "/docs/index.html": "public-document",
       "/docs/mail/index.html": "public-document",
+      "/docs/guide/index.html": "public-document",
+      "/docs/research/calm-technology/index.html": "public-document",
       "/.well-known/apple-app-site-association": "association",
       "/_expo/static/js/web/entry-abc.js": "bundle",
       "/assets/index-abc.css": "bundle",
@@ -150,6 +155,7 @@ describe("static delivery contract", () => {
       "/static-output.json": "release-metadata",
       "/unexpected.bin": null,
       "/about/extra.html": null,
+      "/docs/research/Not_A_Slug/index.html": null,
     });
   });
 
@@ -171,6 +177,12 @@ describe("static delivery contract", () => {
     expect(routes["/missing-asset.0000.png"]).toEqual({ status: 404 });
     expect(routes["/about/"]).toMatchObject({ status: 200, shell: true });
     expect(manifest.productionGaps).toEqual([]);
+    expect(routes["/docs/research/calm-technology"]).toEqual({
+      status: 301,
+      location: "/docs/research/calm-technology/",
+    });
+    expect(routes["/docs/research/calm-technology/"]).toMatchObject({ status: 200, shell: false });
     expect(canonicalRoutes([])).toContain("/docs/agents/");
+    expect(canonicalRoutes([])).toContain("/docs/guide/");
   });
 });

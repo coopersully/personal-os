@@ -3,7 +3,10 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { hasChatContent } from "@/features/agent-chat/chat-message";
+import { ChatComposer } from "@/features/agent-chat/composer";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
+import { ConversationView } from "@/features/texting/conversation-view";
 import { decisionTagPrefix, useMailDecisionTag } from "./decision-chat";
 
 export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone: string }) {
@@ -42,10 +45,15 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
     }
   }
   const pages = history.data?.pages ?? [];
+  const messages = pages
+    .slice()
+    .reverse()
+    .flatMap((page) => page.messages)
+    .filter(hasChatContent);
+  const scroll = useChatScroll<HTMLDivElement>(messages[0]?.id, messages.at(-1)?.id, sending);
   return (
-    <section aria-label="Mail chat" className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <h2 className="font-semibold">Mail chat</h2>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto" role="log">
+    <section aria-label="Mail chat" className="flex min-h-0 flex-1 flex-col gap-3">
+      <div ref={scroll} className="chat-scroll flex min-h-0 flex-1 flex-col gap-3" role="log">
         {history.hasNextPage && (
           <Button
             variant="ghost"
@@ -61,17 +69,7 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
             Retry conversation
           </Button>
         )}
-        {pages
-          .slice()
-          .reverse()
-          .flatMap((p) => p.messages)
-          .map((m) => (
-            <p key={m.id} className="whitespace-pre-wrap break-words">
-              <strong>{m.direction === "inbound" ? "You" : "Mail"}</strong>
-              <br />
-              {m.text}
-            </p>
-          ))}
+        <ConversationView messages={messages} timeZone={timeZone} />
         {!!pages[0]?.queued && (
           <p role="status" className="text-sm text-muted-foreground">
             {pages[0].upkeepConnected
@@ -80,41 +78,18 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
           </p>
         )}
       </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <InputGroup>
-          {tag && (
-            <InputGroupAddon align="block-start">
-              <Button
-                disabled={sending}
-                variant="secondary"
-                type="button"
-                onClick={clearTag}
-                aria-label={`Remove ${tag.title}`}
-              >
-                {tag.title} ×
-              </Button>
-            </InputGroupAddon>
-          )}
-          <InputGroupTextarea
-            aria-label="Message Mail"
-            placeholder="Message Mail"
-            maxLength={1600}
-            disabled={sending}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <InputGroupAddon align="block-end" className="justify-end">
-            <Button type="submit" disabled={sending || !payload || payload.length > 1600}>
-              Send
-            </Button>
-          </InputGroupAddon>
-        </InputGroup>
-      </form>
+      <ChatComposer
+        text={draft}
+        label="Message Mail"
+        sendLabel="Send"
+        onChange={setDraft}
+        onSubmit={() => void send()}
+        sending={sending}
+        disabled={!payload || payload.length > 1600}
+        attachment={
+          tag ? { title: tag.title, label: `Remove ${tag.title}`, remove: clearTag } : undefined
+        }
+      />
     </section>
   );
 }

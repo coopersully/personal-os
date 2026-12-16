@@ -81,7 +81,8 @@ export function activeWorkspaceSection(owner: string, pathname: string, search: 
     if (!page) return "overview";
     if (["plan", "budgets", "cashflow", "subscriptions", "wealth"].includes(page ?? ""))
       return "planning";
-    if (["chat", "automations", "activity", "setup"].includes(page ?? "")) return "manage";
+    if (["chat", "assistant", "automations", "activity", "setup"].includes(page ?? ""))
+      return "manage";
     return "money";
   }
   if (owner === "mail") {

@@ -78,6 +78,29 @@ const metadata = {
 };
 
 describe("Spending dashboard canonical consumer", () => {
+  it("ignores unrelated history in currency disclosure and the drilldown revision", () => {
+    const baseline = buildFinanceSpendingDashboard(evidence, query, metadata);
+    const older = {
+      ...required(evidence.transactions[0]),
+      id: "older",
+      transactionDate: "2023-01-01",
+      currencyCode: "EUR",
+    };
+    const historical = buildFinanceSpendingDashboard(
+      { ...evidence, transactions: [...evidence.transactions, older] },
+      query,
+      {
+        ...metadata,
+        transactions: [
+          ...metadata.transactions,
+          { ...required(metadata.transactions[0]), id: older.id, date: older.transactionDate },
+        ],
+      },
+    );
+    expect(historical.currency.unsupported).toEqual([]);
+    expect(historical.referenceRevision).toBe(baseline.referenceRevision);
+  });
+
   it("reconciles bucket/category/selected detail and bins with identical sources", () => {
     const result = buildFinanceSpendingDashboard(evidence, query, metadata);
     expect(result.snapshot.netCents).toBe(1200);

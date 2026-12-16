@@ -1,11 +1,13 @@
 export type ReimbursementCreditCandidate = {
   matchedAmount: number;
+  reimbursementIds: string[];
   remainingAmount: number;
   transactionId: string;
 };
 
 /** One conservative selector for list, status, and maintenance. */
 export function selectPlausibleReimbursementCredits(input: {
+  compatible?: (allocationId: string, creditId: string) => boolean;
   credits: Array<{
     amount: number;
     category: string | null;
@@ -14,8 +16,10 @@ export function selectPlausibleReimbursementCredits(input: {
     merchant: string;
     pending: boolean;
   }>;
-  matches: Array<{ amount: number; creditTransactionId: string }>;
+  matches: Array<{ amount: number; creditTransactionId: string; reimbursementId: string }>;
   reimbursements: Array<{
+    id: string;
+    allocationId?: string;
     createdAt: Date;
     dueDate: string | null;
     expectedAmount: number;
@@ -25,11 +29,14 @@ export function selectPlausibleReimbursementCredits(input: {
   }>;
 }): ReimbursementCreditCandidate[] {
   const matched = new Map<string, number>();
-  for (const match of input.matches)
+  const paired = new Set<string>();
+  for (const match of input.matches) {
+    paired.add(`${match.creditTransactionId}:${match.reimbursementId}`);
     matched.set(
       match.creditTransactionId,
       (matched.get(match.creditTransactionId) ?? 0) + match.amount,
     );
+  }
   const open = input.reimbursements.filter(
     (item) =>
       item.status !== "cancelled" &&
@@ -49,7 +56,15 @@ export function selectPlausibleReimbursementCredits(input: {
       !/\b(?:venmo|paypal|zelle|cash ?app|reimburs|repay|split)\b/i.test(credit.merchant)
     )
       return [];
-    const plausible = open.some((item) => {
+    const plausible = open.filter((item) => {
+      // Any residual can settle another claim. The existing pair can
+      // only be changed through an explicit unmatch.
+      if (paired.has(`${credit.id}:${item.id}`)) return false;
+      if (
+        input.compatible &&
+        (!item.allocationId || !input.compatible(item.allocationId, credit.id))
+      )
+        return false;
       const anchor = item.dueDate ?? item.createdAt.toISOString().slice(0, 10);
       const distance = Math.abs(
         new Date(`${credit.date}T00:00:00Z`).getTime() - new Date(`${anchor}T00:00:00Z`).getTime(),
@@ -61,6 +76,15 @@ export function selectPlausibleReimbursementCredits(input: {
           remainingAmount <= item.expectedAmount - item.receivedAmount)
       );
     });
-    return plausible ? [{ matchedAmount, remainingAmount, transactionId: credit.id }] : [];
+    return plausible.length
+      ? [
+          {
+            matchedAmount,
+            remainingAmount,
+            transactionId: credit.id,
+            reimbursementIds: plausible.map((row) => row.id).sort(),
+          },
+        ]
+      : [];
   });
 }

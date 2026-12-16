@@ -35,14 +35,14 @@ describe("Finance scenarios", () => {
       label: "Current plan",
       monthlyCashFlow: 1_000,
       projectedLowestBalance: 2_000,
-      reserveRunwayMonths: 1,
+      runwayMonthlyOutflow: 3800,
     });
     expect(result.alternatives[0]).toMatchObject({
       label: "Lower housing",
       monthlyCashFlow: 1_600,
       projectedLowestBalance: 2_000,
     });
-    expect(result.alternatives[0]?.reserveRunwayMonths).toBeCloseTo(1.33, 2);
+    expect(result.alternatives[0]?.reserveRunwayMonths).toBeCloseTo(2000 / 2900, 2);
     expect(result.alternatives[0]?.goalDateEffects).toContain(
       "Reserve contribution is 300/month higher than Current plan.",
     );
@@ -52,8 +52,42 @@ describe("Finance scenarios", () => {
     ]);
     expect(result.missingInputs).toContain("Debt balance is needed to estimate payoff timing.");
     expect(result.sensitivityWarnings).toContain(
-      "Scenarios use fixed income and expenses; returns and irregular costs are not modeled.",
+      "Runway divides starting cash by first-month housing, debt payments and every budget allocation. It excludes reserve transfers.",
     );
+  });
+
+  it("caps a fractional final installment and stops payments without reallocating freed cash", () => {
+    const baseline = {
+      label: "Debt",
+      assumptions: [],
+      budgetAllocations: [],
+      debtBalance: 100,
+      monthlyDebtPayment: 100,
+      monthlyHousingCost: 0,
+      monthlyIncome: 0,
+      monthlyReserveContribution: 0,
+      startingCash: 1000,
+    };
+    const project = (debtBalance: number) =>
+      compareFinanceScenarios({
+        asOf: "2026-12-11",
+        horizonMonths: 6,
+        baseline: { ...baseline, debtBalance },
+        alternatives: [],
+      }).baseline;
+    expect(project(100)).toMatchObject({
+      projectedLowestBalance: 900,
+      debtPayoffMonths: 1,
+      monthlyCashFlow: -100,
+    });
+    expect(project(200.05)).toMatchObject({ projectedLowestBalance: 799.95, debtPayoffMonths: 3 });
+    expect(project(0.03)).toMatchObject({ projectedLowestBalance: 999.97, monthlyCashFlow: -0.03 });
+    expect(project(0)).toMatchObject({
+      projectedLowestBalance: 1000,
+      monthlyCashFlow: 0,
+      reserveRunwayMonths: null,
+    });
+    expect(() => project(0.003)).toThrow();
   });
 
   it("uses a stable fingerprint regardless of alternative input order", () => {
@@ -270,7 +304,7 @@ describe("Finance scenarios", () => {
       "Reserve contribution is 150/month lower than Baseline.",
     );
     expect(result.sensitivityWarnings).toContain(
-      "A negative monthly cash flow reduces the projected balance every month.",
+      "A negative first-month cash flow reduces the starting balance.",
     );
   });
 });

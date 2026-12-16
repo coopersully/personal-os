@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  financeAccountRoleEdit,
   financeAccountRoleKind,
   financeAccountRoleSchema,
   inferFinanceAccountRole,
@@ -111,5 +112,113 @@ describe("suggestFinanceAccountStructure", () => {
       parentAccountId: null,
     });
     expect(structure.get("confirmed-checking")?.role).toBe("checking");
+  });
+});
+
+describe("financeAccountRoleEdit", () => {
+  const checking = {
+    id: "account",
+    name: "Checking",
+    institution: "Bank",
+    providerType: "depository",
+    providerSubtype: "checking",
+    providerConnectionId: "bank",
+    confirmedRole: "checking",
+    kind: "cash",
+    parentAccountId: null,
+  } as const;
+  const draft = { kind: "cash", role: "checking", parentAccountId: null } as const;
+
+  it("clears obsolete parent and purpose fields while keeping unrelated edits unchanged", () => {
+    const vault = {
+      ...checking,
+      id: "child",
+      confirmedRole: "vault",
+      parentAccountId: "account",
+    } as const;
+    expect(financeAccountRoleEdit(vault, [checking, vault], draft).changes).toEqual({
+      role: "checking",
+      kind: "cash",
+      parentAccountId: null,
+    });
+    const card = {
+      ...checking,
+      confirmedRole: "credit_card",
+      kind: "debt",
+      purposeCategoryId: "fuel",
+    } as const;
+    expect(financeAccountRoleEdit(card, [card], { ...draft, role: "loan" }).changes).toEqual({
+      role: "loan",
+      kind: "debt",
+      purposeCategoryId: null,
+    });
+    expect(financeAccountRoleEdit(checking, [checking], draft).changes).toEqual({});
+  });
+
+  it("avoids a nested vault when a change leaves one checking account on a connection", () => {
+    const sibling = { ...checking, id: "sibling" };
+    const holder = {
+      ...checking,
+      id: "holder",
+      confirmedRole: null,
+      providerSubtype: "cash management",
+    };
+    const accounts = [checking, sibling, holder];
+    const selection = financeAccountRoleEdit(checking, accounts, {
+      ...draft,
+      role: "vault",
+      parentAccountId: holder.id,
+    });
+    expect(selection.parents.map(({ value }) => value)).toEqual([sibling.id]);
+    expect(selection.selectedParent).toBeNull();
+    const child = {
+      ...checking,
+      id: "child",
+      confirmedRole: "vault",
+      parentAccountId: holder.id,
+    } as const;
+    expect(
+      financeAccountRoleEdit(checking, [...accounts, child], { ...draft, role: "savings" }).problem,
+    ).toMatch(/vault/i);
+    // Moving the would-be parent out of the inferred group makes the change safe.
+    expect(
+      financeAccountRoleEdit(
+        checking,
+        [checking, sibling, { ...holder, confirmedRole: "savings" }, child],
+        { ...draft, role: "savings" },
+      ).problem,
+    ).toBeNull();
+  });
+
+  it("excludes inferred vaults, sorts holding accounts naturally, and requires a fresh valid selection", () => {
+    const vault = {
+      ...checking,
+      id: "old",
+      confirmedRole: null,
+      providerSubtype: "cash management",
+    };
+    const child = { ...checking, id: "child", confirmedRole: "savings" } as const;
+    const choices = [
+      { ...checking, id: "10", name: "Account 10", confirmedRole: "savings" } as const,
+      child,
+      checking,
+      vault,
+      { ...checking, id: "2", name: "Account 2", confirmedRole: "savings" } as const,
+    ];
+    const selection = financeAccountRoleEdit(child, choices, {
+      ...draft,
+      role: "vault",
+      parentAccountId: "old",
+    });
+    expect(selection.parents.map((option) => option.value)).toEqual(["2", "10", "account"]);
+    expect(selection.selectedParent).toBeNull();
+    expect(selection.problem).toMatch(/Choose the cash account/);
+    expect(financeAccountRoleEdit(child, [child], { ...draft, role: "vault" }).problem).toMatch(
+      /Add another cash account/,
+    );
+    const nested = { ...child, confirmedRole: "vault", parentAccountId: "account" } as const;
+    expect(
+      financeAccountRoleEdit(checking, [checking, nested], { ...draft, role: "loan" }).problem,
+    ).toMatch(/Move the vaults/);
   });
 });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   financeAccounts,
   financeProviderItems,
   financeReviewCases,
@@ -9,6 +10,7 @@ import type { FinanceTransferPairDecision } from "@personal-os/domain";
 import { and, eq, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import { isSoFiVaultTransfer } from "../finance-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { assertTransferLegsAvailable } from "./ledger-relationships.js";
@@ -68,6 +70,7 @@ export async function readTransferPairEvidence(
     .select()
     .from(financeProviderItems)
     .where(eq(financeProviderItems.userId, userId));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
   const providerTransfer = (row: typeof left) => {
     const expected = row.providerDirection === "income" ? "TRANSFER_IN" : "TRANSFER_OUT";
     return (
@@ -77,6 +80,34 @@ export async function readTransferPairEvidence(
         row.providerCategoryDetailed === `${expected}_ACCOUNT_TRANSFER`)
     );
   };
+  // A bank vault movement ("To Tithes Vault", "From Rent & Utilities Vault") names the
+  // movement itself, while its provider category describes the vault's purpose (rent,
+  // giving). It is transfer evidence only inside one provider connection, where both
+  // legs come from the same bank's signed records.
+  const vaultMovement = (row: typeof left) => {
+    const item = accountById.get(row.accountId)?.providerItemRecordId;
+    return !!item && isSoFiVaultTransfer(row.merchant);
+  };
+  // Legacy heuristics marked single legs "confirmed" without binding a counterpart. Only
+  // a confirmation receipt (or a transfer group) binds a leg; an unbound legacy
+  // confirmation stays available for the owner to pair.
+  const confirmedIds = candidates
+    .filter((row) => row.reconciliationStatus === "confirmed")
+    .map((row) => row.id);
+  const receipts = !confirmedIds.length
+    ? []
+    : await tx
+        .select({ transactionId: auditEvents.entityId })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.userId, userId),
+            eq(auditEvents.action, "finance.transfer_confirmed"),
+            eq(auditEvents.entityType, "finance_transaction"),
+            inArray(auditEvents.entityId, confirmedIds),
+          ),
+        );
+  const bound = new Set(receipts.map((row) => row.transactionId));
   const eligible = (row: typeof left) =>
     !row.pending &&
     row.amount > 0 &&
@@ -84,8 +115,15 @@ export async function readTransferPairEvidence(
     !!row.providerDirection &&
     !row.transferGroupId &&
     row.reconciliationStatus !== "matched" &&
-    row.reconciliationStatus !== "confirmed" &&
-    providerTransfer(row);
+    (row.reconciliationStatus !== "confirmed" || !bound.has(row.id)) &&
+    (providerTransfer(row) || vaultMovement(row));
+  const sameConnection = (row: typeof left, other: typeof left) => {
+    const item = accountById.get(row.accountId)?.providerItemRecordId;
+    return !!item && item === accountById.get(other.accountId)?.providerItemRecordId;
+  };
+  const corroborated = (row: typeof left, other: typeof left) =>
+    (providerTransfer(row) || sameConnection(row, other)) &&
+    (providerTransfer(other) || sameConnection(row, other));
   const counterparts = (row: typeof left) =>
     candidates.filter(
       (other) =>
@@ -93,6 +131,7 @@ export async function readTransferPairEvidence(
         other.id !== row.id &&
         other.accountId !== row.accountId &&
         other.providerDirection !== row.providerDirection &&
+        corroborated(row, other) &&
         Math.abs(Date.parse(other.transactionDate) - Date.parse(row.transactionDate)) <=
           3 * 86400000,
     );

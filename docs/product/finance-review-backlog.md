@@ -51,6 +51,11 @@ Generic provider transfer labels, opposite signs, date proximity and uniqueness 
 candidate, not proof that the movements share a destination. For such pairs, show both frozen
 merchant/amount/date summaries and require the owner's explicit confirmation that they are the
 same movement between owned accounts. Agent execution alone cannot confirm these candidates.
+A bank vault movement ("To Tithes Vault", "From Savings Balance") counts as a transfer
+signal in place of a generic transfer label only when both legs come from the same provider
+connection, because its provider category names the vault's purpose (rent, giving), not the
+movement. A leg that an earlier heuristic marked confirmed without a transfer group or a
+confirmation receipt stays available for the owner to pair; a receipt-bound leg never does.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,
 classifications, allocations and review states. The correction preview shows both affected legs
 and the saved values being restored, rather than asking the owner to approve opaque identifiers.

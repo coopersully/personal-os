@@ -378,4 +378,49 @@ describe("qualified Finance position producer", () => {
     expect(second.postedSpend.cents).toBe(first.postedSpend.cents);
     expect(second.postedSpend.sources).not.toEqual(first.postedSpend.sources);
   });
+
+  it("keeps reimbursements for excluded activity out while qualifying orphaned ones", () => {
+    const expense = base.transactions[0];
+    if (!expense) throw new Error("Fixture missing.");
+    const outsideId = "00000000-0000-4000-8000-000000000010";
+    const reimbursement = (id: string, allocationId: string) => ({
+      id,
+      allocationId,
+      expectedAmount: 400,
+      receivedAmount: 0,
+      status: "expected" as const,
+    });
+    const result = buildFinancePosition({
+      ...base,
+      allocations: [
+        {
+          id: "allocation-in-scope",
+          transactionId: purchaseId,
+          amount: 1_000,
+          treatment: "reimbursable",
+          state: "active",
+        },
+        {
+          id: "allocation-outside",
+          transactionId: outsideId,
+          amount: 1_000,
+          treatment: "reimbursable",
+          state: "active",
+        },
+      ],
+      reimbursements: [
+        reimbursement("reimbursement-in-scope", "allocation-in-scope"),
+        reimbursement("reimbursement-outside", "allocation-outside"),
+        reimbursement("reimbursement-orphaned", "allocation-missing"),
+      ],
+      transactions: [
+        expense,
+        { ...expense, id: outsideId, accountId: "00000000-0000-4000-8000-000000000011" },
+      ],
+    });
+    expect(result.activity.reimbursementExpectedCents).toBe(400);
+    expect(result.activity.qualifications).toEqual([
+      { code: "reimbursement_allocation_unresolved", sourceIds: ["reimbursement-orphaned"] },
+    ]);
+  });
 });

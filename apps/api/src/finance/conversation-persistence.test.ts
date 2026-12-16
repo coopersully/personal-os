@@ -5,6 +5,7 @@ import {
   type Database,
   executionPolicySettings,
   financeAccounts,
+  financeContextRevisions,
   financeContextualQuestions,
   financeConversationBatches,
   financeConversationBatchMessages,
@@ -12,6 +13,9 @@ import {
   financeConversationMessages,
   financeConversationReadCursors,
   financeConversations,
+  financeConversationTurnMessages,
+  financeConversationTurns,
+  financeReviewBatchCorrections,
   financeReviewCases,
   financeTransactions,
   nativePushEvents,
@@ -726,5 +730,246 @@ describe("Finance conversation persisted boundaries", () => {
       }),
     ).rejects.toMatchObject({ code: "forbidden" });
     expect(f.updates.size).toBe(0);
+  });
+});
+
+describe("Finance conversation turn and presentation boundaries", () => {
+  const turnId = randomUUID();
+  function turnFixture() {
+    const f = fixture(true);
+    f.rows.set(financeConversationTurns, [
+      {
+        id: turnId,
+        userId: owner,
+        automationScheduleId: scheduleId,
+        authorizationConnectionId: connection,
+        cutoffSequence: 5n,
+        createdAt: now,
+      },
+    ]);
+    return f;
+  }
+  const turnReply = {
+    text: "Turn reply",
+    idempotencyKey: "turn-reply",
+    sourceMessageIds: [] as string[],
+  };
+
+  it("bounds reply references before opening a transaction", async () => {
+    const f = fixture(true),
+      caseId = randomUUID();
+    const many = Array.from({ length: 13 }, () => ({ kind: "account" as const, id: randomUUID() }));
+    const foreignCase = [{ kind: "review_case" as const, id: randomUUID() }];
+    for (const recordRefs of [many, foreignCase]) {
+      await expect(
+        f.service.reply(agent, {
+          runId: randomUUID(),
+          ...input,
+          caseId,
+          recordRefs,
+          sourceMessageIds: [randomUUID()],
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      await expect(
+        f.service.replyToTurn(agent, turnId, {
+          ...turnReply,
+          caseId,
+          recordRefs,
+          sourceMessageIds: [randomUUID()],
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    expect(f.inserted.size).toBe(0);
+  });
+  it("rejects unbounded turn acknowledgment and source lists before any write", async () => {
+    const f = turnFixture(),
+      id = randomUUID();
+    await expect(
+      f.service.acknowledgeTurn(agent, turnId, Array(101).fill(id)),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    for (const sourceMessageIds of [[], Array(101).fill(id), [id, id]])
+      await expect(
+        f.service.replyToTurn(agent, turnId, { ...turnReply, sourceMessageIds }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.inserted.size).toBe(0);
+    expect(f.updates.size).toBe(0);
+  });
+  it("acknowledges an empty or exact delivered turn page and denies unusable principals", async () => {
+    const f = turnFixture(),
+      id = randomUUID();
+    expect(await f.service.acknowledgeTurn(agent, turnId, [])).toEqual({
+      acknowledgedMessageIds: [],
+    });
+    expect(f.updates.has(financeConversationTurnMessages)).toBe(false);
+    f.rows.set(financeConversationTurnMessages, [{ messageId: id }]);
+    expect(await f.service.acknowledgeTurn(agent, turnId, [id])).toEqual({
+      acknowledgedMessageIds: [id],
+    });
+    expect(f.updates.get(financeConversationTurnMessages)).toHaveProperty("acknowledgedAt");
+    for (const principal of [human, unboundAgent])
+      await expect(f.service.acknowledgeTurn(principal, turnId, [])).rejects.toMatchObject({
+        code: "forbidden",
+      });
+    f.rows.set(financeConversationTurns, []);
+    await expect(f.service.acknowledgeTurn(agent, turnId, [])).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+  it("cites only delivered sources inside the fixed turn cutoff and with matching case", async () => {
+    const f = turnFixture(),
+      caseId = randomUUID(),
+      source = message(3n, { caseId }),
+      later = message(6n);
+    const reply = { ...turnReply, sourceMessageIds: [source.id] };
+    await expect(f.service.replyToTurn(agent, turnId, reply)).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("fixed conversation turn"),
+    });
+    f.rows.set(financeConversationTurnMessages, [
+      { member: { replyMessageId: null }, message: later },
+    ]);
+    await expect(
+      f.service.replyToTurn(agent, turnId, { ...turnReply, sourceMessageIds: [later.id] }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("fixed conversation turn") });
+    f.rows.set(financeConversationTurnMessages, [
+      { member: { replyMessageId: null }, message: source },
+    ]);
+    await expect(
+      f.service.replyToTurn(agent, turnId, { ...reply, caseId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("case") });
+    const persisted = await f.service.replyToTurn(agent, turnId, { ...reply, caseId });
+    expect(persisted).toMatchObject({
+      authorKind: "agent",
+      caseId,
+      sourceMessageIds: [source.id],
+      recordRefs: [{ kind: "review_case", id: caseId }],
+    });
+    expect(f.updates.get(financeConversationTurnMessages)).toEqual({
+      replyMessageId: persisted.id,
+    });
+    expect(f.inserted.get(nativePushEvents)?.[0]).toMatchObject({
+      sourceId: persisted.id,
+      kind: "reply",
+    });
+    f.omitInsert.add(financeConversationMessages);
+    await expect(f.service.replyToTurn(agent, turnId, reply)).rejects.toMatchObject({
+      code: "internal_error",
+    });
+  });
+  it("refuses a second reply to an already answered turn source", async () => {
+    const f = turnFixture(),
+      source = message(2n);
+    f.rows.set(financeConversationTurnMessages, [
+      { member: { replyMessageId: randomUUID() }, message: source },
+    ]);
+    await expect(
+      f.service.replyToTurn(agent, turnId, { ...turnReply, sourceMessageIds: [source.id] }),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("committed") });
+    expect(f.inserted.size).toBe(0);
+  });
+  it.each([
+    "exact",
+    "run",
+    "text",
+    "sources",
+    "member",
+  ])("compares immutable turn reply replay %s", async (variant) => {
+    const f = turnFixture(),
+      source = message(2n);
+    const saved = message(4n, {
+      authorKind: "agent",
+      text: turnReply.text,
+      sourceMessageIds: [source.id],
+      idempotencyKey: turnReply.idempotencyKey,
+    });
+    if (variant === "run") saved.runId = randomUUID();
+    if (variant === "text") saved.text = "Different";
+    if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
+    f.rows.set(financeConversationTurnMessages, [
+      {
+        member: { replyMessageId: variant === "member" ? randomUUID() : saved.id },
+        message: source,
+      },
+    ]);
+    f.rows.set(financeConversationMessages, [saved]);
+    const replying = f.service.replyToTurn(agent, turnId, {
+      ...turnReply,
+      sourceMessageIds: [source.id],
+    });
+    if (variant === "exact") expect(await replying).toMatchObject({ id: saved.id });
+    else await expect(replying).rejects.toMatchObject({ code: "conflict" });
+    expect(f.inserted.size).toBe(0);
+  });
+  it("labels owned account references with their mask and attaches exact SMS provenance", async () => {
+    const f = fixture(),
+      accountId = randomUUID(),
+      claimId = randomUUID(),
+      contextId = randomUUID();
+    f.rows.set(financeAccounts, [{ id: accountId, name: "Checking", mask: "1234" }]);
+    const sms = message(2n, {
+      text: "Dinner with Sam",
+      sourceOperationId: claimId,
+      idempotencyKey: `sms-context:${claimId}`,
+    });
+    const changed = message(3n, {
+      text: "Edited",
+      sourceOperationId: randomUUID(),
+      idempotencyKey: "sms-context:other",
+    });
+    f.rows.set(financeConversationMessages, [
+      message(1n, { recordRefs: [{ kind: "account", id: accountId }] }),
+      sms,
+      changed,
+    ]);
+    f.rows.set(financeContextRevisions, [
+      {
+        userId: owner,
+        operationId: claimId,
+        requestId: "inbound-message",
+        contextId,
+        revision: 4n,
+        text: "Dinner with Sam",
+      },
+    ]);
+    const page = await f.service.history(owner);
+    expect(page.messages[0]?.recordRefs).toEqual([
+      { kind: "account", id: accountId, displayLabel: "Checking · ••1234" },
+    ]);
+    expect(page.messages[1]).toMatchObject({
+      smsProvenance: {
+        claimId,
+        inboundMessageId: "inbound-message",
+        contextId,
+        contextRevision: "4",
+      },
+    });
+    expect(page.messages[2]).not.toHaveProperty("smsProvenance");
+    f.rows.set(financeAccounts, [{ id: accountId, name: "Cash", mask: null }]);
+    f.rows.set(financeConversationMessages, [
+      message(1n, { recordRefs: [{ kind: "account", id: accountId }] }),
+    ]);
+    expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([
+      { kind: "account", id: accountId, displayLabel: "Cash" },
+    ]);
+  });
+  it("asks for a protocol upgrade when only an older-protocol capability exists", async () => {
+    const f = fixture(true);
+    f.rows.set(financeConversationCapabilities, [{ id: randomUUID() }]);
+    f.queues.set(financeConversationCapabilities, [[]]);
+    expect(await f.service.getHostReadiness(owner, scheduleId)).toMatchObject({
+      canSend: false,
+      messageCapability: "protocol_upgrade_required",
+    });
+  });
+  it("validates a review batch undo reference before saving owner context", async () => {
+    const f = fixture(true),
+      id = randomUUID();
+    const recordRefs = [{ kind: "review_batch_undo" as const, id }];
+    await expect(f.service.send(human, { ...input, recordRefs })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(f.inserted.size).toBe(0);
+    f.rows.set(financeReviewBatchCorrections, [{ id }]);
+    expect(await f.service.send(human, { ...input, recordRefs })).toMatchObject({ recordRefs });
   });
 });

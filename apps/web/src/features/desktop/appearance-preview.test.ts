@@ -68,3 +68,23 @@ describe("appearance transport", () => {
     expect(sent).toEqual([2]);
   });
 });
+
+describe("appearance transport disposal", () => {
+  it("does not report a failure that settles after disposal", async () => {
+    let fail!: (error: Error) => void;
+    const report = vi.fn();
+    const queue = new LatestAppearanceQueue<number>(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      report,
+    );
+    queue.submit(1);
+    await Promise.resolve();
+    queue.dispose();
+    fail(new Error("offline"));
+    await queue.flush();
+    expect(report).not.toHaveBeenCalled();
+  });
+});

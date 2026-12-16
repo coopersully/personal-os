@@ -4,9 +4,12 @@ import {
   createDatabaseClient,
   financeAccounts,
   financeCategories,
+  financeEconomicEvents,
   financeIncomeStreams,
+  financeMerchants,
   financeProfileVersions,
   financeRecurringObligations,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   users,
@@ -14,7 +17,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { loadFinanceAuthorization } from "./context.js";
-import { createFinanceSetupDraftService } from "./setup-draft-service.js";
+import { createFinanceSetupDraftService, readFinancePlanningDate } from "./setup-draft-service.js";
 
 const now = new Date("2026-12-06T16:00:00Z");
 function required<T>(value: T | undefined): T {
@@ -502,5 +505,377 @@ describe.sequential("Finance setup draft", () => {
         f.context,
       ),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("reads an owner with nothing synced yet and refuses an unknown owner", async () => {
+    const db = database.db;
+    const owner = required(
+      (
+        await db
+          .insert(users)
+          .values({
+            displayName: "Manual only",
+            email: `${crypto.randomUUID()}@example.com`,
+            passwordHash: "unused",
+            planningTimezone: "UTC",
+          })
+          .returning()
+      )[0],
+    );
+    const jar = required(
+      (
+        await db
+          .insert(financeAccounts)
+          .values({
+            userId: owner.id,
+            provider: "manual",
+            status: "manual",
+            name: "Cash jar",
+            institution: "Home",
+            kind: "cash",
+            balance: 10_000,
+            currencyCode: "USD",
+            ownershipType: "individual",
+            ownershipShareBps: 10_000,
+          })
+          .returning()
+      )[0],
+    );
+    await db.insert(financeTransactions).values({
+      userId: owner.id,
+      accountId: jar.id,
+      merchant: "Corner shop",
+      amount: 2_000,
+      direction: "expense",
+      transactionDate: "2026-11-30",
+    });
+    const service = createFinanceSetupDraftService({ db, now: () => now });
+    const draft = await service.getFinanceSetupDraft(owner.id);
+    expect(draft).toMatchObject({
+      asOf: "2026-12-06",
+      history: { months: 0 },
+      pay: [],
+      bills: [],
+      notSpending: { items: [], transferCount: 0, cardPaymentCount: 0, refundCount: 0 },
+    });
+    expect(draft.source).not.toBe("ready");
+    await expect(readFinancePlanningDate(db, crypto.randomUUID(), now)).rejects.toMatchObject({
+      code: "not_found",
+      message: "Account not found.",
+    });
+    await expect(service.getFinanceSetupDraft(crypto.randomUUID())).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("sets card payments, refunds and ungrouped transfers apart from spending", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const card = required(
+      (
+        await db
+          .insert(financeAccounts)
+          .values({
+            userId: f.owner.id,
+            provider: "plaid",
+            status: "connected",
+            name: "Rewards card",
+            institution: "Synthetic Bank",
+            kind: "debt",
+            providerType: "credit",
+            providerSubtype: "credit card",
+            balance: 0,
+            currencyCode: "USD",
+            ownershipType: "individual",
+            ownershipShareBps: 10_000,
+            syncState: "current",
+          })
+          .returning()
+      )[0],
+    );
+    // A synced account its provider gave no type, subtype or connection for still counts.
+    const bare = required(
+      (
+        await db
+          .insert(financeAccounts)
+          .values({
+            userId: f.owner.id,
+            provider: "plaid",
+            status: "connected",
+            name: "Untyped",
+            institution: "Synthetic Bank",
+            kind: "cash",
+            balance: 5_000,
+            currencyCode: "USD",
+            ownershipType: "individual",
+            ownershipShareBps: 10_000,
+            syncState: "current",
+          })
+          .returning()
+      )[0],
+    );
+    const groceries = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: f.owner.id, name: "Groceries", slug: "groceries", group: "food" })
+          .returning()
+      )[0],
+    );
+    const inserted = await db
+      .insert(financeTransactions)
+      .values([
+        {
+          userId: f.owner.id,
+          accountId: card.id,
+          merchant: "Payment thank you",
+          amount: 40_000,
+          direction: "transfer",
+          providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          transactionDate: "2026-11-25",
+        },
+        {
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "Store refund",
+          amount: 2_500,
+          direction: "income",
+          transactionDate: "2026-11-26",
+        },
+        {
+          userId: f.owner.id,
+          accountId: bare.id,
+          merchant: "Move to brokerage",
+          amount: 7_000,
+          direction: "transfer",
+          transactionDate: "2026-11-27",
+        },
+        {
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "Market",
+          amount: 6_000,
+          categoryId: groceries.id,
+          direction: "expense",
+          transactionDate: "2026-11-28",
+        },
+      ])
+      .returning();
+    const refund = required(inserted[1]);
+    const transfer = required(inserted[2]);
+    const event = required(
+      (
+        await db
+          .insert(financeEconomicEvents)
+          .values({ userId: f.owner.id, kind: "refund", stableKey: `refund:${refund.id}` })
+          .returning()
+      )[0],
+    );
+    await db.insert(financeTransactionRelationships).values({
+      userId: f.owner.id,
+      economicEventId: event.id,
+      relationship: "refund",
+      transactionIds: [refund.id],
+      rationale: "Returned groceries.",
+      provenance: { source: "test" },
+    });
+    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(draft.notSpending).toMatchObject({
+      cardPaymentCount: 1,
+      refundCount: 1,
+      transferCount: 2,
+    });
+    expect(draft.notSpending.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "card_payment", amountCents: 40_000 }),
+        expect.objectContaining({ id: refund.id, kind: "refund", name: "Store refund" }),
+        expect.objectContaining({ id: transfer.id, kind: "transfer", name: "Move to brokerage" }),
+      ]),
+    );
+  });
+
+  it("adds a bill by merchant identity with its category, and refuses a paused duplicate", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const merchant = required(
+      (
+        await db
+          .insert(financeMerchants)
+          .values({ userId: f.owner.id, displayName: "Stream Co", normalizedName: "stream co" })
+          .returning()
+      )[0],
+    );
+    const subscriptions = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({
+            userId: f.owner.id,
+            name: "Subscriptions",
+            slug: "subscriptions",
+            group: "bills",
+          })
+          .returning()
+      )[0],
+    );
+    const inserted = await db
+      .insert(financeTransactions)
+      .values([
+        {
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "STREAM CO",
+          amount: 1_500,
+          direction: "expense",
+          transactionDate: "2026-10-03",
+        },
+        {
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "Stream Co",
+          merchantId: merchant.id,
+          categoryId: subscriptions.id,
+          amount: 1_500,
+          direction: "expense",
+          transactionDate: "2026-11-03",
+        },
+        {
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "Paused Club",
+          amount: 2_000,
+          direction: "expense",
+          transactionDate: "2026-11-04",
+        },
+      ])
+      .returning();
+    const added = await f.service.addFinanceSetupBill(
+      {
+        idempotencyKey: `add-${crypto.randomUUID()}`,
+        transactionId: required(inserted[1]).id,
+        cadence: "monthly",
+      },
+      f.context,
+    );
+    expect(added).toMatchObject({
+      categoryName: "Subscriptions",
+      linkedCharges: 1,
+      restored: false,
+      bill: { name: "Stream Co", amountCents: 1_500, nextDate: "2027-01-03" },
+    });
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "paused club",
+      displayName: "Paused Club",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 2_000,
+      amountTolerance: 300,
+      nextExpectedDate: "2026-12-04",
+      confidence: 10_000,
+      source: "user",
+      status: "paused",
+    });
+    await expect(
+      f.service.addFinanceSetupBill(
+        {
+          idempotencyKey: `add-${crypto.randomUUID()}`,
+          transactionId: required(inserted[2]).id,
+          cadence: "monthly",
+        },
+        f.context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "Paused Club is already a bill, paused in Finances settings.",
+    });
+  });
+
+  it("pauses declined pay, keeps irregular pay as variable income and an undated bill", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const gig = required(
+      (
+        await db
+          .insert(financeIncomeStreams)
+          .values({
+            userId: f.owner.id,
+            accountId: f.checking.id,
+            payer: "GIG APP",
+            displayName: "Gig app",
+            cadence: "irregular",
+            expectedAmount: 30_000,
+            amountTolerance: 10_000,
+            nextExpectedDate: null,
+            confidence: 5_000,
+            source: "inferred",
+            status: "needs_review",
+          })
+          .returning()
+      )[0],
+    );
+    const undated = required(
+      (
+        await db
+          .insert(financeRecurringObligations)
+          .values({
+            userId: f.owner.id,
+            accountId: f.checking.id,
+            merchant: "Water",
+            displayName: "Water",
+            kind: "bill",
+            cadence: "monthly",
+            expectedAmount: 3_000,
+            amountTolerance: 300,
+            nextExpectedDate: null,
+            confidence: 9_000,
+            source: "inferred",
+            status: "needs_review",
+          })
+          .returning()
+      )[0],
+    );
+    const result = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: `setup-${crypto.randomUUID()}`,
+        pay: [
+          { id: f.stream.id, revision: f.stream.revision, keep: false, nextDate: "2026-12-12" },
+          { id: gig.id, revision: gig.revision, keep: true },
+        ],
+        bills: [
+          { id: f.rent.id, revision: f.rent.revision, keep: true, amountCents: 125_000 },
+          { id: undated.id, revision: undated.revision, keep: true },
+        ],
+      },
+      f.context,
+    );
+    expect(result.profileVersion).toBe(1);
+    const streams = await db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, f.owner.id));
+    expect(streams.find((row) => row.id === f.stream.id)).toMatchObject({
+      status: "paused",
+      expectedAmount: 200_000,
+      nextExpectedDate: "2026-12-12",
+    });
+    const [rent] = await db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.id, f.rent.id));
+    expect(rent).toMatchObject({ status: "active", expectedAmount: 125_000 });
+    const [profile] = await db
+      .select()
+      .from(financeProfileVersions)
+      .where(eq(financeProfileVersions.userId, f.owner.id));
+    expect(profile).toMatchObject({ incomeStability: "variable", expectedMonthlyTakeHome: null });
+    expect(profile?.planning).toMatchObject({
+      recurringIncome: null,
+      obligations: expect.arrayContaining([
+        expect.objectContaining({ id: undated.id, dueDay: null }),
+        expect.objectContaining({ id: f.rent.id, amountCents: 125_000 }),
+      ]),
+    });
   });
 });

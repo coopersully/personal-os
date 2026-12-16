@@ -550,4 +550,32 @@ describe("recognized Spending contributions", () => {
     expect(projectFinanceSpending(evidence, scope).netCents).toBe(0);
     expect(projectFinanceSpending({ ...evidence, accounts: [account] }, scope).netCents).toBe(1000);
   });
+
+  it("downgrades a certified day to partial while recognition is qualified", () => {
+    const interval = (accountId: string) => ({
+      id: `coverage-${accountId}`,
+      userId: "owner",
+      accountId,
+      fromDate: "2026-03-01",
+      throughDate: "2026-03-31",
+      timezone: scope.timezone,
+      currencyCode: "USD",
+      evidenceRef: `statement:${accountId}`,
+      recordedAt: new Date("2026-03-09T00:00:00Z"),
+    });
+    const result = projectFinanceSpending(
+      input({
+        accounts: [account, { ...account, id: "joint", ownershipShareBps: null }],
+        coverageIntervals: [interval("cash"), interval("joint")],
+      }),
+      scope,
+    );
+    expect(result.qualifications).toContainEqual({
+      code: "ownership_share_unknown",
+      sourceIds: ["joint"],
+    });
+    expect(result.bins.map((bin) => bin.coverage)).toEqual(["partial", "partial", "partial"]);
+    expect(result.coverage).toBe("partial");
+    expect(result.netCents).toBe(1000);
+  });
 });

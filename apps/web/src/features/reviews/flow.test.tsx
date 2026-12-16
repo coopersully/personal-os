@@ -407,3 +407,26 @@ it("keeps the active review available during an unrelated save and locks its nav
     await act(() => accountWrite);
   }
 });
+
+it("sends a demo open-review link to the workspace decisions page", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/calendar?review=open"]}>
+        <ReviewFlowHost userId="review-owner" workspace="calendar" demo />
+        <Location />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Location")).toHaveTextContent("/calendar/decisions"),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("closes an idle review with Escape and removes the review parameter", async () => {
+  setup("/calendar?review=open&view=week");
+  await screen.findByText("Protect travel time");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByLabelText("Location")).toHaveTextContent("/calendar?view=week");
+});

@@ -1425,4 +1425,413 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
   });
+  it("refuses unknown, mismatched, unavailable and stale matches before materializing anything", async () => {
+    const f = await fixture();
+    await expect(
+      f.service.manageFinanceOccurrenceMatch(
+        {
+          operation: "reverse",
+          matchId: randomUUID(),
+          rationale: "Unknown original",
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const {
+      allocationId: _allocationId,
+      expectedAllocationRevision: _revision,
+      ...actual
+    } = f.match;
+    await expect(
+      f.service.manageFinanceOccurrenceMatch(
+        { ...actual, operation: "match_income", idempotencyKey: randomUUID() },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    for (const patch of [
+      { occurrence: { ...f.match.occurrence, slot: 1 } },
+      { occurrence: { ...f.match.occurrence, localDate: "2026-03-02" } },
+      { currencyCode: "EUR" },
+      { expectedAllocationRevision: f.allocation.revision + 1 },
+    ])
+      await expect(
+        f.service.manageFinanceOccurrenceMatch(
+          { ...f.match, ...patch, idempotencyKey: randomUUID() },
+          f.context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    expect(
+      await database.db
+        .select()
+        .from(financeRecurringOccurrences)
+        .where(eq(financeRecurringOccurrences.userId, f.user.id)),
+    ).toHaveLength(0);
+    expect(
+      await database.db
+        .select()
+        .from(financeOccurrenceMatchEvents)
+        .where(eq(financeOccurrenceMatchEvents.userId, f.user.id)),
+    ).toHaveLength(0);
+  });
+  it("shares one occurrence remainder across actuals and reopens it after a reversal", async () => {
+    const f = await fixture();
+    const [second] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        merchant: "Synthetic second bill",
+        amount: 10000,
+        currencyCode: null,
+        direction: "expense",
+        transactionDate: "2026-03-01",
+        category: "Rent",
+        categorySource: "user",
+        categoryConfidence: 10000,
+      })
+      .returning();
+    if (!second) throw new Error("Missing second actual");
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId: f.user.id,
+        transactionId: second.id,
+        categoryId: f.allocation.categoryId,
+        amount: 10000,
+        allocationOrder: 0,
+        treatment: "personal",
+      })
+      .returning();
+    if (!allocation) throw new Error("Missing second allocation");
+    const first = await f.service.manageFinanceOccurrenceMatch(
+      { ...f.match, amountCents: 6000 },
+      f.context,
+    );
+    const secondMatch = {
+      ...f.match,
+      transactionId: second.id,
+      expectedTransactionRevision: second.contextualRevision.toString(),
+      expectedReimbursementRelationshipRevision:
+        second.reimbursementRelationshipRevision.toString(),
+      allocationId: allocation.id,
+      expectedAllocationRevision: allocation.revision,
+      amountCents: 6000,
+      idempotencyKey: randomUUID(),
+    };
+    await expect(
+      f.service.manageFinanceOccurrenceMatch(secondMatch, f.context),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("occurrence's remaining amount"),
+    });
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: first.data.id,
+        rationale: "Wrong actual",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    // The account currency stands in for an actual without its own currency code.
+    const matched = await f.service.manageFinanceOccurrenceMatch(
+      { ...secondMatch, idempotencyKey: randomUUID() },
+      f.context,
+    );
+    expect(matched.data).toMatchObject({
+      occurrenceId: first.data.occurrenceId,
+      allocationId: allocation.id,
+      currencyCode: "USD",
+      amountCents: 6000,
+    });
+    const view = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-03-01",
+      to: "2026-03-01",
+    });
+    expect(view.occurrences.find((row) => row.source.kind === "obligation")).toMatchObject({
+      matchState: "partially_matched",
+      matchedAmountCents: 6000,
+      remainingExpectedCents: 4000,
+    });
+  });
+  it("discloses a changed source, semimonthly slots, unknown amounts and unmatched stored rows", async () => {
+    const f = await fixture();
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ revision: 7 })
+      .where(eq(financeIncomeStreams.id, f.income.id));
+    const [stored] = await database.db
+      .insert(financeRecurringOccurrences)
+      .values({
+        userId: f.user.id,
+        scheduleVersionId: f.cost.data.id,
+        localDate: "2026-02-08",
+        slot: 0,
+        expectedAmountCents: 10000,
+        currencyCode: "USD",
+      })
+      .returning();
+    if (!stored) throw new Error("Missing stored occurrence");
+    const semimonthly = await f.service.confirmFinanceRecurringSchedule(
+      {
+        ...f.costInput,
+        expectedSourceRevision: 2,
+        supersedesId: f.cost.data.id,
+        cadence: "semimonthly",
+        semimonthlyDays: [1, 15],
+        anchorLocalDate: "2026-03-01",
+        effectiveFrom: "2026-03-01",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    const variable = await f.service.confirmFinanceRecurringSchedule(
+      {
+        ...f.costInput,
+        expectedSourceRevision: 3,
+        supersedesId: semimonthly.data.id,
+        cadence: "monthly",
+        anchorLocalDate: "2026-04-01",
+        effectiveFrom: "2026-04-01",
+        amountBasis: "variable",
+        amountCents: null,
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    const view = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-02-01",
+      to: "2026-04-30",
+    });
+    expect(view.unavailableSources).toContainEqual({
+      source: { kind: "income", id: f.income.id },
+      reason: "source_changed",
+    });
+    expect(view.occurrences.find((row) => row.localDate === "2026-02-08")).toMatchObject({
+      occurrenceId: stored.id,
+      matchState: "expected",
+    });
+    expect(
+      view.occurrences
+        .filter((row) => row.scheduleVersionId === semimonthly.data.id)
+        .map((row) => row.localDate),
+    ).toEqual(["2026-03-01", "2026-03-15"]);
+    expect(
+      view.occurrences.find((row) => row.scheduleVersionId === variable.data.id),
+    ).toMatchObject({
+      localDate: "2026-04-01",
+      expectedAmountCents: null,
+      remainingExpectedCents: null,
+      inCurrentSchedule: true,
+    });
+  });
+  it.each([
+    ["an unclassified in-horizon actual", "unavailable", { category: null }, null],
+    ["an actual whose breakdown does not sum to its amount", "unavailable", {}, 1000],
+    [
+      "an expense the provider reported as incoming",
+      "unavailable",
+      { providerDirection: "income" },
+      null,
+    ],
+    [
+      "a classified actual after the next payday",
+      "estimated",
+      { transactionDate: "2026-04-10" },
+      null,
+    ],
+  ] as const)("projects with %s as %s", async (_label, status, patch, allocated) => {
+    const f = await fixture();
+    const [extra] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        merchant: "Synthetic extra actual",
+        amount: 2000,
+        currencyCode: null,
+        direction: "expense",
+        transactionDate: "2026-03-05",
+        category: "Rent",
+        categorySource: "user",
+        categoryConfidence: 10000,
+        ...patch,
+      })
+      .returning();
+    if (!extra) throw new Error("Missing extra actual");
+    if (allocated)
+      await database.db.insert(financeTransactionAllocations).values({
+        userId: f.user.id,
+        transactionId: extra.id,
+        categoryId: f.allocation.categoryId,
+        amount: allocated,
+        allocationOrder: 0,
+        treatment: "personal",
+      });
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    const sources = await f.service.listFinanceBalanceBasisSources(f.user.id, {
+      accountIds: [f.account.id],
+    });
+    // A missing actual currency is presented as the account's currency.
+    expect(sources.transactions.find((row) => row.id === extra.id)).toMatchObject({
+      currencyCode: "USD",
+    });
+    await statement(f);
+    const view = await f.service.getFinanceCashflowProjection(f.user.id, {
+      from: "2026-03-01",
+      to: "2026-04-30",
+      accountIds: [f.account.id],
+      selectedIncomeStreamId: f.income.id,
+    });
+    expect(view.projection.status).toBe(status);
+    if (view.projection.status === "unavailable")
+      expect(view.projection.reasons.map((reason) => reason.code)).toContain(
+        "actual_review_required",
+      );
+  });
+  it("keeps an expense match valid when an unrelated reimbursement graph changes", async () => {
+    const f = await fixture();
+    const [other] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        merchant: "Synthetic shared dinner",
+        amount: 3000,
+        currencyCode: "USD",
+        direction: "expense",
+        transactionDate: "2026-02-20",
+        category: "Rent",
+        categorySource: "user",
+        categoryConfidence: 10000,
+      })
+      .returning();
+    const [credit] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        merchant: "Synthetic friend repayment",
+        amount: 3000,
+        currencyCode: "USD",
+        direction: "income",
+        transactionDate: "2026-02-21",
+        category: "Income",
+        categorySource: "user",
+      })
+      .returning();
+    if (!other || !credit) throw new Error("Missing reimbursement actuals");
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId: f.user.id,
+        transactionId: other.id,
+        categoryId: f.allocation.categoryId,
+        amount: 3000,
+        allocationOrder: 0,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!allocation) throw new Error("Missing reimbursable allocation");
+    const [reimbursement] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        userId: f.user.id,
+        allocationId: allocation.id,
+        expectedAmount: 3000,
+        rationale: "Unrelated synthetic reimbursement",
+      })
+      .returning();
+    if (!reimbursement) throw new Error("Missing reimbursement");
+    const [link] = await database.db
+      .insert(financeReimbursementMatches)
+      .values({
+        userId: f.user.id,
+        reimbursementId: reimbursement.id,
+        creditTransactionId: credit.id,
+        amount: 3000,
+        rationale: "Unrelated synthetic repayment",
+      })
+      .returning();
+    if (!link) throw new Error("Missing reimbursement match");
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await database.db
+      .delete(financeReimbursementMatches)
+      .where(eq(financeReimbursementMatches.id, link.id));
+    const view = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-03-01",
+      to: "2026-03-01",
+    });
+    expect(view.occurrences.find((row) => row.source.kind === "obligation")).toMatchObject({
+      matchState: "matched",
+      matchedAmountCents: 10000,
+    });
+  });
+  it("records agent provenance on a bypass-approved reversal", async () => {
+    const f = await fixture();
+    const [token] = await database.db
+      .insert(accessTokens)
+      .values({
+        userId: f.user.id,
+        name: "Planning reversals",
+        tokenHash: randomUUID(),
+        scopes: ["finances:write", "finances:execute"],
+      })
+      .returning();
+    if (!token) throw new Error("Missing execution token");
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId: f.user.id, reviewBypassEnabled: true });
+    const authority = await loadFinanceAuthorization({
+      db: database.db,
+      principal: {
+        actorId: token.id,
+        actorType: "agent",
+        userId: f.user.id,
+        scopes: new Set(token.scopes),
+      },
+      requestId: "agent-reversal",
+    });
+    const match = await f.service.manageFinanceOccurrenceMatch(f.match, authority);
+    const reversal = await f.service.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: match.data.id,
+        rationale: "Agent correction",
+        idempotencyKey: randomUUID(),
+      },
+      authority,
+    );
+    expect(reversal.data).toMatchObject({
+      kind: "reverse",
+      reversesMatchId: match.data.id,
+      approvalActor: { type: "agent", id: token.id },
+    });
+  });
+  it("refuses a range read when recurring sources exceed the safe bound", async () => {
+    const f = await fixture();
+    await database.db.insert(financeIncomeStreams).values(
+      Array.from({ length: 1001 }, (_, index) => ({
+        userId: f.user.id,
+        accountId: f.account.id,
+        payer: `synthetic payer ${index}`,
+        displayName: `Synthetic payer ${index}`,
+        cadence: "monthly" as const,
+        expectedAmount: 100,
+        amountTolerance: 0,
+        confidence: 10000,
+        source: "user" as const,
+      })),
+    );
+    await expect(
+      f.service.listFinanceRecurringOccurrences(f.user.id, {
+        from: "2026-03-01",
+        to: "2026-03-31",
+      }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("safe read bound"),
+    });
+  });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   MANAGED_MAIL_CALIBRATION_LIMIT,
+  managedMailSegmentSchema,
   normalizeManagedMailProfile,
+  updateManagedMailDecisionSchema,
   updateManagedMailProfileSchema,
 } from "./mail-managed.js";
 
@@ -60,5 +62,39 @@ describe("Mail interrupt setting", () => {
     expect(updateManagedMailProfileSchema.parse({ interrupt: "daily" })).toEqual({
       interrupt: "daily",
     });
+  });
+});
+
+describe("Managed Mail reply choices", () => {
+  const candidate = (id: string, segments: Array<{ kind: string; value: string }>) => ({
+    id,
+    label: id,
+    segments,
+  });
+
+  it("accepts blank or well-formed dates and times and rejects malformed ones", () => {
+    const parse = (kind: string, value: string) =>
+      managedMailSegmentSchema.safeParse({ kind, value }).success;
+    expect(parse("date", "")).toBe(true);
+    expect(parse("date", "2026-12-10")).toBe(true);
+    expect(parse("date", "2026-13-40")).toBe(false);
+    expect(parse("time", "")).toBe(true);
+    expect(parse("time", "23:59")).toBe(true);
+    expect(parse("time", "24:00")).toBe(false);
+    expect(parse("text", "2026-13-40")).toBe(true);
+  });
+
+  it("allows a ninth edited choice only when it is the write-my-own option", () => {
+    const eight = Array.from({ length: 8 }, (_, index) =>
+      candidate(`choice-${index}`, [{ kind: "text", value: "Yes" }]),
+    );
+    const edit = (candidates: unknown[]) =>
+      updateManagedMailDecisionSchema.safeParse({ action: "edit", expectedVersion: 1, candidates })
+        .success;
+    expect(edit(eight)).toBe(true);
+    expect(edit([...eight, candidate("write_my_own", [{ kind: "freeform", value: "" }])])).toBe(
+      true,
+    );
+    expect(edit([...eight, candidate("another", [{ kind: "text", value: "No" }])])).toBe(false);
   });
 });

@@ -253,3 +253,175 @@ it("keeps confirm idempotency stable after a failed confirmation and never posts
   ]);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+it.each([
+  [undefined, /budget account and currency scope is not established/],
+  [
+    { state: "unavailable", reason: "baseline_missing", qualificationRequired: false },
+    /no baseline/,
+  ],
+])("explains a missing monthly comparison", (budget, text) => {
+  render(
+    <SpendingMonthlyBudgetContext budget={budget as FinanceSpendingMonthlyBudget | undefined} />,
+  );
+  expect(screen.getByText(text)).toBeVisible();
+});
+
+it.each([
+  ["complete", "Complete recorded coverage"],
+  ["unknown", "Observed usage · historical coverage unknown"],
+])("labels a contemporaneous %s full-outflow scope that keeps refunds", (coverage, label) => {
+  render(
+    <SpendingMonthlyBudgetContext
+      budget={
+        {
+          state: "qualified",
+          month: "2026-09",
+          period: snapshot.period,
+          currency: "USD",
+          accountIds: [accountId],
+          qualificationId: reviewId,
+          confirmedAt: "2026-09-02T12:00:00Z",
+          qualificationKind: "contemporaneous",
+          coverage,
+          includesPending: false,
+          basis: "full_outflow",
+          subtractsRefunds: false,
+          groups: [],
+        } as unknown as FinanceSpendingMonthlyBudget
+      }
+    />,
+  );
+  expect(screen.getByText("Monthly budget used · all budget accounts · posted only")).toBeVisible();
+  expect(screen.getByText(/Full outflow · refunds not subtracted/)).toBeVisible();
+  expect(screen.getByText(label)).toBeVisible();
+  expect(screen.getByText("Scope confirmed · 2026-09-02T12:00:00Z")).toBeVisible();
+  expect(screen.queryByText(/Confirmed later/)).not.toBeInTheDocument();
+});
+
+it("tells the user when a month is already confirmed and offers no versions", async () => {
+  vi.mocked(api.getFinanceBudgetBaselineQualification).mockResolvedValue({
+    state: "qualified",
+  } as Awaited<ReturnType<typeof api.getFinanceBudgetBaselineQualification>>);
+  mount();
+  fireEvent.click(screen.getByText("Confirm this month's budget scope"));
+  expect(
+    await screen.findByText(
+      "This month already has a confirmed scope. Refresh Spending to load its comparison.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText("No qualifying budget versions are available for this month."),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Preview exact monthly scope" })).toBeDisabled();
+});
+
+it("shows unknown actors and currencies and lets an account be deselected", async () => {
+  vi.mocked(api.getFinanceBudgetBaselineQualification).mockResolvedValue({
+    state: "unavailable",
+    reason: "qualification_required",
+    qualificationRequired: true,
+    candidates: [
+      {
+        budgetVersionId: versionId,
+        planId: snapshot.planId,
+        budgetVersion: 2,
+        approvedAt: "2026-09-01T12:00:00Z",
+        originalActorType: null,
+        period: snapshot.period,
+      },
+    ],
+  } as unknown as Awaited<ReturnType<typeof api.getFinanceBudgetBaselineQualification>>);
+  vi.mocked(api.listFinanceAccounts).mockResolvedValue({
+    accounts: [
+      {
+        id: accountId,
+        name: "Everyday account",
+        currencyCode: null,
+        updatedAt: "2026-10-01T00:00:00Z",
+        ownershipType: "individual",
+        ownershipShare: 1,
+      },
+    ],
+  } as unknown as Awaited<ReturnType<typeof api.listFinanceAccounts>>);
+  mount();
+  fireEvent.click(screen.getByText("Confirm this month's budget scope"));
+  expect(await screen.findByRole("button", { name: /actor unknown/ })).toBeVisible();
+  const account = await screen.findByRole("checkbox", {
+    name: /Everyday account · Currency unspecified/,
+  });
+  fireEvent.click(account);
+  expect(account).toBeChecked();
+  fireEvent.click(account);
+  expect(account).not.toBeChecked();
+});
+
+it("previews unknown approval details and unspecified categories", async () => {
+  vi.mocked(api.prepareFinanceBudgetBaselineQualification).mockResolvedValue({
+    ...review,
+    snapshot: {
+      ...snapshot,
+      accountIds: [accountId],
+      allocations: [
+        {
+          key: "rent",
+          categoryId: "category-rent",
+          legacyCategory: null,
+          label: "Rent",
+          amountCents: 100,
+        },
+        { key: "misc", categoryId: null, legacyCategory: null, label: "Misc", amountCents: 50 },
+      ],
+      sourceBaselineId: "baseline-one",
+      originalApproval: { approvedAt: null, actorId: null, actorType: null },
+    },
+  } as unknown as FinanceBudgetBaselineReview);
+  mount();
+  await chooseScope();
+  fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
+  const preview = await screen.findByRole("region", { name: "Monthly budget scope preview" });
+  expect(preview).toHaveTextContent("Rent: rent · Category category-rent");
+  expect(preview).toHaveTextContent("Misc: misc · Category Unspecified");
+  expect(preview).toHaveTextContent("Baseline baseline-one");
+  expect(preview).toHaveTextContent("Original recorded approval: Unknown · actor unknown");
+});
+
+it("rejects a preview whose scope differs from the selection", async () => {
+  vi.mocked(api.prepareFinanceBudgetBaselineQualification).mockResolvedValue({
+    ...review,
+    snapshot: { ...snapshot, month: "2026-08" },
+  } as FinanceBudgetBaselineReview);
+  mount();
+  await chooseScope();
+  fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(
+    screen.queryByRole("region", { name: "Monthly budget scope preview" }),
+  ).not.toBeInTheDocument();
+});
+
+it("does not prepare a preview after the signed-in account changes", async () => {
+  const { cache } = mount();
+  await chooseScope();
+  cache.setQueryData(["me"], { id: "someone-else" });
+  fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(api.prepareFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
+});
+
+it("reports a confirmation the server could not qualify through Sonner", async () => {
+  vi.mocked(api.confirmFinanceBudgetBaselineQualification).mockResolvedValue({
+    state: "unavailable",
+  } as Awaited<ReturnType<typeof api.confirmFinanceBudgetBaselineQualification>>);
+  mount();
+  await chooseScope();
+  fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
+  await screen.findByRole("region", { name: "Monthly budget scope preview" });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this exact monthly scope" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(toast.success).not.toHaveBeenCalledWith(
+    "Monthly budget scope confirmed",
+    expect.anything(),
+  );
+  expect(screen.getByRole("region", { name: "Monthly budget scope preview" })).toBeVisible();
+});

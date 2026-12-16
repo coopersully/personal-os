@@ -1011,3 +1011,83 @@ it("discards a pending original-connection read across owner and epoch changes",
     ),
   ).not.toBeInTheDocument();
 });
+
+function healthy(state: string) {
+  const value = status(state);
+  return { ...value, health: { ...value.health, state: "expected" } };
+}
+it("asks to finish setup for a pending registration whose host is on schedule", async () => {
+  api.listAutomationHostSchedules.mockResolvedValue([healthy("setup_pending")]);
+  open();
+  expect(
+    await screen.findByText("Finish setup in the external host, then save its identifier here."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Finish setup" })).toBeInTheDocument();
+});
+it.each([
+  "cancelled",
+  "revoked",
+])("explains that a %s registration no longer accepts runs", async (state) => {
+  api.listAutomationHostSchedules.mockResolvedValue([healthy(state)]);
+  open();
+  expect(
+    await screen.findByText(
+      "This registration no longer accepts runs. Register and verify an automation to use Chat.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Details and setup" })).toBeInTheDocument();
+});
+it("shows no recovery cause for an active registration on schedule", async () => {
+  api.listAutomationHostSchedules.mockResolvedValue([healthy("active")]);
+  open();
+  expect(await screen.findByRole("button", { name: "Details and setup" })).toBeInTheDocument();
+  expect(screen.queryByText(/missed its expected check-in/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/no longer accepts runs/)).not.toBeInTheDocument();
+});
+it.each([
+  ["succeeds", () => undefined],
+  [
+    "fails",
+    () => {
+      throw new Error("Server refused");
+    },
+  ],
+])("dismisses a save that %s after the account changes", async (_name, outcome) => {
+  api.listAutomationHostSchedules.mockResolvedValue([status("paused")]);
+  let finish!: () => void;
+  api.updateAutomationHostSchedule.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }).then(outcome),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = open(undefined, "/finances/automations", client);
+  await user.click(await screen.findByRole("button", { name: "Review host setup" }));
+  await user.clear(screen.getByLabelText("Name"));
+  await user.type(screen.getByLabelText("Name"), "Weekly review");
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  await waitFor(() => expect(api.updateAutomationHostSchedule).toHaveBeenCalled());
+  act(() => client.setQueryData(["me"], { id: "owner-b" }));
+  await act(async () => finish());
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("notice"));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+it("discards a schedule read that finishes after the account changes", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let finish!: (rows: ReturnType<typeof status>[]) => void;
+  const oldSchedules = new Promise<ReturnType<typeof status>[]>((resolve) => {
+    finish = resolve;
+  });
+  api.listAutomationHostSchedules.mockReturnValueOnce(oldSchedules).mockResolvedValue([]);
+  open(undefined, "/finances/automations", client);
+  await waitFor(() => expect(api.listAutomationHostSchedules).toHaveBeenCalledOnce());
+  act(() => client.setQueryData(["me"], { id: "owner-b" }));
+  await screen.findByText("No Finance automations registered.");
+  await act(async () => {
+    finish([status()]);
+    await oldSchedules;
+  });
+  expect(screen.queryByRole("region", { name: "Finance host" })).not.toBeInTheDocument();
+  expect(client.getQueryData(["finance-host-schedules", "owner-a", 0])).toBeUndefined();
+});

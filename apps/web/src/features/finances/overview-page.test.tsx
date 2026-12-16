@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FinanceOverviewPage } from "./overview-page";
@@ -516,4 +516,80 @@ it("shows positive reimbursements and only the latest recorded maintenance summa
     "href",
     "/finances/reviews/review-1",
   );
+});
+
+function Address() {
+  return <output aria-label="Address">{useLocation().pathname + useLocation().search}</output>;
+}
+
+it("follows an upcoming link and counts several excluded schedules", async () => {
+  api.listFinanceRecurringOccurrences.mockResolvedValue({
+    occurrences: [occurrence("Salary", { source: { kind: "income", id: "salary" } })],
+    unavailableSources: [{ reason: "unconfirmed_schedule" }, { reason: "unconfirmed_schedule" }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={["/finances"]}>
+          <FinanceOverviewPage />
+          <Address />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const table = await screen.findByRole("table", { name: "Upcoming expected money" });
+  expect(screen.getByText(/2 recurring items are not included yet/)).toBeVisible();
+  fireEvent.click(await within(table).findByRole("link", { name: "Salary" }));
+  expect(screen.getByLabelText("Address")).toHaveTextContent("view=income&record=salary");
+});
+
+it("opens the record from a non-link cell of the row", async () => {
+  api.listFinanceRecurringOccurrences.mockResolvedValue({
+    occurrences: [occurrence("Rent", { source: { kind: "obligation", id: "rent" } })],
+    unavailableSources: [],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={["/finances"]}>
+          <FinanceOverviewPage />
+          <Address />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const table = await screen.findByRole("table", { name: "Upcoming expected money" });
+  fireEvent.click(await within(table).findByText("−$20.00"));
+  expect(screen.getByLabelText("Address")).toHaveTextContent(
+    "/finances/cashflow?view=subscriptions&record=rent",
+  );
+});
+
+it("labels trustworthy evidence and a maintenance recovery without a run", async () => {
+  api.getFinanceSnapshot.mockResolvedValue(
+    envelope({
+      asOf: "2026-10-19T12:00:00Z",
+      cash: 100,
+      netWorth: 100,
+      budget: { spent: 0 },
+      ledger: { trustworthy: true, reconciledThrough: null },
+    }),
+  );
+  api.getFinanceMaintenanceHistory.mockResolvedValue({ items: [{ run: null }] });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /About these totals/ }));
+  expect(screen.getByText("Current evidence")).toBeVisible();
+  expect(await screen.findByText("Maintenance recovery")).toBeVisible();
+  expect(screen.queryByText(/Period review/)).not.toBeInTheDocument();
+});
+
+it("withholds upcoming money when the account read is denied", async () => {
+  api.getMe.mockRejectedValue(
+    new ApiClientError({ status: 403, code: "forbidden", message: "No" }),
+  );
+  mount();
+  expect(await screen.findByText("Upcoming money access unavailable.")).toBeVisible();
+  expect(api.listFinanceRecurringOccurrences).not.toHaveBeenCalled();
 });

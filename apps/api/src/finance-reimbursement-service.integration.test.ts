@@ -560,4 +560,210 @@ describe.sequential("reimbursement lifecycle", () => {
       }),
     ).toBe("overdue");
   });
+  it("keeps an explicit needs-input conflict actionable over calendar and cancellation state", () => {
+    expect(
+      deriveReimbursementStatus({
+        cancelledAt: now,
+        dueDate: "2026-08-01",
+        expectedCents: 100,
+        receivedCents: 100,
+        now,
+        status: "needs_input",
+      }),
+    ).toBe("needs_input");
+  });
+
+  it("refuses expectations on a personal allocation and unknown or stale cases", async () => {
+    const { account, allocation, credit, expense, principal } = await fixture();
+    const service = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const context = () => ({ principal, requestId: crypto.randomUUID() });
+    const [personal] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        allocationOrder: 1,
+        amount: 9_000,
+        categoryId: allocation.categoryId,
+        rationale: "My share",
+        transactionId: expense.id,
+        treatment: "personal",
+        userId: principal.userId,
+      })
+      .returning();
+    if (!personal) throw new Error("Personal allocation fixture failed.");
+    await expect(
+      service.reconcile(
+        {
+          allocationId: personal.id,
+          dueDate: null,
+          evidence: evidence(),
+          expectedAmount: 10,
+          operation: "create",
+          payer: "Casey",
+          rationale: "Personal share is not reimbursable",
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "A reimbursement must use one of your active reimbursable allocations.",
+    });
+    await expect(
+      service.reconcile(
+        {
+          expectedRevision: 1,
+          evidence: evidence(),
+          operation: "cancel",
+          rationale: "Unknown case",
+          reimbursementId: crypto.randomUUID(),
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    const created = await service.reconcile(
+      {
+        allocationId: allocation.id,
+        dueDate: null,
+        evidence: evidence(),
+        expectedAmount: 100,
+        operation: "create",
+        payer: "Casey",
+        rationale: "Casey owes part of dinner",
+      },
+      context(),
+    );
+    await expect(
+      service.reconcile(
+        {
+          amount: 10,
+          creditTransactionId: credit.id,
+          evidence: evidence(),
+          expectedRevision: created.revision + 1,
+          operation: "match_credit",
+          rationale: "Stale revision",
+          reimbursementId: created.id,
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The reimbursement changed before reconciliation.",
+    });
+    const [smallCredit] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: account.id,
+        amount: 5_000,
+        direction: "income",
+        merchant: "Small repayment",
+        transactionDate: "2026-08-18",
+        userId: principal.userId,
+      })
+      .returning();
+    if (!smallCredit) throw new Error("Credit fixture failed.");
+    await expect(
+      service.reconcile(
+        {
+          amount: 60,
+          creditTransactionId: smallCredit.id,
+          evidence: evidence(),
+          expectedRevision: created.revision,
+          operation: "match_credit",
+          rationale: "Credit is smaller than the match",
+          reimbursementId: created.id,
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "A credit cannot be matched for more than its amount.",
+    });
+    await expect(
+      database.db
+        .select()
+        .from(financeReimbursements)
+        .where(eq(financeReimbursements.id, created.id)),
+    ).resolves.toMatchObject([{ receivedAmount: 0, revision: created.revision }]);
+  });
+
+  it("reserves only actual receipts of a cancelled sibling against allocation capacity", async () => {
+    const { allocation, credit, principal } = await fixture();
+    const service = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const context = () => ({ principal, requestId: crypto.randomUUID() });
+    const create = (payer: string, expectedAmount: number) =>
+      service.reconcile(
+        {
+          allocationId: allocation.id,
+          dueDate: null,
+          evidence: evidence(`Receipt from ${payer}`),
+          expectedAmount,
+          operation: "create",
+          payer,
+          rationale: `Expected repayment from ${payer}`,
+        },
+        context(),
+      );
+    const first = await create("Alex", 220);
+    const matched = await service.reconcile(
+      {
+        amount: 100,
+        creditTransactionId: credit.id,
+        evidence: evidence("Bank credit"),
+        expectedRevision: first.revision,
+        operation: "match_credit",
+        rationale: "Partial repayment",
+        reimbursementId: first.id,
+      },
+      context(),
+    );
+    await service.reconcile(
+      {
+        expectedRevision: matched.revision,
+        evidence: evidence("Cancellation"),
+        operation: "cancel",
+        rationale: "Alex will not repay the rest",
+        reimbursementId: first.id,
+      },
+      context(),
+    );
+    await expect(create("Blair", 120)).resolves.toMatchObject({
+      expectedAmount: 120,
+      status: "expected",
+    });
+    await expect(create("Casey", 0.01)).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "Expected reimbursements cannot exceed the reimbursable allocation.",
+    });
+  });
+
+  it("omits malformed correction history without failing the reimbursement list", async () => {
+    const { allocation, principal } = await fixture();
+    const service = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const created = await service.reconcile(
+      {
+        allocationId: allocation.id,
+        dueDate: null,
+        evidence: evidence(),
+        expectedAmount: 100,
+        operation: "create",
+        payer: "Casey",
+        rationale: "Casey owes part of dinner",
+      },
+      { principal, requestId: crypto.randomUUID() },
+    );
+    await database.db.insert(auditEvents).values({
+      action: "finance.reimbursement_corrected",
+      actorId: principal.actorId,
+      actorType: "user",
+      after: { correction: { operation: "rewrite_history" } },
+      entityId: created.id,
+      entityType: "finance_reimbursement",
+      requestId: crypto.randomUUID(),
+      userId: principal.userId,
+    });
+    const listed = await service.list(principal.userId);
+    expect(listed.reimbursements).toEqual([
+      expect.objectContaining({ id: created.id, corrections: [] }),
+    ]);
+  });
 });

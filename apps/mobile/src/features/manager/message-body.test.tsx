@@ -83,3 +83,28 @@ it("resolves reference links, keeps image descriptions and reports external-open
   expect(open).toHaveBeenCalledWith("mailto:team@example.test");
   await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t open this link."));
 });
+
+it("keeps hard breaks, inline images and header-only tables while dropping raw HTML tags", () => {
+  const text = [
+    "First line\\",
+    "Second line <kbd>secret</kbd> ![Chart](https://example.test/chart.png) see[^1]",
+    "",
+    "| Owner | Status | Notes |",
+    "| --- | --- | --- |",
+    "",
+    "| Step | Done |",
+    "| --- | --- |",
+    "| Draft | yes | extra |",
+    "",
+    "[^1]: Footnote body",
+  ].join("\n");
+  const { container } = render(<MessageBody text={text} mine={false} color="black" />);
+  expect(container.textContent).toContain("First line\nSecond line");
+  expect(screen.getByText("Chart", { exact: false })).toBeVisible();
+  // Raw tags are dropped; the words between them stay readable.
+  expect(container.textContent).toContain("Second line secret");
+  expect(container.textContent).not.toContain("<kbd>");
+  expect(container.textContent).toContain("Owner · Status · Notes");
+  expect(screen.getByText("Step:").parentElement?.textContent).toBe("Step: Draft");
+  expect(container.textContent).toContain("extra");
+});

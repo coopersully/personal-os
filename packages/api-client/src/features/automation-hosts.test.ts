@@ -102,3 +102,18 @@ it("uses exact instruction operation, receipt and version identities through aut
     instructionVersion: 2,
   });
 });
+
+it("forwards history and continuation cursors only when the caller supplies them", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({}));
+  const api = createApiClient({ baseUrl: "https://example.test", fetch });
+  await api.getFinanceHostInstructionHistory("host/id");
+  await api.getFinanceHostInstructionHistory("host/id", { before: "receipt/9", limit: 5 });
+  await api.getFinanceAnswerContinuationPage("page/2");
+  await api.getFinanceContinuations("host/id", "page/3");
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://example.test/v1/automation-hosts/host%2Fid/instructions/history",
+    "https://example.test/v1/automation-hosts/host%2Fid/instructions/history?before=receipt%2F9&limit=5",
+    "https://example.test/v1/automation-hosts/answers?cursor=page%2F2",
+    "https://example.test/v1/automation-hosts/host%2Fid/continuations?cursor=page%2F3",
+  ]);
+});

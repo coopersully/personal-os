@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider, type QueryKey, useQuery } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FinanceBulkCategorization, useFinanceBulkSelection } from "./bulk-categorization";
 
@@ -275,4 +275,107 @@ it("refetches the active exact Spending query before unlocking and reselects its
   expect(
     api.applyFinanceCategorizations.mock.lastCall?.[0].decisions[0].expectedTransactionUpdatedAt,
   ).toBe(updated.updatedAt);
+});
+
+it("categorizes a whole page and announces every applied record", async () => {
+  const { user } = setup();
+  api.applyFinanceCategorizations.mockResolvedValue(
+    records.map((item) => ({
+      transactionId: item.id,
+      applied: true,
+      status: "applied",
+      error: null,
+    })),
+  );
+  await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+  expect(screen.getByText("2 selected · this page only")).toBeInTheDocument();
+  await confirm(user);
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith("2 transactions categorized", expect.anything()),
+  );
+});
+
+it("clears selection from the page checkbox and from individual records", async () => {
+  const { user } = setup();
+  const page = screen.getByRole("checkbox", { name: "Select this page" });
+  await user.click(page);
+  await user.click(page);
+  expect(screen.getByText("0 selected · this page only")).toBeInTheDocument();
+  const cafe = screen.getByRole("checkbox", { name: "Select Cafe, 2026-10-18" });
+  await user.click(cafe);
+  expect(page).toHaveAttribute("data-state", "indeterminate");
+  await user.click(cafe);
+  expect(cafe).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Categorize selected" })).toBeDisabled();
+});
+
+it("explains records that need more information or failed for another reason", async () => {
+  const { user } = setup();
+  api.applyFinanceCategorizations.mockResolvedValueOnce({ status: "needs_input" });
+  await user.click(screen.getByRole("checkbox", { name: "Select Cafe, 2026-10-18" }));
+  await confirm(user);
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("0 of 1 transactions categorized", expect.anything()),
+  );
+  const { unmount } = render(toast.error.mock.calls[0]?.[1].description);
+  expect(screen.getByText(/Cafe.*More information required/)).toBeInTheDocument();
+  unmount();
+  cleanup();
+  vi.clearAllMocks();
+  const second = setup();
+  api.applyFinanceCategorizations.mockResolvedValueOnce([
+    { transactionId: records[0].id, applied: false, status: "failed", error: { code: "invalid" } },
+  ]);
+  await second.user.click(screen.getByRole("checkbox", { name: "Select Cafe, 2026-10-18" }));
+  await confirm(second.user);
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  render(toast.error.mock.calls[0]?.[1].description);
+  expect(screen.getByText(/Cafe.*Failed — reload and review/)).toBeInTheDocument();
+});
+
+it("closes the confirmation without categorizing when dismissed", async () => {
+  const { user } = setup();
+  await user.click(screen.getByRole("checkbox", { name: "Select Cafe, 2026-10-18" }));
+  await user.click(screen.getByRole("button", { name: "Categorize selected" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(api.applyFinanceCategorizations).not.toHaveBeenCalled();
+});
+
+function SelectAllHarness({
+  transactions,
+  disabled = false,
+}: {
+  transactions: FinanceTransaction[];
+  disabled?: boolean;
+}) {
+  const selection = useFinanceBulkSelection(transactions, disabled);
+  return (
+    <>
+      <button type="button" onClick={selection.selectAll}>
+        Select all
+      </button>
+      <output aria-label="Selected count">{selection.selected.length}</output>
+    </>
+  );
+}
+it.each([
+  ["selects every record", records, false, "2"],
+  ["does not select when locked", records, true, "0"],
+  [
+    "does not select past the limit",
+    Array.from({ length: 101 }, (_, i) => ({ ...records[0], id: `t-${i}` })),
+    false,
+    "0",
+  ],
+])("select all %s", async (_name, transactions, disabled, count) => {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <SelectAllHarness transactions={transactions} disabled={disabled} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(screen.getByLabelText("Selected count")).toHaveTextContent(count);
 });

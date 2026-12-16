@@ -43,3 +43,29 @@ describe("ConnectionList", () => {
     expect(screen.getByRole("button", { name: "Add an Apple account" })).toBeInTheDocument();
   });
 });
+
+describe("ConnectionList account rows", () => {
+  it("shows a connected account identity with or without a description", () => {
+    const base = {
+      provider: "google",
+      label: "Work",
+      email: "work@example.com",
+      calendarEnabled: true,
+      mailEnabled: false,
+    };
+    render(
+      <ConnectionList
+        addLabel="Add another Google account"
+        connections={[
+          { id: "1", label: "work@example.com", account: base as never, description: "Calendar" },
+          { id: "2", label: "home@example.com", account: { ...base, label: "Home" } as never },
+        ]}
+        emptyText="No Google accounts connected"
+        mark="google"
+        onAdd={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Calendar")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
+  });
+});

@@ -1288,3 +1288,75 @@ it("lays out the year from its first weekday", async () => {
   expect(weeks.map((week) => week.children.length)).toEqual([7, 7, 1]);
   expect(screen.getByText("On pace")).toBeTruthy();
 });
+
+it("only dismisses a plan save or reload that lands after the editor closed", async () => {
+  for (const settle of ["resolve", "reject"] as const) {
+    let finish: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+      resolve: () => {},
+      reject: () => {},
+    };
+    h.api.reviseFinanceBudget.mockReturnValueOnce(
+      new Promise((resolve, reject) => (finish = { resolve, reject })),
+    );
+    await editor();
+    type("Rationale", "Updated reasoning.");
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(h.api.reviseFinanceBudget).toHaveBeenCalled());
+    cleanup();
+    await act(async () =>
+      settle === "resolve"
+        ? finish.resolve(completed({ ...plan, id: V3, version: 3, status: "proposed" }))
+        : finish.reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.replace).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+  }
+
+  // A reload of the latest plan that finishes after closing reports nothing either.
+  h.api.reviseFinanceBudget.mockRejectedValueOnce(rejection(409, "A newer budget version exists."));
+  await editor();
+  type("Rationale", "Updated reasoning.");
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
+  let latest: (value: unknown) => void = () => {};
+  h.api.getFinanceBudget.mockReturnValueOnce(new Promise((done) => (latest = done)));
+  press("Reload latest version");
+  confirm("Reload");
+  await waitFor(() => expect(h.loading).toHaveBeenLastCalledWith("Loading the latest plan…"));
+  cleanup();
+  h.dismiss.mockClear();
+  await act(async () => latest(read(plan)));
+  expect(h.dismiss).toHaveBeenCalledWith("feedback");
+  expect(h.success).not.toHaveBeenCalledWith("Latest plan loaded", expect.anything());
+});
+
+it("reopens a saved debt, goal and uncategorized spending line with their links", async () => {
+  h.api.getFinanceBudget.mockResolvedValue(
+    read({
+      ...plan,
+      allocations: [
+        { key: "Fun money", kind: "spending", amount: 600 },
+        { key: "Card payment", kind: "debt", amount: 400, accountId: CARD },
+        { key: "Reserve", kind: "goal", amount: 2000, goalId: GOAL },
+      ],
+    }),
+  );
+  h.api.reviseFinanceBudget.mockResolvedValue(completed({ ...plan, id: V3, version: 3 }));
+  await editor();
+  expect(screen.getByRole("button", { name: "Allocation 2 account, Visa card" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Allocation 3 goal, Emergency reserve" })).toBeTruthy();
+  type("Resource 1 amount", "30.001");
+  expect(screen.getByText("Enter an amount such as 3000.00.")).toBeTruthy();
+  type("Resource 1 amount", "3000");
+  type("Rationale", "Updated reasoning.");
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  expect(h.api.reviseFinanceBudget.mock.calls[0]?.[0].allocations).toEqual([
+    { key: "Fun money", kind: "spending", amount: 600 },
+    { key: "Card payment", kind: "debt", amount: 400, accountId: CARD },
+    { key: "Reserve", kind: "goal", amount: 2000, goalId: GOAL },
+  ]);
+});

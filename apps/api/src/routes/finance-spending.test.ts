@@ -190,3 +190,79 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
   expect((await request()).status).toBe(403);
   expect(readSpending).toHaveBeenCalledTimes(2);
 });
+
+describe("Spending route selections and availability", () => {
+  it("forwards explicitly selected account and category IDs and parsed booleans", async () => {
+    const { app, readSpending } = setup();
+    const response = await app.request(
+      `${url}&accountIdsSelection=selected&categoryIdsSelection=selected&categoryIds=groceries&categoryIds=uncategorized&includePending=false&subtractRefunds=true&includeUncategorized=false`,
+    );
+    expect(response.status).toBe(200);
+    expect(readSpending).toHaveBeenCalledWith(
+      "owner",
+      expect.objectContaining({
+        includeUncategorized: false,
+        scope: expect.objectContaining({
+          accountIds: [],
+          categoryIds: ["groceries", null],
+          includePending: false,
+          subtractRefunds: true,
+        }),
+      }),
+    );
+  });
+
+  it("reports Spending as unavailable when its read service is not registered", async () => {
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("principal", {
+        actorId: "owner",
+        actorType: "user",
+        userId: "owner",
+        scopes: new Set<AccessScope>(["finances:read"]),
+      });
+      await next();
+    });
+    app.onError(errorResponse);
+    registerFinanceSpendingRoute({ app });
+    const read = await app.request(url);
+    expect(read.status).toBe(503);
+    await expect(read.json()).resolves.toMatchObject({
+      error: { code: "service_unavailable", message: "Spending is unavailable." },
+    });
+    const query = {
+      scope: {
+        from: "2026-03-07",
+        through: "2026-03-09",
+        timezone: "America/New_York",
+        accountIds: null,
+        categoryIds: null,
+        basis: "personal_cost",
+        includePending: true,
+        subtractRefunds: true,
+      },
+      grouping: "categories",
+      includeUncategorized: true,
+    };
+    const detail = await app.request("/v1/finances/spending/transactions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filter: {
+          query,
+          referenceRevision: "a".repeat(64),
+          groupId: null,
+          from: "2026-03-07",
+          through: "2026-03-09",
+        },
+      }),
+    });
+    expect(detail.status).toBe(503);
+    await expect(detail.json()).resolves.toMatchObject({
+      error: {
+        code: "service_unavailable",
+        message: "Spending transaction detail is unavailable.",
+      },
+    });
+  });
+});

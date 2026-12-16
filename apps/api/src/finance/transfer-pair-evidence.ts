@@ -7,7 +7,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import type { FinanceTransferPairDecision } from "@personal-os/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { isSoFiVaultTransfer } from "../finance-service.js";
@@ -83,31 +83,69 @@ export async function readTransferPairEvidence(
   // A bank vault movement ("To Tithes Vault", "From Rent & Utilities Vault") names the
   // movement itself, while its provider category describes the vault's purpose (rent,
   // giving). It is transfer evidence only inside one provider connection, where both
-  // legs come from the same bank's signed records.
+  // legs come from the same bank's signed records, and only when its wording agrees with
+  // the signed direction.
   const vaultMovement = (row: typeof left) => {
     const item = accountById.get(row.accountId)?.providerItemRecordId;
-    return !!item && isSoFiVaultTransfer(row.merchant);
+    const wording = /^\s*(to|from)\b/i.exec(row.merchant)?.[1]?.toLowerCase();
+    return (
+      !!item &&
+      isSoFiVaultTransfer(row.merchant) &&
+      ((wording === "to" && row.providerDirection === "expense") ||
+        (wording === "from" && row.providerDirection === "income"))
+    );
   };
-  // Legacy heuristics marked single legs "confirmed" without binding a counterpart. Only
-  // a confirmation receipt (or a transfer group) binds a leg; an unbound legacy
+  // Legacy heuristics marked single legs "confirmed" without binding a counterpart. A
+  // confirmation receipt binds the leg it names (as the confirmed leg or as its counterpart)
+  // while that leg still has the receipt's revision; an exact undo moves the revision on and
+  // releases it. A receipt without pair details stays binding. An unbound legacy
   // confirmation stays available for the owner to pair.
+  const revisionById = new Map(
+    candidates.map((row) => [row.id, row.contextualRevision.toString()]),
+  );
   const confirmedIds = candidates
     .filter((row) => row.reconciliationStatus === "confirmed")
     .map((row) => row.id);
   const receipts = !confirmedIds.length
     ? []
     : await tx
-        .select({ transactionId: auditEvents.entityId })
+        .select({ transactionId: auditEvents.entityId, after: auditEvents.after })
         .from(auditEvents)
         .where(
           and(
             eq(auditEvents.userId, userId),
             eq(auditEvents.action, "finance.transfer_confirmed"),
             eq(auditEvents.entityType, "finance_transaction"),
-            inArray(auditEvents.entityId, confirmedIds),
+            or(
+              inArray(auditEvents.entityId, confirmedIds),
+              inArray(
+                sql<string>`${auditEvents.after}->'confirmedTransferPair'->>'counterpartTransactionId'`,
+                confirmedIds,
+              ),
+            ),
           ),
         );
-  const bound = new Set(receipts.map((row) => row.transactionId));
+  const bound = new Set<string>();
+  for (const receipt of receipts) {
+    const pair = receipt.after?.confirmedTransferPair as
+      | {
+          transactionRevision?: unknown;
+          counterpartTransactionId?: unknown;
+          counterpartRevision?: unknown;
+        }
+      | undefined;
+    if (!pair || typeof pair !== "object") {
+      bound.add(receipt.transactionId);
+      continue;
+    }
+    if (revisionById.get(receipt.transactionId) === pair.transactionRevision)
+      bound.add(receipt.transactionId);
+    if (
+      typeof pair.counterpartTransactionId === "string" &&
+      revisionById.get(pair.counterpartTransactionId) === pair.counterpartRevision
+    )
+      bound.add(pair.counterpartTransactionId);
+  }
   const eligible = (row: typeof left) =>
     !row.pending &&
     row.amount > 0 &&

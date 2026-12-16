@@ -14,7 +14,7 @@ other agents now share.
 | 4a | Shared channel carries author, record links and agent posts | #529 | Draft; migration 0226 |
 | 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Draft; migration 0227 |
 | 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Draft |
-| 6 | Coordinator in first-run onboarding, offering each workspace agent | #NEW | Draft |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Draft |
 | 7 | Finance instructions as steps behind the shared loader | — | Not started |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |

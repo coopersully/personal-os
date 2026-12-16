@@ -22,6 +22,17 @@ import {
 import type { ExpoWorkspace } from "./components/expo-workspace.js";
 
 describe("Personal OS web app", () => {
+  // Memory, Tasks and Finances are lazy page bodies that these tests navigate into. Compile them
+  // once here, so cold transformation stays out of each test's timeout and of the navigation
+  // assertions' deadlines, which measure rendering rather than module compilation.
+  beforeAll(async () => {
+    await Promise.all([
+      import("./features/knowledge/page.js"),
+      import("./features/tasks/workspace-page.js"),
+      import("./features/finances/workspace-page.js"),
+    ]);
+  }, 60_000);
+
   it.each([
     "/today",
     "/today?verifyEmail=",

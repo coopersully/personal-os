@@ -43,7 +43,7 @@ import {
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
 import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
-import { financePostingDay } from "./finance/posting-day.js";
+import { financePostingDay, ownerTransactionColumns } from "./finance/posting-day.js";
 import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
@@ -827,7 +827,9 @@ export function createFinanceStatusService({ db, now }: Options) {
         const effectTransactions = new Map(
           (effectTransactionIds.length
             ? await tx
-                .select()
+                // The owner's local posting day, as Finances shows it; a bank
+                // timestamp never reaches the date-only contract.
+                .select(ownerTransactionColumns(userId))
                 .from(financeTransactions)
                 .where(
                   and(
@@ -856,7 +858,8 @@ export function createFinanceStatusService({ db, now }: Options) {
                       category: row.category,
                       categoryId: row.categoryId,
                       currencyCode: row.currencyCode,
-                      date: row.transactionDate,
+                      // Null only when the stored date is not a valid date or timestamp.
+                      date: (row.transactionDate as string | null) ?? null,
                       id: row.id,
                       merchant: row.merchant,
                       updatedAt: row.updatedAt.toISOString(),

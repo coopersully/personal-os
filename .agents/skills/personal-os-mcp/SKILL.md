@@ -67,6 +67,9 @@ shows (code standard CS-19).
   to answer it. Record decisions the person stated to the agent as agent-actor, owner-decided,
   with their words and time (as `record_finance_stated_decisions` does). Never relabel them
   as in-app decisions. Approvals and declines that policy reserves for the owner stay owner-only.
+  Route such a write through the same ledger guards as the equivalent agent write, require the
+  workspace's execute scope, and make its undo exact: restore every changed field, and refuse
+  when the record changed after the decision.
 - Add a regression test with more items than the old representative or page.
 
 ## Add a tool safely

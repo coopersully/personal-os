@@ -64,6 +64,7 @@ import {
   todayPublicationSchema,
   todaySetupSchema,
   todaySetupStepSchema,
+  undoFinanceStatedDecisionInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -294,6 +295,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         }),
         FinanceStatedDecisions: z.toJSONSchema(financeStatedDecisionsResultSchema, { io: "input" }),
         FinanceStatedDecisionUndo: z.toJSONSchema(financeStatedDecisionUndoSchema, { io: "input" }),
+        UndoFinanceStatedDecision: z.toJSONSchema(undoFinanceStatedDecisionInputSchema, {
+          io: "input",
+        }),
         FinanceAgentCardInput: z.toJSONSchema(financeConversationAgentCardInputSchema, {
           io: "input",
         }),
@@ -580,17 +584,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: workspaceOperation(
           "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
           "FinanceStatedDecisions",
-          ["finances:read", "finances:write"],
+          ["finances:read", "finances:write", "finances:execute"],
           "RecordFinanceStatedDecisions",
           201,
         ),
       },
       "/v1/finances/stated-decisions/{id}/undo": {
         post: workspaceOperation(
-          "Agent retracts a stated decision; the historical change becomes unverified again",
+          "Agent or the signed-in owner retracts a stated decision exactly; refused if the transaction changed since; the historical change becomes unverified again",
           "FinanceStatedDecisionUndo",
-          ["finances:read", "finances:write"],
-          undefined,
+          ["finances:read", "finances:write", "finances:execute"],
+          "UndoFinanceStatedDecision",
           200,
           true,
         ),

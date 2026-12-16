@@ -33,7 +33,12 @@ function maintenanceRunId(provenance: Record<string, unknown>): string | null {
 }
 
 function isUserDecision(provenance: Record<string, unknown>): boolean {
-  return provenance.actorType === "user" && maintenanceRunId(provenance) === null;
+  // An owner retracting a stated decision reopens the effect; it decides nothing.
+  return (
+    provenance.actorType === "user" &&
+    maintenanceRunId(provenance) === null &&
+    typeof provenance.retractsStatedDecision !== "string"
+  );
 }
 
 /**

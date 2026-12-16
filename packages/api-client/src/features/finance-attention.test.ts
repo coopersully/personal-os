@@ -63,12 +63,17 @@ describe("Finance attention client", () => {
       ],
     };
     await api.recordFinanceStatedDecisions(input);
-    await api.undoFinanceStatedDecision("id/ ?");
+    await api.undoFinanceStatedDecision("id/ ?", {
+      expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z",
+    });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "https://example.test/v1/finances/stated-decisions",
       "https://example.test/v1/finances/stated-decisions/id%2F%20%3F/undo",
     ]);
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual(input);
-    expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "POST", body: "{}" });
+    expect(fetch.mock.calls[1]?.[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z" }),
+    });
   });
 });

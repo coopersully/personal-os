@@ -26,7 +26,7 @@ async function connect(api: Record<string, unknown>, scopes: AccessScope[], read
 }
 
 describe("MCP shows the agent everything the app shows", () => {
-  it("offers stated-decision recording only with write authority", () => {
+  it("offers stated-decision recording only with execute authority", () => {
     const read = availableToolNames(new Set<AccessScope>(["finances:read"]), true);
     expect(read).not.toContain("record_finance_stated_decisions");
     expect(read).not.toContain("undo_finance_stated_decision");
@@ -34,8 +34,14 @@ describe("MCP shows the agent everything the app shows", () => {
       new Set<AccessScope>(["finances:read", "finances:write"]),
       false,
     );
-    expect(write).toContain("record_finance_stated_decisions");
-    expect(write).toContain("undo_finance_stated_decision");
+    expect(write).not.toContain("record_finance_stated_decisions");
+    expect(write).not.toContain("undo_finance_stated_decision");
+    const execute = availableToolNames(
+      new Set<AccessScope>(["finances:read", "finances:write", "finances:execute"]),
+      false,
+    );
+    expect(execute).toContain("record_finance_stated_decisions");
+    expect(execute).toContain("undo_finance_stated_decision");
   });
 
   it("relays the person's stated decisions and their undo exactly", async () => {
@@ -46,7 +52,11 @@ describe("MCP shows the agent everything the app shows", () => {
       })),
       undoFinanceStatedDecision: vi.fn(async () => ({ decisionId: id })),
     };
-    const { client, close } = await connect(api, ["finances:read", "finances:write"]);
+    const { client, close } = await connect(api, [
+      "finances:read",
+      "finances:write",
+      "finances:execute",
+    ]);
     try {
       const input = {
         decisions: [
@@ -74,9 +84,11 @@ describe("MCP shows the agent everything the app shows", () => {
       expect(api.recordFinanceStatedDecisions).toHaveBeenCalledTimes(1);
       await client.callTool({
         name: "undo_finance_stated_decision",
-        arguments: { decisionId: id },
+        arguments: { decisionId: id, expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z" },
       });
-      expect(api.undoFinanceStatedDecision).toHaveBeenCalledWith(id);
+      expect(api.undoFinanceStatedDecision).toHaveBeenCalledWith(id, {
+        expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z",
+      });
     } finally {
       await close();
     }

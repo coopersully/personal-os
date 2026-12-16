@@ -68,6 +68,12 @@ export const financeStatedDecisionsResultSchema = z.object({
 });
 export type FinanceStatedDecisionsResult = z.infer<typeof financeStatedDecisionsResultSchema>;
 
+/** Undo is exact: it applies only while the transaction is as the decision left it. */
+export const undoFinanceStatedDecisionInputSchema = z
+  .object({ expectedTransactionUpdatedAt: z.iso.datetime({ offset: true }) })
+  .strict();
+export type UndoFinanceStatedDecisionInput = z.infer<typeof undoFinanceStatedDecisionInputSchema>;
+
 export const financeStatedDecisionUndoSchema = z.object({
   decisionId: z.uuid(),
   transactionId: z.uuid(),

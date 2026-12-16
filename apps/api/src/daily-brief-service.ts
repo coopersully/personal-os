@@ -10,12 +10,13 @@ import {
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "./errors.js";
-import { collectPages } from "./today-glance-service.js";
 
 type DailyBriefServiceOptions = {
   db: Database;
   listEvents: (userId: string, range: { from: string; to: string }) => Promise<DailyBrief["now"]>;
-  listReminders: (userId: string) => Promise<DailyBrief["today"]>;
+  listReminders: (
+    userId: string,
+  ) => Promise<DailyBrief["today"] | { items: DailyBrief["today"]; truncated: boolean }>;
   listTasks: (
     userId: string,
     query: TaskListQuery,
@@ -24,6 +25,7 @@ type DailyBriefServiceOptions = {
 };
 
 const maximumTaskPagesPerBrief = 100;
+const maximumReminderPagesPerBrief = 20;
 
 /**
  * Every incomplete reminder, not only the newest page. Reminders list newest first, so a
@@ -34,11 +36,26 @@ export function listAllIncompleteReminders(
     userId: string,
     query: { completed: false; cursor?: string; limit: number },
   ) => Promise<{ items: DailyBrief["today"]; nextCursor: string | null }>,
-): DailyBriefServiceOptions["listReminders"] {
-  return (userId) =>
-    collectPages((cursor) =>
-      list(userId, { completed: false, limit: 100, ...(cursor ? { cursor } : {}) }),
-    );
+): (userId: string) => Promise<{ items: DailyBrief["today"]; truncated: boolean }> {
+  return async (userId) => {
+    const items: DailyBrief["today"] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    for (let index = 0; index < maximumReminderPagesPerBrief; index += 1) {
+      const page = await list(userId, {
+        completed: false,
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+      });
+      items.push(...page.items);
+      if (page.nextCursor === null) return { items, truncated: false };
+      // A repeated cursor or the page cap degrades to what was read, never a failed brief.
+      if (seen.has(page.nextCursor)) break;
+      seen.add(page.nextCursor);
+      cursor = page.nextCursor;
+    }
+    return { items, truncated: true };
+  };
 }
 
 async function listAllTasks(
@@ -99,7 +116,10 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
     ]);
     const todayEvents = eventCandidates.filter(calendarDayFilter(localToday, timeZone));
     const tomorrow = eventCandidates.filter(calendarDayFilter(localTomorrow, timeZone));
-    const openReminders = reminders.filter((reminder) => reminder.completedAt === null);
+    const reminderPage = Array.isArray(reminders)
+      ? { items: reminders, truncated: false }
+      : reminders;
+    const openReminders = reminderPage.items.filter((reminder) => reminder.completedAt === null);
     const currentTime = current.getTime();
     const endOfToday = new Date(todayRange.to).getTime();
     const openTasks = tasks.filter((task) => task.lifecycle === "open" && task.deletedAt === null);
@@ -138,6 +158,7 @@ export function createDailyBriefService(options: DailyBriefServiceOptions) {
         (reminder) => reminder.dueAt !== null && new Date(reminder.dueAt).getTime() < currentTime,
       ),
       recommendedTasks,
+      reminderCoverage: { read: reminderPage.items.length, truncated: reminderPage.truncated },
       timeZone,
       tasks: openTasks,
       completedTasks: completedTasks.filter(

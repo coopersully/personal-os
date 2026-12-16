@@ -8,6 +8,7 @@ import {
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   recordFinanceStatedDecisionsInputSchema,
+  undoFinanceStatedDecisionInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
@@ -27,7 +28,7 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Record categories the person stated",
       description:
-        "Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Relationship and other changes still need review in nohmi. Requires finances:read and finances:write.",
+        "Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Refused for possible transfers, splits and reimbursements, and for relationship and other changes; those still need review in nohmi. Open reviews on the transaction stay open. Requires finances:read, finances:write and finances:execute.",
       inputSchema: recordFinanceStatedDecisionsInputSchema,
     },
     async (input) => apiResult(() => api.recordFinanceStatedDecisions(input)),
@@ -37,10 +38,15 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Undo a stated decision",
       description:
-        "Retract a decision recorded with record_finance_stated_decisions, restoring the earlier category. The historical change becomes unverified again. Refused when the category changed after the decision. Requires finances:read and finances:write.",
-      inputSchema: z.strictObject({ decisionId: idSchema }),
+        "Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute.",
+      inputSchema: z.strictObject({
+        decisionId: idSchema,
+        expectedTransactionUpdatedAt:
+          undoFinanceStatedDecisionInputSchema.shape.expectedTransactionUpdatedAt,
+      }),
     },
-    async ({ decisionId }) => apiResult(() => api.undoFinanceStatedDecision(decisionId)),
+    async ({ decisionId, expectedTransactionUpdatedAt }) =>
+      apiResult(() => api.undoFinanceStatedDecision(decisionId, { expectedTransactionUpdatedAt })),
   );
   server.registerTool(
     "get_finance_attention",

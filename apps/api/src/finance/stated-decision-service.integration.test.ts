@@ -4,8 +4,11 @@ import {
   createDatabaseClient,
   financeAccounts,
   financeCategories,
+  financeClassificationDecisions,
   financeEconomicEvents,
   financeMaintenanceRuns,
+  financeReviewCases,
+  financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
@@ -81,10 +84,23 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
           category: "Groceries",
           categoryId: groceries.id,
           categorySource: "agent" as const,
-          needsReview: false,
+          categoryConfidence: 8_100,
+          categoryDecidedAt: legacyAt,
+          categoryRationale: "Legacy maintenance guess",
+          needsReview: true,
         })),
       )
       .returning();
+    await database.db.insert(financeTransactionAllocations).values(
+      transactions.map((transaction) => ({
+        userId: owner.id,
+        transactionId: transaction.id,
+        categoryId: groceries.id,
+        amount: transaction.amount,
+        allocationOrder: 0,
+        rationale: "Legacy allocation",
+      })),
+    );
     const legacyRunId = crypto.randomUUID();
     await database.db
       .insert(financeMaintenanceRuns)
@@ -105,10 +121,26 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
     const agent: Principal = {
       actorId: "agent-connection",
       actorType: "agent",
-      scopes: new Set(["finances:read", "finances:write"]),
+      scopes: new Set(["finances:read", "finances:write", "finances:execute"]),
       userId: owner.id,
     };
-    return { account, agent, dining, groceries, legacyRunId, owner, revisions, transactions };
+    const ownerSession: Principal = {
+      actorId: owner.id,
+      actorType: "user",
+      scopes: new Set(["finances:read", "finances:write", "finances:execute"]),
+      userId: owner.id,
+    };
+    return {
+      account,
+      agent,
+      dining,
+      groceries,
+      legacyRunId,
+      owner,
+      ownerSession,
+      revisions,
+      transactions,
+    };
   }
 
   function statusService() {
@@ -122,8 +154,54 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
     });
   }
 
+  async function readTransaction(id: string) {
+    const [row] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.id, id));
+    if (!row) throw new Error("Transaction missing.");
+    return row;
+  }
+
+  async function activeAllocations(id: string) {
+    return database.db
+      .select()
+      .from(financeTransactionAllocations)
+      .where(
+        and(
+          eq(financeTransactionAllocations.transactionId, id),
+          eq(financeTransactionAllocations.state, "active"),
+        ),
+      );
+  }
+
+  function decision(
+    effectId: string,
+    transaction: { id: string; updatedAt: Date },
+    categoryId: string,
+    statement = "Joe's Pizza is Dining.",
+  ) {
+    return {
+      effectId,
+      transactionId: transaction.id,
+      expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
+      categoryId,
+      statement,
+      statedAt: "2026-12-15T11:59:00.000Z",
+    };
+  }
+
   it("lists every unverified change blocking upkeep, never only the first", async () => {
     const setup = await fixture();
+    // A bank timestamp is shown as the owner's local posting day, never thrown on.
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, setup.owner.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2026-07-02T02:30:00.000Z" })
+      .where(eq(financeTransactions.id, setup.transactions[0]?.id as string));
     const status = await statusService().getFinanceStatus(setup.owner.id, {
       type: "all_outstanding",
     });
@@ -167,7 +245,7 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
     ]);
   });
 
-  it("records a person-stated decision with distinct provenance, clears the blocker and can be undone", async () => {
+  it("records a person-stated decision through the categorization guards and undoes it exactly", async () => {
     const setup = await fixture(2);
     const service = createFinanceStatedDecisionService({ db: database.db, now: () => nowAt });
     const [pizza, other] = setup.transactions;
@@ -178,7 +256,7 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
       userId: setup.owner.id,
       transactionId: pizza.id,
       version: 2,
-      changes: { category: { before: "Groceries", after: "Dining" } },
+      changes: { meaning: { before: null, after: "Food" } },
       provenance: { actorType: "agent", actorId: "agent-connection", maintenanceRunId: null },
       createdAt: nowAt,
     });
@@ -187,22 +265,30 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         type: "all_outstanding",
       }),
     ).toHaveLength(2);
+    // An unrelated open review on the other transaction must stay open and flagged.
+    const [openReview] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        userId: setup.owner.id,
+        transactionId: other.id,
+        reason: "low_confidence",
+        status: "open",
+      })
+      .returning();
 
     await expect(
       service.recordStatedDecisions(
-        { principal: { ...setup.agent, actorType: "user" }, requestId: "user" },
+        { principal: setup.ownerSession, requestId: "user" },
+        { decisions: [decision(pizzaEffect.id, pizza, setup.dining.id)] },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.recordStatedDecisions(
         {
-          decisions: [
-            {
-              effectId: pizzaEffect.id,
-              transactionId: pizza.id,
-              expectedTransactionUpdatedAt: pizza.updatedAt.toISOString(),
-              categoryId: setup.dining.id,
-              statement: "Joe's Pizza is Dining.",
-              statedAt: nowAt.toISOString(),
-            },
-          ],
+          principal: { ...setup.agent, scopes: new Set(["finances:read", "finances:write"]) },
+          requestId: "no-execute",
         },
+        { decisions: [decision(pizzaEffect.id, pizza, setup.dining.id)] },
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
@@ -211,12 +297,8 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         {
           decisions: [
             {
-              effectId: pizzaEffect.id,
-              transactionId: pizza.id,
+              ...decision(pizzaEffect.id, pizza, setup.dining.id),
               expectedTransactionUpdatedAt: legacyAt.toISOString(),
-              categoryId: setup.dining.id,
-              statement: "Joe's Pizza is Dining.",
-              statedAt: nowAt.toISOString(),
             },
           ],
         },
@@ -227,22 +309,8 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
       { principal: setup.agent, requestId: "stated" },
       {
         decisions: [
-          {
-            effectId: pizzaEffect.id,
-            transactionId: pizza.id,
-            expectedTransactionUpdatedAt: pizza.updatedAt.toISOString(),
-            categoryId: setup.dining.id,
-            statement: "Joe's Pizza is Dining.",
-            statedAt: "2026-12-15T11:59:00.000Z",
-          },
-          {
-            effectId: otherEffect.id,
-            transactionId: other.id,
-            expectedTransactionUpdatedAt: other.updatedAt.toISOString(),
-            categoryId: setup.groceries.id,
-            statement: "Yes, that one is groceries.",
-            statedAt: "2026-12-15T11:59:30.000Z",
-          },
+          decision(pizzaEffect.id, pizza, setup.dining.id),
+          decision(otherEffect.id, other, setup.groceries.id, "Yes, that one is groceries."),
         ],
       },
     );
@@ -264,15 +332,43 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         outcome: "confirmed",
       }),
     ]);
-    const [updated] = await database.db
-      .select()
-      .from(financeTransactions)
-      .where(eq(financeTransactions.id, pizza.id));
-    expect(updated).toMatchObject({
+    expect(await readTransaction(pizza.id)).toMatchObject({
       category: "Dining",
       categoryId: setup.dining.id,
       categorySource: "agent",
+      categoryConfidence: 10_000,
+      needsReview: false,
     });
+    // Spending follows the category: the single personal allocation moves with it.
+    expect(await activeAllocations(pizza.id)).toEqual([
+      expect.objectContaining({ amount: pizza.amount, categoryId: setup.dining.id }),
+    ]);
+    expect(
+      await database.db
+        .select()
+        .from(financeClassificationDecisions)
+        .where(eq(financeClassificationDecisions.transactionId, pizza.id)),
+    ).toEqual([
+      expect.objectContaining({
+        categoryId: setup.dining.id,
+        outcome: "applied",
+        retractedAt: null,
+        source: "agent",
+      }),
+    ]);
+    // Confirming the other transaction leaves its unrelated review open and flagged.
+    expect(await readTransaction(other.id)).toMatchObject({
+      categoryId: setup.groceries.id,
+      needsReview: true,
+    });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeReviewCases)
+          .where(eq(financeReviewCases.id, openReview?.id as string))
+      )[0]?.status,
+    ).toBe("open");
     const audits = await database.db
       .select()
       .from(auditEvents)
@@ -293,24 +389,66 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
       status.freshness.blockers.some((item) => item.code === "legacy_maintenance_unverified"),
     ).toBe(false);
 
-    const decisionId = result.recorded[0]?.decisionId;
-    if (!decisionId) throw new Error("Decision missing.");
+    const recordedPizza = result.recorded[0];
+    if (!recordedPizza) throw new Error("Decision missing.");
+    const { decisionId, transactionUpdatedAt } = recordedPizza;
     await expect(
       service.undoStatedDecision(
-        { principal: { ...setup.agent, actorType: "user" }, requestId: "u" },
+        {
+          principal: { ...setup.agent, scopes: new Set(["finances:read", "finances:write"]) },
+          requestId: "no-execute",
+        },
         decisionId,
+        { expectedTransactionUpdatedAt: transactionUpdatedAt },
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.undoStatedDecision({ principal: setup.agent, requestId: "stale" }, decisionId, {
+        expectedTransactionUpdatedAt: pizza.updatedAt.toISOString(),
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    // The owner can retract it from a signed-in session; every changed field is restored.
     const undo = await service.undoStatedDecision(
-      { principal: setup.agent, requestId: "undo" },
+      { principal: setup.ownerSession, requestId: "undo" },
       decisionId,
+      { expectedTransactionUpdatedAt: transactionUpdatedAt },
     );
     expect(undo.category).toEqual({ before: "Dining", after: "Groceries" });
-    const [restored] = await database.db
+    expect(await readTransaction(pizza.id)).toMatchObject({
+      category: "Groceries",
+      categoryConfidence: 8_100,
+      categoryDecidedAt: legacyAt,
+      categoryId: setup.groceries.id,
+      categoryRationale: "Legacy maintenance guess",
+      categorySource: "agent",
+      needsReview: true,
+    });
+    expect(await activeAllocations(pizza.id)).toEqual([
+      expect.objectContaining({
+        amount: pizza.amount,
+        categoryId: setup.groceries.id,
+        rationale: "Legacy allocation",
+      }),
+    ]);
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeClassificationDecisions)
+          .where(eq(financeClassificationDecisions.transactionId, pizza.id))
+      )[0]?.retractedAt,
+    ).toEqual(nowAt);
+    const [undoAudit] = await database.db
       .select()
-      .from(financeTransactions)
-      .where(eq(financeTransactions.id, pizza.id));
-    expect(restored).toMatchObject({ category: "Groceries", categoryId: setup.groceries.id });
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.userId, setup.owner.id),
+          eq(auditEvents.action, "finance.stated_decision_undone"),
+        ),
+      );
+    expect(undoAudit).toMatchObject({ actorType: "user", actorId: setup.owner.id });
+    // The owner's retraction reopens the effect; it is not itself a decision.
     expect(
       (
         await findUnverifiedLegacyFinanceEffects(database.db, setup.owner.id, {
@@ -319,42 +457,35 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
       ).map((effect) => effect.effectId),
     ).toEqual([pizzaEffect.id]);
     await expect(
-      service.undoStatedDecision({ principal: setup.agent, requestId: "again" }, decisionId),
+      service.undoStatedDecision({ principal: setup.agent, requestId: "again" }, decisionId, {
+        expectedTransactionUpdatedAt: undo.transactionUpdatedAt,
+      }),
     ).rejects.toMatchObject({ code: "conflict" });
     await expect(
-      service.undoStatedDecision({ principal: setup.agent, requestId: "missing" }, pizzaEffect.id),
+      service.undoStatedDecision({ principal: setup.agent, requestId: "missing" }, pizzaEffect.id, {
+        expectedTransactionUpdatedAt: undo.transactionUpdatedAt,
+      }),
     ).rejects.toMatchObject({ code: "not_found" });
-    // A settled effect cannot be decided again; a relationship needs review in nohmi.
+    // A settled effect cannot be decided again.
     await expect(
       service.recordStatedDecisions(
         { principal: setup.agent, requestId: "settled" },
         {
           decisions: [
-            {
-              effectId: otherEffect.id,
-              transactionId: other.id,
-              expectedTransactionUpdatedAt: (
-                await database.db
-                  .select()
-                  .from(financeTransactions)
-                  .where(eq(financeTransactions.id, other.id))
-              )[0]?.updatedAt.toISOString() as string,
-              categoryId: setup.groceries.id,
-              statement: "Groceries.",
-              statedAt: nowAt.toISOString(),
-            },
+            decision(otherEffect.id, await readTransaction(other.id), setup.groceries.id),
           ],
         },
       ),
     ).rejects.toMatchObject({ code: "conflict" });
   });
 
-  it("refuses stated decisions for relationship effects and later category changes on undo", async () => {
-    const setup = await fixture(3);
+  it("refuses transfers, splits, reimbursements and relationship effects with a pointer to Finances Review", async () => {
+    const setup = await fixture(5);
     const service = createFinanceStatedDecisionService({ db: database.db, now: () => nowAt });
-    const [first, second, third] = setup.transactions;
-    const [firstEffect] = setup.revisions;
-    if (!first || !second || !third || !firstEffect) throw new Error("Fixture missing.");
+    const [first, second, third, candidate, split] = setup.transactions;
+    const [firstEffect, , , candidateEffect, splitEffect] = setup.revisions;
+    if (!first || !second || !third || !candidate || !split) throw new Error("Fixture missing.");
+    if (!firstEffect || !candidateEffect || !splitEffect) throw new Error("Fixture missing.");
     const [event] = await database.db
       .insert(financeEconomicEvents)
       .values({ userId: setup.owner.id, kind: "transfer", stableKey: crypto.randomUUID() })
@@ -381,80 +512,177 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
     await expect(
       service.recordStatedDecisions(
         { principal: setup.agent, requestId: "relationship" },
-        {
-          decisions: [
-            {
-              effectId: relationship.id,
-              transactionId: second.id,
-              expectedTransactionUpdatedAt: second.updatedAt.toISOString(),
-              categoryId: setup.groceries.id,
-              statement: "That is a transfer.",
-              statedAt: nowAt.toISOString(),
-            },
-          ],
-        },
+        { decisions: [decision(relationship.id, second, setup.groceries.id)] },
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       service.recordStatedDecisions(
         { principal: setup.agent, requestId: "category" },
+        { decisions: [decision(firstEffect.id, first, crypto.randomUUID())] },
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    // An ambiguous transfer needs the person's interactive decision.
+    await database.db
+      .update(financeTransactions)
+      .set({ reconciliationStatus: "candidate" })
+      .where(eq(financeTransactions.id, candidate.id));
+    await expect(
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "candidate" },
         {
           decisions: [
-            {
-              effectId: firstEffect.id,
-              transactionId: first.id,
-              expectedTransactionUpdatedAt: first.updatedAt.toISOString(),
-              categoryId: crypto.randomUUID(),
-              statement: "Dining.",
-              statedAt: nowAt.toISOString(),
-            },
+            decision(candidateEffect.id, await readTransaction(candidate.id), setup.dining.id),
           ],
         },
       ),
-    ).rejects.toMatchObject({ code: "not_found" });
-    const recorded = await service.recordStatedDecisions(
-      { principal: setup.agent, requestId: "first" },
-      {
-        decisions: [
-          {
-            effectId: firstEffect.id,
-            transactionId: first.id,
-            expectedTransactionUpdatedAt: first.updatedAt.toISOString(),
-            categoryId: setup.dining.id,
-            statement: "Dining.",
-            statedAt: nowAt.toISOString(),
-          },
-        ],
-      },
-    );
-    const decisionId = recorded.recorded[0]?.decisionId;
-    if (!decisionId) throw new Error("Decision missing.");
-    await database.db.insert(financeTransactionRevisions).values({
+    ).rejects.toMatchObject({
+      code: "forbidden",
+      message: expect.stringContaining("Finances Review"),
+    });
+    await database.db
+      .update(financeTransactions)
+      .set({ reconciliationStatus: "not_applicable" })
+      .where(eq(financeTransactions.id, candidate.id));
+    await database.db.insert(financeReviewCases).values({
       userId: setup.owner.id,
-      transactionId: first.id,
-      version: 10,
-      changes: { category: { before: "Dining", after: "Groceries" } },
+      transactionId: candidate.id,
+      reason: "possible_transfer",
+      status: "open",
+    });
+    await expect(
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "possible-transfer" },
+        {
+          decisions: [
+            decision(candidateEffect.id, await readTransaction(candidate.id), setup.dining.id),
+          ],
+        },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    // A split breakdown is never replaced by a single relayed category.
+    await database.db
+      .delete(financeTransactionAllocations)
+      .where(eq(financeTransactionAllocations.transactionId, split.id));
+    await database.db.insert(financeTransactionAllocations).values([
+      {
+        userId: setup.owner.id,
+        transactionId: split.id,
+        categoryId: setup.groceries.id,
+        amount: split.amount - 400,
+        allocationOrder: 0,
+      },
+      {
+        userId: setup.owner.id,
+        transactionId: split.id,
+        categoryId: setup.dining.id,
+        amount: 400,
+        allocationOrder: 1,
+      },
+    ]);
+    await expect(
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "split" },
+        { decisions: [decision(splitEffect.id, split, setup.dining.id)] },
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("Finances Review"),
+    });
+    // A legacy split relationship is refused the same way.
+    const [splitEvent] = await database.db
+      .insert(financeEconomicEvents)
+      .values({ userId: setup.owner.id, kind: "split", stableKey: crypto.randomUUID() })
+      .returning();
+    await database.db.insert(financeTransactionRelationships).values({
+      userId: setup.owner.id,
+      economicEventId: splitEvent?.id as string,
+      relationship: "split",
+      transactionIds: [first.id],
+      rationale: "Owner split",
       provenance: { actorType: "user", maintenanceRunId: null },
     });
     await expect(
-      service.undoStatedDecision({ principal: setup.agent, requestId: "late" }, decisionId),
-    ).rejects.toMatchObject({ code: "conflict" });
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "legacy-split" },
+        { decisions: [decision(firstEffect.id, first, setup.dining.id)] },
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("part of a split"),
+    });
     await expect(
       service.recordStatedDecisions(
         { principal: setup.agent, requestId: "missing" },
         {
           decisions: [
             {
-              effectId: firstEffect.id,
+              ...decision(firstEffect.id, first, setup.dining.id),
               transactionId: crypto.randomUUID(),
-              expectedTransactionUpdatedAt: nowAt.toISOString(),
-              categoryId: setup.dining.id,
-              statement: "Dining.",
-              statedAt: nowAt.toISOString(),
             },
           ],
         },
       ),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("never undoes over an owner's later choice", async () => {
+    const setup = await fixture(2);
+    const service = createFinanceStatedDecisionService({ db: database.db, now: () => nowAt });
+    const [first, second] = setup.transactions;
+    const [firstEffect, secondEffect] = setup.revisions;
+    if (!first || !second || !firstEffect || !secondEffect) throw new Error("Fixture missing.");
+    const recorded = await service.recordStatedDecisions(
+      { principal: setup.agent, requestId: "record" },
+      {
+        decisions: [
+          decision(firstEffect.id, first, setup.dining.id),
+          decision(secondEffect.id, second, setup.dining.id),
+        ],
+      },
+    );
+    const [firstDecision, secondDecision] = recorded.recorded;
+    if (!firstDecision || !secondDecision) throw new Error("Decision missing.");
+    // The owner recategorizes in the app without a revision row.
+    const ownerChangedAt = new Date("2026-12-15T13:00:00Z");
+    await database.db
+      .update(financeTransactions)
+      .set({ category: "Groceries", categoryId: setup.groceries.id, updatedAt: ownerChangedAt })
+      .where(eq(financeTransactions.id, first.id));
+    await expect(
+      service.undoStatedDecision(
+        { principal: setup.agent, requestId: "old" },
+        firstDecision.decisionId,
+        {
+          expectedTransactionUpdatedAt: firstDecision.transactionUpdatedAt,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.undoStatedDecision(
+        { principal: setup.agent, requestId: "new" },
+        firstDecision.decisionId,
+        {
+          expectedTransactionUpdatedAt: ownerChangedAt.toISOString(),
+        },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await readTransaction(first.id)).toMatchObject({ categoryId: setup.groceries.id });
+    // A later recorded category revision also blocks undo.
+    await database.db.insert(financeTransactionRevisions).values({
+      userId: setup.owner.id,
+      transactionId: second.id,
+      version: 10,
+      changes: { category: { before: "Dining", after: "Dining" } },
+      provenance: { actorType: "user", maintenanceRunId: null },
+    });
+    await expect(
+      service.undoStatedDecision(
+        { principal: setup.agent, requestId: "late" },
+        secondDecision.decisionId,
+        { expectedTransactionUpdatedAt: secondDecision.transactionUpdatedAt },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
   });
 });

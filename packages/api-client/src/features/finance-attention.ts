@@ -13,6 +13,7 @@ import type {
   PrepareFinanceEvidenceRefreshInput,
   PreviewFinanceBudgetStartInput,
   RecordFinanceStatedDecisionsInput,
+  UndoFinanceStatedDecisionInput,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
 export function createFinanceAttentionApi(request: FinanceRequest) {
@@ -27,10 +28,14 @@ export function createFinanceAttentionApi(request: FinanceRequest) {
         body: JSON.stringify(input),
       });
     },
-    undoFinanceStatedDecision(decisionId: string): Promise<FinanceStatedDecisionUndo> {
+    /** Agent with finances:execute, or the signed-in owner: exact undo of a stated decision. */
+    undoFinanceStatedDecision(
+      decisionId: string,
+      input: UndoFinanceStatedDecisionInput,
+    ): Promise<FinanceStatedDecisionUndo> {
       return request(`${path}/stated-decisions/${encodeURIComponent(decisionId)}/undo`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(input),
       });
     },
     getFinanceAttention(): Promise<FinanceAttentionSnapshot> {

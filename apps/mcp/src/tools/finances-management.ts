@@ -131,7 +131,6 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
         "Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
-        offset: z.number().int().min(0).default(0),
         questionId: idSchema.optional(),
         after: idSchema.optional(),
       },
@@ -147,7 +146,6 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
         "Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
-        offset: z.number().int().min(0).default(0),
         reviewId: idSchema.optional(),
         after: idSchema.optional(),
         manifest: z.boolean().optional(),

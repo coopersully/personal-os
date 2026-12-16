@@ -1,4 +1,8 @@
-import { idSchema, recordFinanceStatedDecisionsInputSchema } from "@personal-os/domain";
+import {
+  idSchema,
+  recordFinanceStatedDecisionsInputSchema,
+  undoFinanceStatedDecisionInputSchema,
+} from "@personal-os/domain";
 import type { Hono } from "hono";
 import type { createFinanceStatedDecisionService } from "../finance/stated-decision-service.js";
 import type { AppEnv } from "../types.js";
@@ -19,6 +23,7 @@ export function registerFinanceStatedDecisionRoutes({
     "/v1/finances/stated-decisions",
     requireScope("finances:read"),
     requireScope("finances:write"),
+    requireScope("finances:execute"),
     async (c) =>
       c.json(
         await service.recordStatedDecisions(
@@ -32,11 +37,13 @@ export function registerFinanceStatedDecisionRoutes({
     "/v1/finances/stated-decisions/:id/undo",
     requireScope("finances:read"),
     requireScope("finances:write"),
+    requireScope("finances:execute"),
     async (c) =>
       c.json(
         await service.undoStatedDecision(
           { principal: c.get("principal"), requestId: c.get("requestId") },
           idSchema.parse(c.req.param("id")),
+          await parseBody(c, undoFinanceStatedDecisionInputSchema),
         ),
       ),
   );

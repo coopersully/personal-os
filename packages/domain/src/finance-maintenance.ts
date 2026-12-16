@@ -110,7 +110,8 @@ export const financeUnverifiedEffectSchema = z.object({
       category: z.string().nullable(),
       categoryId: z.uuid().nullable(),
       currencyCode: z.string().min(1).max(10).nullable(),
-      date: z.iso.date(),
+      /** The owner's local posting day; null only for an unreadable stored date. */
+      date: z.iso.date().nullable(),
       id: z.uuid(),
       merchant: z.string(),
       updatedAt: z.iso.datetime(),

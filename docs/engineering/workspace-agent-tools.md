@@ -9468,12 +9468,6 @@ Inspect pending Finance action reviews. On full pages pass the last ID as after.
       "minimum": 1,
       "maximum": 200
     },
-    "offset": {
-      "default": 0,
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    },
     "reviewId": {
       "type": "string",
       "format": "uuid",
@@ -9650,12 +9644,6 @@ Read bounded outstanding Finance questions, including the evidence required to a
       "type": "integer",
       "minimum": 1,
       "maximum": 200
-    },
-    "offset": {
-      "default": 0,
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
     },
     "questionId": {
       "type": "string",
@@ -15561,10 +15549,10 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
 
 ## record_finance_stated_decisions
 
-Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Relationship and other changes still need review in nohmi. Requires finances:read and finances:write.
+Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Refused for possible transfers, splits and reimbursements, and for relationship and other changes; those still need review in nohmi. Open reviews on the transaction stay open. Requires finances:read, finances:write and finances:execute.
 
 - Domain: finances; stage: commit; policy: approve_each.
-- Grants (all): finances:read, finances:write.
+- Grants (all): finances:read, finances:write, finances:execute.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceStatedDecisions`.
 
@@ -20834,10 +20822,10 @@ Remove one linked destination block without deleting the source event.
 
 ## undo_finance_stated_decision
 
-Retract a decision recorded with record_finance_stated_decisions, restoring the earlier category. The historical change becomes unverified again. Refused when the category changed after the decision. Requires finances:read and finances:write.
+Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute.
 
 - Domain: finances; stage: recover; policy: approve_each.
-- Grants (all): finances:read, finances:write.
+- Grants (all): finances:read, finances:write, finances:execute.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinanceStatedDecision`.
 
@@ -20849,10 +20837,16 @@ Retract a decision recorded with record_finance_stated_decisions, restoring the 
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedTransactionUpdatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
     }
   },
   "required": [
-    "decisionId"
+    "decisionId",
+    "expectedTransactionUpdatedAt"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false

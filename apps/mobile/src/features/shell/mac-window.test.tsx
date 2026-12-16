@@ -143,6 +143,30 @@ it("drops the title bar class when AppKit declines the controls", async () => {
   expect(document.documentElement).not.toHaveClass("mac-titlebar");
 });
 
+it("leaves the title bar unmarked when AppKit cannot receive the controls", async () => {
+  let rejected = 0;
+  Object.assign(window, {
+    webkit: {
+      messageHandlers: {
+        nohmiGlass: {
+          postMessage: async () => {
+            rejected++;
+            throw new Error("handler gone");
+          },
+        },
+      },
+    },
+  });
+  const view = render(<Controls value={controls} />);
+  await act(async () => undefined);
+  expect(document.documentElement).not.toHaveClass("mac-titlebar");
+  view.unmount();
+  await act(async () => undefined);
+  // The withdrawal is attempted too, and its rejection stays quiet.
+  expect(rejected).toBe(2);
+  expect(toastError).not.toHaveBeenCalled();
+});
+
 it("acknowledges only commands that had an owner", () => {
   const run = vi.fn((command: string) => command === "rail");
   render(<Commands run={run} />);

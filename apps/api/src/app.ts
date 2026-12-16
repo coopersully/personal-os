@@ -260,7 +260,10 @@ export type PersonalOsApp = Hono<AppEnv> & {
 // The purge runs well inside the daily guarantee for Trash retention.
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
-const auditQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) });
+const auditQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
 const googleCallbackSchema = z.object({
   code: z.string().min(1).optional(),
   error: z.string().min(1).optional(),
@@ -1966,7 +1969,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
 
   app.get("/v1/audit", async (context) => {
     const query = auditQuerySchema.parse(context.req.query());
-    return context.json({ events: await audit.list(context.get("principal"), query.limit) });
+    // Older pages follow nextCursor; existing clients keep reading events.
+    return context.json(await audit.listPage(context.get("principal"), query));
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {

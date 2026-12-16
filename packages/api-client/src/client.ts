@@ -409,6 +409,16 @@ export function createApiClient(options: ClientOptions) {
       return response.events;
     },
 
+    /** One page of activity, newest first; pass nextCursor back for older events. */
+    listActivityPage(query: {
+      cursor?: string | undefined;
+      limit?: number;
+    }): Promise<{ events: AuditEvent[]; nextCursor: string | null }> {
+      const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
+      if (query.cursor) params.set("cursor", query.cursor);
+      return request(`/v1/audit?${params.toString()}`);
+    },
+
     async listInvitations(): Promise<Invitation[]> {
       const response = await request<{ invitations: Invitation[] }>("/v1/invitations");
       return response.invitations;

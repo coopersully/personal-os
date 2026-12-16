@@ -2522,7 +2522,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
-      "/v1/audit": { get: { security, responses: { 200: { description: "Activity history" } } } },
+      "/v1/audit": {
+        get: {
+          security,
+          parameters: paginationParameters,
+          responses: {
+            200: {
+              description: "Activity history, newest first, with nextCursor for older events",
+            },
+          },
+        },
+      },
     },
     servers: [{ url: apiBaseUrl }],
   } as const;

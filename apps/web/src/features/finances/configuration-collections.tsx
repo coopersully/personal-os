@@ -1,4 +1,8 @@
-import { type FinanceProfileVersion, financeSetupPlanningSchema } from "@personal-os/domain";
+import {
+  byDisplayName,
+  type FinanceProfileVersion,
+  financeSetupPlanningSchema,
+} from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { CurrencyInput } from "@/components/currency-input";
 import { DateInput } from "@/components/date-input";
@@ -283,11 +287,13 @@ function Collection({
                               {goal.name}
                             </NativeSelectOption>
                           ))
-                        : accounts.data?.accounts.map((account) => (
-                            <NativeSelectOption value={account.id} key={account.id}>
-                              {account.name}
-                            </NativeSelectOption>
-                          ))}
+                        : byDisplayName(accounts.data?.accounts, (account) => account.name).map(
+                            (account) => (
+                              <NativeSelectOption value={account.id} key={account.id}>
+                                {account.name}
+                              </NativeSelectOption>
+                            ),
+                          )}
                     </NativeSelect>
                   </Field>
                 ) : null}

@@ -1,6 +1,7 @@
 import {
   financeAccountQuerySchema,
   financeAccountSchema,
+  financeBankRecoveryMessage,
   financeBudgetAllocationSchema,
   financeBudgetBucketSchema,
   financeBudgetVersionSchema,
@@ -65,6 +66,17 @@ const validPresentations = [
 ] as const;
 
 describe("canonical Finance contracts", () => {
+  it("distinguishes duplicate accounts from delayed or unavailable Plaid verification", () => {
+    expect(financeBankRecoveryMessage({ recovery: "review_existing_accounts" })).toMatch(
+      /Review your existing accounts/,
+    );
+    expect(financeBankRecoveryMessage({ recovery: "verification_delayed" })).toMatch(
+      /try again later/,
+    );
+    expect(financeBankRecoveryMessage({ recovery: "verification_unavailable" })).toMatch(
+      /Contact support before trying again/,
+    );
+  });
   it("represents provider evidence and user-owned account planning semantics", () => {
     expect(financeProviderAccountTypeSchema.parse("investment")).toBe("investment");
     expect(() => financeProviderAccountTypeSchema.parse("wallet")).toThrow();
@@ -350,7 +362,12 @@ describe("canonical Finance contracts", () => {
   });
 
   it("requires rule updates to change the category or merchant", () => {
-    const mutation = { idempotencyKey: "rule-update", operation: "update", ruleId: id } as const;
+    const mutation = {
+      idempotencyKey: "rule-update",
+      rulePreviewRevision: "a".repeat(64),
+      operation: "update",
+      ruleId: id,
+    } as const;
     expect(
       manageFinanceRuleInputSchema.parse({ ...mutation, category: "Groceries" }),
     ).toMatchObject({

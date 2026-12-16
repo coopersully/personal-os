@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceConfiguration,
   type FinanceProfile,
   localDateAt,
@@ -91,7 +92,9 @@ export function FinanceIncomeEditor() {
             field={{
               key: "payAccountId",
               label: "Pay account",
-              options: accounts.value.accounts.map((a) => [a.id, `${a.institution} · ${a.name}`]),
+              options: byDisplayName(accounts.value.accounts, (account) => account.name).map(
+                (a) => [a.id, `${a.name} · ${a.institution}`],
+              ),
             }}
             profile={profile}
           />

@@ -405,12 +405,13 @@ function actualsFixture() {
     revision: 1,
   };
   const rows: Record<string, unknown[]> = {
+    users: [{ timezone: "America/New_York", planningTimezone: "America/New_York" }],
     finance_accounts: [account],
-    finance_transactions: [movement],
+    finance_active_transactions: [movement],
     finance_transaction_allocations: [],
     finance_reimbursements: [],
     finance_reimbursement_matches: [],
-    finance_transaction_relationships: [],
+    finance_active_transaction_relationships: [],
     finance_economic_events: [],
     finance_recurring_schedule_versions: [],
     finance_cash_balance_bases: [],
@@ -425,6 +426,7 @@ function actualsFixture() {
         },
         where: () => chain,
         orderBy: () => chain,
+        groupBy: () => chain,
         limit: async () => rows[table],
       };
       return chain;
@@ -444,6 +446,12 @@ function actualsFixture() {
       }),
   };
 }
+it("returns a timestamped movement on the owner’s last local day", async () => {
+  const f = actualsFixture();
+  f.movement.transactionDate = "2026-11-01T03:59:59Z";
+  const data = await f.read();
+  expect(data.transactions[0]?.transactionDate).toBe("2026-10-31");
+});
 it.each([
   [
     "missing cash account",
@@ -512,8 +520,10 @@ it.each([
   [
     "reimbursed credit",
     (f: ReturnType<typeof actualsFixture>) => {
+      f.rows.finance_transaction_allocations = [f.allocation];
+      f.rows.finance_reimbursements = [{ id: "case", allocationId: f.allocation.id }];
       f.rows.finance_reimbursement_matches = [
-        { creditTransactionId: id, reimbursementId: "case", amount: 100 },
+        { id: "received", creditTransactionId: id, reimbursementId: "case", amount: 100 },
       ];
     },
     "reimbursement_or_refund_credit",
@@ -546,7 +556,7 @@ it("rejects invalidated or incompletely allocated expenses while preserving the 
 });
 it("withholds linked movements whose relationship evidence has no valid economic event", async () => {
   const f = actualsFixture();
-  f.rows.finance_transaction_relationships = [
+  f.rows.finance_active_transaction_relationships = [
     {
       id: "relationship",
       economicEventId: "missing",
@@ -559,8 +569,9 @@ it("withholds linked movements whose relationship evidence has no valid economic
   const data = await f.read();
   expect(data.eligibility(f.movement as never, "income")).toMatchObject({
     eligible: false,
-    reasons: expect.arrayContaining(["unclassified", "reimbursement_or_refund_credit"]),
+    reasons: expect.arrayContaining(["unclassified"]),
   });
+  expect(data.truncated).toBe(true);
 });
 it.each([
   "finance_recurring_schedule_versions",
@@ -576,7 +587,7 @@ it.each([
 function projectionEvidenceFixture() {
   const f = actualsFixture();
   const incomeStreamId = "f2000000-0000-4000-8000-000000000003";
-  f.rows.finance_transactions = [];
+  f.rows.finance_active_transactions = [];
   Object.assign(f.account, { contextualRevision: 1n });
   const basis = {
     id,
@@ -682,7 +693,7 @@ it("does not reuse an invalidated amount for a future commitment", async () => {
 });
 it("requires every known historical actual to have exact reflection evidence before calculating cash", async () => {
   const f = projectionEvidenceFixture();
-  f.rows.finance_transactions = [
+  f.rows.finance_active_transactions = [
     { ...f.movement, contextualRevision: 2n, reimbursementRelationshipRevision: 3n },
   ];
   await expect(f.project()).resolves.toMatchObject({
@@ -691,7 +702,7 @@ it("requires every known historical actual to have exact reflection evidence bef
 });
 it("does not treat an explicitly unreflected pre-period actual as opening cash", async () => {
   const f = projectionEvidenceFixture();
-  f.rows.finance_transactions = [
+  f.rows.finance_active_transactions = [
     {
       ...f.movement,
       transactionDate: "2026-09-30",

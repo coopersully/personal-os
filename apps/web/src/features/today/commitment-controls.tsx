@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { hasGlass } from "@/features/desktop/glass";
 import type { CommitmentPeriod } from "./commitment-scope";
 
 const formatDate = (date: string) =>
@@ -38,6 +39,7 @@ export function CommitmentControls({
     ["tasks", "tasks"],
     ["reminders", "reminders"],
   ] as const;
+  const type = kinds.find(([value]) => value === kind)?.[1];
   const rangeLabel =
     period === "custom"
       ? `${formatDate(range.from)} – ${formatDate(range.through)}`
@@ -49,7 +51,7 @@ export function CommitmentControls({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" aria-label="Commitment type">
-            {kinds.find(([value]) => value === kind)?.[1]}
+            {hasGlass() && type ? type.charAt(0).toUpperCase() + type.slice(1) : type}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">

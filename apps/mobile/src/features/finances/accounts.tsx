@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
+import { byDisplayName } from "../../lib/display-order";
 import { accountKindLabel, accountStructure } from "./account-kind";
 import { ConnectBank } from "./bank-link";
 import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
+import { useManualCreation } from "./manual-creation";
 import { formatMoney } from "./presentation";
 import {
   Card,
@@ -17,7 +19,7 @@ import {
   Segments,
 } from "./ui";
 
-function AccountList() {
+function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
   const [tab, setTab] = useState<"Cash" | "Investments" | "Debt" | "Other">("Cash");
   const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
   const search = accountSearch.trim();
@@ -28,7 +30,10 @@ function AccountList() {
     ) ?? [];
   const structure = accountStructure(query.data?.accounts ?? []);
   const kind = { Cash: "cash", Investments: "investment", Debt: "debt", Other: "other" }[tab];
-  const visible = accounts.filter((account) => account.kind === kind);
+  const visible = byDisplayName(
+    accounts.filter((account) => account.kind === kind),
+    (account) => account.name,
+  );
   const options: ("Cash" | "Investments" | "Debt" | "Other")[] = ["Cash", "Investments", "Debt"];
   if (query.data?.accounts.some((account) => account.kind === "other") || tab === "Other")
     options.push("Other");
@@ -59,13 +64,15 @@ function AccountList() {
                   account.accountMask ? `••${account.accountMask}` : null,
                   csvFed(account)
                     ? "CSV imports"
-                    : account.status === "needs_reauth"
-                      ? "Reconnect needed"
-                      : account.status === "manual"
-                        ? "Manual"
-                        : account.lastSyncedAt
-                          ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
-                          : "Not synced",
+                    : account.synchronization?.failureCode === "plaid_account_history_gap"
+                      ? "History needs checking"
+                      : account.status === "needs_reauth"
+                        ? "Reconnect needed"
+                        : account.status === "manual"
+                          ? "Manual"
+                          : account.lastSyncedAt
+                            ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
+                            : "Not synced",
                   !account.includeInPlanning ? "Excluded from planning" : null,
                 ]
                   .filter(Boolean)
@@ -85,18 +92,21 @@ function AccountList() {
         )}
       </ReadState>
       <ConnectBank />
-      <View style={{ height: 80 }} />
+      {canAddAccount && <View style={{ height: 80 }} />}
     </FinanceScreen>
   );
 }
 export function FinanceAccountsScreen() {
+  const { canAddAccount } = useManualCreation();
   return (
     <View style={{ flex: 1 }}>
-      <AccountList />
-      <FinanceFloatingAdd
-        label="Add account"
-        onPress={() => router.push("/finance-account-edit")}
-      />
+      <AccountList canAddAccount={canAddAccount} />
+      {canAddAccount && (
+        <FinanceFloatingAdd
+          label="Add account"
+          onPress={() => router.push("/finance-account-edit")}
+        />
+      )}
     </View>
   );
 }

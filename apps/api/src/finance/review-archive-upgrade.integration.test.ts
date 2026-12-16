@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createDatabaseClient,
+  financeProviderEvidenceRows,
   financeReviewArchives,
-  financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createInboxService } from "./inbox-service.js";
@@ -98,8 +101,8 @@ it("upgrades a database that already applied the first published 0105 archive", 
     if (!legacyCase || !upgradedCase) throw new Error("Review cases were not created.");
 
     await database.db
-      .delete(financeTransactions)
-      .where(eq(financeTransactions.id, transactions[0].id));
+      .delete(financeProviderEvidenceRows)
+      .where(eq(financeProviderEvidenceRows.id, transactions[0].id));
     const [legacy] = await database.db
       .select()
       .from(financeReviewArchives)
@@ -109,6 +112,7 @@ it("upgrades a database that already applied the first published 0105 archive", 
     expect(legacy?.context).not.toHaveProperty("institution");
 
     await migrateDatabase(database.db, migrations);
+    await migrateDatabase(database.db, currentMigrations());
     const service = createInboxService({ db: database.db, now: () => new Date() });
     expect(await service.getFinanceReviewHistoryItem(owner.id, legacyCase.id)).toMatchObject({
       archived: true,
@@ -127,8 +131,8 @@ it("upgrades a database that already applied the first published 0105 archive", 
     expect(unchanged?.context).toEqual(legacy?.context);
 
     await database.db
-      .delete(financeTransactions)
-      .where(eq(financeTransactions.id, transactions[1].id));
+      .delete(financeProviderEvidenceRows)
+      .where(eq(financeProviderEvidenceRows.id, transactions[1].id));
     const [upgraded] = await database.db
       .select()
       .from(financeReviewArchives)

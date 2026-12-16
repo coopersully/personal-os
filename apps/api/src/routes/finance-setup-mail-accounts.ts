@@ -18,7 +18,7 @@ export function registerFinanceSetupMailAccountRoutes({
 }) {
   const root = "/v1/finances/setup/mail-accounts";
   for (const path of [root, `${root}/*`])
-    app.use(path, async (context, next) => {
+    app.use(path, requireScope("mail:read"), async (context, next) => {
       context.header("Cache-Control", "no-store");
       await next();
     });

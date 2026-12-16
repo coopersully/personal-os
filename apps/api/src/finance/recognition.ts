@@ -5,6 +5,7 @@ import {
   personalAllocationCents,
   type ReimbursementAllocationProjection,
 } from "../finance-allocation-projections.js";
+import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
 
 type RecognitionAccount = {
   currencyCode: string | null;
@@ -88,6 +89,11 @@ export type FinanceActivityRecognition = {
   reimbursementReceivedCents: number;
 };
 
+/** Refunds reduce personal cost when the credit posts, even if the purchase was in an earlier period. */
+export function netPostedSpendCents(activity: FinanceActivityRecognition) {
+  return activity.postedSpendCents - activity.refundCreditsCents;
+}
+
 export type RecognitionInput = {
   accounts: RecognitionAccount[];
   allocations: AllocationProjection[];
@@ -96,7 +102,9 @@ export type RecognitionInput = {
   reimbursements: ReimbursementProjection[];
   transactions: RecognitionTransaction[];
   userId: string;
-  period?: { from: string; through: string };
+  /** A selection limits monetary contributions, not the supporting ledger.
+   * A receipt on an unselected card can still settle a selected payment. */
+  period?: { from: string; through: string; accountIds?: readonly string[] };
 };
 
 function direction(transaction: RecognitionTransaction) {
@@ -115,7 +123,9 @@ function recognizedCurrency(
   return (transaction.currencyCode ?? account.currencyCode) === "USD";
 }
 
-function movementDirection(transaction: RecognitionTransaction): "expense" | "income" | null {
+export function movementDirection(
+  transaction: Pick<RecognitionTransaction, "providerDirection" | "direction">,
+): "expense" | "income" | null {
   return (
     transaction.providerDirection ??
     (transaction.direction === "transfer" ? null : transaction.direction)
@@ -131,13 +141,23 @@ function transferContribution(
   let cashOut = 0;
   let investmentIn = 0;
   let directionKnown = true;
+  let rawIn = 0;
+  let rawOut = 0;
+  const from = new Set<string>();
+  const to = new Set<string>();
   let incoming = 0;
   let outgoing = 0;
-  let supported = transactionIds.length >= 2;
+  let supported =
+    transactionIds.length >= 2 && new Set(transactionIds).size === transactionIds.length;
   for (const id of transactionIds) {
     const transaction = transactionById.get(id);
     const account = transaction ? accountById.get(transaction.accountId) : undefined;
-    if (!transaction || !account?.includeInPlanning || !recognizedCurrency(transaction, account)) {
+    if (
+      !transaction ||
+      transaction.pending ||
+      !account?.includeInPlanning ||
+      !recognizedCurrency(transaction, account)
+    ) {
       supported = false;
       continue;
     }
@@ -148,22 +168,27 @@ function transferContribution(
     }
     const amount = ownedCents(transaction.amount, account);
     if (transactionDirection === "expense") {
+      rawOut += transaction.amount;
+      from.add(transaction.accountId);
       outgoing += amount;
       if (account.kind === "cash") cashOut += amount;
     } else {
+      rawIn += transaction.amount;
+      to.add(transaction.accountId);
       incoming += amount;
-      if (
-        account.kind === "investment" &&
-        (!period ||
-          (transaction.transactionDate >= period.from &&
-            transaction.transactionDate <= period.through))
-      )
+      if (account.kind === "investment" && inRecognitionPeriod(transaction, period))
         investmentIn += amount;
     }
   }
   return {
     amount: Math.min(cashOut, investmentIn),
-    complete: supported && directionKnown && incoming > 0 && outgoing > 0,
+    complete:
+      supported &&
+      directionKnown &&
+      incoming > 0 &&
+      outgoing > 0 &&
+      rawIn === rawOut &&
+      ![...from].some((id) => to.has(id)),
     directionKnown,
   };
 }
@@ -231,6 +256,7 @@ function addCents(map: Map<string, number>, id: string, amount: number): void {
  * qualifications to the shared validating MoneyFact reason codes.
  */
 export type FinanceResolvedSpendingEvidence = {
+  cardPayments: ReadonlySet<string>;
   excludedTransactionIds: ReadonlySet<string>;
   transferTransactionIds: ReadonlySet<string>;
   refundTransactionIds: ReadonlySet<string>;
@@ -239,6 +265,19 @@ export type FinanceResolvedSpendingEvidence = {
   relationshipReimbursementByCredit: ReadonlyMap<string, number>;
   relationshipReimbursementByExpense: ReadonlyMap<string, number>;
 };
+
+/** Recognition receives calendar days in the owner’s planning zone. */
+export function inRecognitionPeriod(
+  transaction: Pick<RecognitionTransaction, "transactionDate" | "accountId">,
+  period?: RecognitionInput["period"],
+) {
+  return (
+    !period ||
+    ((!period.accountIds || period.accountIds.includes(transaction.accountId)) &&
+      transaction.transactionDate >= period.from &&
+      transaction.transactionDate <= period.through)
+  );
+}
 
 export function recognizeFinanceActivity(input: RecognitionInput): FinanceActivityRecognition {
   return recognize(input).recognition;
@@ -260,10 +299,10 @@ function recognize(input: RecognitionInput): {
   const transactions = input.transactions.filter(
     (transaction) => transaction.userId === input.userId,
   );
+  const selected = (id: string) =>
+    !input.period?.accountIds || input.period.accountIds.includes(id);
   const inPeriod = (transaction: RecognitionTransaction) =>
-    !input.period ||
-    (transaction.transactionDate >= input.period.from &&
-      transaction.transactionDate <= input.period.through);
+    inRecognitionPeriod(transaction, input.period);
   const transactionById = new Map(transactions.map((transaction) => [transaction.id, transaction]));
   const activeAllocations = activeAllocationsByTransaction(input.allocations);
   const activeAllocationAccount = new Map(
@@ -276,6 +315,8 @@ function recognize(input: RecognitionInput): {
         : [];
     }),
   );
+  const allocationById = new Map(input.allocations.map((row) => [row.id, row]));
+  const matchedClaims = new Set(input.matches.map((match) => match.reimbursementId));
   const validReimbursementIds = new Set(
     input.reimbursements
       .filter((reimbursement) => activeAllocationAccount.has(reimbursement.allocationId))
@@ -308,14 +349,14 @@ function recognize(input: RecognitionInput): {
   let investmentContributionsCents = 0;
   const relationships = currentRelationships(input, transactionById);
   const recognizeTransfer = (sourceId: string, transactionIds: readonly string[]) => {
-    if (
-      input.period &&
-      !transactionIds.some((id) => {
+    // Off-scope transfers still reserve their legs against automatic
+    // settlement. Only a relevant transfer can affect the selected totals.
+    const relevant =
+      !input.period ||
+      transactionIds.some((id) => {
         const transaction = transactionById.get(id);
         return transaction !== undefined && inPeriod(transaction);
-      })
-    )
-      return;
+      });
     const key = relationshipSetKey(transactionIds);
     if (recognizedTransferSets.has(key)) return;
     recognizedTransferSets.add(key);
@@ -325,13 +366,16 @@ function recognize(input: RecognitionInput): {
       accountById,
       input.period,
     );
-    if (!contribution.directionKnown) transferDirectionUnknown.add(sourceId);
-    if (!contribution.complete) {
-      transferEvidenceIncomplete.add(sourceId);
+    if (relevant && !contribution.directionKnown) transferDirectionUnknown.add(sourceId);
+    if (
+      !contribution.complete ||
+      transactionIds.some((id) => transferTransactionIds.has(id) || matchedByCredit.has(id))
+    ) {
+      if (relevant) transferEvidenceIncomplete.add(sourceId);
       return;
     }
     for (const id of transactionIds) transferTransactionIds.add(id);
-    investmentContributionsCents += contribution.amount;
+    if (relevant) investmentContributionsCents += contribution.amount;
   };
   for (const relationship of relationships) {
     if (relationship.relationship === "split") {
@@ -384,6 +428,35 @@ function recognize(input: RecognitionInput): {
     reconciledTransferGroups.set(transaction.transferGroupId, ids);
   }
   for (const [groupId, ids] of reconciledTransferGroups) recognizeTransfer(groupId, ids);
+
+  const explicitLegs = new Set(relationships.flatMap((item) => item.transactionIds));
+  // A split intentionally leaves the parent category blank. The explicit
+  // breakdown or reimbursable share must win over a bank's payment label,
+  // even when a card receives the same amount later.
+  const hasPurchaseBreakdown = (id: string) => {
+    const allocations = activeAllocations.get(id);
+    return (
+      !!allocations &&
+      (allocations.length > 1 || allocations.some((item) => item.treatment === "reimbursable"))
+    );
+  };
+  const cardPayments = settledCardPaymentIds(
+    transactions
+      .filter(
+        (row) =>
+          accountById.get(row.accountId)?.includeInPlanning &&
+          !explicitLegs.has(row.id) &&
+          !hasPurchaseBreakdown(row.id) &&
+          !matchedByCredit.has(row.id) &&
+          !transferTransactionIds.has(row.id),
+      )
+      .map((row) => ({
+        ...row,
+        currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
+      })),
+    new Set(input.accounts.filter(observesCardPurchases).map((account) => account.id)),
+  );
+  for (const id of cardPayments) excludedTransactionIds.add(id);
 
   const relationshipReimbursementByCredit = new Map<string, number>();
   const relationshipReimbursementByExpense = new Map<string, number>();
@@ -460,6 +533,8 @@ function recognize(input: RecognitionInput): {
     for (const item of expenseCapacity) {
       const amount = Math.min(item.value, remaining);
       addCents(relationshipReimbursementByExpense, item.id, amount);
+      const expense = transactionById.get(item.id);
+      if (expense && selected(expense.accountId)) relationshipReimbursementReceivedCents += amount;
       remaining -= amount;
     }
     remaining = recognized;
@@ -468,10 +543,10 @@ function recognize(input: RecognitionInput): {
       addCents(relationshipReimbursementByCredit, item.id, amount);
       remaining -= amount;
     }
-    relationshipReimbursementReceivedCents += recognized;
   }
 
   const evidence: FinanceResolvedSpendingEvidence = {
+    cardPayments,
     excludedTransactionIds,
     transferTransactionIds,
     refundTransactionIds,
@@ -482,7 +557,10 @@ function recognize(input: RecognitionInput): {
   };
 
   const unknownOwnershipIds = input.accounts
-    .filter((account) => account.includeInPlanning && account.ownershipType === "unknown")
+    .filter(
+      (account) =>
+        selected(account.id) && account.includeInPlanning && account.ownershipType === "unknown",
+    )
     .map((account) => account.id)
     .toSorted();
   const unsupportedCurrencyIds = new Set<string>();
@@ -503,11 +581,23 @@ function recognize(input: RecognitionInput): {
   for (const reimbursement of input.reimbursements) {
     const account = activeAllocationAccount.get(reimbursement.allocationId);
     if (!account) {
-      const allocation = input.allocations.find((item) => item.id === reimbursement.allocationId);
+      const allocation = allocationById.get(reimbursement.allocationId);
+      // A zero-receipt cancellation is history when a new split replaced it.
+      // Any surviving match, missing parent or missing replacement still needs review.
+      if (
+        allocation?.state === "invalidated" &&
+        reimbursement.status === "cancelled" &&
+        reimbursement.receivedAmount === 0 &&
+        !matchedClaims.has(reimbursement.id) &&
+        transactionById.has(allocation.transactionId) &&
+        activeAllocations.get(allocation.transactionId)?.length
+      )
+        continue;
       const transaction = allocation ? transactionById.get(allocation.transactionId) : undefined;
       if (!transaction || inPeriod(transaction)) unresolvedReimbursementIds.add(reimbursement.id);
       continue;
     }
+    if (!selected(account.id)) continue;
     const totals = reimbursementByAccount.get(account.id) ?? {
       account,
       expected: 0,

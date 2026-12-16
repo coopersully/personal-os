@@ -3,13 +3,20 @@ import {
   getDefaultWorkspacePreferences,
   type LocalDate,
   localDateAt,
+  localDateTimeToUtc,
   localDateToIso,
   parseLocalDate,
   type User,
 } from "@personal-os/domain";
-import { type ReactNode, useContext, useMemo } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActionButton as ShadcnButton } from "@/components/action-button";
+import {
+  choiceFilter,
+  FilterBubble,
+  FilterBubbles,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { ExpoWorkspaceContext } from "@/components/expo-workspace";
 import {
   CalendarIcon,
@@ -21,6 +28,7 @@ import {
   LocationFixedIcon,
 } from "@/components/icons";
 import { MutationFeedback } from "@/components/mutation-feedback";
+import { Calendar as DatePicker } from "@/components/ui/calendar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +39,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
@@ -93,6 +102,9 @@ export function CalendarAppBarIdentity({
       : view === "week"
         ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${start.month === end.month ? "" : `${formatLocalDate(end, { month: "short" })} `}${end.day}`
         : formatLocalDate(anchor, { month: "short", year: "numeric" });
+  const filters = useDesktopFilters();
+  if (filters && !expo?.owns("/calendar", searchParams.toString()))
+    return <span className="workspace-app-bar__title">Calendar</span>;
   // Expo's Calendar names its date or period in its own large title, as on iPhone, so the shell
   // header keeps only the workspace name instead of repeating it.
   if (expo?.owns("/calendar", searchParams.toString()))
@@ -141,6 +153,8 @@ export function CalendarAppBarControls({
   search?: ReactNode;
 }) {
   const expo = useContext(ExpoWorkspaceContext);
+  const filters = useDesktopFilters();
+  const [choosingDate, setChoosingDate] = useState(false);
   const saveCalendarView = useSaveWorkspacePreferences("calendar");
   const [searchParams, setSearchParams] = useSearchParams();
   const compactCalendar = useMediaQuery("(max-width: 560px)");
@@ -229,55 +243,116 @@ export function CalendarAppBarControls({
           ) : null}
           <WorkspacePreferenceRecovery workspace="calendar" />
           <div className="calendar-app-bar__control-set">
-            <WorkspaceHeaderControls label="Calendar title view" placement="title">
-              <span>in</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <ShadcnButton aria-label={`Calendar view: ${view}`} size="sm" variant="ghost">
-                    {view} view
-                  </ShadcnButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuRadioGroup value={view} onValueChange={selectView}>
-                    {calendarViews.map((option) => (
-                      <DropdownMenuRadioItem
-                        key={option.value}
-                        value={option.value}
-                        disabled={saveCalendarView.isPending || !!saveCalendarView.recovery}
-                      >
-                        <option.icon aria-hidden="true" />
-                        {option.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                    {expo && (
-                      <DropdownMenuRadioItem value="agenda">
-                        <CalendarIcon aria-hidden="true" />
-                        Agenda
-                      </DropdownMenuRadioItem>
-                    )}
-                  </DropdownMenuRadioGroup>
-                  {compactPeriodNavigation ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem onSelect={goToToday}>
-                          <LocationFixedIcon aria-hidden="true" />
-                          Today
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => movePeriod(-1)}>
-                          <ChevronLeftIcon aria-hidden="true" />
-                          Previous {view}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => movePeriod(1)}>
-                          <ChevronRightIcon aria-hidden="true" />
-                          Next {view}
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </WorkspaceHeaderControls>
+            {filters ? (
+              <WorkspaceHeaderControls label="Calendar filters" placement="filters">
+                <FilterBubbles
+                  filters={[
+                    choiceFilter(
+                      "view",
+                      "View",
+                      view,
+                      calendarViews.map(({ value, label }) => [value, label] as const),
+                      selectView,
+                    ),
+                    {
+                      id: "date",
+                      label: "Date",
+                      active: true,
+                      control: (
+                        <Popover open={choosingDate} onOpenChange={setChoosingDate}>
+                          <PopoverTrigger asChild>
+                            <FilterBubble label="Date" active>
+                              {formatLocalDate(anchor, {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })}
+                            </FilterBubble>
+                          </PopoverTrigger>
+                          <PopoverContent
+                            align="start"
+                            className="w-fit p-0"
+                            aria-label="Calendar date picker"
+                          >
+                            <DatePicker
+                              autoFocus
+                              mode="single"
+                              captionLayout="dropdown"
+                              weekStartsOn={
+                                preferences.data?.preferences.weekStartsOn === "monday" ? 1 : 0
+                              }
+                              timeZone={user.planningTimezone}
+                              startMonth={new Date(Date.UTC(anchor.year - 25, 0, 1, 12))}
+                              endMonth={new Date(Date.UTC(anchor.year + 25, 11, 1, 12))}
+                              selected={localDateTimeToUtc(anchor, 720, user.planningTimezone)}
+                              defaultMonth={localDateTimeToUtc(anchor, 720, user.planningTimezone)}
+                              onSelect={(date) => {
+                                if (!date) return;
+                                updateCalendarState({
+                                  date: localDateToIso(localDateAt(date, user.planningTimezone)),
+                                  follow: "0",
+                                });
+                                setChoosingDate(false);
+                              }}
+                            />
+                          </PopoverContent>
+                        </Popover>
+                      ),
+                    },
+                  ]}
+                />
+              </WorkspaceHeaderControls>
+            ) : (
+              <WorkspaceHeaderControls label="Calendar title view" placement="title">
+                <span>in</span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <ShadcnButton aria-label={`Calendar view: ${view}`} size="sm" variant="ghost">
+                      {view} view
+                    </ShadcnButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuRadioGroup value={view} onValueChange={selectView}>
+                      {calendarViews.map((option) => (
+                        <DropdownMenuRadioItem
+                          key={option.value}
+                          value={option.value}
+                          disabled={saveCalendarView.isPending || !!saveCalendarView.recovery}
+                        >
+                          <option.icon aria-hidden="true" />
+                          {option.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                      {expo && (
+                        <DropdownMenuRadioItem value="agenda">
+                          <CalendarIcon aria-hidden="true" />
+                          Agenda
+                        </DropdownMenuRadioItem>
+                      )}
+                    </DropdownMenuRadioGroup>
+                    {compactPeriodNavigation ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuGroup>
+                          <DropdownMenuItem onSelect={goToToday}>
+                            <LocationFixedIcon aria-hidden="true" />
+                            Today
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => movePeriod(-1)}>
+                            <ChevronLeftIcon aria-hidden="true" />
+                            Previous {view}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => movePeriod(1)}>
+                            <ChevronRightIcon aria-hidden="true" />
+                            Next {view}
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </WorkspaceHeaderControls>
+            )}
             {accounts}
             <div className="calendar-app-bar__period-navigation">
               <ShadcnButton

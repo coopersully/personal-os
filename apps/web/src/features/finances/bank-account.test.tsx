@@ -35,3 +35,20 @@ it("identifies manually tracked accounts and falls back to financial kind", () =
   );
   expect(screen.getByText("Fixture Bank · Debt account · Manually tracked")).toBeVisible();
 });
+
+it("shows the confirmed role in place of a stale provider subtype", () => {
+  render(
+    <BankAccount
+      account={{
+        name: "House fund",
+        institution: "Fixture Bank",
+        kind: "cash",
+        provider: "plaid",
+        providerSubtype: "checking",
+        confirmedRole: "savings",
+      }}
+    />,
+  );
+  expect(screen.getByText("Fixture Bank · Bank account · savings")).toBeVisible();
+  expect(screen.queryByText(/checking/)).toBeNull();
+});

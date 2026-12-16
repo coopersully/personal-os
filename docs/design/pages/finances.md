@@ -361,6 +361,19 @@ payroll retains its effective-dated records and conflict checks; workspace prefe
 own revision. An unrelated payroll edit does not recalculate monthly income. Reliable budget
 resources remain separate from expected monthly income and per-paycheck amounts.
 
+On iPhone, pay review shows gross salary from the payroll profile next to estimated annual
+take-home from confirmed recurring pay. The summaries round to the nearest 5,000 in their
+currency. The editable amounts retain their original precision. Unavailable estimates explain
+that there is insufficient confirmed pay.
+
+A deposit description, similar amount, account, and cadence can help the person compare records.
+They cannot establish who employs the person. The person can confirm a payroll provider switch,
+a job change, concurrent jobs, or deposits that split one paycheck. The answer is saved with the
+job identity separately from the observed payer. Ended and replaced pay stays in history and
+does not contribute to forecast income. Choosing to review later leaves saved pay unchanged.
+The payday summary requires confirmed current pay and an upcoming date. A legacy bulk approval
+does not satisfy explicit pay review. The person can return to review or correct pay after setup.
+
 Only an explicit **Prepare budget** action generates the conservative first proposal; it does not
 require answering every field. Record checks are also explicit and can run independently. Existing
 budgets remain inspectable. A missing budget opens a prerequisite screen with a setup destination

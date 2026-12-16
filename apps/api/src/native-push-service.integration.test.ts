@@ -32,6 +32,11 @@ import { createNativePushService, enqueueNativePushEvent } from "./native-push-s
 import type { NativePushProviderResult } from "./native-push-transport.js";
 import type { Principal } from "./types.js";
 
+// The runtime also discovers the daily morning briefing for any account whose local morning has
+// arrived. These Finance and Mail cases pin its clock to a UTC evening so a run between 07:30 and
+// 10:30 UTC does not add a briefing event; the morning briefing has its own integration suite.
+const outsideMorning = () => new Date("2026-12-07T20:00:00.000Z");
+
 describe.sequential("private native Finance delivery", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
@@ -340,6 +345,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     await runtime.run();
@@ -453,7 +459,11 @@ describe.sequential("private native Finance delivery", () => {
     await database.db.delete(sessions).where(eq(sessions.id, String(principal.sessionId)));
     await expect(active.register(principal, input)).rejects.toMatchObject({ code: "unauthorized" });
   });
-  it("resolves a pending agent approval to its current actionable source without exposing private payloads", async () => {
+  it.each([
+    "question",
+    "categorize_transaction",
+  ])("resolves pending %s to the typed actionable source without exposing private payloads", async (actionKind) => {
+    const key = actionKind === "question" ? "question" : "approval";
     const principal = await owner(),
       input = deviceInput(),
       sourceId = randomUUID();
@@ -462,7 +472,7 @@ describe.sequential("private native Finance delivery", () => {
       id: sourceId,
       userId: principal.userId,
       requestingAgentId: randomUUID(),
-      actionKind: "categorize_transaction",
+      actionKind,
       privatePayload: { secret: "must-not-leak" },
       fingerprint: randomUUID(),
       createdAt: clock,
@@ -485,13 +495,18 @@ describe.sequential("private native Finance delivery", () => {
     expect(resolved).toMatchObject({
       destination: "finance_attention",
       detail: {
-        title: "An agent action needs your approval",
+        title:
+          actionKind === "question"
+            ? "A Finance question needs your answer"
+            : "An agent action needs your approval",
         status: "pending",
-        webPath: `/finances/review?approval=${sourceId}`,
-        webUrl: `https://app.example.com/finances/review?approval=${sourceId}`,
+        webPath: `/finances/review?${key}=${sourceId}`,
+        webUrl: `https://app.example.com/finances/review?${key}=${sourceId}`,
       },
     });
-    expect(resolved.detail?.summary).toContain("categorize transaction");
+    expect(resolved.detail?.summary).toContain(
+      actionKind === "question" ? "Answer this question" : "categorize transaction",
+    );
     expect(JSON.stringify(resolved)).not.toContain("must-not-leak");
     const other = await owner();
     await expect(service().resolve(other, push.id, input.installationId)).rejects.toMatchObject({
@@ -527,6 +542,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => enabled,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     expect(transport).not.toHaveBeenCalled();
@@ -569,6 +585,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
 
     await runtime.run();
@@ -692,6 +709,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     const events = await database.db.select().from(nativePushEvents);
@@ -753,6 +771,7 @@ describe.sequential("private native Finance delivery", () => {
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
+      now: outsideMorning,
     });
     await runtime.run();
     const [push] = await database.db.select().from(nativePushEvents);
@@ -824,7 +843,12 @@ describe.sequential("private native Finance delivery", () => {
     await service().register(principal, deviceInput());
     await event(principal);
     await database.db.delete(nativePushEvents);
-    const options = { db: database.db, enabled: () => true, dispatch: service().dispatch };
+    const options = {
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    };
     const runtime = createNativePushRuntime(options);
     const execute = database.db.execute.bind(database.db);
     const spy = vi.spyOn(database.db, "execute").mockImplementationOnce((query) => {

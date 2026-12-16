@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Actions, FormBody, Section, SectionItem } from "../../components/forms/form-rows";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { Icon } from "../../components/icons";
@@ -36,7 +36,7 @@ export function SnoozeSheet({
   const accent = workspaceColor(t, "mail");
   const pick = (until: Date | null | undefined) => {
     if (until && until.getTime() > Date.now()) choose(until);
-    else toast.error("Choose a day and time that are still ahead.");
+    else actionToast("Choose a day and time that are still ahead.").error();
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>

@@ -47,8 +47,11 @@ import {
 } from "./position-material.js";
 
 /** Opens Spending on the same month and basis as the Overview figure. */
-const monthSpendingHref =
-  "/finances/spending?period=month&accounts=all&basis=personal_cost&pending=1&refunds=1&uncategorized=1";
+function monthSpendingHref(request: ReturnType<typeof financeMonthSpendingQuery> | null) {
+  if (!request) return "/finances/spending";
+  const { scope } = request;
+  return `/finances/spending?${new URLSearchParams({ period: "month", accounts: scope.accountIds?.join(",") ?? "all", basis: scope.basis, pending: scope.includePending ? "1" : "0", refunds: scope.subtractRefunds ? "1" : "0", uncategorized: request.includeUncategorized ? "1" : "0", grouping: request.grouping, view: "list", from: scope.from, through: scope.through, timezone: scope.timezone })}`;
+}
 
 function monthSpendingRequest(timezone: string | null | undefined) {
   if (!timezone) return null;
@@ -174,7 +177,7 @@ export function FinanceOverviewPage() {
             <KeyMetrics label="Finance key metrics" layout="grid">
               <KeyMetric
                 compact
-                to={monthSpendingHref}
+                to={monthSpendingHref(monthRequest)}
                 label="Spent this month"
                 value={
                   spent !== null

@@ -79,6 +79,8 @@ export const financeMailAccountsSchema = z
   .object({
     /** False when no mailbox is connected; setup then skips the page. */
     mailConnected: z.boolean(),
+    /** Connected sources outside this bounded pass or currently without usable credentials. */
+    uncheckedMailboxes: z.array(z.string().max(320)).optional(),
     /** Finds still waiting for an answer, newest first. */
     finds: z.array(financeMailAccountFindSchema),
     /** The latest look through Mail, running or finished; `null` before the first. */
@@ -404,8 +406,8 @@ export function financeMailSenderDomains(own: readonly FinanceMailInstitution[] 
 const lastFourPatterns = [
   /\bending\s+in\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
   /\b(?:card|account)\s+ending\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
-  /\blast (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?\s*(?:is|:|#|-)?\s*(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
-  /[x*•]{2,}\s*-?\s*(\d{4})(?![\d/-])/i,
+  /\blast (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?\s*(?:(?:is|:|#|-)\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
+  /[x*•]{2}\s*(?:-\s*)?(\d{4})(?![\d/-])/i,
 ];
 
 function lastFour(text: string): string | null {
@@ -432,9 +434,22 @@ function kindOf(text: string): FinanceMailAccountKind {
 
 /** Text with HTML tags and entities taken out, for mail that only has an HTML body. */
 function plain(text: string) {
-  return text
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
+  // Scan each tag once. An unterminated script or stylesheet cannot supply evidence.
+  const visible: string[] = [];
+  let hidden: string | undefined;
+  let offset = 0;
+  for (const tag of text.matchAll(/<[^<>]*>/g)) {
+    if (hidden) {
+      if (tag[0].toLowerCase() === "</" + hidden + ">") hidden = undefined;
+    } else {
+      visible.push(text.slice(offset, tag.index));
+      hidden = /^<(script|style)\b/i.exec(tag[0])?.[1]?.toLowerCase();
+    }
+    offset = tag.index + tag[0].length;
+  }
+  if (!hidden) visible.push(text.slice(offset));
+  return visible
+    .join(" ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&#?\w+;/g, " ")
     .replace(/\s+/g, " ");
@@ -479,22 +494,29 @@ export function findFinanceMailAccount(
 }
 
 /**
- * True when a linked account already covers what the email shows: the same institution and, when
- * both are known, the same last four digits.
+ * A missing suffix is not a match, and two products can have the same suffix.
  */
 export function financeMailAccountIsLinked(
-  evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4">,
-  linked: readonly { institution: string; mask: string | null; institutionKey?: string | null }[],
+  evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4"> & {
+    kind?: FinanceMailAccountKind;
+  },
+  linked: readonly {
+    institution: string;
+    mask: string | null;
+    institutionKey?: string | null;
+    kind?: string | null;
+  }[],
 ): boolean {
   const same = linked.filter(
     (account) =>
       (account.institutionKey ?? financeMailInstitutionFor(account.institution)) ===
       evidence.institutionKey,
   );
-  if (!same.length) return false;
-  // Without digits to compare, a linked account at the same bank is taken to be this one.
-  if (!evidence.last4 || same.every((account) => account.mask === null)) return true;
-  return same.some((account) => account.mask === evidence.last4);
+  if (!evidence.last4) return false;
+  return same.some(
+    (account) =>
+      account.mask === evidence.last4 && (!evidence.kind || account.kind === evidence.kind),
+  );
 }
 
 const statementTerms =

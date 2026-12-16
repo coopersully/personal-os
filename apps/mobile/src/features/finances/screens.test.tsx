@@ -26,15 +26,18 @@ import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
+import { FinanceBrowserFrame } from "./browser-frame";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
 import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { InstitutionLogo } from "./institution-logo";
+import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceOverviewScreen } from "./overview";
 import { FinancePlanScreen } from "./plan";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
+import { FinanceScreen } from "./ui";
 
 vi.mock("react-native-svg", () => ({
   default: "svg",
@@ -72,6 +75,7 @@ const h = vi.hoisted(() => ({
   focus: undefined as undefined | (() => (() => void) | undefined),
   foreground: undefined as undefined | ((state: string) => void),
   removeListener: vi.fn(),
+  epoch: 1,
   owner: "owner-a",
   timezone: "America/New_York" as string | undefined,
   params: { id: "transaction-1" } as Record<string, string>,
@@ -87,6 +91,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
+    getFinanceOnboarding: vi.fn(),
     getTodayDashboard: vi.fn(),
     getDailyBrief: vi.fn().mockResolvedValue({ capacity: { availableMinutes: 120 } }),
     listGoals: vi.fn().mockResolvedValue([]),
@@ -101,6 +106,7 @@ const h = vi.hoisted(() => ({
     listDecisionDeferrals: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
+    listRecoverableFinanceConnections: vi.fn().mockResolvedValue([]),
     getFinanceSpending: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     listFinanceActivity: vi.fn(),
@@ -116,10 +122,13 @@ const h = vi.hoisted(() => ({
     getFinanceBudgetRollover: vi.fn(),
     getFinanceConversationReadiness: vi.fn().mockResolvedValue({ canSend: true }),
     sendFinanceConversationMessage: vi.fn().mockResolvedValue({ id: "sent" }),
+    getFinanceConversationReceipt: vi.fn().mockResolvedValue(null),
     listFinanceGoals: vi.fn(),
     listFinanceRecurringOccurrences: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
     getFinanceReviewQueue: vi.fn(),
+    listFinanceQuestions: vi.fn(),
+    listFinanceActionReviews: vi.fn(),
     updateFinanceAccount: vi.fn(),
     resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true }),
     getFinanceConversationHistory: vi.fn(),
@@ -293,7 +302,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
-    session: { api: () => h.api, epoch: () => h.owner },
+    session: { api: () => h.api, epoch: () => h.owner + h.epoch },
   }),
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
@@ -321,6 +330,7 @@ vi.mock("expo-router", () => ({
 }));
 const account = {
   id: "account-1",
+  updatedAt: "2026-11-01T12:00:00.000Z",
   name: "Everyday checking",
   institution: "Example bank",
   currencyCode: "USD",
@@ -367,7 +377,32 @@ function mount(node: ReactNode) {
   const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { ...view, client };
 }
+it("leaves the title to the web shell only for workspace pages", () => {
+  mount(
+    <FinanceBrowserFrame.Provider value={{ shellTitle: true, inlineAction: null }}>
+      <FinanceScreen title="Accounts" tabBar>
+        Balances
+      </FinanceScreen>
+      <FinanceScreen title="Everyday checking">Details</FinanceScreen>
+    </FinanceBrowserFrame.Provider>,
+  );
+  expect(screen.queryByText("Accounts")).toBeNull();
+  expect(screen.getByText("Everyday checking")).toBeVisible();
+});
+it("keeps the title and detailed action together on standalone Expo web", () => {
+  mount(
+    <FinanceBrowserFrame.Provider
+      value={{ shellTitle: false, inlineAction: <a href="?layout=expanded">Detailed view</a> }}
+    >
+      <FinanceScreen title="Accounts" tabBar />
+    </FinanceBrowserFrame.Provider>,
+  );
+  expect(screen.getByText("Accounts").parentElement).toContainElement(
+    screen.getByRole("link", { name: "Detailed view" }),
+  );
+});
 beforeEach(() => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();
   const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
   h.api.getTodayDashboard.mockImplementation(async () =>
@@ -376,7 +411,9 @@ beforeEach(() => {
   h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
+  h.api.listRecoverableFinanceConnections.mockResolvedValue([]);
   h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
+  h.epoch = 1;
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = { id: "transaction-1" };
@@ -410,13 +447,15 @@ beforeEach(() => {
     unavailableSources: [],
   });
   h.api.getFinanceReviewQueue.mockResolvedValue([]);
+  h.api.listFinanceQuestions.mockResolvedValue([]);
+  h.api.listFinanceActionReviews.mockResolvedValue([]);
   h.api.getFinanceConversationHistory.mockResolvedValue({ messages: [], nextCursor: null });
   h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
   h.api.getFinanceCategories.mockResolvedValue([
     { id: "category", name: "Groceries" },
     { id: "travel", name: "Travel" },
   ]);
-  h.api.updateFinanceTransaction.mockResolvedValue(transaction);
+  h.api.updateFinanceTransaction.mockReset().mockResolvedValue(transaction);
   h.api.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
 });
 afterEach(cleanup);
@@ -525,6 +564,11 @@ it("shows the existing conversation and recorded activity without creating new r
   await screen.findByText("No recorded activity yet.");
 });
 it("saves explicit edits with the original revision and only reports confirmed saves", async () => {
+  h.api.updateFinanceTransaction.mockResolvedValueOnce({
+    ...transaction,
+    notes: "Dinner with Maya.",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  });
   mount(<FinanceTransactionEditor />);
   await screen.findByLabelText("Notes");
   expect(screen.getByLabelText("Save changes")).toBeDisabled();
@@ -533,7 +577,10 @@ it("saves explicit edits with the original revision and only reports confirmed s
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "save" }),
+    expect(h.success).toHaveBeenCalledWith(
+      "Transaction updated",
+      expect.objectContaining({ id: "save", duration: 10_000 }),
+    ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     notes: "Dinner with Maya.",
@@ -842,7 +889,11 @@ it("names provider-coded categories as words on review cards and budget rows", a
   ]);
   mount(<FinancePlanScreen />);
   expect(await screen.findByText("Rent And Utilities")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Rent And Utilities, \$20\.00 spent/ })).toBeTruthy();
+  expect(
+    screen.getByRole("button", {
+      name: /^Rent And Utilities, \$20\.00 observed. Room unavailable/,
+    }),
+  ).toBeTruthy();
   expect(screen.queryByText(/RENT_AND_UTILITIES/)).toBeNull();
 });
 it("titles a budget category page with words for a provider-coded category", async () => {
@@ -979,8 +1030,9 @@ it("keeps a draft on stale-revision conflicts and reports recovery through Sonne
   fireEvent.change(await screen.findByLabelText("Notes"), { target: { value: "Keep this draft" } });
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save transaction", {
       id: "save",
+      description: expect.stringContaining("changed elsewhere"),
     }),
   );
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep this draft");
@@ -1198,7 +1250,10 @@ it("opens the canonical destinations from Overview metrics, schedules and activi
   for (const [name, target] of [
     [
       /^Spent this month,/,
-      { pathname: "/finances/spending", params: { period: "month", mode: "Summary" } },
+      {
+        pathname: "/finances/spending",
+        params: { period: "month", mode: "Summary", origin: expect.any(String) },
+      },
     ],
     [/^Cash/, "/finances/accounts"],
     [/Net worth/, { pathname: "/finances/plan", params: { view: "Wealth" } }],
@@ -1431,14 +1486,27 @@ it("offers timezone recovery instead of a disabled query spinner", async () => {
 it("sends a conversation message with a retained key after uncertain delivery", async () => {
   h.params = { view: "Conversation" };
   h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("offline"));
-  mount(<FinanceAssistantScreen />);
+  const view = mount(<FinanceAssistantScreen />);
   fireEvent.change(await screen.findByLabelText("Message nohmi"), {
     target: { value: "Review my budget" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
-  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Review my budget");
+  await waitFor(() =>
+    expect(h.api.getFinanceConversationReceipt).toHaveBeenCalledWith(first.idempotencyKey),
+  );
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <div />
+    </QueryClientProvider>,
+  );
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <FinanceAssistantScreen />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByLabelText("Message nohmi")).toHaveProperty("value", "Review my budget");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Message sent", expect.anything()));
   expect(h.api.sendFinanceConversationMessage.mock.calls[1][0]).toEqual(first);
@@ -1531,10 +1599,47 @@ it("keeps a short freshness warning visible and explains it in the sheet", async
   expect(screen.getByText("Source freshness hasn’t been confirmed.")).toBeTruthy();
 });
 
+const completeCategoryEvidence = {
+  through: "2026-11-10",
+  coverage: "complete",
+  unsupportedCurrencies: [],
+};
+it.each([
+  "partial",
+  "unknown",
+])("withholds category room and pace for %s spending", async (coverage) => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    {
+      budget: categoryBudget,
+      remaining: 600,
+      spent: 0,
+      evidence: { ...completeCategoryEvidence, coverage, categoryLabel: "Groceries" },
+    },
+  ]);
+  mount(<FinancePlanScreen />);
+  expect(
+    await screen.findByRole("button", {
+      name: /Groceries,.*observed.*Room unavailable.*Partial spending/,
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByText("$600.00 left")).toBeNull();
+  expect(screen.queryByText(/Pacing high/)).toBeNull();
+});
+
 it("shows category spending against limits alongside the budget without hiding overspending", async () => {
   h.api.getFinanceBudgetStatus.mockResolvedValueOnce([
-    { budget: { id: "one", category: "Dining", limit: 100 }, spent: 125, remaining: -25 },
-    { budget: { id: "two", category: "Groceries", limit: 200 }, spent: 0, remaining: 200 },
+    {
+      budget: { id: "one", category: "Dining", limit: 100 },
+      spent: 125,
+      evidence: completeCategoryEvidence,
+      remaining: -25,
+    },
+    {
+      budget: { id: "two", category: "Groceries", limit: 200 },
+      spent: 0,
+      evidence: completeCategoryEvidence,
+      remaining: 200,
+    },
   ]);
   mount(<FinancePlanScreen />);
   await screen.findByText("$25.00 over");
@@ -2472,6 +2577,66 @@ it("offers direct approval for an unassigned transaction with a suggested catego
   );
 });
 
+it("isolates an uncertain transaction message from another attachment and general chat", async () => {
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("lost"));
+  const view = mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner market · $42.00");
+  fireEvent.change(screen.getByLabelText("Message nohmi"), {
+    target: { value: "Please check this" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
+  const rerender = () =>
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <FinanceAssistantScreen />
+      </QueryClientProvider>,
+    );
+  h.params = { view: "Conversation", transactionId: "other" };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "");
+  h.params = { view: "Conversation" };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("button", { name: "Resume previous draft" }));
+  expect(h.setParams).toHaveBeenCalledWith({ transactionId: transaction.id });
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Please check this");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(h.api.sendFinanceConversationMessage.mock.calls[1]?.[0]).toEqual(first),
+  );
+});
+it("keeps identical text in another context when a late receipt settles", async () => {
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  let finish!: () => void;
+  h.api.sendFinanceConversationMessage.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner market · $42.00");
+  const type = () =>
+    fireEvent.change(screen.getByLabelText("Message nohmi"), { target: { value: "Same words" } });
+  type();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  h.params = { view: "Conversation" };
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <FinanceAssistantScreen />
+    </QueryClientProvider>,
+  );
+  type();
+  await act(async () => finish());
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Same words");
+  expect(h.setParams).not.toHaveBeenCalledWith({ transactionId: undefined });
+});
+
 it("uses a new delivery key when an uncertain draft loses its attachment", async () => {
   h.params = { view: "Conversation", transactionId: transaction.id };
   h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("offline"));
@@ -2481,6 +2646,7 @@ it("uses a new delivery key when an uncertain draft loses its attachment", async
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
+  fireEvent.click(screen.getByRole("button", { name: "Remove transaction attachment" }));
   h.params = { view: "Conversation" };
   view.rerender(
     <QueryClientProvider client={view.client}>
@@ -2562,9 +2728,7 @@ it("keeps category attention after an unconfirmed approval", async () => {
   h.api.resolveFinanceReview.mockResolvedValue({ applied: false, transaction: null });
   mount(<FinanceTransactionScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "Approve category" }));
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("This transaction still needs review", expect.anything()),
-  );
+  await waitFor(() => expect(h.info).toHaveBeenCalledWith("Still needs review", expect.anything()));
   expect(screen.getByRole("button", { name: /Category.*Travel/ })).toBeTruthy();
 });
 
@@ -2618,8 +2782,42 @@ it("saves an inline transaction note with its original revision and no category 
     }),
   );
   expect(h.push).not.toHaveBeenCalled();
-  expect(h.success).toHaveBeenCalledWith("Note updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith("Note updated", { id: "save" });
+  expect(screen.queryByText("Note updated")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("checks session after navigating away from a saved note (same session %s)", async (same) => {
+  const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved);
+  // The default mock already returns the original transaction if Undo runs.
+  const view = mount(<FinanceTransactionScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Note updated",
+      expect.objectContaining({ duration: 10000 }),
+    ),
+  );
+  expect(screen.queryByText("Note updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  view.unmount();
+  if (!same) h.epoch++;
+  await act(async () => {
+    undo.onClick();
+    undo.onClick();
+  });
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(same ? 2 : 1);
+  if (same)
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: null,
+      expectedTransactionUpdatedAt: saved.updatedAt,
+    });
+});
+
 it("retains the inline note on a failed save", async () => {
   h.params = { id: transaction.id };
   h.api.updateFinanceTransaction.mockRejectedValue(new Error("offline"));
@@ -2627,15 +2825,23 @@ it("retains the inline note on a failed save", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
   fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Keep this" } });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save note", {
+      id: "save",
+      description: "Your note is still here. Check the transaction before retrying.",
+    }),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Couldn’t save note|Your note is still here/)).toBeNull();
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Keep this");
 });
 it("updates planning directly with an idempotent account mutation", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
+  const savedRevision = "2026-11-12T09:00:00.000Z";
   h.api.updateFinanceAccount.mockResolvedValue({
     outcome: "completed",
-    data: { ...account, includeInPlanning: false },
+    data: { ...account, updatedAt: savedRevision, includeInPlanning: false },
   });
   mount(<FinanceAccountScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
@@ -2646,8 +2852,71 @@ it("updates planning directly with an idempotent account mutation", async () => 
       expect.objectContaining({ includeInPlanning: false, idempotencyKey: expect.any(String) }),
     ),
   );
-  expect(h.success).toHaveBeenCalledWith("Account updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith(
+    "Account updated",
+    expect.objectContaining({ duration: 10000 }),
+  );
+  expect(screen.queryByText("Account updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  h.api.updateFinanceAccount.mockResolvedValueOnce({ outcome: "completed", data: account });
+  await act(async () => undo.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    includeInPlanning: true,
+    expectedUpdatedAt: savedRevision,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ description: "Change undone." }),
+  );
+  expect(screen.queryByText("Change undone.")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("confirms ownership Undo only when both fields match (restored %s)", async (restored) => {
+  const { FinanceAccountScreen } = await import("./details");
+  h.params = { id: account.id };
+  const saved = {
+    ...account,
+    ownershipType: "joint",
+    ownershipShare: 0.5,
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  };
+  h.api.updateFinanceAccount
+    .mockResolvedValueOnce({ outcome: "completed", data: saved })
+    .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+  fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Account updated",
+      expect.objectContaining({ duration: 10_000 }),
+    ),
+  );
+  await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    ownershipType: "individual",
+    ownershipShare: 1,
+    expectedUpdatedAt: saved.updatedAt,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.updateFinanceAccount.mock.calls[1]?.[1].idempotencyKey).not.toBe(
+    h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
+  );
+  const message = restored
+    ? "Change undone."
+    : "Couldn’t confirm the undo. Check it before trying again.";
+  expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ id: "save", description: message }),
+  );
+  expect(screen.queryByText(message)).toBeNull();
+});
+
 it("requires an explicit valid joint ownership share and reports failed outcomes honestly", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
@@ -2702,10 +2971,10 @@ it("locks an inline note submitted for review without claiming it saved", async 
   });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith(
-      "Submitted for review. The note has not changed.",
-      expect.anything(),
-    ),
+    expect(h.info).toHaveBeenCalledWith("Note submitted", {
+      id: expect.anything(),
+      description: "It waits for review; the note hasn’t changed.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Save note" })).toHaveProperty("disabled", true);
@@ -3195,10 +3464,11 @@ it("retains a transaction's review on failed categorization and reports recovery
   fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
-      expect.anything(),
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
+      id: expect.anything(),
+      description:
+        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(
@@ -3292,7 +3562,12 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
   vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
   try {
     h.api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: { ...categoryBudget, limit: 600 }, spent: 400, remaining: 200 },
+      {
+        budget: { ...categoryBudget, limit: 600 },
+        spent: 400,
+        evidence: completeCategoryEvidence,
+        remaining: 200,
+      },
       {
         budget: { ...categoryBudget, id: "invalid-limit", category: "Dining", limit: 0 },
         spent: 20,
@@ -3301,7 +3576,7 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
     ]);
     mount(<FinancePlanScreen />);
     await screen.findByText("$400.00 of $600.00 · Pacing high");
-    expect(screen.getByText("$20.00 of $0.00")).toBeTruthy();
+    expect(screen.getByText("Observed · $20.00 of $0.00")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: /Dining,.*View transactions and edit limit/ }),
     );
@@ -3327,10 +3602,17 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
       { id: "cat-dining", name: "Dining" },
     ]);
     h.api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: categoryBudget, spent: 100, remaining: 500 },
+      {
+        budget: categoryBudget,
+        spent: 100,
+        evidence: completeCategoryEvidence,
+        remaining: 525,
+        carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+      },
       {
         budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
         spent: 50,
+        evidence: completeCategoryEvidence,
         remaining: 150,
       },
     ]);
@@ -3341,6 +3623,8 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
     expect(screen.getByText("$150.00 left")).toBeTruthy();
     expect(screen.getByText("$50.00 of $200.00")).toBeTruthy();
     expect(screen.getAllByText(/carried over/)).toHaveLength(1);
+    expect(h.api.getFinanceBudgetRollover).not.toHaveBeenCalled();
+    expect(screen.getByText(/Carry is recalculated/)).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }
@@ -3355,10 +3639,45 @@ it("states a category's carried-over room on its budget page", async () => {
   );
   h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-groceries", name: "Groceries" }]);
   h.api.getFinanceBudgetStatus.mockResolvedValue([
-    { budget: categoryBudget, spent: 42, remaining: 558 },
+    {
+      budget: categoryBudget,
+      spent: 42,
+      evidence: completeCategoryEvidence,
+      remaining: 583,
+      carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+    },
   ]);
   mount(<BudgetCategoryRoute />);
   expect(await screen.findByText("$583.00 left · includes $25.00 carried over")).toBeTruthy();
+});
+
+it("excludes provisional room and explains incomplete coverage", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    {
+      budget: categoryBudget,
+      spent: 42,
+      remaining: 558,
+      carry: {
+        confirmed: 0,
+        provisional: 25,
+        state: "provisional",
+        provisionalMonths: ["2026-10"],
+      },
+      evidence: {
+        categoryLabel: "Food",
+        through: "2026-11-10",
+        coverage: "partial",
+        unsupportedCurrencies: ["EUR"],
+      },
+    },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  expect(await screen.findByText("$25.00 provisional carry excluded. Check 2026-10.")).toBeTruthy();
+  expect(screen.getByText("Partial spending through 2026-11-10.")).toBeTruthy();
+  expect(screen.getByText("Excluded currencies: EUR.")).toBeTruthy();
+  expect(screen.queryByText(/583.00/)).toBeNull();
+  expect(h.api.getFinanceBudgetRollover).not.toHaveBeenCalled();
 });
 
 it("shows no carry on a budget page for a category that reset", async () => {
@@ -3733,6 +4052,8 @@ it("preserves a typed note and rebases its revision after saving a category on t
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Category updated", expect.anything()),
   );
+  expect(h.success.mock.calls.at(-1)?.[1]).not.toHaveProperty("action");
+  expect(screen.queryByText("Category updated")).toBeNull();
   await screen.findByRole("button", { name: /^Category.*Travel/ });
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Expense for the trip");
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
@@ -3767,6 +4088,31 @@ it("refreshes a failed note's transaction and retries unchanged server notes wit
     expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
       notes: "Keep my draft",
       expectedTransactionUpdatedAt: updated.updatedAt,
+    }),
+  );
+});
+
+it("lets a note draft retry on a reviewed version after a conflict", async () => {
+  const initial = { ...transaction, editRevision: "a".repeat(64) };
+  const changed = { ...initial, editRevision: "b".repeat(64), notes: "Saved elsewhere" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: initial });
+  mount(<FinanceTransactionScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Keep this" } });
+  h.api.getFinanceTransaction.mockResolvedValue({ data: changed });
+  h.api.updateFinanceTransaction
+    .mockRejectedValueOnce(new Error("conflict"))
+    .mockResolvedValue({ ...changed, notes: "Keep this" });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await screen.findByText("Saved note · Saved elsewhere");
+  expect(screen.getByRole("button", { name: "Save note" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Keep my edits on this version" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: "Keep this",
+      expectedEditRevision: changed.editRevision,
+      expectedTransactionUpdatedAt: changed.updatedAt,
     }),
   );
 });
@@ -3957,4 +4303,64 @@ it("places source messages among loaded history by sequence, once each", () => {
       (message) => message.id,
     ),
   ).toEqual(["b", "c"]);
+});
+
+it("recovers an exact message receipt and generates a new key for a deliberate repeat", async () => {
+  h.params = { view: "Conversation" };
+  h.api.sendFinanceConversationMessage
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce({ id: "second" });
+  h.api.getFinanceConversationReceipt.mockResolvedValueOnce({
+    text: "Again",
+    caseId: null,
+    recordRefs: [],
+  });
+  mount(<FinanceAssistantScreen />);
+  const field = await screen.findByLabelText("Message nohmi");
+  fireEvent.change(field, { target: { value: "Again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.api.getFinanceConversationReceipt).toHaveBeenCalled());
+  await waitFor(() => expect(field).toHaveProperty("value", ""));
+  fireEvent.change(field, { target: { value: "Again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.api.sendFinanceConversationMessage).toHaveBeenCalledTimes(2));
+  expect(h.api.sendFinanceConversationMessage.mock.calls[0][0].idempotencyKey).not.toBe(
+    h.api.sendFinanceConversationMessage.mock.calls[1][0].idempotencyKey,
+  );
+});
+
+it("qualifies an empty partial activity page and restarts the cursor when including deliveries", async () => {
+  h.params = { view: "Activity" };
+  const coverage = {
+    state: "partial",
+    reasons: ["committed_receipts_with_incomplete_evidence_not_projected"],
+  };
+  h.api.listFinanceActivity
+    .mockResolvedValueOnce({ entries: [], coverage, nextCursor: "more" })
+    .mockResolvedValueOnce({ entries: [], coverage, nextCursor: null })
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          id: "event",
+          kind: "notification_delivery",
+          action: "Reminder sent",
+          explanation: "Notification",
+          status: "delivered",
+        },
+      ],
+      coverage,
+      nextCursor: null,
+    });
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText(/Some activity is missing/);
+  expect(screen.queryByText("No recorded activity yet.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Load more activity/ }));
+  await screen.findByText("No entries in the available history.");
+  fireEvent.click(screen.getByRole("button", { name: /Include notification deliveries/ }));
+  await screen.findByText("Reminder sent");
+  expect(h.api.listFinanceActivity).toHaveBeenLastCalledWith({
+    limit: 25,
+    cursor: undefined,
+    includeNotificationDeliveries: true,
+  });
 });

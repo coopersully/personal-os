@@ -250,6 +250,8 @@ test("structured observer equivalence is accepted by its readiness consumer", ()
     ].map((key) => [key, observation[key]]),
   );
   const verification = {
+    mode: "prose",
+    scope: observation.receipt.scope,
     sourceRun: Object.fromEntries(
       ["headSha", "baseSha", "workflowId", "runId", "runAttempt", "event"].map((key) => [
         key,

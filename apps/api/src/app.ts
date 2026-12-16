@@ -2102,7 +2102,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       });
     },
     async dispatchDueMailMaintenance() {
+      const blocked = await mailMaintenance.resumeClearedBlocked(5);
       await mailMaintenance.dispatchDue(5);
+      if (blocked.failed)
+        throw new Error("Some blocked Mail maintenance runs could not be re-checked.");
     },
     async syncDueConnectors() {
       const observeFreshness = async () => {
@@ -2205,6 +2208,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     async dispatchDueFinanceMaintenance() {
       await runFinanceMaintenanceTick({
         recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
+        resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(),
         dispatchDue: () => financeMaintenance.dispatchDue(5),
         processApprovedBatches: () => financeReviewBatches.processApproved(),
         log: dependencies.log,

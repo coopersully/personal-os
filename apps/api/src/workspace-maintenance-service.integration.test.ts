@@ -738,6 +738,66 @@ describe.sequential("workspace maintenance service", () => {
     await expect(service.claim(run.id)).resolves.toBeNull();
   });
 
+  it("lists only idle blocked runs of one domain and supersedes them under the current rulebook", async () => {
+    const service = createWorkspaceMaintenanceService({ db: database.db, now: () => new Date() });
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Blocked sweep owner",
+        email: `blocked-sweep-${crypto.randomUUID()}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Blocked sweep owner was not created.");
+    const parked = await service.createOrResume(
+      owner.id,
+      "calendar",
+      { type: "all_outstanding" },
+      "rules:old",
+    );
+    const claim = await service.claim(parked.id);
+    if (!claim) throw new Error("Maintenance run was not claimed.");
+    await service.settle({
+      claimId: claim.claimId,
+      result: { blocker: "source" },
+      runId: parked.id,
+      status: "blocked",
+    });
+    await expect(
+      service.listBlockedRuns("calendar", { idleMilliseconds: 60_000, limit: 10 }),
+    ).resolves.toEqual([]);
+    await database.pool.query(
+      `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+      [parked.id],
+    );
+    const listed = await service.listBlockedRuns("calendar", {
+      idleMilliseconds: 60_000,
+      limit: 0,
+    });
+    expect(listed.map((run) => run.id)).toContain(parked.id);
+    expect(listed.length).toBe(1);
+    await expect(
+      service.listBlockedRuns("tasks", { idleMilliseconds: -5, limit: 500 }),
+    ).resolves.not.toEqual(expect.arrayContaining([expect.objectContaining({ id: parked.id })]));
+
+    const successor = await service.restartBlocked({
+      expectedRulebookVersion: "rules:old",
+      recovery: "superseded_blockers_cleared",
+      runId: parked.id,
+      successorRulebookVersion: "rules:new",
+    });
+    expect(successor).toMatchObject({
+      domain: "calendar",
+      rulebookVersion: "rules:new",
+      status: "queued",
+    });
+    await expect(service.getOwnedRun(owner.id, parked.id)).resolves.toMatchObject({
+      settledResult: { blocker: "source", recovery: "superseded_blockers_cleared" },
+      status: "failed_terminal",
+    });
+  });
+
   it("restarts blocked work as a successor without deleting the prior run evidence", async () => {
     const service = createWorkspaceMaintenanceService({ db: database.db, now: () => new Date() });
     const [owner] = await database.db

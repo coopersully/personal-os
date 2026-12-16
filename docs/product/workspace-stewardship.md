@@ -89,6 +89,13 @@ claim completion merely because a process ran. Work that outlives a request uses
 state, leases, idempotency, and recovery. Repeating the same intent must resume or verify prior work
 rather than duplicate it.
 
+A `blocked` run is not a resting state. The scheduled maintenance tick re-checks parked Finance and
+Mail runs that have been unchanged for 15 minutes, at most every five minutes per API process. Once
+their blockers clear, a Finance run resumes in place when its saved evidence still applies,
+otherwise it closes as superseded and the next canonical start opens a fresh run. A Mail run is
+superseded by a queued successor. Each transition records a system audit event, and status reports
+the run's new state rather than the old blocker.
+
 For a request spanning workspaces, each child operation settles under its owning domain. The
 coordinator preserves verified successes, keeps failed, blocked, and uncertain siblings explicit,
 and reports the combined truth without claiming atomic completion or automatically undoing useful

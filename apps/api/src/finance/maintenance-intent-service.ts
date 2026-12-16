@@ -46,7 +46,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { auditValues } from "../audit.js";
+import { type AuditMutation, auditValues } from "../audit.js";
 import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
@@ -84,6 +84,15 @@ const activeStatuses = [
   "blocked",
   "failed_recoverable",
 ] as const;
+
+/** A run must sit unchanged this long before a sweep re-checks it, so re-blocking cannot thrash. */
+const blockedRunIdleMilliseconds = 15 * 60_000;
+/** The status read is costly; parked runs are re-checked at most this often per process. */
+const blockedSweepSpacingMilliseconds = 5 * 60_000;
+
+function blockedSweepPrincipal(userId: string): AuditMutation["principal"] {
+  return { actorId: "finance-maintenance-scheduler", actorType: "system", userId };
+}
 
 function runValue(row: typeof workspaceMaintenanceRuns.$inferSelect): MaintenanceRun {
   return maintenanceRunSchema.parse({
@@ -382,10 +391,11 @@ export function createFinanceMaintenanceIntentService({
   async function resumeBlocked(
     tx: Transaction,
     row: typeof workspaceMaintenanceRuns.$inferSelect,
-    principal: Principal,
+    principal: AuditMutation["principal"],
+    current?: Awaited<ReturnType<FinanceStatusService["getFinanceStatus"]>>,
   ) {
     if (row.status !== "blocked") return row;
-    const observed = await status.getFinanceStatus(row.userId, row.scope, tx);
+    const observed = current ?? (await status.getFinanceStatus(row.userId, row.scope, tx));
     const remainsBlocked = observed.state === "blocked" || observed.freshness.blockers.length > 0;
     if (row.rulebookVersion !== observed.details.rulebookVersion) {
       if (!(await canRecoverFinancePreflight(tx, row))) return row;
@@ -811,7 +821,99 @@ export function createFinanceMaintenanceIntentService({
       return bindConversation(run, recovery, !previousRun);
     });
   }
+  /**
+   * Re-check one parked run under the owner's execution and maintenance locks. A run whose
+   * blockers have cleared resumes in place when its evidence still applies; otherwise it closes
+   * as superseded so the next canonical start opens a fresh run under the current rulebook.
+   */
+  async function reconcileBlockedRun(
+    candidate: MaintenanceRun,
+  ): Promise<"resumed" | "superseded" | "unchanged"> {
+    return db.transaction(async (tx) => {
+      await guardFinanceExecutionTransaction(tx, candidate.userId, { hostSchedules: true });
+      await lock(tx, candidate.userId);
+      const row = await ownedRun(tx, candidate.userId, candidate.id);
+      if (row?.status !== "blocked") return "unchanged";
+      const observed = await status.getFinanceStatus(row.userId, row.scope, tx);
+      if (observed.state === "blocked" || observed.freshness.blockers.length > 0)
+        return "unchanged";
+      const principal = blockedSweepPrincipal(row.userId);
+      const requestId = `finance-blocked-sweep:${row.id}`;
+      const before = { rulebookVersion: row.rulebookVersion, status: row.status };
+      if (
+        row.rulebookVersion === observed.details.rulebookVersion ||
+        (await canRecoverFinancePreflight(tx, row))
+      ) {
+        const resumed = await resumeBlocked(tx, row, principal, observed);
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "finance.maintenance_blockers_cleared",
+            entityId: row.id,
+            entityType: "workspace_maintenance_run",
+            principal,
+            requestId,
+            before,
+            after: { rulebookVersion: resumed.rulebookVersion, status: resumed.status },
+          }),
+        );
+        return "resumed";
+      }
+      // The row lock above keeps it blocked until this transaction commits.
+      await tx
+        .update(workspaceMaintenanceRuns)
+        .set({
+          settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${{
+            recovery: "superseded_blockers_cleared",
+          }}::jsonb`,
+          status: "failed_terminal",
+          updatedAt: sql`NOW()`,
+        })
+        .where(eq(workspaceMaintenanceRuns.id, row.id));
+      await tx.insert(auditEvents).values(
+        auditValues({
+          action: "finance.maintenance_superseded",
+          entityId: row.id,
+          entityType: "workspace_maintenance_run",
+          principal,
+          requestId,
+          before,
+          after: {
+            recovery: "superseded_blockers_cleared",
+            rulebookVersion: observed.details.rulebookVersion,
+            status: "failed_terminal",
+          },
+        }),
+      );
+      return "superseded";
+    });
+  }
+  let nextBlockedSweepAt = Number.NEGATIVE_INFINITY;
   return {
+    /**
+     * Scheduled re-check of parked runs. Nothing else revisits a blocked run, so without this a
+     * run stays blocked after decisions, syncs or repairs clear its blockers.
+     */
+    async resumeClearedBlockedRuns(limit = 5) {
+      const at = now().getTime();
+      if (at < nextBlockedSweepAt) return { evaluated: 0, failed: 0, resumed: 0, superseded: 0 };
+      nextBlockedSweepAt = at + blockedSweepSpacingMilliseconds;
+      const candidates = await createWorkspaceMaintenanceService({ db, now }).listBlockedRuns(
+        "finances",
+        { idleMilliseconds: blockedRunIdleMilliseconds, limit },
+      );
+      const tally = { evaluated: candidates.length, failed: 0, resumed: 0, superseded: 0 };
+      // One at a time: each re-check holds the owner's locks around a full status read.
+      for (const candidate of candidates) {
+        try {
+          const outcome = await reconcileBlockedRun(candidate);
+          if (outcome !== "unchanged") tally[outcome] += 1;
+        } catch {
+          // A failing run must not hold back the rest; the tick reports the count.
+          tally.failed += 1;
+        }
+      }
+      return tally;
+    },
     async maintainFinances(input: FinanceMaintenanceInput, principal: Principal) {
       if (!principal.scopes.has("finances:maintain"))
         throw new AppError(

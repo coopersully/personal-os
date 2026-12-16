@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-16 — Blocked maintenance runs resume on their own (NOH-317)
+
+- The scheduled Finance and Mail maintenance ticks re-check blocked runs. When a blocked run's
+  blockers have cleared (decisions recorded, a sync or a repair), a Finance run is requeued and
+  dispatched in the same tick, or closed as superseded when its saved evidence no longer applies.
+  A Mail run is replaced by a queued successor. Before this, nothing revisited a blocked run, so it
+  stayed blocked until someone called `maintain_finances` or `maintain_mail` again.
+- Each transition records a system audit event (`finance.maintenance_blockers_cleared`,
+  `finance.maintenance_superseded`, `mail.maintenance_superseded`). A run is re-checked only after
+  15 unchanged minutes, so a run that blocks again cannot loop every tick.
+- Not yet: an immediate re-check right after recording decisions. The next sweep, at most five
+  minutes later, picks it up.
+
 ## 2026-12-16 — Remaining agent parity gaps (NOH-315)
 
 - Mail lists the items behind its counts. `list_mail_questions` and `list_mail_obligations` page

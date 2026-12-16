@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  auditEvents,
   type Database,
   workspaceMaintenanceRuns,
   workspaceMaintenanceSteps,
@@ -13,6 +14,7 @@ import {
   maintenanceScopeSchema,
 } from "@personal-os/domain";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { type AuditMutation, auditValues } from "./audit.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 
 export const openMaintenanceStatuses = [
@@ -63,9 +65,23 @@ type RequeueInput = {
   runId: string;
 };
 
+/** Why a blocked run was closed in favor of a fresh successor. */
+export type BlockedRunSupersession = "superseded_by_manual_retry" | "superseded_blockers_cleared";
+
 type RestartBlockedInput = {
+  /** Recorded in the same transaction, against the superseded run. */
+  audit?: Pick<AuditMutation, "action" | "principal" | "requestId">;
   expectedRulebookVersion: string;
+  recovery?: BlockedRunSupersession;
   runId: string;
+  /** The successor's rulebook; defaults to the superseded run's. */
+  successorRulebookVersion?: string;
+};
+
+type ListBlockedInput = {
+  /** Skip runs changed within this window so a run that re-blocks is not retried every tick. */
+  idleMilliseconds: number;
+  limit: number;
 };
 
 type CheckpointAndReleaseInput = {
@@ -112,6 +128,7 @@ export type WorkspaceMaintenanceService = {
   completeStep: (input: CompleteStepInput) => Promise<void>;
   failStep: (input: FailStepInput) => Promise<void>;
   getOwnedRun: (userId: string, runId: string) => Promise<MaintenanceRun>;
+  listBlockedRuns: (domain: AssistantDomain, input: ListBlockedInput) => Promise<MaintenanceRun[]>;
   listDueRunIds: (domain: AssistantDomain, limit: number) => Promise<string[]>;
   listStepRecords: (runId: string) => Promise<WorkspaceMaintenanceStepRecord[]>;
   releaseForRetry: (input: ReleaseForRetryInput) => Promise<MaintenanceRun>;
@@ -470,6 +487,24 @@ export function createWorkspaceMaintenanceService({
       return serializeRun(run);
     },
 
+    async listBlockedRuns(domain, input) {
+      const boundedLimit = Math.max(1, Math.min(100, Math.trunc(input.limit)));
+      const idleMilliseconds = Math.max(0, Math.trunc(input.idleMilliseconds));
+      const rows = await db
+        .select()
+        .from(workspaceMaintenanceRuns)
+        .where(
+          and(
+            eq(workspaceMaintenanceRuns.domain, domain),
+            eq(workspaceMaintenanceRuns.status, "blocked"),
+            sql`${workspaceMaintenanceRuns.updatedAt} <= NOW() - ${idleMilliseconds} * INTERVAL '1 millisecond'`,
+          ),
+        )
+        .orderBy(asc(workspaceMaintenanceRuns.updatedAt), asc(workspaceMaintenanceRuns.id))
+        .limit(boundedLimit);
+      return rows.map(serializeRun);
+    },
+
     async listDueRunIds(domain, limit) {
       const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
       const rows = await db
@@ -642,7 +677,7 @@ export function createWorkspaceMaintenanceService({
             leaseExpiresAt: null,
             retryAt: null,
             settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${{
-              recovery: "superseded_by_manual_retry",
+              recovery: input.recovery ?? "superseded_by_manual_retry",
             }}::jsonb`,
             status: "failed_terminal",
             updatedAt: sql`NOW()`,
@@ -674,7 +709,7 @@ export function createWorkspaceMaintenanceService({
                   }
                 : {}),
               domain: superseded.domain,
-              rulebookVersion: superseded.rulebookVersion,
+              rulebookVersion: input.successorRulebookVersion ?? superseded.rulebookVersion,
               scope: superseded.scope,
               status: "queued",
               updatedAt: sql`NOW()`,
@@ -693,6 +728,22 @@ export function createWorkspaceMaintenanceService({
         }
         if (!successor) {
           throw new AppError("internal_error", "The replacement maintenance run was not created.");
+        }
+        if (input.audit) {
+          await transaction.insert(auditEvents).values(
+            auditValues({
+              ...input.audit,
+              after: {
+                recovery: input.recovery ?? "superseded_by_manual_retry",
+                status: "failed_terminal",
+                successorRunId: successor.id,
+                successorStatus: successor.status,
+              },
+              before: { rulebookVersion: input.expectedRulebookVersion, status: "blocked" },
+              entityId: superseded.id,
+              entityType: "workspace_maintenance_run",
+            }),
+          );
         }
         return serializeRun(successor);
       });

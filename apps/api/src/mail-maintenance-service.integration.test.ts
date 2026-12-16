@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  auditEvents,
   calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
@@ -182,6 +183,110 @@ describe.sequential("Mail maintenance service", () => {
       settledResult: expect.objectContaining({
         verification: expect.objectContaining({ status: "questions" }),
       }),
+    });
+  });
+
+  it("supersedes a parked blocked run on the scheduled sweep once its blockers clear", async () => {
+    await database.db
+      .update(calendarAccounts)
+      .set({ lastSyncedAt: new Date("2026-08-25T12:00:00.000Z") })
+      .where(eq(calendarAccounts.userId, userId));
+    const { service } = createService();
+    const blocked = await service.maintain(userId, { scope: { type: "all_outstanding" } });
+    expect(blocked.run.status).toBe("blocked");
+
+    // A freshly blocked run is left alone, so a run that re-blocks cannot thrash every tick.
+    await expect(service.resumeClearedBlocked(5)).resolves.toEqual({
+      evaluated: 0,
+      failed: 0,
+      superseded: 0,
+    });
+    await database.pool.query(
+      `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+      [blocked.run.id],
+    );
+    now = new Date(now.getTime() + 6 * 60_000);
+    // Still blocked: the stale source has not refreshed, so the run stays parked.
+    await expect(service.resumeClearedBlocked(5)).resolves.toEqual({
+      evaluated: 1,
+      failed: 0,
+      superseded: 0,
+    });
+    await database.db
+      .update(calendarAccounts)
+      .set({ lastSyncedAt: now })
+      .where(eq(calendarAccounts.userId, userId));
+    // The sweep is spaced per process; the next one inside the window does nothing.
+    await expect(service.resumeClearedBlocked(5)).resolves.toMatchObject({ evaluated: 0 });
+    now = new Date(now.getTime() + 6 * 60_000);
+    await database.db
+      .update(calendarAccounts)
+      .set({ lastSyncedAt: now })
+      .where(eq(calendarAccounts.userId, userId));
+    await expect(service.resumeClearedBlocked(5)).resolves.toEqual({
+      evaluated: 1,
+      failed: 0,
+      superseded: 1,
+    });
+
+    await expect(service.getRun(userId, blocked.run.id)).resolves.toMatchObject({
+      settledResult: expect.objectContaining({ recovery: "superseded_blockers_cleared" }),
+      status: "failed_terminal",
+    });
+    const audits = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.entityId, blocked.run.id));
+    expect(audits).toEqual([
+      expect.objectContaining({
+        action: "mail.maintenance_superseded",
+        actorId: "mail-maintenance-scheduler",
+        actorType: "system",
+        before: { rulebookVersion: blocked.run.rulebookVersion, status: "blocked" },
+        after: expect.objectContaining({
+          recovery: "superseded_blockers_cleared",
+          status: "failed_terminal",
+          successorStatus: "queued",
+        }),
+        userId,
+      }),
+    ]);
+    const successorId = (audits[0]?.after as { successorRunId?: string } | undefined)
+      ?.successorRunId;
+    const resumed = await service.runDue(5);
+    expect(resumed).toEqual([
+      expect.objectContaining({
+        run: expect.objectContaining({ id: successorId, status: "completed_with_questions" }),
+      }),
+    ]);
+  });
+
+  it("keeps sweeping the rest when one blocked run cannot be re-checked", async () => {
+    await database.db
+      .update(calendarAccounts)
+      .set({ lastSyncedAt: new Date("2026-08-25T12:00:00.000Z") })
+      .where(eq(calendarAccounts.userId, userId));
+    const { service, workspace } = createService();
+    const blocked = await service.maintain(userId, { scope: { type: "all_outstanding" } });
+    await database.pool.query(
+      `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+      [blocked.run.id],
+    );
+    await database.db
+      .update(calendarAccounts)
+      .set({ lastSyncedAt: now })
+      .where(eq(calendarAccounts.userId, userId));
+    const restart = vi
+      .spyOn(workspace, "restartBlocked")
+      .mockRejectedValueOnce(new AppError("conflict", "A concurrent run was created."));
+    await expect(service.resumeClearedBlocked(5)).resolves.toEqual({
+      evaluated: 1,
+      failed: 1,
+      superseded: 0,
+    });
+    expect(restart).toHaveBeenCalledTimes(1);
+    await expect(service.getRun(userId, blocked.run.id)).resolves.toMatchObject({
+      status: "blocked",
     });
   });
 

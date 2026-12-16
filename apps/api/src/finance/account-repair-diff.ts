@@ -90,6 +90,7 @@ export function diffRepairWindow(input: {
       if (facts.cents === null || facts.direction === null) continue;
       push(findings, "missing", {
         providerTransactionId: transaction.transactionId,
+        pendingTransactionId: transaction.pendingTransactionId ?? null,
         date: transaction.date,
         amountCents: facts.cents,
         direction: facts.direction,

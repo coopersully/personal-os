@@ -1345,6 +1345,30 @@ it("starts a repair for a blocked connected account with Sonner feedback only", 
   for (const match of screen.queryAllByText(started))
     expect(match.closest("[data-sonner-toast]")).not.toBeNull();
 });
+it("offers repair on a healthy connected bank account without connection attention", async () => {
+  const response = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...response,
+    accounts: [
+      {
+        ...account,
+        provider: "plaid",
+        status: "connected",
+        lastSyncedAt: new Date().toISOString(),
+        synchronization: { ...account.synchronization, state: "current" },
+      },
+      { ...account, id: "manual-1", name: "Cash jar", provider: "manual", status: "manual" },
+    ],
+  });
+  api.requestFinanceAccountRepair.mockResolvedValue({ id: "repair-1", status: "queued" });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: `Repair ${account.name}` }));
+  await waitFor(() =>
+    expect(api.requestFinanceAccountRepair).toHaveBeenCalledExactlyOnceWith(account.id),
+  );
+  expect(screen.queryByRole("button", { name: `Sync ${account.name}` })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Repair Cash jar" })).toBeNull();
+});
 it("shows every reading or ready repair and applies a preview with Sonner feedback only", async () => {
   const preview = {
     id: "repair-1",

@@ -183,6 +183,20 @@ function repairable(account: typeof financeAccounts.$inferSelect | undefined) {
   );
 }
 
+const relinkedMessage =
+  "This account was reconnected to the bank after the repair began. Run the repair again.";
+
+/** True while the account still reads from the Plaid Item and account that supplied the repair. */
+function sameSource(
+  row: Pick<RepairRow, "providerAccountId" | "providerItemRecordId">,
+  account: typeof financeAccounts.$inferSelect | undefined,
+) {
+  return (
+    account?.providerItemRecordId === row.providerItemRecordId &&
+    account.providerAccountId === row.providerAccountId
+  );
+}
+
 /**
  * "Repair account": re-read a connected account's bank history window by window, preview the
  * differences, and apply only additions and fill-ins. Changed or vanished rows become reviews.
@@ -427,6 +441,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         "account_not_repairable",
         "This account is no longer connected to its bank. Reconnect it, then repair again.",
       );
+    if (!sameSource(row, account)) return fail(row, claimId, "account_relinked", relinkedMessage);
     const findings = findingsOf(row);
     let start = row.nextWindowStart;
     let windowDays = Math.min(initialWindowDays, Math.max(1, row.windowDays));
@@ -553,6 +568,8 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             historyStart,
             nextAttemptAt: now(),
             nextWindowStart: historyStart,
+            providerAccountId: account.providerAccountId as string,
+            providerItemRecordId: account.providerItemRecordId as string,
             requestedByActorId: context.actorId,
             requestedByActorType: context.actorType,
             status: "queued",
@@ -648,7 +665,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                   merchantName: item.merchant,
                   name: item.merchant,
                   pending: false,
-                  pendingTransactionId: null,
+                  pendingTransactionId: item.pendingTransactionId,
                   personalFinanceCategory: item.category,
                   transactionId: item.providerTransactionId,
                 },
@@ -713,6 +730,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
               "conflict",
               "This account is no longer connected to its bank. Reconnect it, then repair again.",
             );
+          if (!sameSource(row, current)) throw new AppError("conflict", relinkedMessage);
           const result: FinanceAccountRepairResult = {
             added: 0,
             filledIn: 0,
@@ -794,8 +812,34 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                 ).map((entry) => entry.providerTransactionId)
               : [],
           );
+          // A pending row that reached the ledger after the preview is this posted row's
+          // predecessor: ordinary sync moves it to the posted id, so inserting here would count
+          // the same purchase twice. This runs under the provider lookup lock sync also holds.
+          const pendingIds = [
+            ...new Set(findings.missing.flatMap((item) => item.pendingTransactionId ?? [])),
+          ];
+          const predecessors = new Set(
+            pendingIds.length
+              ? (
+                  await tx
+                    .select({ id: financeTransactions.providerTransactionId })
+                    .from(financeTransactions)
+                    .where(
+                      and(
+                        eq(financeTransactions.userId, context.userId),
+                        eq(financeTransactions.accountId, row.accountId),
+                        inArray(financeTransactions.providerTransactionId, pendingIds),
+                      ),
+                    )
+                ).map((entry) => entry.id)
+              : [],
+          );
           for (const item of prepared) {
-            if (removed.has(item.remote.transactionId)) {
+            const pendingId = item.remote.pendingTransactionId;
+            if (
+              removed.has(item.remote.transactionId) ||
+              (pendingId && predecessors.has(pendingId))
+            ) {
               result.skippedChanged += 1;
               continue;
             }
@@ -817,7 +861,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                 merchantId: lookups.merchantId,
                 needsReview: item.isTransfer || item.needsReview,
                 pending: false,
-                pendingTransactionId: null,
+                pendingTransactionId: remote.pendingTransactionId ?? null,
                 providerCategory: remote.personalFinanceCategory?.primary ?? null,
                 providerCategoryConfidence: remote.personalFinanceCategory?.confidenceLevel ?? null,
                 providerCategoryDetailed: remote.personalFinanceCategory?.detailed ?? null,

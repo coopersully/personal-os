@@ -188,7 +188,10 @@ only five failures in a row stop a long repair (`bank_history_unavailable`). An 
 counts the same way and ends as `repair_error` instead of leaving the repair running. An Item
 error that needs the person, such as `ITEM_LOGIN_REQUIRED`, fails at once as
 `bank_reconnect_required`; `bank_history_not_ready` and `account_not_repairable` also stop at once.
-Only one repair per account can be queued or running.
+Only one repair per account can be queued or running. A repair records the Plaid Item record and
+provider account it reads from. If fresh consent relinks the account to another Item, the next pass
+stops as `account_relinked` and apply refuses the preview, so evidence from two Items is never
+combined or applied.
 
 The finished preview is revision-hashed and can be applied for one day (`previewExpiresAt`); after
 that, apply refuses it and the person repairs again. Absence is reported only for complete windows,
@@ -196,7 +199,10 @@ pending rows are skipped, and facts that disagree never become fill-ins. Apply
 (`POST /v1/finances/repairs/:id/apply`) runs under the execution guard, the owner reimbursement lock
 and the provider lookup lock. It inserts missing posted rows like an ordinary sync would, except a
 row whose provider id a bank-removal tombstone on the same account still names: removal clears the
-provider key, so the unique index alone cannot stop that row from coming back. It admits missing
+provider key, so the unique index alone cannot stop that row from coming back. It also skips a
+posted row whose pending predecessor reached the ledger after the preview, because ordinary sync
+moves that pending row to the posted id; inserting it too would count the purchase twice. Inserted
+rows keep their pending id. It admits missing
 direction and currency through the revision-bound source-fact admission above. It sends conflicts
 (`amount_changed`) and rows the bank no longer returns (`possible_duplicate`) to Review with
 `source_freshness`, unless the person already resolved the same question for that transaction.
@@ -206,7 +212,8 @@ overwritten.
 Ledger health suggests a repair for missing source facts, a history gap of more than 30 days on an
 active account, or a connection whose cursor replay failed. It also lists every account whose
 latest repair is reading or has an unexpired preview, so iPhone Ledger checks can show and apply it.
-The web Accounts page shows the same reading or ready repairs under Account repairs.
+The web Accounts page shows the same reading or ready repairs under Account repairs, and offers
+Repair on every connected Plaid account, not only those flagged for connection attention.
 
 ## Legacy action questions and contextual questions
 

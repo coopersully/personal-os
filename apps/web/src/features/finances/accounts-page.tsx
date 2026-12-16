@@ -182,61 +182,67 @@ export function FinanceAccountsPage() {
                   duplicateGroups={accounts.data.accountSemantics.possibleDuplicateGroups}
                   onEdit={(account) => openManual("edit", account)}
                   onCompareDuplicates={(account) => openManual("compare", account)}
-                  attentionAction={(account, iconOnly = false) =>
-                    financeAccountNeedsConnectionAttention(account) ? (
-                      account.status === "needs_reauth" ? (
-                        <PlaidConnectButton
-                          {...([
-                            "finance_account_disconnected",
-                            "finance_account_legacy_disconnected",
-                          ].includes(account.synchronization.failureCode ?? "")
-                            ? {}
-                            : { accountId: account.id })}
-                          label={`Reconnect ${account.name}`}
-                          iconOnly={iconOnly}
-                          onConnected={() => refreshFinancePosition(client)}
-                        />
-                      ) : (
-                        <>
-                          {account.synchronization.failureCode === "plaid_account_history_gap" &&
-                          account.currencyCode === "USD" ? (
-                            <Button
-                              asChild
-                              size={iconOnly ? "icon-sm" : "sm"}
-                              variant={iconOnly ? "ghost" : "outline"}
-                            >
-                              <Link
-                                to="/finances/spending"
-                                aria-label={`Check statements for ${account.name}`}
+                  attentionAction={(account, iconOnly = false) => (
+                    <>
+                      {financeAccountNeedsConnectionAttention(account) ? (
+                        account.status === "needs_reauth" ? (
+                          <PlaidConnectButton
+                            {...([
+                              "finance_account_disconnected",
+                              "finance_account_legacy_disconnected",
+                            ].includes(account.synchronization.failureCode ?? "")
+                              ? {}
+                              : { accountId: account.id })}
+                            label={`Reconnect ${account.name}`}
+                            iconOnly={iconOnly}
+                            onConnected={() => refreshFinancePosition(client)}
+                          />
+                        ) : (
+                          <>
+                            {account.synchronization.failureCode === "plaid_account_history_gap" &&
+                            account.currencyCode === "USD" ? (
+                              <Button
+                                asChild
+                                size={iconOnly ? "icon-sm" : "sm"}
+                                variant={iconOnly ? "ghost" : "outline"}
                               >
-                                {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Check statements"}
-                              </Link>
-                            </Button>
-                          ) : null}
-                          <Button
-                            size={iconOnly ? "icon-sm" : "sm"}
-                            variant={iconOnly ? "ghost" : "outline"}
-                            aria-label={iconOnly ? `Sync ${account.name}` : undefined}
-                            disabled={sync.isPending}
-                            onClick={() => sync.mutate(account.id)}
-                          >
-                            {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
-                          </Button>
-                          {account.provider === "plaid" && account.status === "connected" ? (
+                                <Link
+                                  to="/finances/spending"
+                                  aria-label={`Check statements for ${account.name}`}
+                                >
+                                  {iconOnly ? (
+                                    <HistoryIcon aria-hidden="true" />
+                                  ) : (
+                                    "Check statements"
+                                  )}
+                                </Link>
+                              </Button>
+                            ) : null}
                             <Button
                               size={iconOnly ? "icon-sm" : "sm"}
                               variant={iconOnly ? "ghost" : "outline"}
-                              aria-label={iconOnly ? `Repair ${account.name}` : undefined}
-                              disabled={repair.isPending}
-                              onClick={() => repair.mutate(account.id)}
+                              aria-label={iconOnly ? `Sync ${account.name}` : undefined}
+                              disabled={sync.isPending}
+                              onClick={() => sync.mutate(account.id)}
                             >
-                              {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Repair account"}
+                              {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
                             </Button>
-                          ) : null}
-                        </>
-                      )
-                    ) : null
-                  }
+                          </>
+                        )
+                      ) : null}
+                      {account.provider === "plaid" && account.status === "connected" ? (
+                        <Button
+                          size={iconOnly ? "icon-sm" : "sm"}
+                          variant={iconOnly ? "ghost" : "outline"}
+                          aria-label={iconOnly ? `Repair ${account.name}` : undefined}
+                          disabled={repair.isPending}
+                          onClick={() => repair.mutate(account.id)}
+                        >
+                          {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Repair account"}
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
                 />
               ) : (
                 <Empty>

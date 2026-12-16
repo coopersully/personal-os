@@ -55,6 +55,7 @@ describe("account repair window diff", () => {
     expect(findings.missing).toEqual([
       {
         providerTransactionId: "new",
+        pendingTransactionId: null,
         date: "2026-01-05",
         amountCents: 4000,
         direction: "income",

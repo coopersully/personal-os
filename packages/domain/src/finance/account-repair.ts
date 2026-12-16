@@ -21,6 +21,8 @@ export type ApplyFinanceAccountRepairInput = z.infer<typeof applyFinanceAccountR
 
 export const financeAccountRepairMissingSchema = z.strictObject({
   providerTransactionId: z.string().min(1).max(256),
+  /** The pending row this posted row replaces; apply leaves that transition to ordinary sync. */
+  pendingTransactionId: z.string().min(1).max(256).nullable().default(null),
   date: dateSchema,
   /** Positive cents, with the provider's direction kept separately. */
   amountCents: z.number().int().nonnegative(),

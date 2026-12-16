@@ -2,6 +2,8 @@ CREATE TABLE "finance_account_repairs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"account_id" uuid NOT NULL,
+	"provider_item_record_id" uuid NOT NULL,
+	"provider_account_id" text NOT NULL,
 	"status" text DEFAULT 'queued' NOT NULL,
 	"history_start" date NOT NULL,
 	"history_end" date NOT NULL,

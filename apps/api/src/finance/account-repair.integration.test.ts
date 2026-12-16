@@ -1032,6 +1032,115 @@ describe.sequential("Finance account repair and diagnostics", () => {
     expect(reviews.map((review) => review.status)).toEqual(["resolved"]);
   });
 
+  it("leaves a posted row to ordinary sync once its pending predecessor reaches the ledger", async () => {
+    const { account, context, finances, insert, user } = await fixture();
+    reader = async (input) =>
+      window(
+        [
+          remote("posted-late", "2026-02-14", 7, { pendingTransactionId: "pending-late" }),
+          remote("posted-alone", "2026-02-15", 8, { pendingTransactionId: "pending-alone" }),
+        ].filter((row) => row.date >= input.startDate && row.date <= input.endDate),
+      );
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, repair.id);
+    expect(preview.findings.missing.map((item) => item.pendingTransactionId).sort()).toEqual([
+      "pending-alone",
+      "pending-late",
+    ]);
+    // Ordinary sync saved the pending purchase after the preview; it will move it to posted.
+    await insert({
+      providerTransactionId: "pending-late",
+      pending: true,
+      amount: 700,
+      transactionDate: "2026-02-13",
+    });
+    const applied = await finances.accountRepairs.applyRepair(
+      repair.id,
+      { revision: preview.revision as string, idempotencyKey: "predecessor" },
+      context,
+    );
+    expect(applied.result).toMatchObject({ added: 1, skippedChanged: 1 });
+    const rows = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.userId, user.id));
+    expect(
+      rows.map((row) => [row.providerTransactionId, row.pendingTransactionId, row.pending]).sort(),
+    ).toEqual([
+      ["pending-late", null, true],
+      ["posted-alone", "pending-alone", false],
+    ]);
+  });
+
+  it("never mixes or applies evidence across a relink to another Plaid Item", async () => {
+    const { account, context, finances, principal, user } = await fixture();
+    const provider = createFinanceProviderItemService({ db: database.db, encryptionKey, now });
+    const relink = (itemId: string) =>
+      provider.upsertConnection({
+        accessToken: "synthetic-token-2",
+        accounts: [
+          {
+            accountId: "remote-checking",
+            balanceCurrent: 100,
+            currencyCode: "USD",
+            mask: "4321",
+            name: "Everyday Checking",
+            officialName: null,
+            type: "depository",
+            subtype: "checking",
+          },
+        ],
+        context: { principal, requestId: `relink-${itemId}` },
+        institution: "Fixture Bank",
+        itemId,
+      });
+    reader = async (input) =>
+      window(
+        [remote("posted-new", "2026-02-14", 5)].filter(
+          (row) => row.date >= input.startDate && row.date <= input.endDate,
+        ),
+      );
+
+    // A relink after the preview: the preview came from the old Item and cannot be applied.
+    const first = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, first.id);
+    expect(preview.status).toBe("preview_ready");
+    await relink(`item-second-${user.id}`);
+    await database.db
+      .update(financeAccounts)
+      .set({ syncState: "current", lastSyncedAt: clock })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      finances.accountRepairs.applyRepair(
+        first.id,
+        { revision: preview.revision as string, idempotencyKey: "relinked" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringMatching(/reconnected/u) });
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.userId, user.id)),
+    ).toEqual([]);
+
+    // A relink while the repair is reading: the repair stops instead of reading the new Item.
+    const second = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await relink(`item-third-${user.id}`);
+    const reads: string[] = [];
+    reader = async (input) => {
+      reads.push(input.startDate);
+      return window([]);
+    };
+    await drain(finances);
+    const stopped = await finances.accountRepairs.getRepair(user.id, second.id);
+    expect(stopped.status).toBe("failed");
+    expect(stopped.failure).toMatchObject({ code: "account_relinked" });
+    expect(reads).toEqual([]);
+  });
+
   it("opens no review for a row the bank removed after the preview", async () => {
     const { account, context, finances, insert, user } = await fixture();
     const gone = await insert({

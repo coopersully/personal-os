@@ -7871,6 +7871,12 @@ export const financeAccountRepairs = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    /**
+     * The Plaid Item and account that supply this repair's evidence. A relink to another Item
+     * ends the repair: evidence from two Items is never combined or applied across a relink.
+     */
+    providerItemRecordId: uuid("provider_item_record_id").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
     status: text("status")
       .$type<import("@personal-os/domain").FinanceAccountRepairStatus>()
       .notNull()

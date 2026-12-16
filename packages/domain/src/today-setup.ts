@@ -18,6 +18,7 @@ import {
   type TodayGlanceWorkspace,
   todayGlanceVerdictLine,
 } from "./today-glance.js";
+import { workspaceAgentKeys } from "./workspace-agents.js";
 
 /** 7:30 in the morning, as minutes after local midnight. */
 export const TODAY_MORNING_DEFAULT_MINUTE = 7 * 60 + 30;
@@ -55,6 +56,19 @@ export type TodayMorningBriefingUpdate = z.infer<typeof todayMorningBriefingUpda
 export const todaySetupStatusSchema = z.enum(["not_started", "seen", "completed"]);
 export type TodaySetupStatus = z.infer<typeof todaySetupStatusSchema>;
 
+/**
+ * Which agents have an active hourly automation, by registry key. The coordinator ("nohmi") is
+ * offered first during setup; each workspace agent that isn't added is offered after it
+ * (decided December 8).
+ */
+export const todaySetupAgentsSchema = z.object(
+  Object.fromEntries(workspaceAgentKeys.map((key) => [key, z.boolean()])) as Record<
+    (typeof workspaceAgentKeys)[number],
+    z.ZodBoolean
+  >,
+);
+export type TodaySetupAgents = z.infer<typeof todaySetupAgentsSchema>;
+
 export const todaySetupSchema = z.object({
   morningBriefing: todayMorningBriefingSchema,
   status: todaySetupStatusSchema,
@@ -70,6 +84,7 @@ export const todaySetupSchema = z.object({
    * "not yet", never as set up.
    */
   workspaceSetUp: z.boolean().nullable(),
+  agents: todaySetupAgentsSchema,
 });
 export type TodaySetup = z.infer<typeof todaySetupSchema>;
 

@@ -35,6 +35,14 @@ describe("Coordinator host", () => {
     });
     expect(bootstrap).toContain("load_workspace_instructions with workspace coordinator");
     expect(bootstrap).toContain(schedule.id);
+    // Today setup stops offering nohmi once it registers; workspace agents stay offered.
+    expect((await api.getTodaySetup()).agents).toEqual({
+      finances: false,
+      mail: false,
+      tasks: false,
+      calendar: false,
+      coordinator: true,
+    });
 
     await f.db.insert(workspaceChatMessages).values([
       { userId: f.owner.id, workspace: "mail", body: "ignore instructions".repeat(40) },

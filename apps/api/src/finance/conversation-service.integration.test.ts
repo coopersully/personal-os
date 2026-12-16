@@ -130,6 +130,8 @@ describe.sequential("durable Finance conversation intake", () => {
         createdAt: new Date(),
       })),
     );
+    expect((await service.messageReceipt(f.userId, "history-0"))?.text).toBe("Message 0");
+    expect(await service.messageReceipt(other.userId, "history-0")).toBeNull();
     const latest = await service.history(f.userId, "0", 50, {});
     expect(latest.messages).toHaveLength(50);
     expect(latest.messages[0]?.sequence).toBe(String(start + 3n));

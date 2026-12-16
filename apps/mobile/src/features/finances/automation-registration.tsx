@@ -1,13 +1,15 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, financeRegistrationIntent } from "@personal-os/api-client";
 import type { AutomationHostScheduleCreateInput } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { agentPortraitSource } from "../../components/agent-portrait";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useAuth } from "../auth/context";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import { useCurrentSession } from "./budget-write";
@@ -63,24 +65,23 @@ export function useAutomationWrite(): {
     if (busy.current) return "not_saved";
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving automation…");
+    const id = actionToast("Saving automation…").loading();
     let outcome: AutomationOutcome = "not_saved";
     try {
       await action();
       outcome = "saved";
-      if (current()) toast.success(message, { id });
+      if (current()) actionToast(message).success({ id });
     } catch (error) {
       const conflict = error instanceof ApiClientError && error.status === 409;
       // The write may have landed; it is not sent again. The read below looks for it.
       if (!conflict && !confirmedRejection(error)) outcome = landed ? "unchecked" : "unknown";
       if (current() && outcome === "not_saved")
-        toast.error(
+        actionToast(
           conflict
             ? "This automation changed elsewhere. Nothing was saved; its latest state is shown."
             : `Automation not saved.${rejectionReason(error as Error)}`,
-          { id },
-        );
-      else if (current() && !landed) toast.error(unconfirmed, { id });
+        ).error({ id });
+      else if (current() && !landed) actionToast(unconfirmed).error({ id });
     }
     // The refresh runs behind the announced outcome; this hook stays busy until it settles.
     const refresh = client
@@ -97,13 +98,13 @@ export function useAutomationWrite(): {
         // Still unchecked: the caller keeps the write closed until the list can be read.
       }
       if (current()) {
-        if (outcome === "saved") toast.success(message, { id });
-        else toast.error(unconfirmed, { id });
+        if (outcome === "saved") actionToast(message).success({ id });
+        else actionToast(unconfirmed).error({ id });
       }
       await refresh;
     }
     if (!current()) {
-      toast.dismiss(id);
+      dismissToast(id);
       return "not_saved";
     }
     return outcome;
@@ -193,30 +194,6 @@ type DeclaredSchedule = AutomationHostScheduleCreateInput extends infer Input
     : never
   : never;
 
-/** Whether a listed trigger declares the cadence and time zone a submitted one asked for. */
-function sameTrigger(
-  listed: HostStatus["schedule"]["trigger"],
-  asked: DeclaredSchedule["trigger"],
-) {
-  if (asked.type === "event")
-    return (
-      listed.type === "event" &&
-      listed.expectedMaximumLatencyMinutes === asked.expectedMaximumLatencyMinutes
-    );
-  if (asked.type === "scheduled")
-    return (
-      listed.type === "scheduled" &&
-      listed.timeZone === asked.timeZone &&
-      // The server stores the times sorted.
-      [...listed.localTimes].sort().join() === [...asked.localTimes].sort().join()
-    );
-  return (
-    listed.type === "recurring" &&
-    listed.recurrence.everyMinutes === asked.recurrence.everyMinutes &&
-    listed.recurrence.timeZone === asked.recurrence.timeZone
-  );
-}
-
 /** Whole minutes from 1 to `max`; `null` for anything else. */
 function wholeMinutes(text: string, max: number): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
@@ -242,13 +219,15 @@ function localTimes(text: string): string[] | null {
  * host's job: a new registration waits in setup until the person binds the job they made.
  */
 export function FinanceAutomationRegistrationScreen() {
-  const { api, timezone } = useFinance();
+  const { api, timezone, owner } = useFinance();
+  const cache = useQueryClient();
+  const { session } = useAuth();
   const { pending, perform, readSchedules } = useAutomationWrite();
   const current = useCurrentSession();
   const connections = useFinanceRead(["automation-connections"], (api) =>
     api.listAutomationHostConnections(),
   );
-  // The registrations that exist now: a new one can only be recognised against them.
+  // This list is unpaginated and includes each original registration receipt.
   const schedules = useFinanceRead(["automation-schedules"], (api) =>
     api.listAutomationHostSchedules(),
   );
@@ -313,43 +292,51 @@ export function FinanceAutomationRegistrationScreen() {
   const registered = "Automation registered. Set it up in your host.";
   function register() {
     if (!input || !schedules.data) return;
-    const known = new Set(schedules.data.map((item) => item.schedule.id));
-    // A registration this form did not see before, declaring what this form asked for.
-    const landed = (list: HostStatus[]) =>
-      list.some(
-        ({ schedule }) =>
-          !known.has(schedule.id) &&
-          schedule.label === input.label &&
-          schedule.tenantAuthorizationConnectionId === input.tenantAuthorizationConnectionId &&
-          schedule.hostSurface === input.hostSurface &&
-          sameTrigger(schedule.trigger, input.trigger),
-      );
-    void perform(() => api.createAutomationHostSchedule(input), registered, landed).then(
-      (outcome) => {
-        if (outcome === "saved") router.back();
-        // A read that does not show the request is no proof it failed: it may still be landing.
-        // Registering stays closed until the person reads the list again.
-        else if (outcome === "unchecked" || outcome === "unknown") setUnchecked({ landed });
-      },
+    const intent = financeRegistrationIntent(
+      cache,
+      JSON.stringify([owner, session.epoch()]),
+      input,
+      randomUUID,
     );
+    const landed = (list: HostStatus[]) => {
+      const found = list.some(
+        ({ schedule }) => schedule.registration?.id === intent.input.registrationId,
+      );
+      if (found) intent.settle();
+      return found;
+    };
+    void perform(
+      async () => {
+        const response = await api.createAutomationHostSchedule(intent.input);
+        intent.settle();
+        return response;
+      },
+      registered,
+      landed,
+    ).then((outcome) => {
+      if (outcome === "saved") router.back();
+      // A read that does not show the request is no proof it failed: it may still be landing.
+      // Registering stays closed until the person reads the list again.
+      else if (outcome === "unchecked" || outcome === "unknown") setUnchecked({ landed });
+    });
   }
   /** Reads the registrations again after an unconfirmed registration, under its own toast. */
   async function check() {
     if (!unchecked || checkLock.current) return;
     checkLock.current = true;
     setChecking(true);
-    const id = toast.loading("Checking automations…");
+    const id = actionToast("Checking automations…").loading();
     try {
       const found = unchecked.landed(await readSchedules());
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       setUnchecked(null);
       if (found) {
-        toast.success(registered, { id });
+        actionToast(registered).success({ id });
         router.back();
-      } else toast.info("That registration isn’t listed. You can register it again.", { id });
+      } else actionToast("No confirmation yet. Retry to check the same request.").info({ id });
     } catch {
-      if (!current()) return void toast.dismiss(id);
-      toast.error("Couldn’t read your automations. Check again before registering.", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Couldn’t read your automations. Check again before registering.").error({ id });
     } finally {
       checkLock.current = false;
       if (current()) setChecking(false);

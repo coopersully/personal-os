@@ -26,6 +26,7 @@ function fixture() {
     messageContext: vi.fn(async () => ({ targetMessageId: runId, messages: [] })),
     history: vi.fn(async () => ({ messages: [], nextCursor: null })),
     send: vi.fn(async () => ({ id: runId })),
+    messageReceipt: vi.fn(async () => null),
     markRendered: vi.fn(async () => ({ readThroughSequence: "1" })),
     pageBatch: vi.fn(async () => ({ messages: [], nextCursor: null })),
     acknowledgeBatch: vi.fn(async () => ({ acknowledgedMessageIds: [] })),
@@ -267,4 +268,16 @@ it("returns the same not-found response for unavailable owner source IDs", async
   const response = await f.app.request(`/v1/finances/conversation/messages/${runId}/context`);
   expect(response.status).toBe(404);
   expect(await response.text()).toContain("The Finance source message was not found.");
+});
+
+it("reads exact Finance message receipts only for the human owner", async () => {
+  const f = fixture();
+  const url = `/v1/finances/conversation/receipts/${runId}`;
+  const response = await f.app.request(url);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ message: null });
+  expect(f.service.messageReceipt).toHaveBeenCalledWith(ownerId, runId);
+  f.setPrincipal({ ...f.principal, actorType: "agent" });
+  expect((await f.app.request(url)).status).toBe(403);
+  expect(f.service.messageReceipt).toHaveBeenCalledTimes(1);
 });

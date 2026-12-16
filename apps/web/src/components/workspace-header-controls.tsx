@@ -10,7 +10,7 @@ export function WorkspaceHeaderControls({
 }: {
   children: ReactNode;
   label: string;
-  placement?: "title" | "leading" | "actions" | "workspace";
+  placement?: "filters" | "title" | "leading" | "actions" | "workspace";
 }) {
   const slot = useContext(WorkspaceHeaderSlotContext);
   const controls = (
@@ -20,13 +20,15 @@ export function WorkspaceHeaderControls({
   );
   if (slot === undefined) return controls;
   const target =
-    placement === "workspace"
-      ? slot.workspaceTarget
-      : placement === "title"
-        ? slot.titleTarget
-        : placement === "leading"
-          ? slot.leadingTarget
-          : slot.target;
+    placement === "filters"
+      ? slot.filterTarget
+      : placement === "workspace"
+        ? slot.workspaceTarget
+        : placement === "title"
+          ? slot.titleTarget
+          : placement === "leading"
+            ? slot.leadingTarget
+            : slot.target;
   return target ? createPortal(controls, target) : null;
 }
 

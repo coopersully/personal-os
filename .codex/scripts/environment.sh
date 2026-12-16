@@ -80,7 +80,7 @@ command_setup_dependencies() {
   check_toolchain; ensure_primary_env
   log "Installing the locked workspace dependencies..."
   pnpm install --frozen-lockfile
-  bash "$ROOT/.codex/scripts/check.sh"
+  bash "$ROOT/.codex/scripts/check.sh" --setup
   log "Setup complete. Run Start to build and launch this worktree's Compose project."
 }
 

@@ -133,7 +133,19 @@ describe("dispatch", () => {
     ],
     [
       `/finances/review?approval=${id}`,
-      { owner: "expo", href: "/finances/assistant?view=For+you", replace: true },
+      {
+        owner: "expo",
+        href: `/finances/assistant?view=For+you&review=finance-approval%3A${id}`,
+        replace: true,
+      },
+    ],
+    [
+      `/finances/review?question=${id}`,
+      {
+        owner: "expo",
+        href: `/finances/assistant?view=For+you&review=finance-question%3A${id}`,
+        replace: true,
+      },
     ],
     [
       "/finances/review",

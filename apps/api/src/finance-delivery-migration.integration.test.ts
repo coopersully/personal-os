@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
 import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { prepareBaselineEvidence } from "./finance/baseline-qualification-evidence.js";
+import { financeActionFingerprint } from "./finance-action-identity.js";
 import { migrationsWithout } from "./test-migrations.js";
 
 it("upgrades existing Finance evidence and preferences without rewriting owner choices", async () => {
@@ -66,15 +66,32 @@ it("upgrades existing Finance evidence and preferences without rewriting owner c
        VALUES ($1,$2,'food','spending',10000,'Food')`,
       [one, budgetVersionId],
     );
-    const evidence = await database.db.transaction((tx) =>
-      prepareBaselineEvidence(tx, one, {
-        budgetVersionId,
-        accountIds: [accountId],
-        currency: "USD",
-        month: "2026-10",
-        timezone: "UTC",
-      }),
-    );
+    // Seed the historical shape directly. The current reader requires later allocation columns.
+    const snapshot = {
+      accountIds: [accountId],
+      allocations: [
+        {
+          key: "food",
+          categoryId: null,
+          legacyCategory: "Food",
+          label: "Food",
+          amountCents: 10000,
+        },
+      ],
+      budgetVersionId,
+      budgetVersion: 1,
+      planId,
+      sourceBaselineId: null,
+      currency: "USD",
+      month: "2026-10",
+      period: { from: "2026-10-01", through: "2026-10-31", timezone: "UTC" },
+      originalApproval: { approvedAt: "2026-10-01T12:00:00.000Z", actorId: one, actorType: "user" },
+    };
+    const evidence = {
+      snapshot,
+      fingerprint: financeActionFingerprint("budget_baseline_qualification", snapshot),
+      sourceFingerprint: "a".repeat(64),
+    };
     const review = await database.pool.query<{ id: string }>(
       `INSERT INTO finance_budget_baseline_reviews
         (user_id,period_month,plan_id,budget_version_id,snapshot,fingerprint,source_fingerprint,created_at)

@@ -93,6 +93,17 @@ def verdict(main_sha, ci_runs, controller_status, endpoints):
     return "unknown"
 
 
+def regression_status(runs):
+    """Surface failures independently of the exact push and live revision."""
+    if not isinstance(runs, list):
+        return {"status": "unknown"}
+    for run in runs:
+        if run.get("event") == "schedule" and run.get("status") == "completed":
+            return {"status": "passed" if run.get("conclusion") == "success" else "investigate",
+                    "headSha": run.get("headSha"), "url": run.get("url")}
+    return {"status": "unobserved"}
+
+
 def collect(repo):
     """Collect current GitHub, controller, and public endpoint evidence."""
     repository = command_json(["gh", "repo", "view", repo, "--json", "nameWithOwner,defaultBranchRef"])
@@ -120,6 +131,10 @@ def collect(repo):
             runs_fields,
         ]
     )
+    regressions = command_json([
+        "gh", "run", "list", "--repo", full_name, "--workflow", "ci.yml",
+        "--branch", branch, "--event", "schedule", "--limit", "10", "--json", runs_fields,
+    ])
     endpoint_state = {name: endpoint(url) for name, url in ENDPOINTS.items()}
     controller_status = command_json(CONTROLLER_STATUS_COMMAND)
     return {
@@ -128,6 +143,7 @@ def collect(repo):
         "mainSha": sha,
         "mainCi": exact_main_run(sha, ci_runs),
         "ciRuns": ci_runs,
+        "regression": regression_status(regressions),
         "controllerStatus": controller_status,
         "endpoints": endpoint_state,
         "verdict": verdict(sha, ci_runs, controller_status, endpoint_state),

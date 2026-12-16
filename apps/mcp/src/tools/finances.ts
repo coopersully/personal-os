@@ -5,6 +5,7 @@ import {
   automationHostPromptIssueInputSchema,
   automationHostPromptPageInputSchema,
   automationHostScheduleObservationInputSchema,
+  createFinanceTransactionAgentInputSchema,
   type FinanceReceiptReview,
   type FinanceToolResult,
   financeAccountRoleSchema,
@@ -17,6 +18,7 @@ import {
   financeConversationReplyInputSchema,
   financeDebtProfileSchema,
   financeInsuranceProfileSchema,
+  financeLinkEditsSchema,
   financeMaintenanceInputSchema,
   financeOnboardingCompleteInputSchema,
   financeOnboardingSaveInputSchema,
@@ -32,7 +34,9 @@ import {
   manageFinanceRecurringItemInputSchema,
   manageFinanceRuleInputSchema,
   prepareFinanceBudgetBaselineQualificationInputSchema,
+  previewFinanceRuleInputSchema,
   refreshFinanceMaintenanceExecutionInputSchema,
+  removeFinanceTransactionInputSchema,
   updateFinanceTransactionInputSchema,
   utcIsoDateTimeSchema,
 } from "@personal-os/domain";
@@ -214,7 +218,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Review one ambiguous transaction with an explicit, bounded Mail receipt lookup. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.",
+        "Read one ambiguous transaction. Only set searchMail=true with mail:read and explicit mailAccountIds selected by the person. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.",
       inputSchema: { id, ...financeReceiptReviewInputSchema.shape },
       title: "Review Finance receipt evidence",
     },
@@ -946,7 +950,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Record the user's answer against its exact case. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
+        "Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. For a link, include expectedEdits for both IDs, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt for each transactionId. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
       inputSchema: answerFinanceReviewToolInputSchema,
       title: "Answer Finance review",
     },
@@ -1235,15 +1239,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
       annotations: { openWorldHint: false },
       description:
         "Add a manual ledger transaction. Leave category null only when genuinely uncertain so maintenance can reason about it.",
-      inputSchema: {
-        accountId: id,
-        amount: z.number().positive(),
-        category: z.string().max(80).nullable().default(null),
-        date: z.iso.date(),
-        direction: z.enum(["income", "expense", "transfer"]),
-        merchant: z.string().min(1).max(240),
-        notes: z.string().max(4000).nullable().default(null),
-      },
+      inputSchema: createFinanceTransactionAgentInputSchema,
       title: "Add Finance transaction",
     },
     async (input) =>
@@ -1263,7 +1259,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read one ledger transaction with its classification and reconciliation evidence before changing or explaining it. Copy version into split_finance_transaction expectedVersion and updatedAt into category-review expectedTransactionUpdatedAt.",
+        "Read one ledger transaction with its classification and reconciliation evidence before changing or explaining it. Copy editRevision to expectedEditRevision and updatedAt to expectedTransactionUpdatedAt for edits, including breakdowns and category reviews. Copy version into split_finance_transaction expectedVersion and updatedAt into category-review expectedTransactionUpdatedAt.",
       inputSchema: { transactionId: id },
       title: "Get Finance transaction",
     },
@@ -1275,7 +1271,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Correct a transaction category, note, or the date of a manually entered transaction with provenance. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. A date change also requires expectedTransactionUpdatedAt, is sent separately from an agent category change, and is rejected for a synced transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.",
+        "Correct a transaction category, note, or the date of a manually entered transaction with provenance. Copy both editRevision and updatedAt into expectedEditRevision and expectedTransactionUpdatedAt from get_finance_transaction. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. A date change also requires expectedTransactionUpdatedAt, is sent separately from an agent category change, and is rejected for a synced transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.",
       inputSchema: updateFinanceTransactionInputSchema.safeExtend({
         idempotencyKey,
         transactionId: id,
@@ -1291,8 +1287,11 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Remove an erroneous manual ledger transaction with an audit record. Provider evidence should normally be linked as a duplicate or reversal instead of removed.",
-      inputSchema: { idempotencyKey, transactionId: id },
+        "Remove an erroneous manual ledger transaction with an audit record. Copy editRevision and updatedAt from the transaction the user reviewed into expectedEditRevision and expectedTransactionUpdatedAt. If it changed, get fresh confirmation before removing it. Provider evidence must be preserved.",
+      inputSchema: removeFinanceTransactionInputSchema.extend({
+        idempotencyKey,
+        transactionId: id,
+      }),
       title: "Remove Finance transaction",
     },
     async ({ transactionId, ...input }) =>
@@ -1304,8 +1303,10 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount.",
+        "Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount. Include expectedEditRevision and expectedTransactionUpdatedAt from get_finance_transaction.",
       inputSchema: {
+        expectedEditRevision: z.string().optional(),
+        expectedTransactionUpdatedAt: z.string().optional(),
         expectedVersion: z.number().int().positive(),
         idempotencyKey,
         parts: z
@@ -1331,12 +1332,14 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Low-confidence uncertainty belongs in the Inbox.",
+        "Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Include expectedEditRevision and expectedTransactionUpdatedAt for every entry. Low-confidence uncertainty belongs in the Inbox.",
       inputSchema: {
         classifications: z
           .array(
             z.object({
               categoryId: id,
+              expectedEditRevision: z.string().optional(),
+              expectedTransactionUpdatedAt: z.string().optional(),
               confidence: z.number().min(0).max(1),
               meaning: z.string().min(1).max(500),
               rationale: z.string().min(1).max(1000),
@@ -1357,8 +1360,9 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted.",
+        "Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted. Include expectedEdits for every transactionId, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt. If any leg changes, review it again.",
       inputSchema: {
+        expectedEdits: financeLinkEditsSchema,
         idempotencyKey,
         rationale: z.string().min(1).max(1000),
         relationship: z.enum(["transfer", "reimbursement", "refund", "reversal", "duplicate"]),
@@ -1374,16 +1378,26 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Import a PayPal, Venmo, or Zelle CSV into its matching account. Stable source identifiers deduplicate retries and preserve imported evidence.",
+        "Import a PayPal, Venmo, or Zelle CSV into its matching account. Use previewOnly first to see unsupported, overlapping and duplicate rows. Send its revision as previewRevision to commit.",
       inputSchema: {
         accountId: id,
         csv: z.string().min(1).max(1_000_000),
+        previewOnly: z.boolean().optional(),
+        previewRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         idempotencyKey,
         provider: z.enum(["paypal", "venmo", "zelle"]),
       },
       title: "Import Finance transactions",
     },
-    async (input) => financeApiResult(() => api.importFinanceTransactions(input)),
+    async ({ previewOnly, ...input }) =>
+      previewOnly
+        ? financeApiResult(async () =>
+            envelope(await api.previewFinanceImport(input), "Import preview ready."),
+          )
+        : financeApiResult(() => api.importFinanceTransactions(input)),
   );
 
   server.registerTool(
@@ -1432,18 +1446,23 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "List deterministic merchant categorization rules. Maintenance always applies these before agent reasoning.",
-      inputSchema: {},
+        "List deterministic merchant categorization rules. Supply preview with a proposed create, update or remove to inspect scope, conflicts and undo before confirming.",
+      inputSchema: { preview: previewFinanceRuleInputSchema.optional() },
       title: "List Finance rules",
     },
-    async () => financeApiResult(() => api.listFinanceRules()),
+    async ({ preview }) =>
+      preview
+        ? financeApiResult(async () =>
+            envelope(await api.previewFinanceRule(preview), "Rule preview ready."),
+          )
+        : financeApiResult(() => api.listFinanceRules()),
   );
   server.registerTool(
     "manage_finance_rule",
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Create, update, or remove an exact merchant categorization rule when repeated evidence supports deterministic handling.",
+        "Confirm an exact merchant categorization rule. Preview with list_finance_rules first, review the consequences, and pass its revision as rulePreviewRevision.",
       inputSchema: manageFinanceRuleInputSchema,
       title: "Manage Finance rule",
     },
@@ -1466,7 +1485,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Pause, resume, cancel, or correct a detected recurring income or obligation used by forecasts.",
+        "Pause, resume, cancel, or correct recurring income or an obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
       inputSchema: manageFinanceRecurringItemInputSchema,
       title: "Manage Finance recurring item",
     },

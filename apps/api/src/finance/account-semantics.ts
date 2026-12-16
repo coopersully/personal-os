@@ -5,6 +5,7 @@ import type {
   FinanceAccountTotals,
   FinanceProviderAccountType,
 } from "@personal-os/domain";
+import { financeAccountBalances } from "@personal-os/domain";
 
 export function financeAccountKindFromProviderType(
   type: FinanceProviderAccountType | undefined,
@@ -30,13 +31,6 @@ export function summarizeFinanceAccounts(
   accountSemantics: FinanceAccountList["accountSemantics"];
   totals: FinanceAccountTotals;
 } {
-  const totals: FinanceAccountTotals = {
-    cash: 0,
-    debt: 0,
-    investments: 0,
-    netWorth: 0,
-    otherAssets: 0,
-  };
   const duplicateIds = new Map<string, string[]>();
   const excludedAccountIds: string[] = [];
   const unresolvedOwnershipAccountIds: string[] = [];
@@ -48,15 +42,9 @@ export function summarizeFinanceAccounts(
       excludedAccountIds.push(account.id);
       continue;
     }
-    const share = account.ownershipType === "unknown" ? 1 : (account.ownershipShare as number);
-    if (account.ownershipType === "unknown") unresolvedOwnershipAccountIds.push(account.id);
-    const value = Math.abs(account.balance ?? 0) * share;
-    if (account.kind === "debt") totals.debt += value;
-    else if (account.kind === "investment") totals.investments += value;
-    else if (account.kind === "other") totals.otherAssets += value;
-    else totals.cash += (account.balance ?? 0) * share;
+    if (account.ownershipType === "unknown" || account.ownershipShare == null)
+      unresolvedOwnershipAccountIds.push(account.id);
   }
-  totals.netWorth = totals.cash + totals.investments + totals.otherAssets - totals.debt;
   const roots = new Map(accounts.map((account) => [account.id, account.id]));
   const root = (id: string): string => {
     let current = id;
@@ -81,25 +69,40 @@ export function summarizeFinanceAccounts(
   const includedIds = new Set(
     accounts.filter((account) => account.includeInPlanning).map((account) => account.id),
   );
+  const accountSemantics: FinanceAccountList["accountSemantics"] = {
+    excludedAccountIds: excludedAccountIds.sort(),
+    possibleDuplicateGroups,
+    trustworthy:
+      includedIds.size > 0 &&
+      unresolvedOwnershipAccountIds.length === 0 &&
+      !possibleDuplicateGroups.some(
+        (group) => group.accountIds.filter((id) => includedIds.has(id)).length > 1,
+      ) &&
+      accounts.every(
+        (account) =>
+          !account.includeInPlanning ||
+          (account.balance !== null &&
+            account.status !== "needs_reauth" &&
+            (account.provider !== "plaid" || account.synchronization.lastSuccessAt !== null) &&
+            account.synchronization.state === "current"),
+      ),
+    unresolvedOwnershipAccountIds: unresolvedOwnershipAccountIds.sort(),
+  };
+  const metrics = financeAccountBalances(accounts, accountSemantics);
+  // These legacy summary fields have no currency tag. Other currencies stay
+  // available on the explicit, currency-qualified balance metrics.
+  const usd = (metric: typeof metrics.cash) => (metric.currency === "USD" ? metric.amount : null);
+  const totals = {
+    cash: usd(metrics.cash),
+    debt: usd(metrics.debt),
+    investments: usd(metrics.investments),
+    otherAssets: usd(metrics.otherAssets),
+    netWorth: usd(metrics.netWorth),
+  };
   return {
     accountSemantics: {
-      excludedAccountIds: excludedAccountIds.sort(),
-      possibleDuplicateGroups,
-      trustworthy:
-        includedIds.size > 0 &&
-        unresolvedOwnershipAccountIds.length === 0 &&
-        !possibleDuplicateGroups.some(
-          (group) => group.accountIds.filter((id) => includedIds.has(id)).length > 1,
-        ) &&
-        accounts.every(
-          (account) =>
-            !account.includeInPlanning ||
-            (account.balance !== null &&
-              account.status !== "needs_reauth" &&
-              (account.provider !== "plaid" || account.synchronization.lastSuccessAt !== null) &&
-              account.synchronization.state === "current"),
-        ),
-      unresolvedOwnershipAccountIds: unresolvedOwnershipAccountIds.sort(),
+      ...accountSemantics,
+      trustworthy: accountSemantics.trustworthy && totals.netWorth !== null,
     },
     totals,
   };

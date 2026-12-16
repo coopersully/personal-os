@@ -852,6 +852,21 @@ export function createFinanceConversationService({
         return readiness(tx, userId, scheduleId);
       });
     },
+    // Scope retries to the owner's human messages, including those outside the latest page.
+    async messageReceipt(userId: string, key: string) {
+      const [row] = await db
+        .select()
+        .from(financeConversationMessages)
+        .where(
+          and(
+            eq(financeConversationMessages.userId, userId),
+            eq(financeConversationMessages.authorKind, "user"),
+            eq(financeConversationMessages.idempotencyKey, key),
+          ),
+        )
+        .limit(1);
+      return row ? messageValue(row) : null;
+    },
     async send(principal: Principal, raw: FinanceConversationSendInput) {
       if (principal.actorType !== "user" || principal.actorId !== principal.userId)
         throw new AppError("forbidden", "Only the owner can send a Finance message.");

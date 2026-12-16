@@ -6,17 +6,18 @@ import type {
   FinanceSetupDraft,
   FinancesWorkspacePreferences,
 } from "@personal-os/domain";
+import { setupGoalProgress } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type ReactNode, useEffect } from "react";
 import { Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import {
-  financeSetupAccent,
-  financeSetupPrimary,
+  financeSetupInk,
+  financeSetupTint,
   Hint,
   Lead,
   Line,
@@ -39,12 +40,19 @@ export type BudgetLine = {
   goalId?: string;
   /** A monthly set-aside for a yearly or quarterly bill. */
   setAside?: boolean;
+  obligationId?: string;
 };
 
 /** Monthly cents for the plan, or null when pay is unknown or does not cover it. */
 export function planNumbers(draft: FinanceSetupDraft, flexibleCents: number | null) {
   const income = draft.plan.incomeMonthlyCents;
-  if (income === null || flexibleCents === null) return null;
+  if (
+    draft.unavailableReason ||
+    draft.plan.billsMonthlyCents === null ||
+    income === null ||
+    flexibleCents === null
+  )
+    return null;
   const buffer = income - draft.plan.billsMonthlyCents - flexibleCents;
   if (buffer < 0) return null;
   return { income, bills: draft.plan.billsMonthlyCents, flexible: flexibleCents, buffer };
@@ -83,12 +91,44 @@ const priorityRank = { high: 0, medium: 1, low: 2 } as const;
  * What a goal needs each month to reach its target by its date, or null when it has no date or
  * nothing left to save. A goal due this month or earlier needs everything left now.
  */
-export function goalMonthlyCents(goal: FinanceGoal, asOf: string) {
+export function goalMonthlyCents(goal: FinanceGoal, asOf: string, start = asOf) {
   if (goal.status !== "active" || !goal.deadline) return null;
-  const remaining = Math.round((goal.targetAmount - goal.currentAmount) * 100);
+  const progress = setupGoalProgress(goal, asOf);
+  if (progress.state !== "applicable") return null;
+  const remaining = Math.round(goal.targetAmount * 100) - progress.amountCents;
   if (remaining <= 0) return null;
-  const months = Math.max(monthIndex(goal.deadline) - monthIndex(asOf), 1);
+  const months = Math.max(monthIndex(goal.deadline) - monthIndex(start), 1);
   return Math.ceil(remaining / months);
+}
+
+/** Explain every exclusion in the preview and persist the same reasons on the budget. */
+export function goalExclusions(
+  goals: readonly FinanceGoal[] | null,
+  asOf: string,
+  lines: readonly BudgetLine[],
+) {
+  if (goals === null) return ["Goals couldn’t load. This plan sets nothing aside for goals."];
+  const funded = new Set(lines.map((line) => line.goalId));
+  return goals.flatMap((goal) => {
+    if (goal.status !== "active" || funded.has(goal.id)) return [];
+    if (!goal.deadline)
+      return [`${goal.name} has no target date, so it has no monthly contribution.`];
+    const progress = setupGoalProgress(goal, asOf);
+    if (progress.state === "unknown") {
+      const why =
+        progress.reason === "currency_mismatch"
+          ? "progress is in another currency"
+          : progress.reason === "future_as_of"
+            ? "the progress date is in the future"
+            : "current progress isn’t confirmed";
+      return [`No contribution for ${goal.name} because ${why}.`];
+    }
+    return [
+      progress.amountCents >= Math.round(goal.targetAmount * 100)
+        ? `${goal.name} has reached its target.`
+        : `No money remains for ${goal.name} after higher-priority spending and goals.`,
+    ];
+  });
 }
 
 /** Keep-in-mind answers from setup that change the budget, each by a rule its reason states. */
@@ -152,6 +192,7 @@ export function budgetLines(
       name: `${row.name} set-aside`,
       group: "fixed",
       setAside: true,
+      obligationId: row.billId,
       cents: row.monthlyCents,
       reason: [
         `${formatMoney(row.amountCents / 100, currency)} ${row.cadence === "yearly" ? "a year" : "every 3 months"}${row.nextDate ? `, next due ${monthName(row.nextDate)}` : ""}. Set aside each month so it’s ready.`,
@@ -200,7 +241,7 @@ export function budgetLines(
   let left = numbers.buffer + trimmed;
   const funded = goals
     .flatMap((goal) => {
-      const need = goalMonthlyCents(goal, start ? `${start}-01` : draft.asOf);
+      const need = goalMonthlyCents(goal, draft.asOf, start ? `${start}-01` : draft.asOf);
       return need === null ? [] : [{ goal, need }];
     })
     .sort(
@@ -265,6 +306,7 @@ export function budgetAllocations(
             description: line.reason,
             group: line.group,
             ...(line.setAside ? { setAside: true } : {}),
+            ...(line.obligationId ? { obligationId: line.obligationId } : {}),
           },
     ),
     ...(buffer > 0
@@ -312,6 +354,9 @@ export function versionLines(version: FinanceBudgetVersion) {
           ? { categoryId: allocation.categoryId }
           : {}),
         ...(allocation.kind === "spending" && allocation.setAside ? { setAside: true } : {}),
+        ...(allocation.kind === "spending" && allocation.obligationId
+          ? { obligationId: allocation.obligationId }
+          : {}),
         ...((allocation.kind === "goal" || allocation.kind === "savings") && allocation.goalId
           ? { goalId: allocation.goalId }
           : {}),
@@ -401,7 +446,7 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
   const { isError, refetch } = settings;
   useEffect(() => {
     if (!isError) return;
-    toast.error("Your rollover settings didn’t load", {
+    actionToast("Your rollover settings didn’t load").error({
       id: "budget-rules",
       action: { label: "Try again", onClick: () => void refetch() },
     });
@@ -488,7 +533,7 @@ export function claudeBudgetPrompt(month: string) {
 /** Opens the person's own Claude with the budget prompt. */
 export function continueWithClaude(month: string) {
   const url = `https://claude.ai/new?q=${encodeURIComponent(claudeBudgetPrompt(month))}`;
-  void Linking.openURL(url).catch(() => toast.error("Couldn’t open Claude."));
+  void Linking.openURL(url).catch(() => actionToast("Couldn’t open Claude.").error());
 }
 
 export function ContinueWithClaude({ month }: { month: string }) {
@@ -533,8 +578,8 @@ export function ClaudeBudgetStep({
       <Text
         style={{
           alignSelf: "flex-start",
-          color: financeSetupPrimary,
-          backgroundColor: `${financeSetupAccent}66`,
+          color: financeSetupInk(t),
+          backgroundColor: financeSetupTint(t),
           borderRadius: 999,
           paddingHorizontal: 10,
           paddingVertical: 3,
@@ -579,6 +624,7 @@ export function TrackStep({
   buffer,
   month,
   approve,
+  goalNotes = [],
   skip,
 }: {
   common: Common;
@@ -586,6 +632,7 @@ export function TrackStep({
   buffer: number;
   month: string;
   approve: () => void;
+  goalNotes?: readonly string[];
   skip: () => void;
 }) {
   const t = useTheme();
@@ -603,7 +650,7 @@ export function TrackStep({
       <Icon
         name={ok ? "check" : "attention"}
         size={20}
-        color={ok ? financeSetupPrimary : t.secondary}
+        color={ok ? financeSetupInk(t) : t.secondary}
       />
       <View style={{ flex: 1 }}>
         <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
@@ -621,6 +668,9 @@ export function TrackStep({
       nextLabel="Approve budget"
     >
       <Lead>What nohmi can track for you</Lead>
+      {goalNotes.map((note) => (
+        <Hint key={note}>{note}</Hint>
+      ))}
       <Stack>
         {sorted.length > 0 &&
           row("sorted", names(sorted), "Tracked from the charges nohmi sorts into them", true)}
@@ -649,7 +699,7 @@ export function DoesStep({ common, next }: { common: Common; next: () => void })
   const t = useTheme();
   const item = (icon: "check" | "categoryCircleHelp" | "cancel", text: string) => (
     <View key={text} style={{ flexDirection: "row", gap: spacing.md, alignItems: "flex-start" }}>
-      <Icon name={icon} size={20} color={financeSetupPrimary} />
+      <Icon name={icon} size={20} color={financeSetupInk(t)} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{text}</Text>
     </View>
   );

@@ -4,6 +4,7 @@ import {
   financeAccountBalances,
 } from "@personal-os/domain";
 import { router } from "expo-router";
+import { byDisplayName } from "../../lib/display-order";
 import { csvFed } from "./csv-import";
 import { Card, FinanceRow } from "./ui";
 
@@ -31,7 +32,7 @@ export function BalanceAttention({ data }: { data: FinanceAccountList }) {
   if (!issues.length) return null;
   return (
     <Card rows>
-      {data.accounts
+      {byDisplayName(data.accounts, (account) => account.name)
         .filter((a) => ids.has(a.id))
         .map((account) => (
           <FinanceRow

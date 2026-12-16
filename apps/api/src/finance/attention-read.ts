@@ -12,7 +12,7 @@ import type { FinanceTransaction } from "./context.js";
 import { createFinanceOpeningPositionService } from "./opening-position-service.js";
 
 /** Stored JSON carries transaction ids as text. Converting the JSON side keeps every
- * comparison uuid-to-uuid, so `finance_transactions` is reached through its primary key.
+ * comparison uuid-to-uuid, so `finance_active_transactions` is reached through its primary key.
  * Only canonical text converts: exactly the values the former text comparison matched.
  */
 const canonicalUuid = sql.raw("'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'");
@@ -58,20 +58,20 @@ export async function readFinanceAttentionSnapshot(
         SELECT 'flag:' || t.id::text AS id, t.id AS transaction_id,
           'transaction_flag'::text AS source, t.transaction_date AS date,
           NULL::text AS decision_key, 'processing'::text AS work_state
-        FROM finance_transactions t WHERE t.user_id = ${userId}::uuid AND t.needs_review
+        FROM finance_active_transactions t WHERE t.user_id = ${userId}::uuid AND t.needs_review
         UNION ALL
         SELECT 'case:' || r.id::text, t.id, 'review_case', t.transaction_date,
           CASE WHEN r.human_action->>'state' = 'open'
             THEN 'request:' || (r.human_action->'request'->>'requestId') ELSE NULL END,
           CASE WHEN r.human_action->>'state' = 'open' THEN 'needs_person'
             WHEN t.id IS NULL THEN 'technical_blocker' ELSE 'processing' END
-        FROM finance_review_cases r LEFT JOIN finance_transactions t
+        FROM finance_review_cases r LEFT JOIN finance_active_transactions t
           ON t.id = r.transaction_id AND t.user_id = ${userId}::uuid
         WHERE r.user_id = ${userId}::uuid AND r.status IN ('open', 'deferred')
         UNION ALL
         SELECT 'question:' || q.id::text, t.id, 'question', t.transaction_date,
           'question:' || q.id::text, 'needs_person'
-        FROM finance_contextual_questions q LEFT JOIN finance_transactions t
+        FROM finance_contextual_questions q LEFT JOIN finance_active_transactions t
           ON t.id = q.transaction_id AND t.user_id = ${userId}::uuid
         WHERE q.user_id = ${userId}::uuid AND q.state = 'open'
         UNION ALL
@@ -99,7 +99,7 @@ export async function readFinanceAttentionSnapshot(
           COALESCE(d.value->'decision', d.value)->>'transactionId',
           COALESCE(d.value->'decision', d.value)->>'counterpartTransactionId'
         )) WITH ORDINALITY leg(id, ordinal)
-        LEFT JOIN finance_transactions t ON t.user_id = b.user_id AND t.id = ${uuidFrom(sql`leg.id`)}
+        LEFT JOIN finance_active_transactions t ON t.user_id = b.user_id AND t.id = ${uuidFrom(sql`leg.id`)}
         LEFT JOIN finance_review_batch_approvals a ON a.batch_id = b.id AND a.user_id = b.user_id
         WHERE b.user_id = ${userId}::uuid AND leg.id IS NOT NULL
           AND (a.id IS NULL OR a.state <> 'cancelled')
@@ -124,7 +124,7 @@ export async function readFinanceAttentionSnapshot(
         CROSS JOIN LATERAL jsonb_array_elements_text(c.outcome_indexes) idx(value)
         LEFT JOIN finance_review_batch_effects effect ON effect.user_id = c.user_id AND effect.batch_id = c.batch_id AND effect.outcome_index = idx.value::integer
         LEFT JOIN LATERAL jsonb_array_elements(effect.before->'transactions') leg(value) ON true
-        LEFT JOIN finance_transactions t ON t.user_id = c.user_id AND t.id = ${uuidFrom(sql`leg.value->>'id'`)}
+        LEFT JOIN finance_active_transactions t ON t.user_id = c.user_id AND t.id = ${uuidFrom(sql`leg.value->>'id'`)}
         WHERE c.user_id = ${userId}::uuid
           AND NOT EXISTS (SELECT 1 FROM finance_decision_declines declined WHERE declined.user_id = ${userId}::uuid
             AND declined.target_kind = 'review_batch_undo' AND declined.target_id = c.id)
@@ -134,7 +134,7 @@ export async function readFinanceAttentionSnapshot(
       ), linked AS (
         -- Each relationship's members, expanded once instead of probed per work record.
         SELECT rel.id AS relationship_id, ${uuidFrom(sql`member.id`)} AS transaction_id
-        FROM finance_transaction_relationships rel
+        FROM finance_active_transaction_relationships rel
         CROSS JOIN LATERAL jsonb_array_elements_text(
           CASE WHEN jsonb_typeof(rel.transaction_ids) = 'array' THEN rel.transaction_ids ELSE '[]'::jsonb END
         ) member(id)
@@ -144,7 +144,7 @@ export async function readFinanceAttentionSnapshot(
         SELECT member.transaction_id FROM linked member
         WHERE member.transaction_id IS NOT NULL AND member.relationship_id IN (
           SELECT peer.relationship_id FROM linked peer
-          JOIN finance_transactions related ON related.id = peer.transaction_id
+          JOIN finance_active_transactions related ON related.id = peer.transaction_id
             AND related.user_id = ${userId}::uuid
           WHERE related.transaction_date >= ${dependencyFrom})
       ), candidates AS (
@@ -152,18 +152,18 @@ export async function readFinanceAttentionSnapshot(
         SELECT source.id, source.account_id, source.amount_cents, source.currency_code,
           source.provider_direction, source.provider_category, source.transaction_date,
           source.transfer_group_id
-        FROM finance_transactions source
+        FROM finance_active_transactions source
         WHERE source.user_id = ${userId}::uuid
           AND source.id IN (SELECT work.transaction_id FROM work WHERE work.transaction_id IS NOT NULL)
           AND (source.transfer_group_id IS NOT NULL OR source.provider_category IN ${transferCategories})
       ), current_counterpart AS (
         SELECT source.id AS transaction_id FROM candidates source
-        JOIN finance_transactions related ON related.user_id = ${userId}::uuid
+        JOIN finance_active_transactions related ON related.user_id = ${userId}::uuid
           AND related.transfer_group_id = source.transfer_group_id AND related.id <> source.id
         WHERE related.transaction_date >= ${dependencyFrom}
         UNION
         SELECT source.id FROM candidates source
-        JOIN finance_transactions related ON related.user_id = ${userId}::uuid
+        JOIN finance_active_transactions related ON related.user_id = ${userId}::uuid
           AND related.amount_cents = source.amount_cents
           AND related.currency_code = source.currency_code AND related.id <> source.id
         WHERE related.transaction_date >= ${dependencyFrom}
@@ -179,7 +179,7 @@ export async function readFinanceAttentionSnapshot(
             WHEN transaction_id IN (SELECT transaction_id FROM current_linked) THEN 'affects_current'
             WHEN transaction_id IN (SELECT transaction_id FROM current_counterpart) THEN 'affects_current'
             WHEN date < ${dependencyFrom} AND NOT EXISTS (
-              SELECT 1 FROM finance_transactions source WHERE source.user_id = ${userId}::uuid
+              SELECT 1 FROM finance_active_transactions source WHERE source.user_id = ${userId}::uuid
                 AND source.id = work.transaction_id
                 AND ${JSON.stringify(boundary.accounts.filter((account) => account.reasons.length === 0).map((account) => account.accountId))}::jsonb ? source.account_id::text
             ) THEN 'unknown'

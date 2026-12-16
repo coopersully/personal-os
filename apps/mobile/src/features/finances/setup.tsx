@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { FinanceSetupFlow } from "./setup-flow";
 import { SetupMaintenance } from "./setup-maintenance";
+import { leaveFinanceSetup } from "./setup-navigation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 /** The server's onboarding snapshot. Only its `completedAt` says setup is complete. */
@@ -70,21 +72,21 @@ function SetupBudget() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Preparing budget…");
+    const id = actionToast("Preparing budget…").loading();
     try {
       const result = await api.setupFinances({ operation: "prepare_budget" });
-      if (!current()) return void toast.dismiss(id);
-      if (result.outcome === "completed") toast.success("Budget draft prepared", { id });
-      else if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-      else toast.info(result.communication.headline, { id });
+      if (!current()) return void dismissToast(id);
+      if (result.outcome === "completed") actionToast("Budget draft prepared").success({ id });
+      else if (result.outcome === "failed")
+        actionToast(result.communication.headline).error({ id });
+      else actionToast(result.communication.headline).info({ id });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? `Budget not prepared.${rejectionReason(error)}`
           : "Couldn’t confirm the budget was prepared. Check Plan before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (current()) setPending(false);
@@ -126,6 +128,11 @@ function SetupBudget() {
  * completion screen instead of switching views underneath it.
  */
 export function FinanceSetupScreen() {
+  const { review } = useLocalSearchParams<{ review?: string }>();
+  const { owner } = useFinance();
+  useEffect(() => {
+    if (owner) openedThisSession.add(owner);
+  }, [owner]);
   const onboarding = useFinanceOnboarding();
   const [mode, setMode] = useState<"flow" | "manage" | null>(null);
   const resolved =
@@ -133,16 +140,31 @@ export function FinanceSetupScreen() {
   useEffect(() => {
     if (mode === null && resolved !== null) setMode(resolved);
   }, [mode, resolved]);
+  if (review === "pay") return <FinanceSetupFlow key="pay" payOnly />;
   if (resolved === "flow") return <FinanceSetupFlow />;
+  const header = (
+    <Stack.Screen
+      options={{
+        title: "",
+        ...editorDismissOptions({ label: "Close", onPress: leaveFinanceSetup }),
+      }}
+    />
+  );
   if (resolved === null)
     return (
       <FinanceScreen title="Finance setup">
+        {header}
         <ReadState query={onboarding}>{null}</ReadState>
       </FinanceScreen>
     );
   return (
     <FinanceScreen title="Finance setup">
+      {header}
       <Copy secondary>Setup is finished. Your budget and record upkeep live here.</Copy>
+      <Action
+        label="Review pay"
+        onPress={() => router.push({ pathname: "/finance-setup", params: { review: "pay" } })}
+      />
       <SetupBudget />
       <SetupMaintenance />
     </FinanceScreen>

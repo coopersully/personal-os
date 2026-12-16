@@ -1234,7 +1234,10 @@ describe.sequential("Agent Access work-item projection", () => {
       .where(eq(financeAccounts.id, account.id));
     expect((await service.list(actor, query, publishedDomains)).items).toEqual([]);
     expect(await finances.listReviewQueue(owner.id, 1, caseId)).toEqual([]);
-    expect(await actionService.listQuestions(owner.id, 1, questionId)).toEqual([]);
+    expect(await actionService.listQuestions(owner.id, 1)).toEqual([]);
+    expect(await actionService.listQuestions(owner.id, 1, questionId)).toMatchObject([
+      { id: questionId, resolution: "superseded", choices: [] },
+    ]);
   });
   it("keeps Finance cases visible and marks counts unknown when a review source fails", async () => {
     for (const key of [

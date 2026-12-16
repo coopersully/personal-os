@@ -97,7 +97,7 @@ it("names missing agent permissions without implying that messages are unlocked"
   );
 });
 
-it("preserves empty-body and unsettled delivery evidence without fabricating an absent reply parent", () => {
+it("omits empty messages and their status without fabricating an absent reply parent", () => {
   const message: TextMessage = {
     id: "pending",
     text: "",
@@ -141,11 +141,11 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
       timeZone="UTC"
     />,
   );
-  const bubble = screen.getByText("Yes please").parentElement!;
+  const bubble = screen.getByText("Yes please").closest(".chat-bubble");
   expect(screen.getByText("Turn on newsletters?")).toBeVisible();
   expect(bubble).not.toHaveTextContent("Turn on newsletters?");
-  expect(screen.getByText("Message without text")).toBeVisible();
-  expect(screen.getByText("queued")).toBeVisible();
+  expect(screen.queryByText("Message without text")).toBeNull();
+  expect(screen.queryByText("queued")).toBeNull();
   expect(screen.getByText("Delivered")).toBeVisible();
   expect(screen.queryByRole("link", { name: /Reply to/ })).not.toBeInTheDocument();
   expect(screen.getByText("November 5, 2026")).toBeVisible();

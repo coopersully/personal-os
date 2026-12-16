@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { sourceLane } from "./ci-scope.mjs";
 import {
   digestPattern,
   MAX_ARCHIVE_BYTES,
@@ -255,8 +256,8 @@ function mergeCommitEvidence(client, sourceSha, identity) {
   return { provider: "github-rest", repository: identity.repository, sourceCommit, liveCommit };
 }
 
-export function validateJobs(jobs, run, scope) {
-  return selectedJobNames(scope).map((name) => {
+export function validateJobs(jobs, run, scope, lane = "full") {
+  return selectedJobNames(scope, lane).map((name) => {
     const matches = jobs.filter((job) => job.name === name);
     if (
       matches.length === 1 &&
@@ -388,6 +389,8 @@ function sourceEvidence(client, identity, run, workflow) {
     client.pages(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs"),
     run,
     scope,
+    // A ready pull request without `ci:full` ran the merge lane; see ci-scope.mjs.
+    sourceLane(scope, { forceFull: receipt.forceFull, pullRequest: true }),
   );
   return {
     state: "success",

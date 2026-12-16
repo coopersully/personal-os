@@ -8,7 +8,10 @@ import Foundation
 
 struct TodayGlanceVerdict: Codable, Equatable {
   enum Kind: String, Codable {
-    case needsYou = "needs_you", clear, stale, notSetUp = "not_set_up", noAccess = "no_access"
+    case needsYou = "needs_you"
+    case clear, stale
+    case notSetUp = "not_set_up"
+    case noAccess = "no_access"
     /// A kind this build does not know. It shows as stale rather than failing the whole glance.
     case unknown
     init(from decoder: Decoder) throws {
@@ -89,6 +92,14 @@ struct TodayGlance: Codable, Equatable {
     return try? JSONDecoder().decode(TodayGlance.self, from: data)
   }
 
+  /// Both surfaces use the same absolute deadline, even when loading an older snapshot.
+  var expiresAt: Date? { parseDate(generatedAt)?.addingTimeInterval(Self.freshFor) }
+
+  func nextUpdate(after now: Date) -> Date? {
+    let expiry = verdict.kind.isSetupState || verdict.kind == .stale ? nil : expiresAt
+    return [expiry, parseDate(nextEvent?.startsAt)].compactMap { $0 }.filter { $0 > now }.min()
+  }
+
   /// The verdict this surface may show at `now`. A glance the host could not refresh, or one older
   /// than fifteen minutes, is stale as of when it was generated: missing data never reads as clear.
   func effectiveVerdict(now: Date, hostStale: Bool) -> TodayGlanceVerdict {
@@ -98,8 +109,7 @@ struct TodayGlance: Codable, Equatable {
         kind: .stale, count: verdict.count, lastCheckedAt: verdict.lastCheckedAt ?? generatedAt,
         uncheckedWorkspace: verdict.uncheckedWorkspace)
     }
-    let generated = parseDate(generatedAt)
-    guard hostStale || generated.map({ now.timeIntervalSince($0) > Self.freshFor }) ?? true else {
+    guard hostStale || expiresAt.map({ now >= $0 }) ?? true else {
       return verdict
     }
     return TodayGlanceVerdict(kind: .stale, count: verdict.count, lastCheckedAt: generatedAt)
@@ -127,7 +137,8 @@ struct TodayGlance: Codable, Equatable {
     var copy = self
     func clip(_ value: String) -> String { String(value.prefix(240)) }
     copy.needsYou = needsYou.filter {
-      workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
+      $0.kind != "event"
+        && workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
     }.prefix(5).map {
       var item = $0
       item.title = clip(item.title)
@@ -142,14 +153,11 @@ struct TodayGlance: Codable, Equatable {
       item.title = clip(item.title)
       return item
     }
-    if !workspaces.contains("calendar") { copy.nextEvent = nil }
-    copy.nextEvent = copy.nextEvent.map {
-      var event = $0
-      event.title = clip(event.title)
-      event.location = event.location.map(clip)
-      return event
-    }
-    copy.money = workspaces.contains("finances") ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
+    // Widget entries reconstruct the next commitment from Calendar's redacted answer.
+    copy.nextEvent = nil
+    copy.money =
+      workspaces.contains("finances")
+      ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
     return copy
   }
 }
@@ -163,6 +171,41 @@ extension TodayGlance {
     copy.needsYou = needsYou.filter { $0.workspace != "finances" }
     copy.money = nil
     return copy
+  }
+}
+
+extension NativeSnapshot {
+  /// A widget entry can outlive its account. Scope record navigation to the owner
+  /// that supplied the row. The host decodes query pairs as form data.
+  func briefingURL(_ path: String) -> URL {
+    var link = URLComponents()
+    link.scheme = "nohmi"
+    link.host = "open"
+    link.queryItems = [
+      URLQueryItem(name: "path", value: path),
+      URLQueryItem(name: "serverUrl", value: serverUrl),
+      URLQueryItem(name: "accountId", value: accountId),
+    ]
+    link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    return link.url!
+  }
+
+  /// Apply only to the matching snapshot under the widget store lock. The server owns
+  /// the next verdict, so a local completion must never manufacture an all-clear.
+  mutating func applyBriefingCompletion(id: String, kind: String) {
+    guard var updated = glance else { return }
+    let before = updated.needsYou.count
+    updated.needsYou.removeAll { $0.kind == kind && $0.recordId == id }
+    let removed = before - updated.needsYou.count
+    if removed > 0 {
+      updated.verdict.count = max(0, updated.verdict.count - removed)
+      todayGlanceStale = true
+    }
+    for index in updated.checklist.indices {
+      let item = updated.checklist[index]
+      if item.kind == kind && item.recordId == id { updated.checklist[index].done = true }
+    }
+    todayGlance = LenientTodayGlance(updated)
   }
 }
 
@@ -195,7 +238,8 @@ enum TodayGlanceText {
     -> String
   {
     switch verdict.kind {
-    case .needsYou: return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
+    case .needsYou:
+      return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
     case .clear: return "You're clear"
     case .notSetUp: return "Set up a workspace to start your briefing"
     case .noAccess: return "nohmi can't see your workspaces from here"
@@ -249,7 +293,8 @@ enum TodayGlanceText {
     let checked = time(source.checkedAt, timeZone: timeZone)
     switch source.coverage {
     case "covered": return "\(name) · checked \(checked ?? "recently")"
-    case "stale": return checked.map { "\(name) · last checked \($0)" } ?? "\(name) · not checked yet"
+    case "stale":
+      return checked.map { "\(name) · last checked \($0)" } ?? "\(name) · not checked yet"
     case "failed": return "\(name) · check failed, open nohmi to repair"
     case "not_connected": return "\(name) · not connected"
     default: return nil
@@ -262,7 +307,8 @@ enum TodayGlanceText {
     if !lagging.isEmpty {
       let failed = lagging.filter { $0.coverage == "failed" }.map { workspaceName($0.workspace) }
       if !failed.isEmpty { return "\(failed.joined(separator: ", ")) needs attention" }
-      return "\(lagging.map { workspaceName($0.workspace) }.joined(separator: ", ")) not checked recently"
+      return
+        "\(lagging.map { workspaceName($0.workspace) }.joined(separator: ", ")) not checked recently"
     }
     return effective.kind == .stale ? "May be outdated · Open nohmi" : nil
   }
@@ -283,7 +329,9 @@ struct TodayMenuModel: Codable, Equatable {
     var path: String?
     static let separator = Item(kind: "separator", text: "", path: nil)
     static func text(_ text: String) -> Item { Item(kind: "text", text: text, path: nil) }
-    static func link(_ text: String, _ path: String) -> Item { Item(kind: "link", text: text, path: path) }
+    static func link(_ text: String, _ path: String) -> Item {
+      Item(kind: "link", text: text, path: path)
+    }
   }
   /// The count beside the icon: a number when things need you, a dash when stale, else empty.
   var title: String
@@ -295,7 +343,8 @@ struct TodayMenuModel: Codable, Equatable {
   /// Money, handled count, per-source last checks and Open Today.
   var bottom: [Item]
 
-  static let signedOut = TodayMenuModel(title: "", tooltip: "nohmi", top: [], nextEvent: nil, bottom: [])
+  static let signedOut = TodayMenuModel(
+    title: "", tooltip: "nohmi", top: [], nextEvent: nil, bottom: [])
   static let staleMark = "–"
   static let rowLimit = 72
 
@@ -330,11 +379,14 @@ struct TodayMenuModel: Codable, Equatable {
       top.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
     }
     let hidden = verdict.count - min(glance.needsYou.count, 5)
-    if !verdict.kind.isSetupState, hidden > 0 { top.append(.link("\(hidden) more in nohmi", "/today")) }
+    if !verdict.kind.isSetupState, hidden > 0 {
+      top.append(.link("\(hidden) more in nohmi", "/today"))
+    }
     var next: Item?
     if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
       let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)
-      next = .link(TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path)
+      next = .link(
+        TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path)
     }
     var bottom: [Item] = []
     if let money = glance.money {

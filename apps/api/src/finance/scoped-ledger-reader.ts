@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type Database,
   financeAccounts,
   financeEconomicEvents,
   financeReimbursementMatches,
@@ -10,9 +11,9 @@ import {
   users,
 } from "@personal-os/database";
 import { financeProvenanceSchema } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import type { FinanceTransaction } from "./context.js";
+import { financePostingDay } from "./posting-day.js";
 
 /** Same per-source ceiling as cashflow; reaching it never certifies completeness. */
 export const financeScopedLedgerReadLimit = 1000;
@@ -34,7 +35,9 @@ type Unavailable = {
   state: "unavailable";
   reason: "ledger_bound_exceeded" | "ledger_evidence_incomplete";
 };
-const limit = financeScopedLedgerReadLimit;
+// Stay below the PostgreSQL extended protocol parameter limit even when every row
+// supplies both a pending and posted identity plus a transfer group.
+const spendingLedgerReadLimit = 10_000;
 const unavailable = (reason: Unavailable["reason"]): Unavailable => ({
   state: "unavailable",
   reason,
@@ -62,10 +65,12 @@ export function requireScopedLedgerScope(
  * caller transaction. Relationships, replacements and reimbursements may cross either
  * boundary. Bounded rows are never silently truncated into a complete snapshot. */
 export async function readScopedFinanceLedger(
-  tx: FinanceTransaction,
+  tx: Pick<Database, "select">,
   userId: string,
   requested: Scope,
+  spending?: { timezone: string },
 ): Promise<{ state: "complete"; ledger: ScopedFinanceLedger } | Unavailable> {
+  const limit = spending ? spendingLedgerReadLimit : financeScopedLedgerReadLimit;
   const scope = { ...requested, accountIds: [...new Set(requested.accountIds)].sort() };
   const ledger: ScopedFinanceLedger = {
     userId,
@@ -111,35 +116,77 @@ export async function readScopedFinanceLedger(
     return { state: "complete" as const, ledger };
   };
   if (!scope.accountIds.length) return complete();
-  const owner = await tx.query.users.findFirst({
-    where: eq(users.id, userId),
-    columns: { planningTimezone: true },
-  });
+  const [owner] = await tx
+    .select({ planningTimezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
   if (!owner) return unavailable("ledger_evidence_incomplete");
-  ledger.timezone = owner.planningTimezone;
-  // Date-only postings stay date-only. Timestamp postings use the same owner-local
-  // day as Spending; lexicographic timestamp comparison would drop boundary rows.
-  const postingDay = sql<string>`CASE WHEN ${financeTransactions.transactionDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-    THEN ${financeTransactions.transactionDate}
-    ELSE to_char(${financeTransactions.transactionDate}::timestamptz AT TIME ZONE ${owner.planningTimezone}, 'YYYY-MM-DD') END`;
-  ledger.transactions = await tx
-    .select()
-    .from(financeTransactions)
-    .where(
-      and(
-        eq(financeTransactions.userId, userId),
-        inArray(financeTransactions.accountId, scope.accountIds),
-        or(
-          and(gte(postingDay, scope.from), lte(postingDay, scope.through)),
-          and(
-            gte(financeTransactions.transactionDate, scope.from),
-            lte(financeTransactions.transactionDate, scope.through),
+  ledger.timezone = spending?.timezone ?? owner.planningTimezone;
+  const postingDay = financePostingDay(ledger.timezone);
+  for (;;) {
+    const cursor = ledger.transactions.at(-1)?.id;
+    const page = await tx
+      .select()
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          inArray(financeTransactions.accountId, scope.accountIds),
+          cursor ? gt(financeTransactions.id, cursor) : undefined,
+          gte(postingDay, scope.from),
+          lte(postingDay, scope.through),
+        ),
+      )
+      .orderBy(financeTransactions.id)
+      .limit(financeScopedLedgerReadLimit);
+    ledger.transactions.push(...page);
+    if (ledger.transactions.length > limit) return unavailable("ledger_bound_exceeded");
+    if (page.length < financeScopedLedgerReadLimit) break;
+  }
+  // A funding debit needs the other card's receipt even when the chart
+  // excludes that account. Include competing funding debits spanning either
+  // side of the five-day receipt window before resolving unique matches.
+  const payments = ledger.transactions.filter(
+    (row) =>
+      !row.pending &&
+      row.direction !== "income" &&
+      row.providerCategoryDetailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+  );
+  if (payments.length) {
+    // Full-history balance reads already use the four-digit year limits.
+    // Expanded ISO years (e.g. +010000) sort before ordinary posting days.
+    const bound = (date: string, days: number) => {
+      const shifted = Date.parse(date) + days * 86400000;
+      return new Date(
+        Math.max(Date.parse("0001-01-01"), Math.min(shifted, Date.parse("9999-12-31"))),
+      )
+        .toISOString()
+        .slice(0, 10);
+    };
+    const possible = await tx
+      .select()
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.pending, false),
+          inArray(financeTransactions.amount, [...new Set(payments.map((item) => item.amount))]),
+          gte(postingDay, bound(scope.from, -10)),
+          lte(postingDay, bound(scope.through, 10)),
+          or(
+            eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
+            inArray(financeTransactions.category, ["LOAN_PAYMENTS", "Transfers"]),
           ),
         ),
-      ),
-    )
-    .limit(limit + 1);
-  if (ledger.transactions.length > limit) return unavailable("ledger_bound_exceeded");
+      )
+      .limit(limit + 1);
+    if (possible.length > limit) return unavailable("ledger_bound_exceeded");
+    ledger.transactions = [
+      ...new Map([...ledger.transactions, ...possible].map((item) => [item.id, item])).values(),
+    ];
+    if (ledger.transactions.length > limit) return unavailable("ledger_bound_exceeded");
+  }
   const requiredTransactions = new Set(ids(ledger.transactions));
   const requiredAllocations = new Set<string>();
   const requiredReimbursements = new Set<string>();
@@ -253,7 +300,7 @@ export async function readScopedFinanceLedger(
     // or 1,001 revisions of one event could incorrectly exhaust the current row bound.
     const touchedEvents = currentIds.length
       ? await tx
-          .selectDistinct({ id: financeTransactionRelationships.economicEventId })
+          .select({ id: financeTransactionRelationships.economicEventId })
           .from(financeTransactionRelationships)
           .where(
             and(
@@ -264,16 +311,18 @@ export async function readScopedFinanceLedger(
               )}]::text[]`,
             ),
           )
+          .groupBy(financeTransactionRelationships.economicEventId)
           .limit(limit + 1)
       : [];
     if (touchedEvents.length > limit) return unavailable("ledger_bound_exceeded");
     ledger.relationships = touchedEvents.length
       ? await tx
-          .selectDistinctOn([financeTransactionRelationships.economicEventId])
+          .select()
           .from(financeTransactionRelationships)
           .where(
             and(
               eq(financeTransactionRelationships.userId, userId),
+              sql`not exists (select 1 from ${financeTransactionRelationships} newer where newer.user_id=${financeTransactionRelationships.userId} and newer.economic_event_id=${financeTransactionRelationships.economicEventId} and (newer.created_at,newer.id)>(${financeTransactionRelationships.createdAt},${financeTransactionRelationships.id}))`,
               inArray(
                 financeTransactionRelationships.economicEventId,
                 touchedEvents.map((row) => row.id),
@@ -346,10 +395,13 @@ export async function readScopedFinanceLedger(
       ids(ledger.events).sort(),
     ]);
     if (signature === previous) {
+      const present = new Set(currentIds);
+      const presentAllocations = new Set(allocationIds);
+      const presentReimbursements = new Set(reimbursementIds);
       if (
-        [...requiredTransactions].some((id) => !currentIds.includes(id)) ||
-        [...requiredAllocations].some((id) => !allocationIds.includes(id)) ||
-        [...requiredReimbursements].some((id) => !reimbursementIds.includes(id)) ||
+        [...requiredTransactions].some((id) => !present.has(id)) ||
+        [...requiredAllocations].some((id) => !presentAllocations.has(id)) ||
+        [...requiredReimbursements].some((id) => !presentReimbursements.has(id)) ||
         nextEvents.some((id) => !ledger.events.some((row) => row.id === id))
       )
         return unavailable("ledger_evidence_incomplete");

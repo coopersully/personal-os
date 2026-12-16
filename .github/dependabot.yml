@@ -1,10 +1,22 @@
 version: 2
 updates:
+  # Grouped so a week of version bumps is one pull request and one CI run instead of
+  # one full run per package (each also starting CodeQL and coverage equivalence).
+  # Security updates still arrive as their own pull requests as soon as they are found.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]

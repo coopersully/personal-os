@@ -1,6 +1,6 @@
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { CurrencyInput } from "@/components/currency-input";
 import { TrashIcon } from "@/components/icons";
 import {
@@ -20,7 +20,9 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "../../api.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney } from "./format.js";
+import { useRulePreview } from "./rule-preview.js";
+import { splitDescription, useTransactionConflict } from "./transaction-conflict.js";
 
 type Row = {
   amount: string;
@@ -41,54 +43,64 @@ export function TransactionBreakdownDialog({
   open: boolean;
   transaction: FinanceTransaction | null;
 }) {
+  if (!open || !transaction) return null;
+  return (
+    <BreakdownEditor
+      key={transaction.id}
+      categories={categories}
+      initial={transaction}
+      onOpenChange={onOpenChange}
+    />
+  );
+}
+
+function initialRows(transaction: FinanceTransaction, categories: FinanceCategory[]): Row[] {
+  const firstCategory = transaction.categoryId ?? categories[0]?.id ?? "";
+  const saved = (transaction.allocations ?? [])
+    .filter((allocation) => allocation.state === "active")
+    .sort((left, right) => left.allocationOrder - right.allocationOrder);
+  return saved.length
+    ? saved.map((allocation) => ({
+        amount: allocation.amount.toFixed(2),
+        categoryId: allocation.categoryId,
+        id: allocation.id,
+        rationale: allocation.rationale?.trim()
+          ? allocation.rationale
+          : "User-entered transaction breakdown.",
+        treatment: allocation.treatment,
+      }))
+    : [
+        {
+          amount: transaction.amount.toFixed(2),
+          categoryId: firstCategory,
+          id: crypto.randomUUID(),
+          rationale: "User-entered transaction breakdown.",
+          treatment: "personal",
+        },
+        {
+          amount: "",
+          categoryId: firstCategory,
+          id: crypto.randomUUID(),
+          rationale: "User-entered transaction breakdown.",
+          treatment: "reimbursable",
+        },
+      ];
+}
+
+function BreakdownEditor({
+  categories,
+  initial,
+  onOpenChange,
+}: {
+  categories: FinanceCategory[];
+  initial: FinanceTransaction;
+  onOpenChange: (open: boolean) => void;
+}) {
   const queryClient = useQueryClient();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [transaction, setTransaction] = useState(initial);
+  const [rows, setRows] = useState(() => initialRows(initial, categories));
   const [futureRule, setFutureRule] = useState(false);
-  const [openedUpdatedAt, setOpenedUpdatedAt] = useState<string | null>(null);
-  const initializedTransaction = useRef<string | null>(null);
-  useEffect(() => {
-    if (!transaction || !open) {
-      initializedTransaction.current = null;
-      return;
-    }
-    if (initializedTransaction.current === transaction.id) return;
-    const firstCategory = transaction.categoryId ?? categories[0]?.id ?? "";
-    const saved = (transaction.allocations ?? [])
-      .filter((allocation) => allocation.state === "active")
-      .sort((left, right) => left.allocationOrder - right.allocationOrder);
-    setRows(
-      saved.length
-        ? saved.map((allocation) => ({
-            amount: allocation.amount.toFixed(2),
-            categoryId: allocation.categoryId,
-            id: allocation.id,
-            rationale: allocation.rationale?.trim()
-              ? allocation.rationale
-              : "User-entered transaction breakdown.",
-            treatment: allocation.treatment,
-          }))
-        : [
-            {
-              amount: transaction.amount.toFixed(2),
-              categoryId: firstCategory,
-              id: crypto.randomUUID(),
-              rationale: "User-entered transaction breakdown.",
-              treatment: "personal",
-            },
-            {
-              amount: "",
-              categoryId: firstCategory,
-              id: crypto.randomUUID(),
-              rationale: "User-entered transaction breakdown.",
-              treatment: "reimbursable",
-            },
-          ],
-    );
-    setOpenedUpdatedAt(transaction.updatedAt);
-    initializedTransaction.current = transaction.id;
-    setFutureRule(false);
-  }, [categories, open, transaction]);
-  const expectedCents = Math.round((transaction?.amount ?? 0) * 100);
+  const expectedCents = Math.round(transaction.amount * 100);
   const allocatedCents = rows.reduce(
     (sum, row) => sum + Math.round((Number(row.amount) || 0) * 100),
     0,
@@ -105,15 +117,23 @@ export function TransactionBreakdownDialog({
         (/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(row.amount) &&
           Number.isFinite(Number(row.amount))),
     ) &&
-    Boolean(transaction) &&
+    !transaction.pending &&
     remainingCents === 0 &&
     activeRows.length > 0 &&
     activeRows.every((row) => row.categoryId) &&
     !duplicate;
+  const rulePreview = useRulePreview(
+    futureRule && activeRows.length === 1,
+    transaction,
+    categories.find((item) => item.id === activeRows[0]?.categoryId)?.name,
+  );
   const mutation = useFeedbackMutation({
-    feedback: { action: "save this transaction breakdown", safeToRetry: false, form: true },
+    feedback: {
+      action: "save this transaction breakdown",
+      pending: "Saving breakdown…",
+      form: true,
+    },
     mutationFn: async () => {
-      if (!transaction || !openedUpdatedAt) throw new Error("Choose a transaction to split.");
       return api.setFinanceTransactionBreakdown(transaction.id, {
         allocations: activeRows.map((row) => ({
           amount: Number(row.amount),
@@ -121,11 +141,13 @@ export function TransactionBreakdownDialog({
           rationale: row.rationale,
           treatment: row.treatment,
         })),
-        expectedTransactionUpdatedAt: openedUpdatedAt,
+        expectedEditRevision: transaction.editRevision,
+        expectedTransactionUpdatedAt: transaction.updatedAt,
         futureRule:
           futureRule && activeRows.length === 1
             ? {
                 categoryId: activeRows[0]?.categoryId ?? "",
+                rulePreviewRevision: rulePreview.revision,
                 rationale:
                   "Use this category for future single-category purchases from this merchant.",
               }
@@ -133,9 +155,21 @@ export function TransactionBreakdownDialog({
         rationale: "User-entered transaction breakdown.",
       });
     },
+    onError: rulePreview.onConflict,
+    resultFeedback: (outcome) => {
+      if ("status" in outcome && outcome.status !== "applied")
+        return {
+          resolved: false,
+          message:
+            outcome.status === "pending_review"
+              ? "Submitted for review. The splits have not been applied."
+              : "More information is needed before applying the splits.",
+        };
+      return { resolved: true, message: "Breakdown saved" };
+    },
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["finance-transaction", transaction?.id] }),
+        queryClient.invalidateQueries({ queryKey: ["finance-transaction", transaction.id] }),
         queryClient.invalidateQueries({ queryKey: ["finance-transactions"] }),
         queryClient.invalidateQueries({ queryKey: ["finance-reimbursements"] }),
         queryClient.invalidateQueries({ queryKey: ["finance-status"] }),
@@ -143,14 +177,30 @@ export function TransactionBreakdownDialog({
       onOpenChange(false);
     },
   });
-  const remaining = useMemo(() => formatMoney(Math.abs(remainingCents) / 100), [remainingCents]);
-  // Closing must release the modal even if a breakpoint change cancels its exit animation.
-  if (!open || !transaction) return null;
+  const remaining = useMemo(
+    () => formatAccountMoney(Math.abs(remainingCents) / 100, transaction.currencyCode),
+    [remainingCents, transaction.currencyCode],
+  );
+  const { blocked, comparison } = useTransactionConflict(
+    transaction,
+    mutation,
+    categories,
+    activeRows
+      .map((row) => splitDescription({ ...row, amount: Number(row.amount) }, categories))
+      .join("\n"),
+    (latest, keepDraft) => {
+      setTransaction(latest);
+      if (!keepDraft) {
+        setRows(initialRows(latest, categories));
+        setFutureRule(false);
+      }
+    },
+  );
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={onOpenChange} open>
       <DialogContent data-finance-dialog data-finance-size="wide">
         <DialogHeader>
-          <DialogTitle>Split {transaction?.merchant ?? "transaction"}</DialogTitle>
+          <DialogTitle>Split {transaction.merchant}</DialogTitle>
           <DialogDescription>
             Assign every cent once. Mark only the portion someone should repay as reimbursable.
           </DialogDescription>
@@ -201,6 +251,7 @@ export function TransactionBreakdownDialog({
                     <FieldLabel htmlFor={`breakdown-amount-${index}`}>Amount</FieldLabel>
                     <CurrencyInput
                       id={`breakdown-amount-${index}`}
+                      currencyCode={transaction.currencyCode}
                       inputMode="decimal"
                       onValueChange={(value) =>
                         setRows((current) =>
@@ -286,6 +337,8 @@ export function TransactionBreakdownDialog({
                 onCheckedChange={setFutureRule}
               />
             </label>
+            {rulePreview.summary}
+            {comparison}
             {mutation.error ? <MutationFeedback feedback={mutation.feedback} /> : null}
           </div>
         </ResponsiveDialogBody>
@@ -293,7 +346,10 @@ export function TransactionBreakdownDialog({
           <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
             Cancel
           </Button>
-          <Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button
+            disabled={blocked || !valid || mutation.isPending || rulePreview.required}
+            onClick={() => mutation.mutate()}
+          >
             {mutation.isPending ? "Saving…" : "Save breakdown"}
           </Button>
         </DialogFooter>

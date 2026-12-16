@@ -226,10 +226,6 @@ enum TodayReadFailure: Error {
 }
 
 extension TodayGlance {
-  var expiresAt: Date? {
-    parseDate(generatedAt)?.addingTimeInterval(Self.freshFor)
-  }
-
   func isCurrent(at now: Date) -> Bool {
     guard let expiresAt else { return false }
     return now < expiresAt && expiresAt.timeIntervalSince(now) <= Self.freshFor + 60

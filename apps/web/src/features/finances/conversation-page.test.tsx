@@ -82,6 +82,7 @@ const api = vi.hoisted(() => ({
   getFinanceConversationHistory: vi.fn(),
   getFinanceConversationMessageContext: vi.fn(),
   sendFinanceConversationMessage: vi.fn(),
+  getFinanceConversationReceipt: vi.fn().mockResolvedValue(null),
   markFinanceConversationRendered: vi.fn(),
   getFinanceContextualQuestion: vi.fn(),
   answerFinanceContextualQuestion: vi.fn(),
@@ -924,6 +925,7 @@ it("retains a failed message and exact retry command across recovery remount, th
       expect.any(Object),
     ),
   );
+  expect(api.getFinanceConversationReceipt).toHaveBeenCalledWith(first.idempotencyKey);
   expect(api.sendFinanceConversationMessage.mock.calls[1]?.[0]).toEqual(first);
   page.unmount();
   show("/finances/chat", "owner", client);

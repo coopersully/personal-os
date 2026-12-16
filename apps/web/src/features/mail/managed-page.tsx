@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { hasGlass } from "@/features/desktop/glass";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { ManagedMailDeck } from "./managed-deck";
 import { ManagedMailLists } from "./managed-lists";
@@ -40,7 +41,7 @@ export function ManagedMailPage({
   }
   return (
     <section className="wide-page mx-auto grid w-full max-w-3xl content-start gap-5 pb-8">
-      <h1 className="text-xl font-semibold">{managedMailViews[view]}</h1>
+      {!hasGlass() && <h1 className="text-xl font-semibold">{managedMailViews[view]}</h1>}
       <QueryFeedback query={state} title="Couldn’t load the Mail agent." />
       {state.isPending && <ContentSkeleton label="Loading Mail agent" rows={3} />}
       {state.data &&

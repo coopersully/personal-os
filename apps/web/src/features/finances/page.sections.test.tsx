@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { resolveWorkspaceSettings } from "@personal-os/domain";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { renderWithFeedback as render } from "@/test-utils/feedback";
@@ -29,9 +30,12 @@ vi.mock("./use-finance-workspace-readiness", () => ({
 }));
 
 const api = vi.hoisted(() => ({
+  getMe: vi.fn(),
+  previewFinanceRule: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   createFinanceAccount: vi.fn(),
+  recoverFinanceCreation: vi.fn(),
   createFinanceBudget: vi.fn(),
   createFinanceTransaction: vi.fn(),
   getFinanceBudgetPace: vi.fn(),
@@ -40,6 +44,7 @@ const api = vi.hoisted(() => ({
   getFinanceForecast: vi.fn(),
   getFinanceLedgerHealth: vi.fn(),
   getFinanceOverview: vi.fn(),
+  getFinanceTransaction: vi.fn(),
   getFinanceOverviewForAccounts: vi.fn(),
   getFinanceOverviewForMonth: vi.fn(),
   getFinancePlaybook: vi.fn(),
@@ -49,6 +54,7 @@ const api = vi.hoisted(() => ({
   getPlaidStatus: vi.fn(),
   exportFinanceData: vi.fn(),
   importFinanceCsv: vi.fn(),
+  previewFinanceImport: vi.fn(),
   listFinanceActionReviews: vi.fn(),
   listFinanceAlerts: vi.fn(),
   listFinanceIncomeStreams: vi.fn(),
@@ -213,9 +219,10 @@ beforeEach(() => {
   api.listFinanceReimbursements.mockResolvedValue({ reimbursements: [], unmatchedCredits: [] });
   api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   api.resolveFinanceReview.mockResolvedValue({});
-  api.createFinanceAccount.mockResolvedValue({});
+  api.createFinanceAccount.mockResolvedValue({ id: "added" });
   api.createFinanceBudget.mockResolvedValue({});
-  api.createFinanceTransaction.mockResolvedValue({});
+  api.createFinanceTransaction.mockResolvedValue({ id: "added" });
+  api.getMe.mockResolvedValue({ id: "owner", planningTimezone: "America/New_York" });
   api.importFinanceCsv.mockResolvedValue({ imported: 1, skipped: 0 });
   api.refreshFinanceInsights.mockResolvedValue({});
   api.resolveFinanceAlert.mockResolvedValue({});
@@ -255,6 +262,7 @@ describe("Finance section states", () => {
   it("renders budget and transaction detail alternatives conservatively", () => {
     const transaction = {
       accountId: "checking",
+      currencyCode: "USD",
       amount: 25,
       category: null,
       categoryConfidence: null,
@@ -593,9 +601,31 @@ describe("Finance section states", () => {
       unresolvedReviews: 0,
     });
     api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: overview.budgets[0], remaining: 15.5, spent: 84.5 },
-      { budget: overview.budgets[1], remaining: -25, spent: 75 },
-      { budget: overview.budgets[2], remaining: 0, spent: 0 },
+      {
+        budget: overview.budgets[0],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
+        remaining: 20.5,
+        spent: 84.5,
+        carry: { confirmed: 5, provisional: 0, state: "confirmed" },
+      },
+      {
+        budget: overview.budgets[1],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
+        remaining: -25,
+        spent: 75,
+        carry: {
+          confirmed: 0,
+          provisional: 30,
+          state: "provisional",
+          provisionalMonths: ["2026-07"],
+        },
+      },
+      {
+        budget: overview.budgets[2],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
+        remaining: 0,
+        spent: 0,
+      },
     ]);
     api.getFinanceForecast.mockResolvedValue({
       asOf: "2026-08-23T12:00:00.000Z",
@@ -620,6 +650,7 @@ describe("Finance section states", () => {
         displayName: "Contract work",
         expectedAmount: 400,
         id: "contract",
+        revision: 9,
         nextExpectedDate: null,
         status: "needs_review",
       },
@@ -631,6 +662,7 @@ describe("Finance section states", () => {
         displayName: "Music",
         expectedAmount: 12,
         id: "music",
+        revision: 5,
         kind: "subscription",
         nextExpectedDate: "2026-09-01",
         status: "active",
@@ -641,6 +673,7 @@ describe("Finance section states", () => {
         displayName: "Gym",
         expectedAmount: 40,
         id: "gym",
+        revision: 3,
         kind: "subscription",
         nextExpectedDate: null,
         status: "needs_review",
@@ -651,6 +684,7 @@ describe("Finance section states", () => {
         displayName: "Paused video",
         expectedAmount: 15,
         id: "video",
+        revision: 6,
         kind: "subscription",
         nextExpectedDate: null,
         status: "paused",
@@ -703,6 +737,8 @@ describe("Finance section states", () => {
     if (section === "budgets") {
       renderPage("/finances/budgets");
       expect(await screen.findByRole("button", { name: "Edit budget" })).toBeVisible();
+      expect(await screen.findByText("Includes $5.00 carried over")).toBeVisible();
+      expect(screen.getByText("$30.00 provisional carry excluded. Check 2026-07.")).toBeVisible();
       expect(screen.getByText("Travel")).toBeVisible();
       expect(screen.getByText("Misc")).toBeVisible();
       fireEvent.click(
@@ -751,6 +787,7 @@ describe("Finance section states", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save category" }));
       await waitFor(() =>
         expect(api.updateFinanceTransaction).toHaveBeenCalledWith("expense", {
+          expectedTransactionUpdatedAt: "2026-08-20T12:00:00.000Z",
           category: "Dining",
         }),
       );
@@ -928,6 +965,7 @@ describe("Finance section states", () => {
         name: "Transfers",
         slug: "transfers",
       },
+      { color: null, group: "Income", id: "pay", isSystem: true, name: "Pay", slug: "pay" },
     ]);
     api.getFinanceReviewQueue.mockResolvedValue([
       {
@@ -964,10 +1002,27 @@ describe("Finance section states", () => {
       await screen.findByRole("dialog", { name: /Categorize Account movement/ }),
     ).toBeVisible();
     expect(screen.getByText(/possible transfer/i)).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Treat this transaction as"), {
-      target: { value: "expense" },
+    expect(screen.queryByLabelText("Treat this transaction as")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
+    api.previewFinanceRule.mockResolvedValue({
+      merchant: "account movement",
+      matches: 2,
+      conflicts: 1,
+      category: "Transfers",
+      prior: { category: "Banking" },
+      revision: "a".repeat(64),
+      undo: "Restore the old rule.",
     });
+    fireEvent.change(
+      within(screen.getByRole("dialog", { name: /Categorize Account movement/ })).getByLabelText(
+        "Category",
+      ),
+      { target: { value: "Pay" } },
+    );
+    expect(screen.getByText("Money in")).toBeVisible();
     fireEvent.click(screen.getByRole("switch", { name: /Always use this category/ }));
+    expect(await screen.findByText(/Replace Banking with Transfers/)).toBeVisible();
+    expect(screen.getByText(/2 past matches/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save category" }));
     await waitFor(() =>
       expect(api.resolveFinanceReview).toHaveBeenCalledWith(
@@ -975,7 +1030,8 @@ describe("Finance section states", () => {
         expect.objectContaining({
           action: "recategorize",
           learnMerchant: "always",
-          nonTransferDirection: "expense",
+          rulePreviewRevision: "a".repeat(64),
+          nonTransferDirection: "income",
         }),
       ),
     );
@@ -1352,7 +1408,7 @@ describe("Finance section states", () => {
     api.getFinanceBudgetStatus.mockResolvedValue(null);
 
     const overviewView = renderPage("/finances");
-    expect(await screen.findByText(/stated monthly income/)).toBeInTheDocument();
+    expect(await screen.findByText(/Confirm your monthly take-home/)).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Cash tracked: configure included accounts" }),
     );
@@ -1397,10 +1453,9 @@ describe("Finance section states", () => {
     const budgets = renderPage("/finances/budgets");
     expect(await screen.findByText("Dining")).toBeVisible();
     fireEvent.click(
-      screen.getByRole("button", { name: "Over plan: view contributing transactions" }),
+      screen.getByRole("button", { name: "Remaining: view contributing transactions" }),
     );
-    expect(await screen.findByText("No categories are over plan.")).toBeVisible();
-    expect(screen.getByText("No expense transactions match this view yet.")).toBeVisible();
+    expect(await screen.findByText("Spending this month")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "Spent: view contributing transactions" }));
     expect((await screen.findAllByText("Unknown shop")).length).toBeGreaterThan(0);
@@ -1439,6 +1494,7 @@ describe("Finance section states", () => {
         displayName: "Contract work",
         expectedAmount: 400,
         id: "contract",
+        revision: 9,
         nextExpectedDate: null,
         status: "needs_review",
       },
@@ -1450,6 +1506,7 @@ describe("Finance section states", () => {
         displayName: "Gym",
         expectedAmount: 40,
         id: "gym",
+        revision: 3,
         kind: "subscription",
         nextExpectedDate: null,
         status: "needs_review",
@@ -1460,6 +1517,7 @@ describe("Finance section states", () => {
         displayName: "Music",
         expectedAmount: 12,
         id: "music",
+        revision: 5,
         kind: "subscription",
         nextExpectedDate: null,
         status: "active",
@@ -1470,6 +1528,7 @@ describe("Finance section states", () => {
         displayName: "Video",
         expectedAmount: 15,
         id: "video",
+        revision: 6,
         kind: "subscription",
         nextExpectedDate: null,
         status: "paused",
@@ -1486,8 +1545,12 @@ describe("Finance section states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => {
       expect(api.refreshFinanceInsights).toHaveBeenCalled();
-      expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith("contract", { status: "active" });
+      expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith("contract", {
+        expectedRevision: 9,
+        status: "active",
+      });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("gym", {
+        expectedRevision: 3,
         status: "active",
       });
       expect(api.resolveFinanceAlert).toHaveBeenCalledWith("alert", {
@@ -1506,12 +1569,15 @@ describe("Finance section states", () => {
     fireEvent.click(cancelSubscription);
     await waitFor(() => {
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("music", {
+        expectedRevision: 5,
         status: "paused",
       });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("video", {
+        expectedRevision: 6,
         status: "active",
       });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("gym", {
+        expectedRevision: 3,
         status: "cancelled",
       });
     });
@@ -1526,12 +1592,16 @@ describe("Finance section states", () => {
     fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Wallet" } });
     fireEvent.change(screen.getByLabelText("Source"), { target: { value: "venmo" } });
     fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText("Currency code"), { target: { value: "usd" } });
     fireEvent.change(screen.getByLabelText("Current balance"), { target: { value: "25" } });
     fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() => {
       expect(api.syncFinanceAccount).toHaveBeenCalledWith("checking");
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        expectedOwnerId: "owner",
+        idempotencyKey: expect.any(String),
         balance: 25,
+        currencyCode: "USD",
         institution: "Cash Box",
         kind: "other",
         name: "Wallet",
@@ -1539,13 +1609,20 @@ describe("Finance section states", () => {
       });
     });
     accounts.unmount();
-
+    overview.accounts.push({
+      ...account,
+      id: "cash",
+      name: "Cash",
+      provider: "manual",
+      status: "manual",
+    });
     const transactions = renderPage("/finances/transactions#finance-add-transaction");
     await screen.findByRole("dialog", { name: "Add a transaction" });
     const transactionAccount = document.getElementById("finance-account-select");
     if (!(transactionAccount instanceof HTMLSelectElement))
       throw new Error("Expected the transaction account select.");
-    fireEvent.change(transactionAccount, { target: { value: "checking" } });
+    expect(transactionAccount.querySelector('option[value="checking"]')).toBeNull();
+    fireEvent.change(transactionAccount, { target: { value: "cash" } });
     fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Cafe" } });
     fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "8.5" } });
@@ -1557,7 +1634,8 @@ describe("Finance section states", () => {
     await waitFor(() =>
       expect(api.createFinanceTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
-          accountId: "checking",
+          accountId: "cash",
+          idempotencyKey: expect.any(String),
           amount: 8.5,
           category: "Dining",
           merchant: "Cafe",
@@ -1599,29 +1677,28 @@ it("shows a failed exact legacy review request instead of an unavailable record"
   expect(api.resolveFinanceReview).not.toHaveBeenCalled();
 });
 
-it.each([
-  "transactions",
-  "review/legacy",
-])("keeps a rejected category save visible inside the %s dialog and retries the preserved draft", async (section) => {
-  const transaction = {
-    accountId: "checking",
-    amount: 18.5,
-    category: null,
-    categoryConfidence: null,
-    categoryId: null,
-    categorySource: null,
-    createdAt: "2026-08-23T12:00:00.000Z",
-    date: "2026-08-23",
-    direction: "expense",
-    id: "meal",
-    merchant: "Cafe",
-    merchantId: null,
-    needsReview: true,
-    notes: "Lunch",
-    pending: false,
-    rawMerchant: "SQ CAFE",
-    updatedAt: "2026-08-23T12:00:00.000Z",
-  };
+const meal = {
+  accountId: "checking",
+  editRevision: "a".repeat(64),
+  amount: 18.5,
+  category: null,
+  categoryConfidence: null,
+  categoryId: null,
+  categorySource: null,
+  createdAt: "2026-08-23T12:00:00.000Z",
+  date: "2026-08-23",
+  direction: "expense",
+  id: "meal",
+  merchant: "Cafe",
+  merchantId: null,
+  needsReview: true,
+  notes: "Lunch",
+  pending: false,
+  rawMerchant: "SQ CAFE",
+  updatedAt: "2026-08-23T12:00:00.000Z",
+};
+async function openCategoryDraft(section: string) {
+  const transaction = { ...meal };
   api.getFinanceCategories.mockResolvedValue([
     {
       id: "dining",
@@ -1645,7 +1722,6 @@ it.each([
     },
   ]);
   const save = section === "transactions" ? api.updateFinanceTransaction : api.resolveFinanceReview;
-  save.mockRejectedValueOnce(new Error("private database details")).mockResolvedValue({});
   renderPage(`/finances/${section}`);
   if (section === "transactions")
     fireEvent.click(await screen.findByRole("row", { name: "Open Cafe transaction" }));
@@ -1656,6 +1732,111 @@ it.each([
   );
   const dialog = await screen.findByRole("dialog", { name: "Categorize Cafe" });
   fireEvent.change(within(dialog).getByLabelText("Category"), { target: { value: "Dining" } });
+  return { transaction, save, dialog };
+}
+
+it.each([
+  "transactions",
+  "review/legacy",
+])("keeps a typed category on %s until the changed transaction is reviewed and saved", async (section) => {
+  const { transaction, save, dialog } = await openCategoryDraft(section);
+  const latest = {
+    ...transaction,
+    category: "Travel",
+    notes: "Conference lunch",
+    editRevision: "b".repeat(64),
+    updatedAt: "2026-08-24T12:00:00.000Z",
+  };
+  api.getFinanceTransaction.mockResolvedValue({ data: latest });
+  save
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+    )
+    .mockResolvedValueOnce(
+      section === "transactions" ? latest : { applied: true, transaction: latest },
+    );
+  const button = within(dialog).getByRole("button", { name: "Save category" });
+  fireEvent.click(button);
+  const comparison = await screen.findByRole("dialog", { name: "Review transaction changes" });
+  expect(within(comparison).getByText("Travel")).toBeVisible();
+  expect(within(comparison).getByText("Saved note · Conference lunch")).toBeVisible();
+  expect(within(comparison).getByText("Dining")).toBeVisible();
+  expect(button).toBeDisabled();
+  expect(api.getFinanceTransaction).toHaveBeenCalledExactlyOnceWith("meal");
+  expect(save.mock.calls[0]?.[1]).toMatchObject({
+    expectedEditRevision: transaction.editRevision,
+    expectedTransactionUpdatedAt: transaction.updatedAt,
+  });
+  fireEvent.click(
+    within(comparison).getByRole("button", { name: "Keep my edits on this version" }),
+  );
+  expect(within(dialog).getByLabelText("Category")).toHaveValue("Dining");
+  expect(save).toHaveBeenCalledOnce();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1]?.[1]).toMatchObject({
+    ...(section === "transactions" ? { category: "Dining" } : { categoryId: "dining" }),
+    expectedEditRevision: latest.editRevision,
+    expectedTransactionUpdatedAt: latest.updatedAt,
+  });
+  if (section === "transactions") {
+    const result = await screen.findByText("Category updated");
+    expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(within(dialog).queryByText("Category updated")).not.toBeInTheDocument();
+  }
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+});
+
+it("does not reuse the rejected rule preview when its refresh fails during review", async () => {
+  const { transaction, save, dialog } = await openCategoryDraft("review/legacy");
+  const preview = {
+    merchant: "sq cafe",
+    category: "Dining",
+    matches: 2,
+    conflicts: 1,
+    prior: null,
+    revision: "d".repeat(64),
+    undo: "Remove the rule.",
+  };
+  api.getFinanceTransaction.mockResolvedValue({ data: transaction });
+  api.previewFinanceRule
+    .mockResolvedValueOnce(preview)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ ...preview, matches: 4, revision: "e".repeat(64) });
+  save
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+    )
+    .mockResolvedValueOnce({ applied: true, transaction });
+  const toggle = within(dialog).getByRole("switch", { name: /Always use this category/ });
+  fireEvent.click(toggle);
+  expect(await within(dialog).findByText(/2 past matches/)).toBeVisible();
+  const button = within(dialog).getByRole("button", { name: "Save category" });
+  fireEvent.click(button);
+  expect(await within(dialog).findByText(/Turn off the rule/)).toBeVisible();
+  await waitFor(() => expect(api.getFinanceTransaction).toHaveBeenCalledOnce());
+  expect(button).toBeDisabled();
+  expect(within(dialog).queryByText(/2 past matches/)).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(await within(dialog).findByText(/4 past matches/)).toBeVisible();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(save).toHaveBeenCalledOnce();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1]?.[1]).toMatchObject({
+    learnMerchant: "always",
+    categoryId: "dining",
+    rulePreviewRevision: "e".repeat(64),
+  });
+});
+
+it.each([
+  "transactions",
+  "review/legacy",
+])("keeps a rejected category save visible inside the %s dialog and retries the preserved draft", async (section) => {
+  const { save, dialog } = await openCategoryDraft(section);
+  save.mockRejectedValueOnce(new Error("private database details")).mockResolvedValue({});
   fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
   const message =
     section === "transactions"
@@ -1754,6 +1935,7 @@ it.each([
 ] as const)("shows purchases and refund credits in the %s budget detail", (kind) => {
   const base = {
     accountId: "checking",
+    currencyCode: "USD",
     amount: 50,
     category: "Dining",
     categoryConfidence: 1,
@@ -1903,6 +2085,12 @@ it.each([
   {
     manualCreationVisible: undefined,
     isPending: false,
+    isError: false,
+    copy: "Manual import availability has not been confirmed.",
+  },
+  {
+    manualCreationVisible: undefined,
+    isPending: false,
     isError: true,
     copy: "Couldn’t check manual import availability.",
   },
@@ -1913,14 +2101,20 @@ it.each([
     copy: "Manual import is hidden.",
   },
 ])("keeps import task availability honest: $copy", async (state) => {
+  const reload = vi.fn();
   workspaceReadiness.mockReturnValue({
     ...state,
     error: new Error("Unavailable"),
     readiness: undefined,
-    reload: vi.fn(),
+    reload,
   });
   renderPage("/finances/transactions?financeTask=import&import=1");
   expect(await screen.findByText(state.copy, { exact: false })).toBeVisible();
+  if (state.isError) {
+    const recovery = within(screen.getByRole("region", { name: state.copy }));
+    fireEvent.click(recovery.getByRole("button", { name: "Try again" }));
+    expect(reload).toHaveBeenCalledOnce();
+  }
   expect(screen.queryByRole("dialog", { name: "Import transactions" })).not.toBeInTheDocument();
   expect(api.listFinanceTransactions).not.toHaveBeenCalled();
 });
@@ -2251,6 +2445,7 @@ const canonicalCategories = [
   },
 ];
 const canonicalTransaction = {
+  currencyCode: "USD",
   id: "canonical-meal",
   accountId: "checking",
   amount: 18.5,
@@ -2352,4 +2547,472 @@ it.each([
     expect(await within(detail).findByText(/Meals & groceries/)).toBeVisible();
     expect(within(detail).queryByText(/Loading category…/)).not.toBeInTheDocument();
   }
+});
+
+it.each([
+  ["pending_review", "Category submitted for review"],
+  ["needs_input", "More information is needed to change this category."],
+])("distinguishes a %s category submission from an applied change", async (status, message) => {
+  const { save, dialog } = await openCategoryDraft("transactions");
+  save.mockResolvedValueOnce({ status });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
+  const result = await screen.findByText(message);
+  expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(screen.queryByText("Category updated")).toBeNull();
+  expect(within(dialog).queryByText(message)).toBeNull();
+});
+
+it("can discard the category draft before splitting the updated transaction", async () => {
+  const { save, dialog, transaction } = await openCategoryDraft("transactions");
+  save.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+  );
+  api.getFinanceTransaction.mockResolvedValue({
+    data: { ...transaction, category: "Travel", merchant: "Station", editRevision: "c".repeat(64) },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
+  const comparison = await screen.findByRole("dialog", { name: "Review transaction changes" });
+  fireEvent.click(within(comparison).getByRole("button", { name: "Use saved values" }));
+  expect(within(dialog).getByLabelText("Category")).toHaveValue("Travel");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Split purchase" }));
+  expect(await screen.findByRole("dialog", { name: "Split Station" })).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+async function openImport() {
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [
+      { id: "pay", name: "Pay account", provider: "paypal" },
+      { id: "send", name: "Sending", provider: "venmo" },
+    ],
+  });
+  renderPage("/finances/transactions?financeTask=import&import=1", false, true);
+  const dialog = await screen.findByRole("dialog", { name: "Import transactions" });
+  const destination = within(dialog).getByLabelText("Destination account");
+  fireEvent.change(destination, { target: { value: "pay" } });
+  const upload = within(dialog).getByLabelText("CSV export");
+  const select = (name: string, text: () => Promise<string>) =>
+    fireEvent.change(upload, { target: { files: [{ name, text }] } });
+  return {
+    dialog,
+    destination,
+    upload,
+    select,
+    submit: within(dialog).getByRole("button", { name: "Import CSV" }),
+  };
+}
+const duplicatePreview = {
+  importable: 0,
+  duplicates: 1,
+  unsupported: 0,
+  ambiguous: 0,
+  directionRepairs: 0,
+  revision: "a".repeat(64),
+};
+it("ignores an obsolete file read and refuses duplicate-only or unreadable export previews", async () => {
+  const { dialog, destination, upload, select, submit } = await openImport();
+  fireEvent.change(within(dialog).getByLabelText("Export provider"), {
+    target: { value: "venmo" },
+  });
+  expect(destination).toHaveValue("");
+  expect(within(dialog).queryByRole("option", { name: "Pay account" })).toBeNull();
+  fireEvent.change(destination, { target: { value: "send" } });
+  fireEvent.change(upload, { target: { files: [] } });
+  select("broken.csv", async () => {
+    throw new Error("Read failed");
+  });
+  expect(
+    (await screen.findByText("Couldn’t read that file. Choose it again.")).closest(
+      "[data-sonner-toast]",
+    ),
+  ).not.toBeNull();
+  expect(within(dialog).queryByText(/Couldn’t read/)).toBeNull();
+  expect(api.previewFinanceImport).not.toHaveBeenCalled();
+  let finish!: (csv: string) => void;
+  select(
+    "old.csv",
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  api.previewFinanceImport
+    .mockResolvedValueOnce(duplicatePreview)
+    .mockRejectedValueOnce(new Error("Bad header"));
+  select("new.csv", async () => "new export");
+  expect(await within(dialog).findByText(/0 new · 1 duplicates/)).toBeVisible();
+  await act(async () => finish("old export"));
+  expect(within(dialog).getByText("new.csv")).toBeVisible();
+  expect(api.previewFinanceImport).toHaveBeenCalledExactlyOnceWith({
+    accountId: "send",
+    provider: "venmo",
+    csv: "new export",
+  });
+  expect(submit).toBeDisabled();
+  select("invalid.csv", async () => "bad export");
+  expect(
+    await within(dialog).findByText("Choose a readable export from the selected provider."),
+  ).toBeVisible();
+  expect(submit).toBeDisabled();
+  expect(api.importFinanceCsv).not.toHaveBeenCalled();
+});
+
+it("locks a repair-only import while pending and renews the preview proof before a retry", async () => {
+  const { dialog, select, submit } = await openImport();
+  const repair = { ...duplicatePreview, directionRepairs: 1 };
+  const nextRevision = "b".repeat(64);
+  api.previewFinanceImport
+    .mockResolvedValueOnce(repair)
+    .mockResolvedValue({ ...repair, revision: nextRevision });
+  let reject!: (error: Error) => void;
+  api.importFinanceCsv
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    )
+    .mockResolvedValue({ imported: 0, skipped: 1 });
+  select("repairs.csv", async () => "transfer export");
+  await within(dialog).findByText(/Restore the signed direction of 1 existing transfers/);
+  fireEvent.click(submit);
+  expect(await within(dialog).findByRole("button", { name: "Importing" })).toBeDisabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(dialog).toBeVisible();
+  expect(api.importFinanceCsv).toHaveBeenCalledExactlyOnceWith({
+    accountId: "pay",
+    provider: "paypal",
+    csv: "transfer export",
+    previewRevision: repair.revision,
+  });
+  await act(async () => reject(new Error("Conflict")));
+  expect(
+    (await screen.findByText(/Couldn’t confirm the import/)).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  expect(within(dialog).queryByText(/Couldn’t confirm/)).toBeNull();
+  await waitFor(() => expect(api.previewFinanceImport).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  const result = await screen.findByText(
+    "Imported 0 transactions. Skipped 1. Restored transfer directions.",
+  );
+  expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(api.importFinanceCsv).toHaveBeenLastCalledWith({
+    accountId: "pay",
+    provider: "paypal",
+    csv: "transfer export",
+    previewRevision: nextRevision,
+  });
+  await waitFor(() => expect(submit).toBeDisabled());
+  fireEvent.keyDown(document, { key: "Escape" });
+  const reopen = await screen.findByRole("button", { name: "Import transactions" });
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    /^\/finances\/transactions\?financeTask=import$/,
+  );
+  fireEvent.click(reopen);
+  expect(await screen.findByRole("dialog", { name: "Import transactions" })).toBeVisible();
+});
+
+it("recovers a linked source without losing the requested transaction or editing a different row", async () => {
+  api.getFinanceTransaction
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ outcome: "completed", data: meal });
+  renderPage("/finances/transactions?transactionId=meal");
+  const recovery = await screen.findByRole("region", { name: "Couldn’t load this material." });
+  fireEvent.click(within(recovery).getByRole("button", { name: "Try again" }));
+  const source = within(await screen.findByRole("region", { name: "Source transaction" }));
+  expect(source.getByText("Reported merchant: SQ CAFE")).toBeVisible();
+  expect(source.getByText("Lunch")).toBeVisible();
+  expect(api.getFinanceTransaction.mock.calls).toEqual([["meal"], ["meal"]]);
+  fireEvent.click(source.getByRole("button", { name: "Categorize" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Categorize Cafe" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(source.getByRole("button", { name: "View breakdown" }));
+  expect(await screen.findByRole("dialog", { name: "Split Cafe" })).toBeVisible();
+  expect(api.updateFinanceTransaction).not.toHaveBeenCalled();
+});
+
+it("offers context for uncategorized posted income and sends the selected record to both editors", () => {
+  const income = { ...meal, direction: "income" as const, currencyCode: "USD" };
+  const onBreakdown = vi.fn();
+  const onCategorize = vi.fn();
+  const cache = new QueryClient();
+  const details = (pending: boolean) => (
+    <QueryClientProvider client={cache}>
+      <MemoryRouter>
+        <TransactionDetails
+          canAddContext
+          isCategorizing={false}
+          onBreakdown={onBreakdown}
+          onCategorize={onCategorize}
+          transaction={{ ...income, pending }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(details(true));
+  expect(screen.queryByRole("button", { name: "Add context" })).toBeNull();
+  rerender(details(false));
+  expect(screen.getByRole("button", { name: "Add context" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Categorize" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split purchase" }));
+  expect(onCategorize).toHaveBeenCalledExactlyOnceWith(income);
+  expect(onBreakdown).toHaveBeenCalledExactlyOnceWith(income);
+});
+
+it.each([
+  null,
+  "2026-08-31",
+  "2026-09-01",
+])("preserves transaction edits and reuses the original key after confirmation with retry date %s", async (retryDate) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T03:59:59Z"));
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [{ id: "cash", provider: "manual", name: "Cash" }],
+  });
+  let fail!: (error: Error) => void;
+  api.createFinanceTransaction.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
+  renderPage("/finances/transactions#finance-add-transaction");
+  const dialog = await screen.findByRole("dialog", { name: "Add a transaction" });
+  const form = within(dialog);
+  fireEvent.change(form.getByLabelText("Account"), { target: { value: "cash" } });
+  fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Cafe" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
+  const amount = form.getByLabelText("Amount");
+  fireEvent.change(amount, { target: { value: "7.50" } });
+  const submit = form.getByRole("button", { name: "Add transaction" });
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createFinanceTransaction).toHaveBeenCalledOnce());
+  expect(amount).toBeDisabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(dialog).toBeVisible();
+  await act(async () => fail(new Error("Lost response")));
+  const failed = await screen.findByText(
+    /Couldn’t confirm whether we could create this transaction/,
+  );
+  expect(failed.closest("[data-sonner-toast]")).not.toBeNull();
+  const first = api.createFinanceTransaction.mock.calls[0]?.[0];
+  expect(first).toMatchObject({
+    expectedOwnerId: "owner",
+    amount: 7.5,
+    idempotencyKey: expect.any(String),
+  });
+  if (retryDate) {
+    clock.mockReturnValue(Date.parse("2026-09-01T04:00:01Z"));
+    api.getMe.mockResolvedValue({ id: "owner", planningTimezone: "Asia/Tokyo" });
+  }
+  fireEvent.change(amount, { target: { value: "8.75" } });
+  fireEvent.click(submit);
+  const confirm = await form.findByRole("button", { name: "Retry with changes" });
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "transaction",
+    expectedOwnerId: "owner",
+    idempotencyKey: first.idempotencyKey,
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(amount).toHaveValue("8.75");
+  expect(
+    (await screen.findByText(/The earlier transaction is unconfirmed/)).closest(
+      "[data-sonner-toast]",
+    ),
+  ).not.toBeNull();
+  expect(form.queryByText(/The earlier transaction is unconfirmed/)).toBeNull();
+  expect(first.date).toBe("2026-08-31");
+  if (retryDate) {
+    const date = form.getByLabelText("Transaction date");
+    expect(date).toHaveValue("");
+    expect(within(date).getByRole("option", { name: "Original · 2026-08-31" })).toBeInTheDocument();
+    expect(within(date).getByRole("option", { name: "Today · 2026-09-01" })).toBeInTheDocument();
+    fireEvent.click(confirm);
+    expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+    fireEvent.change(date, { target: { value: retryDate } });
+  } else expect(form.queryByLabelText("Transaction date")).toBeNull();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(api.createFinanceTransaction.mock.calls).toEqual([
+    [first],
+    [{ ...first, amount: 8.75, date: retryDate ?? first.date }],
+  ]);
+  expect(
+    (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+});
+
+it.each([
+  "2026-09-02",
+  "2026-08-31",
+])("can retry the last attempted date after reopening on %s without changing the operation", async (day) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [{ id: "cash", provider: "manual", name: "Cash" }],
+  });
+  api.createFinanceTransaction
+    .mockRejectedValueOnce(new Error("Lost original response"))
+    .mockRejectedValueOnce(new Error("Lost retry response"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
+  async function openTransaction(amount: string) {
+    const view = renderPage("/finances/transactions#finance-add-transaction");
+    const form = within(await screen.findByRole("dialog", { name: "Add a transaction" }));
+    fireEvent.change(form.getByLabelText("Account"), { target: { value: "cash" } });
+    fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Cafe" } });
+    fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: amount } });
+    fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+    return { view, form };
+  }
+  const { view, form } = await openTransaction("7.50");
+  await screen.findByText(/Couldn’t confirm whether we could create this transaction/);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  fireEvent.change(form.getByLabelText("Amount"), { target: { value: "8.75" } });
+  fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+  fireEvent.change(await form.findByLabelText("Transaction date"), {
+    target: { value: "2026-09-01" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Retry with changes" }));
+  await waitFor(() => expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(form.getByRole("button", { name: "Retry with changes" })).toBeEnabled(),
+  );
+  view.unmount();
+  clock.mockReturnValue(Date.parse(`${day}T16:00:00Z`));
+  const { form: reopened } = await openTransaction("8.75");
+  const date = await reopened.findByLabelText("Transaction date");
+  expect(within(date).getByRole("option", { name: "Last attempt · 2026-09-01" })).toHaveValue(
+    "2026-09-01",
+  );
+  if (day === "2026-09-02")
+    expect(within(date).getByRole("option", { name: "Today · 2026-09-02" })).toBeInTheDocument();
+  else expect(within(date).queryByRole("option", { name: /Today/ })).toBeNull();
+  expect(within(date).getByRole("option", { name: "Original · 2026-08-31" })).toBeInTheDocument();
+  fireEvent.change(date, { target: { value: "2026-09-01" } });
+  fireEvent.click(reopened.getByRole("button", { name: "Retry with changes" }));
+  expect(
+    (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  const [first, retry, restored] = api.createFinanceTransaction.mock.calls.map(
+    ([request]) => request,
+  );
+  expect(retry).toEqual({ ...first, amount: 8.75, date: "2026-09-01" });
+  expect(restored).toEqual(retry);
+});
+
+it("keeps a €50 transaction in the selected currency through save, table, cards and detail", async () => {
+  const accounts = [
+    { id: "cash", provider: "manual", name: "Cash", currencyCode: null },
+    { id: "foreign", provider: "manual", name: "Travel", currencyCode: "EUR" },
+    { id: "local", provider: "manual", name: "Checking", currencyCode: "USD" },
+  ];
+  api.getFinanceOverview.mockResolvedValue({ ...(await api.getFinanceOverview()), accounts });
+  const saved = {
+    ...canonicalTransaction,
+    accountId: "foreign",
+    merchant: "Bistro",
+    amount: 50,
+    currencyCode: "EUR",
+  };
+  api.createFinanceTransaction.mockImplementationOnce(async () => {
+    api.listFinanceTransactions.mockResolvedValue({ items: [saved], nextCursor: null });
+    return saved;
+  });
+  const entry = renderPage("/finances/transactions#finance-add-transaction");
+  const form = within(await screen.findByRole("dialog", { name: "Add a transaction" }));
+  const account = form.getByLabelText("Account");
+  fireEvent.change(account, { target: { value: "local" } });
+  expect(form.getByText("$")).toBeVisible();
+  fireEvent.change(account, { target: { value: "cash" } });
+  expect(form.getByText("Currency unknown")).toBeVisible();
+  fireEvent.change(account, { target: { value: "foreign" } });
+  expect(form.getByText("€")).toBeVisible();
+  expect(form.queryByText("$")).toBeNull();
+  fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Bistro" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Add “Bistro”" }));
+  fireEvent.change(form.getByLabelText("Amount"), { target: { value: "50" } });
+  fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+  await screen.findByText("Transaction added");
+  expect(api.createFinanceTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: "foreign", amount: 50 }),
+  );
+  entry.unmount();
+
+  for (const view of ["table", "cards"]) {
+    const list = renderPage(`/finances/transactions?view=${view}`);
+    expect(await screen.findByText("−€50.00")).toBeVisible();
+    expect(screen.queryByText(/\$50\.00/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Bistro transaction" }));
+    const detail = await screen.findByRole("dialog", { name: "Bistro" });
+    expect(within(detail).getByText("−€50.00")).toBeVisible();
+    expect(detail.textContent).not.toContain("$");
+    list.unmount();
+  }
+}, 15_000);
+
+it("keeps unknown and EUR amounts out of the USD category total without hiding the postings", () => {
+  const transaction = { ...canonicalTransaction, category: "Dining", date: "2026-09-01" };
+  render(
+    <FinanceBudgetDetailDialog
+      budgets={[{ category: "Dining", limit: 100, month: "2026-09" }]}
+      detail={{ kind: "category", category: "Dining" }}
+      month="2026-09"
+      onOpenChange={vi.fn()}
+      transactions={
+        [
+          { ...transaction, id: "first", amount: 25, currencyCode: "USD" },
+          { ...transaction, id: "second", amount: 50, currencyCode: "EUR" },
+          { ...transaction, id: "third", amount: 75, currencyCode: null },
+        ] as never
+      }
+    />,
+  );
+  expect(screen.getByText(/\$25.00 spent against a \$100.00 limit/)).toBeVisible();
+  expect(screen.getByText("−€50.00")).toBeVisible();
+  expect(screen.getByText(/−75.00 · Currency unknown/)).toBeVisible();
+  expect(screen.queryByText(/\$150.00/)).toBeNull();
+});
+
+it.each([
+  320, 390,
+])("gives categories a full row below the date and amount on a %ipx phone", async (width) => {
+  vi.stubGlobal("innerWidth", width);
+  try {
+    api.getFinanceCategories.mockResolvedValue(canonicalCategories);
+    api.listFinanceTransactions.mockResolvedValue({
+      items: [
+        { ...canonicalTransaction, currencyCode: width === 320 ? "EUR" : null, amount: 4764.81 },
+      ],
+      nextCursor: null,
+    });
+    renderPage("/finances/transactions?view=table");
+    const category = await screen.findByText("Meals & groceries");
+    const row = category.closest("dl");
+    if (!row) throw new Error("Expected a mobile transaction row");
+    expect(Array.from(row.querySelectorAll("dt"), (label) => label.textContent)).toEqual([
+      "Merchant",
+      "Date",
+      "Amount",
+      "Category",
+      "Status",
+    ]);
+    expect(category.closest("dd")?.parentElement).toHaveClass("col-span-full");
+    expect(within(row).getByText(width === 320 ? "−€4,764.81" : "−4,764.81")).toBeVisible();
+    if (width === 390) expect(within(row).getByText("Currency unknown")).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("distinguishes an empty transaction search from an empty ledger", async () => {
+  renderPage("/finances/transactions?search=Coffee");
+  expect(await screen.findByText("No matching transactions")).toBeVisible();
+  expect(screen.queryByText("No transactions yet")).not.toBeInTheDocument();
+  expect(api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ search: "Coffee" }),
+  );
 });

@@ -16,7 +16,7 @@ import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Share, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
@@ -82,28 +82,28 @@ function RitualHome() {
     if (actionLock.current) return;
     actionLock.current = true;
     setPending(true);
-    const id = toast.loading(remove ? "Deleting ritual data…" : "Preparing export…");
+    const id = actionToast(remove ? "Deleting ritual data…" : "Preparing export…").loading();
     try {
       if (remove) {
         await api.deleteRitualData(remove.id);
         setConfirmKind(null);
         setConfirmation("");
         void refresh();
-        toast.success("Ritual data deleted", { id });
+        actionToast("Ritual data deleted").success({ id });
       } else {
         const data = await api.exportRitualData();
         const file = new File(Paths.cache, `nohmi-rituals-${randomUUID()}.json`);
         file.write(JSON.stringify(data, null, 2));
         try {
           const result = await Share.share({ title: "nohmi ritual data", url: file.uri });
-          toast.dismiss(id);
-          if (result.action === Share.sharedAction) toast.success("Export shared");
+          dismissToast(id);
+          if (result.action === Share.sharedAction) actionToast("Export shared").success();
         } finally {
           file.delete();
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action failed", { id });
+      actionToast(error instanceof Error ? error.message : "Action failed").error({ id });
     } finally {
       setPending(false);
       actionLock.current = false;
@@ -294,7 +294,7 @@ function RitualEditor({
     if (lock.current) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(conflict ? "Loading latest revision…" : "Saving ritual…");
+    const id = actionToast(conflict ? "Loading latest revision…" : "Saving ritual…").loading();
     try {
       if (conflict) {
         const latest = await session.api().listRituals();
@@ -306,8 +306,8 @@ function RitualEditor({
         setRevision(current?.revision ?? 0);
         setConflict(false);
         request.current = null;
-        toast.dismiss(id);
-        toast("Latest revision loaded. Review your draft before saving.");
+        dismissToast(id);
+        actionToast("Latest revision loaded. Review your draft before saving.").message();
         return;
       }
       const serialized = JSON.stringify({
@@ -329,13 +329,13 @@ function RitualEditor({
         };
       }
       await session.api().saveRitual(ritualId, request.current.input);
-      toast.success("Ritual saved", { id });
+      actionToast("Ritual saved").success({ id });
       void refresh();
       permitDismiss();
       close();
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 409) setConflict(true);
-      toast.error(error instanceof Error ? error.message : "Unable to save ritual", { id });
+      actionToast(error instanceof Error ? error.message : "Unable to save ritual").error({ id });
     } finally {
       setPending(false);
       lock.current = false;

@@ -31,6 +31,7 @@ describe("connection-bound host controls", () => {
     const created = await a.client.callTool({
       name: "create_automation_host_schedule",
       arguments: {
+        registrationId: crypto.randomUUID(),
         label: "Twice daily Claude",
         hostSurface: "claude_code_routine",
         tenantAuthorizationConnectionId: connection.id,
@@ -113,6 +114,7 @@ describe("connection-bound host controls", () => {
     const connections = (await call("list_automation_host_connections")) as { id: string }[];
     expect(connections).toHaveLength(1);
     const created = (await call("create_automation_host_schedule", {
+      registrationId: crypto.randomUUID(),
       label: "MCP test host",
       hostSurface: "codex_desktop",
       tenantAuthorizationConnectionId: connections[0]?.id,
@@ -195,6 +197,7 @@ describe("connection-bound host controls", () => {
       ]),
     );
     const second = (await call("create_automation_host_schedule", {
+      registrationId: crypto.randomUUID(),
       label: "Bind fixture",
       hostSurface: "codex_desktop",
       tenantAuthorizationConnectionId: connections[0]?.id,
@@ -255,7 +258,17 @@ describe("connection-bound host controls", () => {
       expectedUpdatedAt: answer!.updatedAt.toISOString(),
       hostChecked: true,
     });
+    const observedAnswer = await f.db.query.financeAnswerContinuations.findFirst({
+      where: eq(financeAnswerContinuations.id, answer!.id),
+    });
+    if (!observedAnswer) throw new Error("missing answer");
+    const expected = {
+      expectedScheduleId: observedAnswer.automationScheduleId,
+      expectedFireState: observedAnswer.fireState,
+      expectedUpdatedAt: observedAnswer.updatedAt.toISOString(),
+    };
     await call("bind_finance_answer_continuation", {
+      ...expected,
       continuationId: answer!.id,
       scheduleId: second.schedule.id,
     });
@@ -278,6 +291,7 @@ describe("connection-bound host controls", () => {
     // A concurrent owner assignment must take precedence over stale agent ownership.
     const otherConnections = await b.api.listAutomationHostConnections();
     const otherSchedule = await b.api.createAutomationHostSchedule({
+      registrationId: crypto.randomUUID(),
       label: "Other connection",
       hostSurface: "codex_desktop",
       tenantAuthorizationConnectionId: otherConnections[0]!.id,
@@ -311,7 +325,7 @@ describe("connection-bound host controls", () => {
     await acquired;
     const agentRebind = a.client.callTool({
       name: "bind_finance_answer_continuation",
-      arguments: { continuationId: answer!.id, scheduleId: second.schedule.id },
+      arguments: { ...expected, continuationId: answer!.id, scheduleId: second.schedule.id },
     });
     try {
       let waiting = false;
@@ -386,6 +400,7 @@ describe("connection-bound host controls", () => {
     const [connection] = await a.api.listAutomationHostConnections();
     if (!connection) throw new Error("Original host connection fixture missing");
     const created = await a.api.createAutomationHostSchedule({
+      registrationId: crypto.randomUUID(),
       tenantAuthorizationConnectionId: connection.id,
       label: "Prompt adapter fixture",
       requestedScopes: ["finances:maintain"],

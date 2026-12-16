@@ -236,6 +236,16 @@ describe("Mail maintenance orchestration edges", () => {
     await expect(service.getRun(userId, runId)).resolves.toBe(activeRun);
   });
 
+  it("refuses a host-bound run without the host connection that started it", async () => {
+    const { service, workspace } = harness([snapshot()]);
+    const host = { scheduleId: "40000000-0000-4000-8000-000000000001", expectedVersion: 1 };
+    await expect(
+      service.maintain(userId, { scope: { type: "all_outstanding" }, host }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(workspace.createOrResume).not.toHaveBeenCalled();
+    expect(workspace.claim).not.toHaveBeenCalled();
+  });
+
   it("keeps maintenance readback inside the Mail workspace", async () => {
     const { service, workspace } = harness([snapshot()]);
     workspace.getOwnedRun.mockResolvedValueOnce(run({ domain: "finances" }));

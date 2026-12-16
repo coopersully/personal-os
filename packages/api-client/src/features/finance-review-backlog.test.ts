@@ -484,6 +484,26 @@ it.each([
   expect(onConfirmed.mock.calls).toEqual([[receipt]]);
 });
 
+describe("Finance review batch cancellation wiring", () => {
+  it("passes a caller signal only to the reads and executions that receive one", async () => {
+    const { api, fetch } = fixture();
+    const controller = new AbortController();
+    const acceptance = { fingerprint: `sha256:${"a".repeat(64)}`, limit: 2 };
+    await api.executeFinanceReviewBatchUndo("undo", acceptance);
+    await api.getFinanceReviewBatch("batch", controller.signal);
+    await api.executeFinanceReviewBatch("batch", acceptance as never, controller.signal);
+    const signals = fetch.mock.calls.map(([, init]) => init?.signal ?? null);
+    expect(signals[0]).not.toBe(controller.signal);
+    expect(signals[1]).toBe(controller.signal);
+    expect(signals[2]).toBe(controller.signal);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/review-batch-corrections/undo/execute",
+      "https://example.test/v1/finances/review-batches/batch",
+      "https://example.test/v1/finances/review-batches/batch/execute",
+    ]);
+  });
+});
+
 it("uses a distinct continuation approval route and sends transfer consent only when supplied", async () => {
   const { api, fetch } = fixture();
   const id = "batch/1";

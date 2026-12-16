@@ -230,3 +230,13 @@ it("explains that the export excludes unreadable ciphertext before discard", asy
   expect(screen.getByText(/export includes only readable changes/i)).toBeTruthy();
   expect(screen.getByText(/recovery copies stay on this Mac until discard/)).toBeTruthy();
 });
+it("says the retry happens shortly when the next attempt time is unreadable", async () => {
+  invoke.mockResolvedValue({
+    enabled: true,
+    queue: [],
+    localHistory: [],
+    deliveryHealth: { stage: "sync", failedAt: "2026-09-29T12:00:00Z", nextRetryAt: "soon" },
+  });
+  mount();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retrying automatically shortly");
+});

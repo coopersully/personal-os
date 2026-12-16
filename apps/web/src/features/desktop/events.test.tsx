@@ -219,4 +219,20 @@ describe("desktop action lifecycle", () => {
     await emit("desktop-action");
     expect(mocks.navigate).toHaveBeenCalledWith("/tasks");
   });
+
+  it("stays quiet when an action fetch fails after unmount", async () => {
+    let fail!: (error: Error) => void;
+    const { unmount } = mount();
+    await ready();
+    mocks.invoke.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const action = handlers.get("desktop-action");
+    await act(async () => action?.({ payload: {} }));
+    unmount();
+    await act(async () => fail(new Error("IPC unavailable")));
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
 });

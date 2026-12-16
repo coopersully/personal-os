@@ -300,3 +300,33 @@ it("shows them by default when the account has never chosen", async () => {
     preferences: { showTasksAndReminders: false },
   });
 });
+
+it("reopens a completed task and opens a read-only record as read-only", async () => {
+  const finished = {
+    ...report,
+    record: { ...report.record, lifecycle: "completed", completedAt: "2026-12-09T12:00:00.000Z" },
+  } as unknown as TaskWorkspaceItem;
+  const archived = {
+    ...report,
+    readOnly: true,
+    deletedAt: "2026-12-08T00:00:00.000Z",
+    record: { ...report.record, id: "task-3", title: "Old report" },
+  } as unknown as TaskWorkspaceItem;
+  h.api.getWorkspaceSettings.mockResolvedValue(settings(true));
+  h.api.listTaskWorkspace.mockResolvedValue({
+    items: [finished, archived],
+    nextCursor: null,
+    total: 2,
+  });
+  h.api.reopenTask.mockResolvedValue({ ...report.record, lifecycle: "open", revision: 5 });
+  mount(<CalendarRoute />);
+  await screen.findByText("Old report");
+  fireEvent.click(screen.getByRole("button", { name: /^Open task: Old report/ }));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/task-editor",
+    params: { id: "task-3", kind: "task", readOnly: "1", deleted: "1" },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /Send the report/ }));
+  await waitFor(() => expect(h.api.reopenTask).toHaveBeenCalledWith("task-1", expect.anything()));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Task reopened", expect.anything()));
+});

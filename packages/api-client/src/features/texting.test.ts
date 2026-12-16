@@ -157,3 +157,23 @@ it("maps the bounded Texting agent protocol to owner-authenticated endpoints", a
     }),
   });
 });
+
+describe("texting API client paging", () => {
+  it("pages the Mail chat and agent runs only from a supplied anchor", async () => {
+    const request = vi.fn(async (_path: string) => ({}));
+    const api = createTextingApiClient(
+      request as unknown as <T>(path: string, init?: RequestInit) => Promise<T>,
+      (value) => new URLSearchParams(value as Record<string, string>).toString(),
+    );
+    await api.getManagerConversation("UTC", "message/9", "mail");
+    await api.getManagerConversation("UTC", undefined, "mail");
+    await api.getTextingAgentStatus({ beforeRun: "run-4" });
+    await api.getTextingAgentStatus();
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      "/v1/mail/chat?before=message%2F9",
+      "/v1/mail/chat",
+      "/v1/texting/agent?beforeRun=run-4",
+      "/v1/texting/agent",
+    ]);
+  });
+});

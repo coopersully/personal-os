@@ -361,3 +361,23 @@ it.each([
     screen.getByRole("button", { name: inline ? "Edit Phone" : "Add phone number", hidden: true }),
   ).toBeDisabled();
 });
+
+it("keeps the inline phone dialog open while its code request is pending", async () => {
+  mocks.getTextingConnection.mockResolvedValue({ id: null, state: null, providerReady: true });
+  const pending = Promise.withResolvers<{ id: string }>();
+  mocks.startTextingVerification.mockReturnValue(pending.promise);
+  const user = userEvent.setup();
+  renderSettings(false, true, true);
+  await user.click(await screen.findByRole("button", { name: "Edit Phone" }));
+  await user.type(screen.getByLabelText("Phone"), "2125550199");
+  // Without consent the form never requests a code, even when submitted directly.
+  act(() => screen.getByLabelText("Phone").closest("form")?.requestSubmit());
+  expect(mocks.startTextingVerification).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("switch"));
+  await user.click(screen.getByRole("button", { name: "Send verification code" }));
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await act(async () => pending.resolve({ id: "challenge-inline" }));
+  expect(await screen.findByLabelText("Verification code")).toBeVisible();
+  expect(screen.getByText("Step 2 of 2 · Enter the code sent to your phone.")).toBeVisible();
+});

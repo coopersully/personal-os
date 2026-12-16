@@ -1316,6 +1316,59 @@ describe.sequential("finance action service", () => {
     ]);
   });
 
+  it("refuses to approve an incomplete maintenance review and supersedes one whose run moved on", async () => {
+    const fixture = await createSettlementFixture({ bypass: false, label: "Moved settlement" });
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "moved-settlement-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected a maintenance review.");
+    const approve = (requestId: string) =>
+      fixture.actions.approve(queued.review.id, { principal: user(fixture.ownerId), requestId });
+    const [stored] = await database.db
+      .select()
+      .from(financeAgentActionReviews)
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    if (!stored) throw new Error("Expected the stored maintenance review.");
+    const { candidateId: _candidateId, ...incomplete } = stored.privatePayload as Record<
+      string,
+      unknown
+    >;
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ privatePayload: incomplete })
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    await expect(approve("moved-settlement-incomplete")).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Finance maintenance review payload is incomplete.",
+    });
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ privatePayload: stored.privatePayload })
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ checkpoint: { phase: "prepare" } })
+      .where(eq(workspaceMaintenanceRuns.id, fixture.run.id));
+    await expect(approve("moved-settlement-approve")).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Finance maintenance candidate requires rebuilding.",
+    });
+    await expect(
+      database.db
+        .select({ status: financeAgentActionReviews.status })
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, queued.review.id)),
+    ).resolves.toEqual([{ status: "superseded" }]);
+    await expect(
+      database.db
+        .select({ state: financeMaintenanceCandidates.state })
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id)),
+    ).resolves.not.toEqual([{ state: "committed" }]);
+  });
+
   it("keeps a maintenance review pending when its dismissal lineage is incomplete or stale", async () => {
     const fixture = await createSettlementFixture({ bypass: false, label: "Dismissal lineage" });
     const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
@@ -8990,5 +9043,800 @@ describe.sequential("finance action service", () => {
     );
     await expect(service.listReviews(userId)).resolves.toEqual(expect.any(Array));
     await expect(service.listQuestions(userId)).resolves.toEqual(expect.any(Array));
+  });
+
+  describe("Finance action preparation boundaries", () => {
+    function draftService() {
+      return createFinanceActionService({
+        db: database.db,
+        finances: createFinanceService({ db: database.db, now: () => now }),
+        now: () => now,
+      });
+    }
+
+    async function draftOwner(label: string) {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          displayName: label,
+          email: `draft-${crypto.randomUUID()}@example.com`,
+          passwordHash: "unused",
+          planningTimezone: "UTC",
+        })
+        .returning();
+      if (!owner) throw new Error("Draft owner was not created.");
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({
+          institution: "Draft bank",
+          name: "Draft checking",
+          provider: "manual",
+          status: "manual",
+          userId: owner.id,
+        })
+        .returning();
+      const [category] = await database.db
+        .insert(financeCategories)
+        .values({
+          group: "Spending",
+          name: "Draft groceries",
+          slug: `draft-groceries-${crypto.randomUUID()}`,
+          userId: owner.id,
+        })
+        .returning();
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
+          accountId: account?.id ?? crypto.randomUUID(),
+          amount: 4_200,
+          direction: "expense",
+          merchant: "Draft market",
+          transactionDate: "2026-08-17",
+          userId: owner.id,
+        })
+        .returning();
+      if (!account || !category || !transaction) throw new Error("Draft fixture failed.");
+      return { account, category, ownerId: owner.id, transaction };
+    }
+
+    it("binds a monthly plan to an explicit pay account and asks when that account is missing", async () => {
+      const f = await draftOwner("Plan pay account");
+      const actions = draftService();
+      await database.db.insert(financeBudgets).values({
+        userId: f.ownerId,
+        category: "Existing dining",
+        month: "2026-08",
+        limit: 5_000,
+        updatedAt: now,
+      });
+      const plan = {
+        allocations: [{ categoryId: f.category.id, limit: 75 }],
+        assumptions: [],
+        goalIds: [],
+        month: "2026-08",
+        rationale: "Plan around the paycheck account.",
+        replace: true,
+        scenarioFingerprint: null,
+      };
+      const draft = await actions.prepareMaintenanceCandidateDraft(
+        "budget_plan",
+        { ...plan, payAccountId: f.account.id },
+        f.ownerId,
+      );
+      expect(draft).toMatchObject({
+        disposition: "prepared",
+        privatePayload: { input: { payAccountId: f.account.id } },
+        // Replacing the plan sets the new allocation and removes the one it no longer lists.
+        safeChanges: [
+          {
+            entityType: "finance_budget",
+            summary: "Set 2026-08 Draft groceries allocation to $75.00 (1 allocations).",
+          },
+          {
+            entityType: "finance_budget",
+            summary: "Remove 2026-08 Existing dining allocation of $50.00.",
+          },
+        ],
+      });
+      expect(draft.sourceRefs).toContainEqual(
+        expect.objectContaining({ remoteId: f.account.id, sourceType: "local" }),
+      );
+
+      const missingAccount = await actions.prepareMaintenanceCandidateDraft(
+        "budget_plan",
+        { ...plan, payAccountId: crypto.randomUUID() },
+        f.ownerId,
+      );
+      expect(missingAccount).toMatchObject({
+        disposition: "question",
+        privatePayload: {
+          expectedAnswer: [expect.objectContaining({ name: "payAccountId" })],
+          why: "The effective Finance profile pay account is unavailable.",
+        },
+      });
+    });
+
+    it("asks for an existing bucket before preparing a bucket update", async () => {
+      const f = await draftOwner("Missing bucket");
+      const draft = await draftService().prepareMaintenanceCandidateDraft(
+        "budget_plan",
+        {
+          bucketId: crypto.randomUUID(),
+          description: "Updated context",
+          expectedVersion: 1,
+          idempotencyKey: "missing-bucket-update",
+          operation: "update",
+        },
+        f.ownerId,
+      );
+      expect(draft).toMatchObject({
+        disposition: "question",
+        privatePayload: {
+          expectedAnswer: [
+            expect.objectContaining({ name: "bucketId" }),
+            expect.objectContaining({ name: "expectedVersion" }),
+          ],
+          why: "The budget bucket was not found.",
+        },
+      });
+    });
+
+    it("names the correction a malformed transaction update needs and summarizes valid ones", async () => {
+      const f = await draftOwner("Transaction update");
+      const actions = draftService();
+      const fields = async (input: Record<string, unknown>) => {
+        const draft = await actions.prepareMaintenanceCandidateDraft(
+          "transaction",
+          input,
+          f.ownerId,
+        );
+        expect(draft.disposition).toBe("question");
+        return (
+          draft.privatePayload as { expectedAnswer: Array<{ name: string }> }
+        ).expectedAnswer.map((field) => field.name);
+      };
+      await expect(fields({ id: f.transaction.id, category: 42 })).resolves.toEqual(["category"]);
+      await expect(fields({ id: f.transaction.id, date: "2026-08-20" })).resolves.toEqual([
+        "date",
+        "expectedTransactionUpdatedAt",
+      ]);
+      await expect(fields({ id: f.transaction.id, notes: 42 })).resolves.toEqual(["notes"]);
+      // An agent cannot clear a category without categorization evidence.
+      await expect(
+        actions.prepareMaintenanceCandidateDraft(
+          "transaction",
+          { id: f.transaction.id, category: null },
+          f.ownerId,
+        ),
+      ).resolves.toMatchObject({ disposition: "question" });
+
+      const recategorized = await actions.prepareMaintenanceCandidateDraft(
+        "transaction",
+        { id: f.transaction.id, category: "Draft groceries" },
+        f.ownerId,
+        undefined,
+        "user",
+      );
+      expect(recategorized.safeChanges).toEqual([
+        {
+          entityId: f.transaction.id,
+          entityType: "finance_transaction",
+          summary: "Set Draft market category to Draft groceries.",
+        },
+      ]);
+      const redated = await actions.prepareMaintenanceCandidateDraft(
+        "transaction",
+        {
+          id: f.transaction.id,
+          date: "2026-08-20",
+          expectedTransactionUpdatedAt: f.transaction.updatedAt.toISOString(),
+        },
+        f.ownerId,
+        undefined,
+        "user",
+      );
+      expect(redated.safeChanges[0]?.summary).toBe(
+        "Change the date of Draft market to 2026-08-20.",
+      );
+    });
+
+    it("applies a person's own direct edits without queueing them for review", async () => {
+      const f = await draftOwner("Direct person edits");
+      const actions = draftService();
+      const context = { principal: user(f.ownerId), requestId: "direct-person-edit" };
+      await expect(
+        actions.performDirect(
+          "transaction",
+          { id: f.transaction.id, notes: "Weekly shop" },
+          context,
+        ),
+      ).resolves.toMatchObject({ status: "applied" });
+      const [noted] = await database.db
+        .select({ notes: financeTransactions.notes })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, f.transaction.id));
+      expect(noted?.notes).toBe("Weekly shop");
+
+      await database.db
+        .insert(executionPolicySettings)
+        .values({ reviewBypassEnabled: true, userId: f.ownerId });
+      await expect(
+        actions.performDirect(
+          "budget_plan",
+          {
+            allocations: [{ categoryId: f.category.id, limit: 120 }],
+            assumptions: [],
+            goalIds: [],
+            month: "2026-08",
+            rationale: "Owner-set grocery budget.",
+            replace: true,
+            scenarioFingerprint: null,
+          },
+          context,
+        ),
+      ).resolves.toMatchObject({ status: "applied" });
+      await expect(
+        database.db
+          .select({ category: financeBudgets.category, limit: financeBudgets.limit })
+          .from(financeBudgets)
+          .where(eq(financeBudgets.userId, f.ownerId)),
+      ).resolves.toEqual([{ category: "Draft groceries", limit: 12_000 }]);
+      await expect(
+        database.db
+          .select()
+          .from(financeAgentActionReviews)
+          .where(eq(financeAgentActionReviews.userId, f.ownerId)),
+      ).resolves.toEqual([]);
+    });
+
+    it("validates reimbursement reconciliation drafts against current cases, credits, and capacity", async () => {
+      const f = await draftOwner("Reimbursement drafts");
+      const actions = draftService();
+      const [allocation] = await database.db
+        .insert(financeTransactionAllocations)
+        .values({
+          allocationOrder: 0,
+          amount: 4_200,
+          categoryId: f.category.id,
+          transactionId: f.transaction.id,
+          treatment: "reimbursable",
+          userId: f.ownerId,
+        })
+        .returning();
+      const [credit, wrongDirection] = await database.db
+        .insert(financeTransactions)
+        .values([
+          {
+            accountId: f.account.id,
+            amount: 2_000,
+            direction: "income",
+            merchant: "Venmo Riley",
+            transactionDate: "2026-08-18",
+            userId: f.ownerId,
+          },
+          {
+            accountId: f.account.id,
+            amount: 2_000,
+            direction: "expense",
+            merchant: "Not a credit",
+            transactionDate: "2026-08-18",
+            userId: f.ownerId,
+          },
+        ])
+        .returning();
+      if (!allocation || !credit || !wrongDirection)
+        throw new Error("Reimbursement fixture failed.");
+      const source = (transaction: typeof financeTransactions.$inferSelect) => ({
+        accountId: f.account.id,
+        provider: "local" as const,
+        remoteId: transaction.id,
+        revision: transaction.updatedAt.toISOString(),
+        sourceType: "finance_transaction" as const,
+      });
+      const evidence = { sourceRefs: [source(f.transaction)], summary: "Shared groceries." };
+      const [open, cancelled] = await database.db
+        .insert(financeReimbursements)
+        .values([
+          {
+            allocationId: allocation.id,
+            evidence,
+            expectedAmount: 2_000,
+            payer: "Riley",
+            rationale: "Riley owes half.",
+            revision: 2,
+            userId: f.ownerId,
+          },
+          {
+            allocationId: allocation.id,
+            evidence,
+            expectedAmount: 1_000,
+            payer: "Jordan",
+            rationale: "Jordan owed a share.",
+            revision: 3,
+            status: "cancelled",
+            userId: f.ownerId,
+          },
+        ])
+        .returning();
+      if (!open || !cancelled) throw new Error("Reimbursement cases failed.");
+      const matchEvidence = {
+        sourceRefs: [source(f.transaction), source(credit)],
+        summary: "Riley paid back.",
+      };
+      const [match] = await database.db
+        .insert(financeReimbursementMatches)
+        .values({
+          amount: 1_000,
+          creditTransactionId: credit.id,
+          evidence: matchEvidence,
+          rationale: "Riley paid part.",
+          reimbursementId: open.id,
+          userId: f.ownerId,
+        })
+        .returning();
+      if (!match) throw new Error("Reimbursement match failed.");
+      const draft = (input: Record<string, unknown>) =>
+        actions.prepareMaintenanceCandidateDraft("reimbursement", input, f.ownerId);
+      const why = async (input: Record<string, unknown>) =>
+        ((await draft(input)).privatePayload as { why?: string }).why;
+      const summary = async (input: Record<string, unknown>) => {
+        const prepared = await draft(input);
+        expect(prepared.disposition).toBe("prepared");
+        return prepared.safeChanges[0]?.summary;
+      };
+
+      // Replaying the exact recorded match or cancellation is accepted despite a stale revision.
+      await expect(
+        summary({
+          amount: 10,
+          creditTransactionId: credit.id,
+          evidence: matchEvidence,
+          expectedRevision: 1,
+          operation: "match_credit",
+          rationale: "Riley paid part.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("Match an observed credit to a reimbursement.");
+      await expect(
+        summary({
+          evidence,
+          expectedRevision: 1,
+          operation: "cancel",
+          rationale: "Jordan will not pay.",
+          reimbursementId: cancelled.id,
+        }),
+      ).resolves.toBe(
+        "Cancel the reimbursement and restore its unmatched share to personal spending.",
+      );
+      await expect(
+        summary({
+          dueDate: null,
+          evidence,
+          expectedAmount: 15,
+          expectedRevision: 2,
+          idempotencyKey: "correct-riley-share",
+          operation: "correct_expected",
+          payer: "Riley",
+          rationale: "Riley owes a little less.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("Correct the expected reimbursement amount and payer.");
+      await expect(
+        summary({
+          evidence: matchEvidence,
+          expectedRevision: 2,
+          idempotencyKey: "unmatch-riley-credit",
+          matchId: match.id,
+          operation: "unmatch_credit",
+          rationale: "That credit was for something else.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("Remove the incorrect reimbursement credit match.");
+
+      // The open $20 share leaves $22 of the $42 allocation; the cancelled share no longer counts.
+      await expect(
+        summary({
+          allocationId: allocation.id,
+          dueDate: null,
+          evidence,
+          expectedAmount: 22,
+          operation: "create",
+          payer: "Sam",
+          rationale: "Sam owes too.",
+        }),
+      ).resolves.toBe("Track an expected reimbursement against a reimbursable allocation.");
+      await expect(
+        why({
+          allocationId: allocation.id,
+          dueDate: null,
+          evidence,
+          expectedAmount: 23,
+          operation: "create",
+          payer: "Sam",
+          rationale: "Sam owes too.",
+        }),
+      ).resolves.toBe("The reimbursement exceeds the allocation's remaining capacity.");
+      await expect(
+        why({
+          amount: 5,
+          creditTransactionId: wrongDirection.id,
+          evidence,
+          expectedRevision: 2,
+          operation: "match_credit",
+          rationale: "Not income.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("Choose a posted income credit to reconcile.");
+      await expect(
+        why({
+          amount: 15,
+          creditTransactionId: credit.id,
+          evidence,
+          expectedRevision: 2,
+          operation: "match_credit",
+          rationale: "Too much.",
+          reimbursementId: open.id,
+        }),
+      ).resolves.toBe("The credit or reimbursement no longer has the requested remaining amount.");
+    });
+
+    it("keeps a breakdown one-off until its merchant history supports a reusable rule", async () => {
+      const f = await draftOwner("Breakdown rules");
+      const actions = draftService();
+      const breakdown = (transaction: typeof financeTransactions.$inferSelect) => ({
+        allocations: [{ amount: 42, categoryId: f.category.id, rationale: "Groceries." }],
+        expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
+        futureRule: { categoryId: f.category.id, rationale: "Always groceries." },
+        id: transaction.id,
+        rationale: "Weekly shop.",
+      });
+      const why = async (transaction: typeof financeTransactions.$inferSelect) =>
+        (
+          (
+            await actions.prepareMaintenanceCandidateDraft(
+              "transaction_breakdown",
+              breakdown(transaction),
+              f.ownerId,
+            )
+          ).privatePayload as { why?: string }
+        ).why;
+      await expect(why(f.transaction)).resolves.toBe(
+        "A reusable merchant rule needs an identified merchant; save this as a one-off breakdown instead.",
+      );
+      const [merchant] = await database.db
+        .insert(financeMerchants)
+        .values({ displayName: "Draft market", normalizedName: "draft market", userId: f.ownerId })
+        .returning();
+      if (!merchant) throw new Error("Merchant fixture failed.");
+      const [withMerchant] = await database.db
+        .update(financeTransactions)
+        .set({ merchantId: merchant.id, updatedAt: new Date(now.getTime() + 1_000) })
+        .where(eq(financeTransactions.id, f.transaction.id))
+        .returning();
+      if (!withMerchant) throw new Error("Merchant transaction fixture failed.");
+      await expect(why(withMerchant)).resolves.toBe(
+        "This merchant history is not eligible for a reusable rule. Keep the breakdown one-off or provide a separately reviewed merchant rule.",
+      );
+    });
+
+    it("rejects an action kind outside the supported families", async () => {
+      const f = await draftOwner("Unsupported kind");
+      await expect(
+        draftService().prepareMaintenanceCandidateDraft(
+          "maintenance_turn" as SupportedActionKind,
+          {},
+          f.ownerId,
+        ),
+      ).rejects.toMatchObject({
+        code: "invalid_request",
+        message: "Unsupported Finance action kind: maintenance_turn.",
+      });
+    });
+  });
+
+  it("keeps reimbursement answers that do not fit the question's evidence pending", async () => {
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Answer kind bank",
+        name: "Answer kind checking",
+        provider: "manual",
+        status: "manual",
+        userId,
+      })
+      .returning();
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({
+        group: "Spending",
+        name: `Answer kind ${crypto.randomUUID()}`,
+        slug: `answer-kind-${crypto.randomUUID()}`,
+        userId,
+      })
+      .returning();
+    if (!account || !category) throw new Error("Answer kind fixture failed.");
+    const [expense, pendingCredit, credit] = await database.db
+      .insert(financeTransactions)
+      .values([
+        {
+          accountId: account.id,
+          amount: 9_000,
+          category: category.name,
+          categoryId: category.id,
+          direction: "expense",
+          merchant: "Answer kind dinner",
+          transactionDate: "2026-08-17",
+          userId,
+        },
+        {
+          accountId: account.id,
+          amount: 3_000,
+          direction: "income",
+          merchant: "Pending Venmo",
+          pending: true,
+          transactionDate: "2026-08-18",
+          userId,
+        },
+        {
+          accountId: account.id,
+          amount: 3_000,
+          direction: "income",
+          merchant: "Posted Venmo",
+          transactionDate: "2026-08-18",
+          userId,
+        },
+      ])
+      .returning();
+    if (!expense || !pendingCredit || !credit) throw new Error("Answer kind transactions failed.");
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        allocationOrder: 0,
+        amount: 9_000,
+        categoryId: category.id,
+        transactionId: expense.id,
+        treatment: "reimbursable",
+        userId,
+      })
+      .returning();
+    if (!allocation) throw new Error("Answer kind allocation failed.");
+    const [reimbursement] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        allocationId: allocation.id,
+        evidence: { sourceRefs: [], summary: "Shared dinner" },
+        expectedAmount: 3_000,
+        payer: "Sam",
+        rationale: "Sam owes a share.",
+        userId,
+      })
+      .returning();
+    if (!reimbursement) throw new Error("Answer kind reimbursement failed.");
+    const service = createFinanceActionService({
+      db: database.db,
+      finances: createFinanceService({ db: database.db, now: () => now }),
+      now: () => now,
+    });
+    const ask = async (
+      transaction: typeof financeTransactions.$inferSelect,
+      candidate: Record<string, unknown>,
+      answer: Record<string, unknown>,
+    ) => {
+      const question = await storeReimbursementQuestion(database, {
+        accountId: account.id,
+        candidate: { ...candidate, transactionId: transaction.id },
+        transaction,
+        userId,
+      });
+      const result = await service.answerQuestion(question.id, JSON.stringify({ answer }), {
+        principal: agent(userId, "maintenance-answerer"),
+        requestId: `answer-kind-${crypto.randomUUID()}`,
+      });
+      const [stored] = await database.db
+        .select({ status: financeAgentActionReviews.status })
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, question.id));
+      expect(stored?.status).toBe("pending");
+      return result;
+    };
+    const expenseCandidate = { allocationIds: [allocation.id] };
+    const creditCandidate = { reimbursementIds: [reimbursement.id] };
+    await expect(
+      ask(expense, expenseCandidate, { kind: "not_reimbursement" }),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: "Choose an expense reimbursement answer for this expense." },
+    });
+    await expect(ask(credit, creditCandidate, { kind: "not_sure" })).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: "The incoming credit still needs a reimbursement decision." },
+    });
+    await expect(
+      ask(credit, creditCandidate, { kind: "entirely_personal", rationale: "Mine." }),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: "Choose a credit reimbursement answer for this incoming credit." },
+    });
+    await expect(
+      ask(pendingCredit, creditCandidate, { kind: "not_reimbursement" }),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: "The reimbursement credit must remain a posted income transaction." },
+    });
+    await expect(
+      ask(expense, creditCandidate, { kind: "not_reimbursement" }),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: "The reimbursement credit must remain a posted income transaction." },
+    });
+  });
+
+  it("replays only the exact recorded answer to a terminal question and keeps malformed answers recoverable", async () => {
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Terminal question bank",
+        name: "Terminal question checking",
+        provider: "manual",
+        status: "manual",
+        userId,
+      })
+      .returning();
+    if (!account) throw new Error("Terminal question account failed.");
+    const [transaction] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: account.id,
+        amount: 2_500,
+        direction: "expense",
+        merchant: "Terminal question lunch",
+        transactionDate: "2026-08-17",
+        userId,
+      })
+      .returning();
+    if (!transaction) throw new Error("Terminal question transaction failed.");
+    const service = createFinanceActionService({
+      db: database.db,
+      finances: createFinanceService({ db: database.db, now: () => now }),
+      now: () => now,
+    });
+    const context = { principal: user(userId), requestId: "terminal-question" };
+    const question = async () =>
+      storeReimbursementQuestion(database, {
+        accountId: account.id,
+        candidate: { allocationIds: [crypto.randomUUID()], transactionId: transaction.id },
+        transaction,
+        userId,
+      });
+
+    await expect(
+      service.answerQuestion(crypto.randomUUID(), "anything", context),
+    ).rejects.toMatchObject({ code: "not_found", message: "The Finance question was not found." });
+
+    // A JSON value that is not an answer object leaves the question open for a retry.
+    const open = await question();
+    await expect(service.answerQuestion(open.id, "[1, 2]", context)).resolves.toMatchObject({
+      question: { id: open.id },
+      status: "needs_input",
+    });
+
+    const recorded = await question();
+    const outcome = { result: { id: transaction.id }, status: "applied" };
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({
+        privatePayload: {
+          ...(recorded.privatePayload as object),
+          answer: "Lunch with Sam",
+          outcome,
+        },
+        status: "applied",
+      })
+      .where(eq(financeAgentActionReviews.id, recorded.id));
+    await expect(service.answerQuestion(recorded.id, " Lunch with Sam ", context)).resolves.toEqual(
+      outcome,
+    );
+    await expect(service.answerQuestion(recorded.id, "Dinner", context)).rejects.toMatchObject({
+      code: "conflict",
+      message: "This Finance question has already been answered.",
+    });
+
+    const unrecorded = await question();
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ status: "dismissed" })
+      .where(eq(financeAgentActionReviews.id, unrecorded.id));
+    await expect(
+      service.answerQuestion(
+        unrecorded.id,
+        JSON.stringify({ answer: { kind: "not_sure" } }),
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "This Finance question has already been answered.",
+    });
+  });
+
+  it("refuses to settle an unknown or differently committed maintenance candidate", async () => {
+    const fixture = await createSettlementFixture({ bypass: false, label: "Settlement boundary" });
+    const context = { principal: agent(fixture.ownerId), requestId: "settlement-boundary" };
+    await expect(
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        crypto.randomUUID(),
+        fixture.candidate.revision,
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "not_found",
+      message: "The Finance maintenance candidate is not available.",
+    });
+    await expect(
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        fixture.candidate.id,
+        `sha256:${"f".repeat(64)}`,
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Finance maintenance candidate changed before settlement.",
+    });
+    await expect(
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        crypto.randomUUID(),
+        fixture.candidate.revision,
+        {
+          principal: user(fixture.ownerId),
+          requestId: "settlement-boundary-person",
+        },
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const [savedRun] = await database.db
+      .select({ checkpoint: workspaceMaintenanceRuns.checkpoint })
+      .from(workspaceMaintenanceRuns)
+      .where(eq(workspaceMaintenanceRuns.id, fixture.run.id));
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ checkpoint: { phase: "prepare" } })
+      .where(eq(workspaceMaintenanceRuns.id, fixture.run.id));
+    await expect(
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        fixture.candidate.id,
+        fixture.candidate.revision,
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Finance maintenance run changed before settlement.",
+    });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ checkpoint: savedRun?.checkpoint ?? null })
+      .where(eq(workspaceMaintenanceRuns.id, fixture.run.id));
+    await database.db
+      .update(financeMaintenanceCandidates)
+      .set({ state: "committed", updatedAt: now })
+      .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id));
+    await expect(
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        fixture.candidate.id,
+        `sha256:${"f".repeat(64)}`,
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The committed candidate has a different exact revision.",
+    });
+    expect(
+      await database.db
+        .select({ categoryId: financeTransactions.categoryId })
+        .from(financeTransactions)
+        .where(
+          inArray(
+            financeTransactions.id,
+            fixture.transactions.map((item) => item.id),
+          ),
+        ),
+    ).toEqual(fixture.transactions.map(() => ({ categoryId: null })));
   });
 });

@@ -1,7 +1,8 @@
 import type { Database } from "@personal-os/database";
-import type { AccessScope } from "@personal-os/domain";
+import { type AccessScope, financeLedgerChallengeChecks } from "@personal-os/domain";
 import { Hono } from "hono";
-import { errorResponse } from "../errors.js";
+import { ZodError } from "zod";
+import { AppError, errorResponse } from "../errors.js";
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
 import type { createFinanceActionService } from "../finance-action-service.js";
@@ -1256,6 +1257,239 @@ it("creates categories only for the authenticated human with write access", asyn
   scopes = new Set(["finances:read"]);
   expect((await send({ name: "Hobbies" })).status).toBe(403);
   expect(createCategory).toHaveBeenCalledTimes(1);
+});
+
+describe("finance routes with absent optional services", () => {
+  const otherId = "22222222-2222-4222-8222-222222222222";
+  const build = (
+    overrides: Partial<Parameters<typeof registerFinanceRoutes>[0]> = {},
+    actorType: "user" | "agent" = "user",
+  ) => {
+    const app = new Hono<AppEnv>();
+    app.use("*", async (context, next) => {
+      context.set("principal", {
+        actorId: id,
+        actorType,
+        scopes: new Set<AccessScope>([
+          "finances:read",
+          "finances:write",
+          "finances:maintain",
+          "finances:execute",
+        ]),
+        userId: id,
+      });
+      context.set("requestId", "absent-services");
+      await next();
+    });
+    app.onError((error, context) =>
+      error instanceof AppError || error instanceof ZodError
+        ? errorResponse(error, context)
+        : context.json({ error: error.message }, 500),
+    );
+    registerFinanceRoutes({
+      app,
+      financeMaintenance: {} as FinanceMaintenanceService,
+      financeStatus: {} as FinanceStatusService,
+      finances: {} as ReturnType<typeof createFinanceService>,
+      mutationContext: (context) => ({
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+      ...overrides,
+    });
+    return app;
+  };
+  const json = (body: unknown, method = "POST") => ({
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  it("refuses source admission with a conflict when the action service is absent", async () => {
+    const response = await build().request("/v1/finances/provider-transaction-evidence/admit", {
+      ...json({ idempotencyKey: "absent", targets: [] }),
+      headers: {
+        "content-type": "application/json",
+        authorization: "Session synthetic-session",
+      },
+    });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "conflict", message: "Finance action service is unavailable." },
+    });
+  });
+
+  it("fails closed for every optional Finance service that is not registered", async () => {
+    const app = build();
+    const expectations: Array<[Response, string]> = [
+      [
+        await app.request("/v1/finances/budget-policies"),
+        "Finance budget policy service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/contextual-questions/${id}`),
+        "Finance contextual question service is unavailable.",
+      ],
+      [
+        await app.request("/v1/finances/position?from=2026-08-01&through=2026-08-31"),
+        "Finance position service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/maintenance/challenges/${id}`),
+        "Finance challenge service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/maintenance/challenges/${id}/submit`, json({})),
+        "Finance challenge service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/period-reviews/${id}/presentation`),
+        "Finance period reviews are unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/period-reviews/${id}`),
+        "Finance period reviews are unavailable.",
+      ],
+    ];
+    for (const [response, message] of expectations) {
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({ error: message });
+    }
+  });
+
+  it("refuses database-backed Finance mutations when database access is absent", async () => {
+    const createPolicy = vi.fn();
+    const response = await build({
+      financeBudgetPolicies: { createPolicy } as unknown as ReturnType<
+        typeof createFinanceBudgetPolicyService
+      >,
+    }).request("/v1/finances/budget-policies", json({}));
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "Finance database access is unavailable.",
+    });
+    expect(createPolicy).not.toHaveBeenCalled();
+  });
+
+  it("defaults the budget policy page size when no limit is supplied", async () => {
+    const listPolicies = vi.fn(async () => []);
+    const response = await build({
+      financeBudgetPolicies: { listPolicies } as unknown as ReturnType<
+        typeof createFinanceBudgetPolicyService
+      >,
+    }).request("/v1/finances/budget-policies");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ policies: [] });
+    expect(listPolicies).toHaveBeenCalledWith(id, { limit: 50 });
+  });
+
+  it("rejects a ledger challenge whose body names a different challenge than the path", async () => {
+    const submit = vi.fn();
+    const response = await build({
+      financeChallenges: { submit } as unknown as NonNullable<
+        Parameters<typeof registerFinanceRoutes>[0]["financeChallenges"]
+      >,
+    }).request(
+      `/v1/finances/maintenance/challenges/${id}/submit`,
+      json({
+        candidateRevision: `sha256:${"a".repeat(64)}`,
+        challengeId: otherId,
+        checked: [...financeLedgerChallengeChecks],
+        findings: [],
+        reviewedItemIds: [],
+        rubricVersion: "finance-ledger-challenge-v1",
+      }),
+    );
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "The Finance challenge path and body do not match.",
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("returns 200 when a budget plan is applied without review", async () => {
+    const performDirect = vi.fn(async () => ({ status: "applied", result: { month: "2026-08" } }));
+    const response = await build({
+      actions: { performDirect } as unknown as ReturnType<typeof createFinanceActionService>,
+    }).request(
+      "/v1/finances/budget-plan",
+      json(
+        { allocations: [{ categoryId: id, limit: 1 }], month: "2026-08", rationale: "Plan." },
+        "PUT",
+      ),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "applied",
+      result: { month: "2026-08" },
+    });
+  });
+
+  it("parses account filters as absent, empty or listed for schedule and cashflow reads", async () => {
+    const listFinanceRecurringOccurrences = vi.fn(async () => ({ ok: "occurrences" }));
+    const listFinanceBalanceBases = vi.fn(async () => ({ ok: "bases" }));
+    const listFinanceBalanceBasisSources = vi.fn(async () => ({ ok: "sources" }));
+    const listFinanceCashflowSources = vi.fn(async () => ({ ok: "cashflow" }));
+    const getFinanceCashflowProjection = vi.fn(async () => ({ ok: "projection" }));
+    const app = build({
+      finances: {
+        getFinanceCashflowProjection,
+        listFinanceBalanceBases,
+        listFinanceBalanceBasisSources,
+        listFinanceCashflowSources,
+        listFinanceRecurringOccurrences,
+      } as unknown as ReturnType<typeof createFinanceService>,
+    });
+    const range = "from=2026-08-01&to=2026-08-31";
+    for (const suffix of ["", "&accountIds=", `&accountIds=${id},${otherId}`]) {
+      expect(
+        (await app.request(`/v1/finances/recurring-occurrences?${range}${suffix}`)).status,
+      ).toBe(200);
+      expect((await app.request(`/v1/finances/cashflow-sources?${range}${suffix}`)).status).toBe(
+        200,
+      );
+      expect((await app.request(`/v1/finances/cashflow-projection?${range}${suffix}`)).status).toBe(
+        200,
+      );
+      expect((await app.request(`/v1/finances/balance-bases?${suffix.slice(1)}`)).status).toBe(200);
+      expect(
+        (await app.request(`/v1/finances/balance-basis-sources?${suffix.slice(1)}`)).status,
+      ).toBe(200);
+    }
+    const range0 = { from: "2026-08-01", to: "2026-08-31" };
+    expect(listFinanceRecurringOccurrences.mock.calls).toEqual([
+      [id, range0],
+      [id, { ...range0, accountIds: [] }],
+      [id, { ...range0, accountIds: [id, otherId] }],
+    ]);
+    expect(listFinanceCashflowSources.mock.calls).toEqual(
+      listFinanceRecurringOccurrences.mock.calls,
+    );
+    expect(getFinanceCashflowProjection.mock.calls).toEqual([
+      [id, { ...range0, selectedIncomeStreamId: null }],
+      [id, { ...range0, selectedIncomeStreamId: null, accountIds: [] }],
+      [id, { ...range0, selectedIncomeStreamId: null, accountIds: [id, otherId] }],
+    ]);
+    expect(listFinanceBalanceBases.mock.calls).toEqual([
+      [id, undefined],
+      [id, []],
+      [id, [id, otherId]],
+    ]);
+    expect(listFinanceBalanceBasisSources.mock.calls).toEqual([
+      [id, {}],
+      [id, { accountIds: [] }],
+      [id, { accountIds: [id, otherId] }],
+    ]);
+    const selected = await app.request(
+      `/v1/finances/cashflow-projection?${range}&selectedIncomeStreamId=${otherId}`,
+    );
+    expect(selected.status).toBe(200);
+    expect(getFinanceCashflowProjection).toHaveBeenLastCalledWith(id, {
+      ...range0,
+      selectedIncomeStreamId: otherId,
+    });
+  });
 });
 
 it("permits Finance read without Mail and demands separate scope on receipt search", async () => {

@@ -559,3 +559,26 @@ describe("Calendar assessment", () => {
     );
   });
 });
+
+describe("Calendar assessment budgets on stale sources", () => {
+  it("keeps a stale source's own reason when the findings budget truncates the assessment", () => {
+    const events = Array.from({ length: 16 }, (_, index) =>
+      event(
+        `66666666-6666-4666-8666-${String(index).padStart(12, "0")}`,
+        "2026-08-24T13:00:00.000Z",
+        "2026-08-24T14:00:00.000Z",
+      ),
+    );
+    const stale = {
+      ...snapshot(events),
+      sources: [{ ...source, lastSyncedAt: "2026-08-20T00:00:00.000Z" }],
+    };
+    const result = assessCalendar(stale);
+    expect(result.findings).toHaveLength(CALENDAR_ASSESSMENT_BUDGETS.findings);
+    expect(result.sourceFreshness[0]?.completeness).toBe("partial");
+    expect(result.sourceFreshness[0]?.state).not.toBe("current");
+    expect(result.sourceFreshness[0]?.reason).not.toBe(
+      "This source is current; the assessment stopped at its findings budget.",
+    );
+  });
+});

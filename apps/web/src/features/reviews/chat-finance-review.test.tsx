@@ -412,3 +412,31 @@ it.each([
   expect(mocks.answerFinanceReview).not.toHaveBeenCalled();
   expect(changed).not.toHaveBeenCalled();
 });
+
+it("asks for plain context on an unprompted inbox review and saves the note", async () => {
+  mocks.getFinanceReviewHistoryItem.mockResolvedValueOnce({
+    id: "r",
+    status: "deferred",
+    economicEventId: "event",
+    reason: "unusual_amount",
+    prompt: null,
+    context: { ...tx, currencyCode: "EUR", revision: "4", direction: "expense" },
+    transactionId: "t",
+    revision: "12",
+  });
+  mocks.answerFinanceReview.mockResolvedValue({});
+  mocks.getFinanceReviewHistoryItem.mockResolvedValue({
+    status: "open",
+    resolution: { answer: "Team dinner", type: "clarify", clarification: "Team dinner" },
+  });
+  const changed = setup(false);
+  expect(await screen.findByText("Add context")).toBeVisible();
+  expect(screen.getByText("€120.00")).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Team dinner" } });
+  await click("Save note");
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
+    "r",
+    expect.objectContaining({ resolution: { type: "clarify", clarification: "Team dinner" } }),
+  );
+});

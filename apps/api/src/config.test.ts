@@ -344,6 +344,13 @@ describe("APNs configuration", () => {
     { APNS_TOPIC: "wrong.topic" },
     { APNS_TEAM_ID: "bad" },
     { NODE_ENV: "production", APNS_ENVIRONMENT: "sandbox" },
+    {
+      APNS_PRIVATE_KEY_BASE64: Buffer.from(
+        generateKeyPairSync("rsa", { modulusLength: 2048 })
+          .privateKey.export({ type: "pkcs8", format: "pem" })
+          .toString(),
+      ).toString("base64"),
+    },
   ])("rejects unsafe configuration %o", (change) => {
     expect(() => loadConfig({ ...valid, ...change })).toThrow();
   });

@@ -2,6 +2,24 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  listFinanceActionReviews: {
+    kind: "equivalent",
+    tool: "list_finance_action_reviews",
+    reason:
+      "The tool reads the same reviews through listFinanceActionReviewPage, which adds total, nextOffset and the pending filter.",
+  },
+  listFinanceQuestions: {
+    kind: "equivalent",
+    tool: "list_finance_questions",
+    reason:
+      "The tool reads the same questions through listFinanceQuestionPage, which adds total and nextOffset.",
+  },
+  getFinanceReviewQueue: {
+    kind: "equivalent",
+    tool: "get_finance_review_queue",
+    reason:
+      "The tool reads the same queue through getFinanceReviewQueuePage, which adds total and nextOffset.",
+  },
   getFinanceSetupDraft: {
     kind: "owner_interaction",
     reason:

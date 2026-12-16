@@ -1,7 +1,7 @@
 # Personal OS code standards
 
 - Status: Accepted policy
-- Policy revision: 6
+- Policy revision: 5
 - Adopted: 2026-10-18
 
 These standards give authors and reviewers a common engineering bar. Apply them through the

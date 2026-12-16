@@ -11,7 +11,15 @@ export const financeSnapshotSchema = z.object({
   budget: z.object({
     activeVersionId: idSchema.nullable(),
     allocated: z.number().finite().nonnegative().nullable(),
+    /** Approved spending allocations less posted personal spending, independent of cash. */
     remaining: z.number().finite().nullable(),
+    spendingLimit: z.number().finite().nonnegative().nullable().optional(),
+    unallocated: z.number().finite().nullable().optional(),
+    draftVersionId: idSchema.nullable().optional(),
+    month: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/u)
+      .optional(),
     spent: z.number().finite().nonnegative().nullable(),
   }),
   cash: z.number().finite().nullable(),

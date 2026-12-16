@@ -60,15 +60,14 @@ function ItemActions({
   const { api } = useFinance();
   const write = useFinanceWrite();
   // Disabled while a change is sent and until the item has been re-read after it.
-  const busy = write.pending || write.unread;
+  const busy = write.pending || write.unread || !item.revision;
   const params = { kind, id: item.id };
   const open = item.status === "active" || item.status === "needs_review";
   const change = (operation: Change) => {
-    const input = { operation, itemId: item.id, itemType: kind };
+    if (!item.revision) return;
+    const input = { operation, itemId: item.id, itemType: kind, expectedRevision: item.revision };
     void write.run(
-      // The item's revision is part of what identifies the attempt, not of what is sent: a
-      // key kept for an unanswered change is never reused once the item has changed.
-      { ...input, revision: item.revision },
+      input,
       (idempotencyKey) => api.manageFinanceRecurringItem({ ...input, idempotencyKey }),
       changeCopy(operation, item.status === "needs_review"),
     );

@@ -29,7 +29,7 @@ function fixture() {
   const rows: Record<string, unknown[]> = {
     finance_accounts: [account],
     finance_cash_balance_bases: [],
-    finance_transactions: [movement],
+    finance_active_transactions: [movement],
   };
   let missingSaved = false;
   const writes: Array<{ table: string; value: unknown }> = [];
@@ -145,21 +145,21 @@ describe("explicit balance statement evidence", () => {
     [
       "missing listed movement",
       (f: ReturnType<typeof fixture>) => {
-        f.rows.finance_transactions = [];
+        f.rows.finance_active_transactions = [];
       },
       "conflict",
     ],
     [
       "unreviewed extra movement",
       (f: ReturnType<typeof fixture>) => {
-        f.rows.finance_transactions = [f.movement, { ...f.movement, id: basisId }];
+        f.rows.finance_active_transactions = [f.movement, { ...f.movement, id: basisId }];
       },
       "conflict",
     ],
     [
       "oversized history",
       (f: ReturnType<typeof fixture>) => {
-        f.rows.finance_transactions = Array.from({ length: 1001 }, () => f.movement);
+        f.rows.finance_active_transactions = Array.from({ length: 1001 }, () => f.movement);
       },
       "conflict",
     ],
@@ -225,7 +225,7 @@ describe("explicit balance statement evidence", () => {
   it("records an empty history without inventing reflections when account currency is unknown", async () => {
     const f = fixture();
     Object.assign(f.account, { currencyCode: null });
-    f.rows.finance_transactions = [];
+    f.rows.finance_active_transactions = [];
     f.input.reflections = [];
     await expect(f.confirm()).resolves.toMatchObject({
       outcome: "completed",

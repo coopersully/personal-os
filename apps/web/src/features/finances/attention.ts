@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 
 export function financeAccountNeedsConnectionAttention(account: FinanceAccount, now = Date.now()) {
-  if (account.provider === "manual" || account.status === "manual") return false;
+  if (account.provider !== "plaid" || account.status === "manual") return false;
   return (
     account.status !== "connected" ||
     account.synchronization.state === "blocked" ||

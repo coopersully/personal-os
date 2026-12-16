@@ -114,6 +114,7 @@ export const loadManagedMailHostSchema = z
 export type LoadManagedMailHostInput = z.input<typeof loadManagedMailHostSchema>;
 
 const automationHostScheduleCreateCommonFields = {
+  registrationId: idSchema.optional(),
   tenantAuthorizationConnectionId: idSchema,
   label: automationHostLabelSchema,
   requestedScopes: accessScopesSchema,
@@ -160,6 +161,9 @@ export type AutomationHostScheduleState = z.infer<typeof automationHostScheduleS
 
 const hostAutomationIdSchema = z.string().trim().min(1).max(240);
 const automationHostScheduleStoredCommonFields = {
+  registration: z
+    .strictObject({ id: idSchema, digest: z.string().regex(/^[0-9a-f]{64}$/) })
+    .optional(),
   id: idSchema,
   tenantAuthorizationConnectionId: idSchema,
   label: automationHostLabelSchema,
@@ -565,3 +569,21 @@ export function nextScheduledAutomationHostSlot(
   }
   throw new Error("No daily host slot within the bounded observation horizon.");
 }
+
+export const financeAnswerBindingInputSchema = z.strictObject({
+  scheduleId: idSchema,
+  expectedScheduleId: idSchema.nullable(),
+  expectedUpdatedAt: isoDateTimeSchema,
+  expectedFireState: z.enum(["pending", "unavailable"]),
+});
+export type FinanceAnswerBindingInput = z.infer<typeof financeAnswerBindingInputSchema>;
+
+// Older schedules and private setup fixtures do not carry registration metadata.
+// New public requests must identify the intent before the first network exchange.
+export const automationHostRegistrationInputSchema = automationHostScheduleCreateInputSchema.refine(
+  (input) => !!input.registrationId,
+  {
+    path: ["registrationId"],
+    message: "Supply a new registration ID or reuse it for the exact same registration.",
+  },
+);

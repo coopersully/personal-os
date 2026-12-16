@@ -26,6 +26,8 @@ describe("Finance reimbursement credit candidates", () => {
       selectPlausibleReimbursementCredits({
         credits: [
           credit("fully-matched", { amount: 4 }),
+          credit("existing-pair", { amount: 72 }),
+          credit("shared-credit", { amount: 20 }),
           credit("pending", { pending: true }),
           credit("transfer-in", { category: "TRANSFER_IN" }),
           credit("transfer-out", { category: "TRANSFER_OUT" }),
@@ -38,11 +40,14 @@ describe("Finance reimbursement credit candidates", () => {
           credit("too-far", { amount: 1_000, date: "2025-01-01", merchant: "Zelle" }),
         ],
         matches: [
-          { amount: 2, creditTransactionId: "fully-matched" },
-          { amount: 3, creditTransactionId: "fully-matched" },
+          { amount: 2, creditTransactionId: "shared-credit", reimbursementId: "claim" },
+          { amount: 2, creditTransactionId: "existing-pair", reimbursementId: "claim" },
+          { amount: 2, creditTransactionId: "fully-matched", reimbursementId: "claim" },
+          { amount: 3, creditTransactionId: "fully-matched", reimbursementId: "different" },
         ],
         reimbursements: [
           {
+            id: "claim",
             createdAt: new Date("2026-08-01T00:00:00.000Z"),
             dueDate: "2026-08-15",
             expectedAmount: 100,
@@ -51,6 +56,7 @@ describe("Finance reimbursement credit candidates", () => {
             status: "expected",
           },
           {
+            id: "other",
             createdAt: new Date("2026-08-01T00:00:00.000Z"),
             dueDate: null,
             expectedAmount: 50,
@@ -59,6 +65,7 @@ describe("Finance reimbursement credit candidates", () => {
             status: "expected",
           },
           {
+            id: "cancelled",
             createdAt: new Date("2026-08-01T00:00:00.000Z"),
             dueDate: null,
             expectedAmount: 50,
@@ -67,6 +74,7 @@ describe("Finance reimbursement credit candidates", () => {
             status: "cancelled",
           },
           {
+            id: "received",
             createdAt: new Date("2026-08-01T00:00:00.000Z"),
             dueDate: null,
             expectedAmount: 50,
@@ -75,6 +83,7 @@ describe("Finance reimbursement credit candidates", () => {
             status: "received",
           },
           {
+            id: "full",
             createdAt: new Date("2026-08-01T00:00:00.000Z"),
             dueDate: null,
             expectedAmount: 50,
@@ -85,8 +94,24 @@ describe("Finance reimbursement credit candidates", () => {
         ],
       }),
     ).toEqual([
-      { matchedAmount: 0, remainingAmount: 100, transactionId: "payer-match" },
-      { matchedAmount: 0, remainingAmount: 20, transactionId: "amount-match" },
+      {
+        reimbursementIds: ["other"],
+        matchedAmount: 2,
+        remainingAmount: 18,
+        transactionId: "shared-credit",
+      },
+      {
+        reimbursementIds: ["claim"],
+        matchedAmount: 0,
+        remainingAmount: 100,
+        transactionId: "payer-match",
+      },
+      {
+        reimbursementIds: ["claim", "other"],
+        matchedAmount: 0,
+        remainingAmount: 20,
+        transactionId: "amount-match",
+      },
     ]);
   });
 });

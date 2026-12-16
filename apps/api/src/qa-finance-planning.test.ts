@@ -64,7 +64,14 @@ describe("Finance planning fixtures", () => {
     expect(before).toMatchObject({ plan: { month: "2026-12" } });
     expect(after.plan.month).toBe("2026-12"); // Still Dec 31 in New York.
     const spring = financePlanningFixture(userId, new Date("2027-03-14T16:00:00Z"), true);
-    expect(spring.schedules[0]?.anchorLocalDate).toBe("2027-03-21");
+    expect(spring.schedules[0]).toMatchObject({
+      anchorLocalDate: "2027-03-15",
+      cadence: "semimonthly",
+      semimonthlyDays: [1, 15],
+    });
+    expect(after.schedules[0]?.anchorLocalDate).toBe("2027-01-01");
+    const leap = financePlanningFixture(userId, new Date("2028-02-29T17:00:00Z"), true);
+    expect(leap.schedules[0]?.anchorLocalDate).toBe("2028-03-01");
     expect(spring.allocations.map((row) => row.id)).toEqual(
       before.allocations.map((row) => row.id),
     );

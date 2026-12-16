@@ -1,11 +1,12 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceAccount } from "@personal-os/domain";
+import { type FinanceAccount, financeAccountReference } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { byDisplayName } from "../../lib/display-order";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection } from "./mutations";
@@ -14,13 +15,22 @@ import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui"
 
 const observed = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
 
-function Identity({ account, count }: { account: FinanceAccount; count: number }) {
+function Identity({
+  account,
+  count,
+  reference,
+}: {
+  account: FinanceAccount;
+  count: number;
+  reference: string;
+}) {
   return (
     <Card rows>
       <FinanceRow
         title={account.name}
         subtitle={[
           account.institution,
+          `Record ${reference}`,
           account.accountMask ? `••${account.accountMask}` : "Account number unavailable",
         ].join(" · ")}
         leading={<InstitutionLogo account={account} />}
@@ -48,6 +58,8 @@ function Resolution({
   const { api, owner } = useFinance();
   const client = useQueryClient();
   // The account kept must still be receiving current data from its institution.
+  const reference = (row: FinanceAccount) =>
+    financeAccountReference(row.id, [account, ...candidates]);
   const eligible = candidates.filter(
     (candidate) =>
       candidate.provider === "plaid" &&
@@ -138,6 +150,7 @@ function Resolution({
               title={candidate.name}
               subtitle={[
                 candidate.institution,
+                `Record ${reference(candidate)}`,
                 candidate.accountMask ? `••${candidate.accountMask}` : null,
                 `Added ${observed(candidate.createdAt)}`,
               ]
@@ -160,11 +173,16 @@ function Resolution({
           {preview ? (
             <>
               <Section title="Keep tracking">
-                <Identity account={preview.keptAccount} count={preview.keptTransactionCount} />
+                <Identity
+                  account={preview.keptAccount}
+                  count={preview.keptTransactionCount}
+                  reference={reference(preview.keptAccount)}
+                />
               </Section>
               <Section title="Stop tracking">
                 <Identity
                   account={preview.redundantAccount}
+                  reference={reference(preview.redundantAccount)}
                   count={preview.redundantTransactionCount}
                 />
               </Section>
@@ -177,7 +195,7 @@ function Resolution({
                 />
                 <FinanceRow
                   centered
-                  title={`Only in ${preview.redundantAccount.name}`}
+                  title={`Only in ${preview.redundantAccount.name} · Record ${reference(preview.redundantAccount)}`}
                   value={String(preview.uniqueRedundantTransactionCount)}
                   valueTone={preview.uniqueRedundantTransactionCount ? "attention" : undefined}
                   accessibilityHint={
@@ -202,15 +220,15 @@ function Resolution({
               <Card rows>
                 <FinanceRow
                   title="Stop tracking duplicate"
-                  subtitle={preview.redundantAccount.name}
+                  subtitle={`${preview.redundantAccount.name} · Record ${reference(preview.redundantAccount)}`}
                   icon="disconnected"
                   onPress={
                     pending
                       ? undefined
                       : () =>
                           Alert.alert(
-                            `Stop tracking ${preview.redundantAccount.name}?`,
-                            `${preview.keptAccount.name} stays tracked. ${
+                            `Stop tracking ${preview.redundantAccount.name} (record ${reference(preview.redundantAccount)})?`,
+                            `${preview.keptAccount.name} (record ${reference(preview.keptAccount)}) stays tracked. ${
                               preview.uniqueRedundantTransactionCount === 1
                                 ? "1 transaction"
                                 : `${preview.uniqueRedundantTransactionCount} transactions`
@@ -253,8 +271,9 @@ export function FinanceAccountDuplicate() {
       ?.filter((group) => group.accountIds.includes(id))
       .flatMap((group) => group.accountIds),
   );
-  const candidates =
-    query.data?.accounts.filter((item) => item.id !== id && related.has(item.id)) ?? [];
+  const candidates = byDisplayName(query.data?.accounts, (item) => item.name).filter(
+    (item) => item.id !== id && related.has(item.id),
+  );
   return (
     <FinanceScreen title="Review duplicate">
       <Stack.Screen options={{ title: "duplicate account" }} />

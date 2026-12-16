@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceSpendingDrillDown,
   type FinanceSpendingGroup,
   type FinancesWorkspacePreferences,
@@ -56,6 +57,7 @@ import { parseSpendingRecovery, spendingRecoveryControls } from "./spending-refe
 import { FinanceSpendingRhythm } from "./spending-rhythm";
 import { SpendingSummary, SpendingSummaryBreakdown } from "./spending-summary";
 import { FinanceSpendingTrends, spendingComparisonScopes } from "./spending-trends";
+import { StatementCoverage } from "./statement-coverage";
 
 const qualificationCopy: Record<string, string> = {
   historical_coverage_not_certified: "Historical coverage has not been verified.",
@@ -646,27 +648,29 @@ export function FinanceSpendingPage() {
                             </Button>
                           </div>
                           <FieldGroup>
-                            {result.accounts.map((account) => (
-                              <Field key={account.id}>
-                                <FieldLabel htmlFor={`spending-account-${account.id}`}>
-                                  {account.label}
-                                </FieldLabel>
-                                <Checkbox
-                                  id={`spending-account-${account.id}`}
-                                  disabled={disabled}
-                                  checked={accountIds === null || accountIds.includes(account.id)}
-                                  onCheckedChange={(checked) => {
-                                    const ids =
-                                      accountIds ?? result.accounts.map((item) => item.id);
-                                    const next =
-                                      checked === true
-                                        ? [...ids, account.id]
-                                        : ids.filter((id) => id !== account.id);
-                                    update("accounts", next.join(","), "spendAccountIds", next);
-                                  }}
-                                />
-                              </Field>
-                            ))}
+                            {byDisplayName(result.accounts, (account) => account.label).map(
+                              (account) => (
+                                <Field key={account.id}>
+                                  <FieldLabel htmlFor={`spending-account-${account.id}`}>
+                                    {account.label}
+                                  </FieldLabel>
+                                  <Checkbox
+                                    id={`spending-account-${account.id}`}
+                                    disabled={disabled}
+                                    checked={accountIds === null || accountIds.includes(account.id)}
+                                    onCheckedChange={(checked) => {
+                                      const ids =
+                                        accountIds ?? result.accounts.map((item) => item.id);
+                                      const next =
+                                        checked === true
+                                          ? [...ids, account.id]
+                                          : ids.filter((id) => id !== account.id);
+                                      update("accounts", next.join(","), "spendAccountIds", next);
+                                    }}
+                                  />
+                                </Field>
+                              ),
+                            )}
                           </FieldGroup>
                         </fieldset>
                       ) : null}
@@ -897,6 +901,13 @@ export function FinanceSpendingPage() {
           />
         </>
       ) : null}
+      {user.data?.planningTimezone && (
+        <StatementCoverage
+          key={JSON.stringify([user.data.id, user.data.planningTimezone])}
+          owner={user.data.id}
+          timezone={user.data.planningTimezone}
+        />
+      )}
     </div>
   );
 }

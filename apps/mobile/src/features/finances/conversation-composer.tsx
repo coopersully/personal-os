@@ -1,11 +1,12 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useTheme } from "../../theme";
+import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { useAuth } from "../auth/context";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
@@ -13,9 +14,22 @@ import { ReadState } from "./ui";
 
 /** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
 export function ConversationComposer() {
+  const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
+  const { owner } = useFinance();
+  const { session } = useAuth();
+  // Navigation is never consent to retarget an unsent or uncertain message.
+  // A remount also isolates a late success callback from the next attachment.
+  return (
+    <MessageDraft
+      key={JSON.stringify([owner, session.epoch(), transactionId])}
+      transactionId={transactionId}
+    />
+  );
+}
+
+function MessageDraft({ transactionId }: { transactionId: string | undefined }) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
   const attachment = useFinanceRead(
     ["transaction", transactionId],
     (api) => {
@@ -27,14 +41,94 @@ export function ConversationComposer() {
   const attached = attachment.data?.data;
   const attachmentBlocked =
     !!transactionId && (!attached || attachment.isError || attached.id !== transactionId);
-  const removeAttachment = () => router.setParams({ transactionId: undefined });
+
   const readiness = useFinanceRead(["conversation-readiness"], (api) =>
     api.getFinanceConversationReadiness(),
   );
   const t = useTheme();
-  const [text, setText] = useState("");
+  const { session } = useAuth();
+  const epoch = session.epoch();
+  // The authenticated QueryClient is cleared on sign-out. Do not put a message in storage.
+  const scope = ["finance-message-draft", owner, epoch];
+  const draftKey = [...scope, transactionId ?? null];
+  type Draft = { text: string; keys: Record<string, string> };
+  const local = useQuery<Draft>({
+    queryKey: draftKey,
+    queryFn: skipToken,
+    enabled: false,
+    gcTime: Infinity,
+    initialData: () => ({ text: "", keys: {} }),
+  });
+  // Keep the controlled input synchronous with keystrokes. Query observers publish in batches.
+  const [text, setValue] = useState(local.data?.text ?? "");
+  const setText = (value: string) => {
+    setValue(value);
+    client.setQueryData<Draft>(draftKey, (old) => (old ? { ...old, text: value } : undefined));
+  };
+  useEffect(() => {
+    if (local.data?.text === "") setValue("");
+  }, [local.data?.text]);
+  const identity = JSON.stringify([text.trim(), transactionId]);
+  const retryKey = client.getQueryData<Draft>(draftKey)?.keys[identity];
   const [pending, setPending] = useState(false);
-  const attempt = useRef<{ text: string; key: string; transactionId?: string } | null>(null);
+  // Removing the chip is an explicit change of intent. Only carry the text
+  // across here, never the delivery key or a draft from another context.
+  const detach = () => {
+    if (text) {
+      const generalKey = [...scope, null];
+      const general = client.getQueryData<Draft>(generalKey);
+      if (general?.text && general.text !== text) {
+        actionToast("Finish your other draft before removing this attachment.").error();
+        return;
+      }
+      client.setQueryData<Draft>(generalKey, { text, keys: general?.keys ?? {} });
+      if (!retryKey) setText("");
+    }
+    router.setParams({ transactionId: undefined });
+  };
+  const previous = client
+    .getQueriesData<Draft>({ queryKey: scope })
+    .find(
+      ([key, draft]) =>
+        key.length === draftKey.length && key.at(-1) !== (transactionId ?? null) && draft?.text,
+    );
+  const previousId = previous?.[0].at(-1);
+  const settle = (key: string) => {
+    if (session.epoch() !== epoch) return;
+    client.setQueryData<Draft>(draftKey, (old) => {
+      if (!old || old.keys[identity] !== key) return old;
+      const keys = { ...old.keys };
+      delete keys[identity];
+      return { keys, text: old.text === text ? "" : old.text };
+    });
+    void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
+  };
+  // A lost response can be recovered even after fifty newer messages. A miss or
+  // failed read never authorizes creating a second key for the same draft.
+  useQuery({
+    queryKey: [...draftKey, "receipt", retryKey],
+    enabled: !!retryKey && !pending,
+    queryFn: async () => {
+      if (!retryKey) return false;
+      const message = await api.getFinanceConversationReceipt(retryKey);
+      const ref = message?.recordRefs[0];
+      if (
+        !message ||
+        message.text !== text.trim() ||
+        message.caseId !== null ||
+        (transactionId
+          ? message.recordRefs.length !== 1 ||
+            ref?.kind !== "transaction" ||
+            ref.id !== transactionId
+          : message.recordRefs.length > 0)
+      )
+        return false;
+      settle(retryKey);
+      return true;
+    },
+    retry: false,
+    staleTime: 0,
+  });
   const busy = useRef(false);
   const active = useRef(owner);
   useEffect(() => {
@@ -53,13 +147,10 @@ export function ConversationComposer() {
       attachmentBlocked
     )
       return;
-    if (
-      !attempt.current ||
-      attempt.current.text !== text.trim() ||
-      attempt.current.transactionId !== transactionId
-    )
-      attempt.current = { text: text.trim(), key: randomUUID(), transactionId };
-    const current = attempt.current;
+    const current = { key: retryKey ?? randomUUID(), text: text.trim(), transactionId };
+    client.setQueryData<Draft>(draftKey, (old) =>
+      old ? { ...old, keys: { ...old.keys, [identity]: current.key } } : undefined,
+    );
     busy.current = true;
     setPending(true);
     const id = actionToast("Sending message…").loading();
@@ -72,15 +163,14 @@ export function ConversationComposer() {
           ? [{ kind: "transaction", id: current.transactionId }]
           : [],
       });
-      if (active.current !== owner) {
+      settle(current.key);
+      if (active.current !== owner || session.epoch() !== epoch) {
         dismissToast(id);
         return;
       }
-      setText("");
-      if (current.transactionId) removeAttachment();
-      attempt.current = null;
+      setValue("");
+      if (current.transactionId) router.setParams({ transactionId: undefined });
       actionToast("Message sent").success({ id });
-      void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
     } catch {
       if (active.current === owner)
         actionToast(
@@ -112,6 +202,20 @@ export function ConversationComposer() {
             <Icon name="chevron" color={t.secondary} size={16} />
           </Pressable>
         )}
+        {previous && !text && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Resume previous draft"
+            onPress={() =>
+              router.setParams({
+                transactionId: typeof previousId === "string" ? previousId : undefined,
+              })
+            }
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: t.ink, fontSize: 16 }}>Resume previous draft</Text>
+          </Pressable>
+        )}
         {!!transactionId && (
           <View
             style={{
@@ -139,7 +243,7 @@ export function ConversationComposer() {
               accessibilityRole="button"
               accessibilityLabel="Remove transaction attachment"
               disabled={pending}
-              onPress={removeAttachment}
+              onPress={detach}
               style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
             >
               <Icon name="cancel" color={t.secondary} size={18} />

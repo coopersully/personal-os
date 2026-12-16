@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  byDisplayName,
   cashflowScheduleRange,
   type FinanceRecurringOccurrence,
   type FinanceRecurringSchedule,
@@ -282,7 +283,20 @@ function OwnerCashflowPlanning({ user }: { user: Awaited<ReturnType<typeof api.g
   return (
     <section aria-label="Upcoming money" className="flex min-w-0 flex-col gap-6">
       <div>
-        <h2 className="text-lg font-semibold">Upcoming money</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="text-lg font-semibold">Upcoming money</h2>
+          {query && (
+            <p className="text-sm tabular-nums text-muted-foreground">
+              <time dateTime={query.from}>
+                {formatDateOnly(query.from, { month: "short", day: "numeric" })}
+              </time>
+              {" – "}
+              <time dateTime={query.to}>
+                {formatDateOnly(query.to, { month: "short", day: "numeric" })}
+              </time>
+            </p>
+          )}
+        </div>
         <p className="text-sm text-muted-foreground">
           Expected income and payments, with matched receipts kept separate. Unconfirmed records
           show only their next source date.
@@ -475,7 +489,7 @@ function OwnerCashflowPlanning({ user }: { user: Awaited<ReturnType<typeof api.g
               bank check.
             </p>
             <div className="flex flex-wrap gap-2">
-              {snapshot?.accounts
+              {byDisplayName(snapshot?.accounts, (account) => account.name)
                 .filter((account) => account.kind === "cash")
                 .map((account) => (
                   <Button

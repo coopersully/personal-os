@@ -16,7 +16,7 @@ import {
 } from "@personal-os/database";
 import { type AccessScope, financeReimbursementSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
 import type { Principal } from "./types.js";
 
@@ -455,5 +455,130 @@ describe.sequential("Canonical reimbursement corrections", () => {
     await expect(
       service.reconcile({ ...input, idempotencyKey: crypto.randomUUID() }, other.context),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("refuses corrections for cancelled cases, personal sources and unmatched receipts", async () => {
+    const correction = (f: Awaited<ReturnType<typeof fixture>>) => ({
+      operation: "correct_expected" as const,
+      reimbursementId: f.claim.id,
+      expectedRevision: 1,
+      expectedAmount: 110,
+      payer: "Alex",
+      dueDate: null,
+      rationale: "Correction",
+      evidence,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const cancelled = await fixture();
+    await database.db
+      .update(financeReimbursements)
+      .set({ cancelledAt: now, status: "cancelled" })
+      .where(eq(financeReimbursements.id, cancelled.claim.id));
+    await expect(service.reconcile(correction(cancelled), cancelled.context)).rejects.toMatchObject(
+      {
+        code: "conflict",
+        message: "Cancelled expectations cannot be edited.",
+      },
+    );
+    const personal = await fixture();
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ treatment: "personal" })
+      .where(eq(financeTransactionAllocations.id, personal.allocation.id));
+    await expect(service.reconcile(correction(personal), personal.context)).rejects.toMatchObject({
+      code: "conflict",
+      message: "Review the source expense allocation before correcting this expectation.",
+    });
+    const unknownMatch = await fixture();
+    await expect(
+      service.reconcile(
+        {
+          operation: "unmatch_credit",
+          reimbursementId: unknownMatch.claim.id,
+          expectedRevision: 1,
+          matchId: crypto.randomUUID(),
+          rationale: "Receipt already removed",
+          evidence,
+          idempotencyKey: crypto.randomUUID(),
+        },
+        unknownMatch.context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "This receipt is no longer matched; refresh its history.",
+    });
+    const drifted = await fixture();
+    await database.db
+      .update(financeReimbursements)
+      .set({ receivedAmount: 4_000 })
+      .where(eq(financeReimbursements.id, drifted.claim.id));
+    await expect(service.reconcile(correction(drifted), drifted.context)).rejects.toMatchObject({
+      code: "conflict",
+      message: "The recorded receipts need review before this reimbursement can be corrected.",
+    });
+    for (const f of [cancelled, personal, unknownMatch, drifted])
+      expect(
+        await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, f.claim.id)),
+      ).toHaveLength(0);
+  });
+  it("reserves cancelled siblings by receipts and open siblings by expectation", async () => {
+    const f = await fixture();
+    await database.db.insert(financeReimbursements).values([
+      {
+        userId: f.owner.id,
+        allocationId: f.allocation.id,
+        expectedAmount: 3_000,
+        receivedAmount: 0,
+        status: "cancelled",
+        cancelledAt: now,
+        payer: "Blair",
+        rationale: "Cancelled sibling",
+        evidence,
+      },
+      {
+        userId: f.owner.id,
+        allocationId: f.allocation.id,
+        expectedAmount: 1_000,
+        receivedAmount: 0,
+        status: "expected",
+        payer: "Casey",
+        rationale: "Open sibling",
+        evidence,
+      },
+    ]);
+    const input = {
+      operation: "correct_expected" as const,
+      reimbursementId: f.claim.id,
+      expectedRevision: 1,
+      payer: "Alex",
+      dueDate: null,
+      rationale: "Fill remaining capacity",
+      evidence,
+    };
+    await expect(
+      service.reconcile(
+        { ...input, expectedAmount: 110.01, idempotencyKey: crypto.randomUUID() },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      service.reconcile(
+        { ...input, expectedAmount: 110, idempotencyKey: crypto.randomUUID() },
+        f.context,
+      ),
+    ).resolves.toMatchObject({ expectedAmount: 110, receivedAmount: 50, revision: 2 });
+  });
+  it("hides source and receipt facts whose account is not owned by the reimbursement owner", async () => {
+    const f = await fixture();
+    const stranger = await fixture();
+    await database.db
+      .update(financeTransactions)
+      .set({ accountId: stranger.account.id })
+      .where(inArray(financeTransactions.id, [f.expense.id, f.credit.id]));
+    const item = required((await service.list(f.owner.id)).reimbursements[0]);
+    expect(item.sourceExpense).toBeNull();
+    expect(item.matches).toEqual([
+      expect.objectContaining({ id: f.match.id, creditTransaction: null }),
+    ]);
+    expect(JSON.stringify(item)).not.toContain(stranger.account.id);
   });
 });

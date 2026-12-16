@@ -1,5 +1,55 @@
 # nohmi — Implementation Log
 
+## 2026-12-16 — Remaining agent parity gaps (NOH-315)
+
+- Mail lists the items behind its counts. `list_mail_questions` and `list_mail_obligations` page
+  every question and obligation with a total and cursor, and Mail status gives the cursor past its
+  first 100 questions. `get_mail_review` adds the current questions and obligations behind its
+  counts.
+- Mail status reports `evidenceLimited` when more than 500 outstanding threads match one
+  maintenance pass, and is then never clean. The maintenance summary says the pass was partial.
+- `list_mail` continues past a full page. Agents can list every sender waiting for the new-sender
+  card and answer up to 100 at once, all or none.
+- Finance questions and action reviews return the pending total with each page. Finance status
+  lists pending questions it cannot read, with the failing fields, instead of dropping them.
+- Activity pages to the oldest event. Task, project, reminder and activity cursors no longer skip a
+  row written in the same millisecond as a page boundary.
+
+## 2026-12-15 — Repair account and Finance diagnosis tools (NOH-309, NOH-310)
+
+- **Repair account** re-reads one connected account's bank history in small windows in the
+  background, previews what is missing or different, and applies only additions and fill-ins.
+  Conflicts and rows the bank no longer returns go to Review. It is on the iPhone account's actions
+  and in Ledger checks, which now suggests repairs and shows any repair that is reading or ready;
+  the web accounts page offers it on every connected bank account with a current Plaid Item and
+  shows reading, ready or stopped repairs under Account repairs, with Apply. A preview can be applied for one day. Bank reads are
+  paced per Plaid Item (one `/item/get` and at most 24 listing calls a minute), a rate limit backs
+  off instead of splitting the window, and a sign-in the bank needs fails as a reconnect. Apply
+  never brings back a transaction the bank removed after the preview, and never reopens a
+  question the person already resolved. API, typed client and MCP tools ship together.
+- Six read-only diagnosis tools: why upkeep is blocked, leftover accounts after a reconnect,
+  transactions missing bank facts, stale balances in planning, connection health and activity
+  volume. Each names one next step.
+- Not yet: storing derived mail questions (NOH-310 item 3) and a recorded
+  production repair run.
+
+## 2026-12-15 — Agent tools show everything the app shows (NOH-312)
+
+- `get_finance_status` lists every unverified historical change blocking upkeep in
+  `details.unverifiedEffects`, with each transaction's date, merchant, amount and category. It used
+  to name only the first.
+- Agents can record categories the person stated with `record_finance_stated_decisions` and undo
+  them with `undo_finance_stated_decision`. The record keeps the agent as actor and the person as
+  decider, with their words and time. It works only for unverified historical category changes,
+  needs `finances:execute`, and is refused for possible transfers, splits and reimbursements.
+  Undo restores every changed field and is refused once the transaction changed; the signed-in
+  owner can also retract a stated decision through the API.
+- `get_finance_status` shows the owner's local posting day for each affected transaction, and the
+  daily brief returns the reminders it read with `reminderCoverage` instead of failing past its page cap.
+- Capped lists return totals and offsets: the Finance review queue and attention items. Mail status lists derived questions behind its
+  count. The daily brief reads every incomplete reminder. Texting can page back through history.
+- Code standard CS-19 and the MCP skill record the parity rule.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

@@ -578,3 +578,60 @@ it("opens a dedicated account page without expanding the row or performing a pro
   expect(screen.queryByText("Connect Google")).toBeNull();
   expect(h.api.syncConnector).not.toHaveBeenCalled();
 });
+
+it("describes texting on a deployment without a provider and refreshes its status", async () => {
+  h.resources.texting = {
+    providerReady: false,
+    id: "connection",
+    state: "opted_out",
+    maskedPhoneNumber: null,
+    senderPhoneNumber: null,
+  };
+  const view = render(<TextingSettingsScreen />);
+  expect(screen.getByText("Connected number")).toBeTruthy();
+  expect(screen.getByText("opted out")).toBeTruthy();
+  expect(screen.getByText("Withdrawn")).toBeTruthy();
+  fireEvent.click(screen.getByText("Refresh texting status"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Texting status refreshed"));
+  expect(h.refetch).toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Disconnect texting"));
+  expect(h.confirm).toHaveBeenCalledWith(
+    "Disconnect texting?",
+    expect.stringContaining("sending texts to this number"),
+  );
+  view.unmount();
+  h.resources.texting = {
+    providerReady: false,
+    id: "connection",
+    state: null,
+    maskedPhoneNumber: "***0123",
+    senderPhoneNumber: null,
+  };
+  render(<TextingSettingsScreen />);
+  expect(screen.getByText("Not connected")).toBeTruthy();
+  expect(screen.getByText("Review connection state")).toBeTruthy();
+});
+
+it("reports a failed texting status refresh through Sonner", async () => {
+  h.resources.texting = { providerReady: false, id: null, state: null };
+  h.refetch.mockResolvedValueOnce({ error: new Error("Offline") } as never);
+  render(<TextingSettingsScreen />);
+  fireEvent.click(screen.getByText("Refresh texting status"));
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Offline"));
+  expect(screen.queryByText("Disconnect texting")).toBeNull();
+});
+
+it("checks the phone number before requesting a code and rereads only when the app is active", async () => {
+  render(<TextingSettingsScreen />);
+  expect(screen.getByText("No phone connected")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mobile number"), { target: { value: "12345" } });
+  fireEvent.click(screen.getByLabelText("Allow agent text messages"));
+  fireEvent.click(screen.getByText("Send verification code"));
+  expect(h.error).toHaveBeenCalledOnce();
+  expect(h.api.startTextingVerification).not.toHaveBeenCalled();
+  h.refetch.mockClear();
+  for (const listener of h.listeners) listener("background");
+  expect(h.refetch).not.toHaveBeenCalled();
+  for (const listener of h.listeners) listener("active");
+  expect(h.refetch).toHaveBeenCalled();
+});

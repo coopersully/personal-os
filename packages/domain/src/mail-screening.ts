@@ -49,6 +49,23 @@ export const screenMailSenderInputSchema = z
   .strict();
 export type ScreenMailSenderInput = z.infer<typeof screenMailSenderInputSchema>;
 
+/** Every new sender waiting for an answer, newest first; the card shows only the first. */
+export const mailWaitingSendersSchema = z.object({
+  senders: z.array(mailSenderScreenCandidateSchema),
+  total: z.int().nonnegative(),
+});
+export type MailWaitingSenders = z.infer<typeof mailWaitingSendersSchema>;
+
+/** Several card answers at once, applied together or not at all. One answer per address. */
+export const screenMailSendersInputSchema = z
+  .object({ items: z.array(screenMailSenderInputSchema).min(1).max(100) })
+  .strict()
+  .refine((input) => new Set(input.items.map((item) => item.address)).size === input.items.length, {
+    message: "Answer each address once.",
+    path: ["items"],
+  });
+export type ScreenMailSendersInput = z.infer<typeof screenMailSendersInputSchema>;
+
 export const mailScreenedSenderSchema = z.object({
   address: z.string(),
   decision: mailSenderDecisionSchema,

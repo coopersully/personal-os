@@ -397,3 +397,72 @@ it("keeps desktop transaction search independent from filters and clears stale d
     vi.unstubAllGlobals();
   }
 });
+
+it("carries a legacy review address into the filter form and retires it on apply", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/finances/transactions?review=needs_review&sortBy=amount"]}>
+      <FinanceTransactionControls accounts={[]} categories={[]} />
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByRole("button", { name: "Filters (1 active)" }));
+  expect(screen.getByLabelText("Review")).toHaveValue("needs_review");
+  await user.click(screen.getByRole("button", { name: "Apply filters" }));
+  const location = screen.getByLabelText("Location");
+  expect(location).toHaveTextContent("reviewState=needs_review");
+  expect(location).not.toHaveTextContent(/(^|[?&])review=/);
+});
+
+it("clears a legacy review address with the other filters", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/finances/transactions?review=resolved&sortBy=amount"]}>
+      <FinanceTransactionControls accounts={[]} categories={[]} />
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByRole("button", { name: "Filters (1 active)" }));
+  expect(screen.getByLabelText("Review")).toHaveValue("resolved");
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByLabelText("Location")).toHaveTextContent(/^\?sortBy=amount$/);
+});
+
+it("defaults the sort menu to newest first when no sort is chosen", async () => {
+  render(
+    <MemoryRouter>
+      <FinanceTransactionControls accounts={[]} categories={[]} onSort={vi.fn()} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Sort transactions" }));
+  expect(screen.getByRole("menuitemradio", { name: "Newest first" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+it("retires a legacy review address when a desktop review filter returns to all", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/finances/transactions?review=resolved&sortBy=amount"]}>
+        <FinanceTransactionControls
+          accounts={[{ id: "acct", name: "Checking" } as never]}
+          categories={[{ id: "food", name: "Food" } as never]}
+        />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+    const location = screen.getByLabelText("Location");
+    await user.click(screen.getByRole("button", { name: "Review: Reviewed" }));
+    await user.click(screen.getByRole("option", { name: "Needs review" }));
+    expect(location).toHaveTextContent("reviewState=needs_review");
+    expect(location).not.toHaveTextContent(/(^|[?&])review=/);
+    await user.click(screen.getByRole("button", { name: "Review: Needs review" }));
+    await user.click(screen.getByRole("option", { name: "All review states" }));
+    expect(location).toHaveTextContent(/^\?sortBy=amount$/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

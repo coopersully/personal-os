@@ -45,6 +45,17 @@ describe("MCP HTTP security", () => {
     expect(limiter.check("first")).toEqual({ allowed: true });
   });
 
+  it("still admits a new key when the limiter keeps no entries", () => {
+    const limiter = createFixedWindowRateLimiter({
+      maxEntries: 0,
+      maxRequests: 1,
+      now: () => 0,
+      windowMs: 60_000,
+    });
+    expect(limiter.check("only")).toEqual({ allowed: true });
+    expect(limiter.check("only")).toEqual({ allowed: false, retryAfterSeconds: 60 });
+  });
+
   it("uses a forwarded client address only when proxy trust is enabled", () => {
     const request = {
       header: vi.fn().mockReturnValue("203.0.113.4, 10.0.0.2"),

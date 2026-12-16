@@ -673,6 +673,139 @@ it("does not say nothing changed when a finished bank sign-in cannot be recorded
   expectNoInlineResult();
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+async function openConnect() {
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press(/Connect a bank/);
+}
+/** Ends with only the toast dismissed: nothing is reported to the person who signed out. */
+function expectOnlyDismissed() {
+  expect(h.dismiss).toHaveBeenCalledWith("feedback");
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  expect(h.info).not.toHaveBeenCalled();
+}
+
+it("says when a connected bank shared no accounts", async () => {
+  h.api.exchangePlaidToken.mockResolvedValue([]);
+  await openConnect();
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Bank connected. It shared no accounts.", {
+      id: "feedback",
+    }),
+  );
+});
+
+it("gives the server's reason when a sign-in can't start, and none when it gave none", async () => {
+  h.api.getPlaidLinkToken
+    .mockRejectedValueOnce(rejection(403, "Bank linking is paused."))
+    .mockRejectedValueOnce(rejection(422, " "));
+  await openConnect();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t start bank sign-in. Bank linking is paused.", {
+      id: "feedback",
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  press(/Connect a bank/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith("Couldn’t start bank sign-in.", { id: "feedback" }),
+  );
+});
+
+it("drops a bank sign-in whose start settles after the person signed out", async () => {
+  for (const step of ["status", "status-error", "token"] as const) {
+    const pending = deferred<unknown>();
+    if (step === "token") h.api.getPlaidLinkToken.mockReturnValueOnce(pending.promise);
+    else h.api.getPlaidStatus.mockReturnValueOnce(pending.promise);
+    await openConnect();
+    await waitFor(() =>
+      expect(step === "token" ? h.api.getPlaidLinkToken : h.api.getPlaidStatus).toHaveBeenCalled(),
+    );
+    h.owner = "owner-b";
+    await act(async () =>
+      step === "status"
+        ? pending.resolve({ available: true })
+        : step === "token"
+          ? pending.resolve("link-sandbox-token")
+          : pending.reject(new Error("offline")),
+    );
+    await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+    expectOnlyDismissed();
+    expect(h.link.create).not.toHaveBeenCalled();
+    cleanup();
+    vi.clearAllMocks();
+    h.owner = "owner-a";
+  }
+});
+
+it("drops a Link that fails to open or finishes after the person signed out", async () => {
+  const opening = deferred<never>();
+  h.link.create.mockReturnValueOnce(opening.promise);
+  await openConnect();
+  await waitFor(() => expect(h.link.create).toHaveBeenCalled());
+  h.owner = "owner-b";
+  await act(async () => opening.reject(new Error("native module missing")));
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+  expectOnlyDismissed();
+});
+
+it("drops a connection or reconnect that settles after the person signed out", async () => {
+  for (const settle of ["resolve", "reject"] as const) {
+    const exchanging = deferred<unknown>();
+    h.api.exchangePlaidToken.mockReturnValueOnce(exchanging.promise);
+    await openConnect();
+    await finishLink("success");
+    await waitFor(() => expect(h.api.exchangePlaidToken).toHaveBeenCalled());
+    h.owner = "owner-b";
+    await act(async () =>
+      settle === "resolve" ? exchanging.resolve([linked]) : exchanging.reject(new Error("x")),
+    );
+    await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+    expectOnlyDismissed();
+    cleanup();
+    vi.clearAllMocks();
+    h.owner = "owner-a";
+  }
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  for (const settle of ["resolve", "reject"] as const) {
+    const verifying = deferred<unknown>();
+    h.api.completePlaidReconnect.mockReturnValueOnce(verifying.promise);
+    mount(<FinanceAccountScreen />);
+    await screen.findByText("Reconnect account");
+    press(/Reconnect account/);
+    await finishLink("success");
+    await waitFor(() => expect(h.api.completePlaidReconnect).toHaveBeenCalled());
+    h.owner = "owner-b";
+    await act(async () =>
+      settle === "resolve"
+        ? verifying.resolve({ accountId: linked.id })
+        : verifying.reject(rejection(409, "Stale.")),
+    );
+    await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+    expectOnlyDismissed();
+    cleanup();
+    vi.clearAllMocks();
+    h.owner = "owner-a";
+  }
+});
+
 it("recovers a retained bank connection after reopening Accounts without exchanging consent", async () => {
   h.api.listRecoverableFinanceConnections.mockResolvedValueOnce([
     { id: "receipt", createdAt: "2026-12-11T10:00:00Z", busy: false },

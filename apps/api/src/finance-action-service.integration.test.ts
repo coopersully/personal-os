@@ -434,6 +434,19 @@ describe.sequential("finance action service", () => {
     const stored = await database.db.insert(financeAgentActionReviews).values(records).returning();
     const first = (await service.listReviews(owner.id, 1))[0]!;
     const second = (await service.listReviews(owner.id, 1, undefined, first.id))[0]!;
+    // A pending page carries the pending total, so a short read is never mistaken for all.
+    await expect(service.listReviewsPage(owner.id, 1)).resolves.toEqual({
+      reviews: [first],
+      total: 2,
+    });
+    await expect(service.listReviewsPage(owner.id, 1, first.id)).resolves.toEqual({
+      reviews: [second],
+      total: 2,
+    });
+    await expect(service.listQuestionsPage(owner.id, 10)).resolves.toEqual({
+      questions: [],
+      total: 0,
+    });
     expect([first.id, second.id]).toEqual(
       stored
         .slice(0, 2)

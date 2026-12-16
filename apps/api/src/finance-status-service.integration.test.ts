@@ -1290,7 +1290,7 @@ describe.sequential("Finance status service", () => {
     expect(prioritized.details.missingFacts).toEqual([]);
   });
 
-  it("omits malformed durable questions instead of failing status", async () => {
+  it("surfaces malformed durable questions instead of failing status or dropping them", async () => {
     const userId = await makeUser("Malformed Finance question");
     const [question] = await database.db
       .insert(financeAgentActionReviews)
@@ -1309,6 +1309,22 @@ describe.sequential("Finance status service", () => {
     expect(status.details.questions).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: question.id })]),
     );
+    // Still owed an answer: listed with which fields failed, never their contents.
+    expect(status.details.unreadableQuestions).toEqual({
+      items: [
+        expect.objectContaining({
+          id: question.id,
+          invalidFields: expect.arrayContaining(["prompt"]),
+        }),
+      ],
+      total: 1,
+    });
+    expect(Object.keys(status.details.unreadableQuestions?.items[0] ?? {}).sort()).toEqual([
+      "createdAt",
+      "id",
+      "invalidFields",
+    ]);
+    expect(status.work.awaitingInput).toBeGreaterThanOrEqual(1);
   });
 
   it("separates an absent sibling and retains retired account warnings without gating the keeper", async () => {

@@ -8657,12 +8657,12 @@ Read today's handled-for-you recap: receipts and newsletters the plain rules fil
 
 ## get_mail_review
 
-Read an immutable maintenance review and its evidence. Requires mail:read.
+Read an immutable maintenance review and its counts, plus currentItems: the open questions and unresolved obligations behind those counts as they stand now, each with total and nextCursor. Continue with list_mail_questions or list_mail_obligations. Requires mail:read.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `getMailReview`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `getMailReview`, `listMailQuestions`, `listMailObligations`.
 
 ```json
 {
@@ -9401,12 +9401,12 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
 
 ## list_activity
 
-List recent audited actions by people, agents, and connectors.
+List audited actions by people, agents, and connectors, newest first. Returns events and nextCursor; pass nextCursor as cursor to read older activity until it is null.
 
 - Domain: activity; stage: verify; policy: read_only.
 - Grants (all): audit:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `listActivity`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `listActivityPage`.
 
 ```json
 {
@@ -9417,6 +9417,11 @@ List recent audited actions by people, agents, and connectors.
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -9636,12 +9641,12 @@ Search connected or manual Finance accounts with planning totals, ownership gaps
 
 ## list_finance_action_reviews
 
-Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.
+Inspect pending Finance action reviews with total pending. When fewer reviews than total have been read, pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getFinanceReviewManifest`, `listFinanceActionReviews`.
+- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getFinanceReviewManifest`, `listFinanceActionReviews`, `listFinanceActionReviewsPage`.
 
 ```json
 {
@@ -9813,12 +9818,12 @@ List canonical merchants and provider aliases before renaming or merging.
 
 ## list_finance_questions
 
-Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
+Read outstanding Finance questions, including the evidence required to answer each, with total pending. When fewer questions than total have been read, pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `listFinanceQuestions`.
+- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `listFinanceQuestions`, `listFinanceQuestionsPage`.
 
 ```json
 {
@@ -10343,7 +10348,7 @@ List the user's outcome goals, progress, targets, and status.
 
 ## list_mail
 
-List or search cached conversations across connected accounts. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.
+List or search cached conversations across connected accounts, newest first. When a page returns limit conversations, pass the last one's receivedAt and id as beforeReceivedAt and beforeId to read the next page; stop when a page is shorter. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -10414,6 +10419,25 @@ List or search cached conversations across connected accounts. Preserve each con
     },
     "unread": {
       "type": "boolean"
+    },
+    "beforeReceivedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "beforeId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -10454,6 +10478,87 @@ Read the owner's previous inbox summaries. Pass nextBefore to read earlier summa
       "type": "string",
       "format": "date-time",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_mail_obligations
+
+List every Mail obligation in the given states (default open, waiting and deferred), oldest first, with total. Pass nextCursor as cursor until it is null. Requires mail:read.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `listMailObligations`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "states": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "open",
+          "waiting",
+          "deferred",
+          "resolved",
+          "dismissed"
+        ]
+      }
+    },
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_mail_questions
+
+List every stored Mail stewardship question in one status (default open), oldest first, with total. Pass nextCursor as cursor until it is null. get_mail_status shows only the first 100. Requires mail:read.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `listMailQuestions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "default": "open",
+      "type": "string",
+      "enum": [
+        "open",
+        "answered",
+        "dismissed"
+      ]
+    },
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -11006,6 +11111,23 @@ List and search executable Tasks by List, Project, lifecycle, timing, or system 
       ]
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_waiting_mail_senders
+
+List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. get_mail_sender_screening shows only the first.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `listWaitingMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -19305,6 +19427,61 @@ Answer the new-sender card for an address: allowed lets them into the inbox, blo
   "required": [
     "address",
     "decision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## screen_mail_senders
+
+Answer the new-sender card for up to 100 addresses at once, all or none: allowed lets a sender in, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Answer each address once, and record only what the user decided.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `screenMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "allowed",
+                  "blocked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "decision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "items"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

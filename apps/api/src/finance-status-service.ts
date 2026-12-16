@@ -950,6 +950,11 @@ export function createFinanceStatusService({ db, now }: Options) {
               ]
             : []),
         ];
+        const unreadableQuestions: Array<{
+          createdAt: string;
+          id: string;
+          invalidFields: string[];
+        }> = [];
         const questions = [
           ...planningQuestions,
           ...(
@@ -960,7 +965,18 @@ export function createFinanceStatusService({ db, now }: Options) {
                   ...(payload.question as object),
                   id: row.id,
                 });
-                return parsed.success ? [await projectFinanceActionQuestion(tx, row)] : [];
+                if (parsed.success) return [await projectFinanceActionQuestion(tx, row)];
+                // Surface it rather than drop it: the person still owes this answer.
+                unreadableQuestions.push({
+                  createdAt: row.createdAt.toISOString(),
+                  id: row.id,
+                  invalidFields: [
+                    ...new Set(
+                      parsed.error.issues.map((issue) => issue.path.join(".") || "question"),
+                    ),
+                  ].sort(),
+                });
+                return [];
               }),
             )
           ).flat(),
@@ -1049,7 +1065,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             scopedTransactions.filter((row) => row.needsReview && !reviewTransactionIds.has(row.id))
               .length,
           awaitingApproval: latestRun?.status === "awaiting_approval" ? 1 : 0,
-          awaitingInput: questions.length,
+          awaitingInput: questions.length + unreadableQuestions.length,
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
@@ -1317,6 +1333,10 @@ export function createFinanceStatusService({ db, now }: Options) {
               },
             },
             rulebookVersion,
+            unreadableQuestions: {
+              items: unreadableQuestions,
+              total: unreadableQuestions.length,
+            },
             unverifiedEffects: { items: unverifiedEffects, total: unverifiedEffects.length },
             wealth: {
               cash,

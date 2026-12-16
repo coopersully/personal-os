@@ -23,7 +23,7 @@ import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, lte, or, sql } f
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
-import { decodeCursor, encodeCursor } from "./pagination.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeAttentionItem, serializeReminder } from "./serialization.js";
 import type { Principal } from "./types.js";
 
@@ -328,18 +328,9 @@ export function createReminderService({ db, now }: ReminderServiceOptions) {
         }
       }
       if (query.cursor) {
-        const cursor = decodeCursor(query.cursor);
-        // The cursor's timestamp is millisecond-precise, the column microsecond-precise.
-        // Compare against the anchor row's stored key so a reminder created in the same
-        // millisecond is never skipped; fall back to the cursor if the anchor is gone.
-        const anchorCreatedAt = sql`coalesce((select anchor.created_at from ${reminders} anchor where anchor.id = ${cursor.id} and anchor.user_id = ${userId}), ${cursor.createdAt.toISOString()}::timestamptz)`;
-        const cursorCondition = or(
-          sql`${reminders.createdAt} < ${anchorCreatedAt}`,
-          and(sql`${reminders.createdAt} = ${anchorCreatedAt}`, lt(reminders.id, cursor.id)),
+        conditions.push(
+          createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor), { userId }),
         );
-        if (cursorCondition) {
-          conditions.push(cursorCondition);
-        }
       }
       const records = await db
         .select()

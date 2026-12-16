@@ -967,6 +967,8 @@ describe("finance routes", () => {
     ];
     const listQuestions = vi.fn(async () => questions);
     const listReviews = vi.fn(async () => []);
+    const listQuestionsPage = vi.fn(async () => ({ questions, total: 3 }));
+    const listReviewsPage = vi.fn(async () => ({ reviews: [], total: 0 }));
     const listReviewQueuePage = vi.fn(async () => ({ nextOffset: 1, reviews: [], total: 2 }));
     const approve = vi.fn();
     const answerQuestion = vi.fn(async () => ({
@@ -987,7 +989,14 @@ describe("finance routes", () => {
       context.json({ error: error instanceof Error ? error.message : "unknown" }, 400),
     );
     registerFinanceRoutes({
-      actions: { answerQuestion, approve, listQuestions, listReviews } as never,
+      actions: {
+        answerQuestion,
+        approve,
+        listQuestions,
+        listQuestionsPage,
+        listReviews,
+        listReviewsPage,
+      } as never,
       app,
       financeMaintenance: {} as FinanceMaintenanceService,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
@@ -1000,8 +1009,12 @@ describe("finance routes", () => {
 
     const listed = await app.request("/v1/finances/questions?limit=2");
     expect(listed.status).toBe(200);
-    await expect(listed.json()).resolves.toEqual({ questions });
-    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined, undefined);
+    // A pending page carries the total behind it.
+    await expect(listed.json()).resolves.toEqual({ questions, total: 3 });
+    expect(listQuestionsPage).toHaveBeenLastCalledWith(id, 2, undefined);
+    const reviews = await app.request(`/v1/finances/action-reviews?limit=2&after=${id}`);
+    await expect(reviews.json()).resolves.toEqual({ reviews: [], total: 0 });
+    expect(listReviewsPage).toHaveBeenLastCalledWith(id, 2, id);
     // The held-review queue reports its total and continuation, never a silent cap.
     const queue = await app.request("/v1/finances/review?limit=1&offset=1");
     await expect(queue.json()).resolves.toEqual({ nextOffset: 1, reviews: [], total: 2 });

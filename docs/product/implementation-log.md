@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-16 — Remaining agent parity gaps (NOH-315)
+
+- Mail lists the items behind its counts. `list_mail_questions` and `list_mail_obligations` page
+  every question and obligation with a total and cursor, and Mail status gives the cursor past its
+  first 100 questions. `get_mail_review` adds the current questions and obligations behind its
+  counts.
+- Mail status reports `evidenceLimited` when more than 500 outstanding threads match one
+  maintenance pass, and is then never clean. The maintenance summary says the pass was partial.
+- `list_mail` continues past a full page. Agents can list every sender waiting for the new-sender
+  card and answer up to 100 at once, all or none.
+- Finance questions and action reviews return the pending total with each page. Finance status
+  lists pending questions it cannot read, with the failing fields, instead of dropping them.
+- Activity pages to the oldest event. Task, project, reminder and activity cursors no longer skip a
+  row written in the same millisecond as a page boundary.
+
 ## 2026-12-15 — Repair account and Finance diagnosis tools (NOH-309, NOH-310)
 
 - **Repair account** re-reads one connected account's bank history in small windows in the

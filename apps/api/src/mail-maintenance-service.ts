@@ -53,6 +53,8 @@ type ReviewStepResult = {
   review: MailReview;
 };
 type VerificationStepResult = {
+  /** The pass read only the first 500 outstanding threads; later passes continue. */
+  evidenceLimited?: boolean;
   ledgerFingerprint: string;
   reviewId: string;
   verification: MaintenanceVerification;
@@ -139,12 +141,20 @@ export function createMailMaintenanceService({
       const reviewResult = completedResult<ReviewStepResult>(records, "publish_review");
       if (!reviewResult) throw new AppError("internal_error", "Mail review evidence is missing.");
       const questionCount = reviewResult.assessment.openQuestionCount;
+      // Status reads all outstanding Mail, so only that scope's flag shows there.
+      const limitedNote = verificationResult.evidenceLimited
+        ? scope.type === "all_outstanding"
+          ? " This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained."
+          : " This pass read the first 500 threads in its scope; the rest were not maintained."
+        : "";
       const summary =
-        settlement === "completed"
-          ? "Mail maintenance completed with current evidence and no outstanding questions or effects."
+        (settlement === "completed"
+          ? verificationResult.evidenceLimited
+            ? "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them."
+            : "Mail maintenance completed with current evidence and no outstanding questions or effects."
           : settlement === "completed_with_questions"
-            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user. Open questions are listed in get_mail_status details.openQuestions (up to 100) and details.pendingQuestions.`
-            : "Mail maintenance is blocked by source or provider-effect evidence.";
+            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user. Open questions are listed in get_mail_status details.openQuestions (the first 100, then list_mail_questions from openQuestionsNextCursor) and details.pendingQuestions.`
+            : "Mail maintenance is blocked by source or provider-effect evidence.") + limitedNote;
       const run = await workspace.settle({
         claimId,
         result: {
@@ -310,6 +320,7 @@ export function createMailMaintenanceService({
           return resultForRun(run, "Mail maintenance is waiting for provider effects to settle.");
         }
         const verificationResult: VerificationStepResult = {
+          ...(verificationSnapshot.evidenceLimited ? { evidenceLimited: true } : {}),
           ledgerFingerprint: verificationAssessment.ledgerFingerprint,
           reviewId: review.id,
           verification,

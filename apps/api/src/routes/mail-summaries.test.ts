@@ -106,6 +106,26 @@ describe("Mail thread summaries", () => {
     const response = await app.request("/v1/mail/threads?mailboxRole=inbox");
 
     expect((await response.json()).threads[0]).toEqual(thread);
-    expect(mail.listThreads).toHaveBeenCalledWith(id, { limit: 100, mailboxRole: "inbox" });
+    expect(mail.listThreads).toHaveBeenCalledWith(
+      id,
+      { limit: 100, mailboxRole: "inbox" },
+      { beforeId: undefined, beforeReceivedAt: undefined },
+    );
+  });
+
+  it("continues the full thread list after the last row of a page", async () => {
+    const { app, mail } = setup();
+    const before = new URLSearchParams({
+      beforeId: id,
+      beforeReceivedAt: "2026-11-09T12:00:00.000Z",
+    });
+    expect((await app.request(`/v1/mail/threads?${before}`)).status).toBe(200);
+    expect(mail.listThreads).toHaveBeenCalledWith(
+      id,
+      { limit: 100 },
+      { beforeId: id, beforeReceivedAt: "2026-11-09T12:00:00.000Z" },
+    );
+    // Half a cursor is refused rather than silently ignored.
+    expect((await app.request(`/v1/mail/threads?beforeId=${id}`)).status).toBe(400);
   });
 });

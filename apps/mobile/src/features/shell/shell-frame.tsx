@@ -1,6 +1,7 @@
 import { type Href, router, usePathname } from "expo-router";
-import { type PropsWithChildren, useState } from "react";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
@@ -13,6 +14,8 @@ import { type WorkspaceWithPages, workspacePages } from "../../navigation/worksp
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailUpkeep } from "../mail/data";
+import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
+import { leaveEditor } from "./leave-guard";
 import {
   type MacWindowControls,
   macDestinations,
@@ -22,6 +25,7 @@ import {
 } from "./mac-window";
 import { ManagerPane, ManagerPaneToggle, managerPaneApplies, useManagerPane } from "./manager-pane";
 import { shellNavigate } from "./navigate";
+import { shellPageTitle } from "./page-title";
 
 /** The web shell's desktop breakpoint: the rail and page sidebar replace the phone dock. */
 export const wideShellWidth = 768;
@@ -262,6 +266,27 @@ function focusSearch() {
   return true;
 }
 
+/** Runs the Mac app's queued quick actions while the frame is shown. */
+function useDesktopActions() {
+  const run = useRef((action: DesktopAction) => {
+    if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
+    else if (action.action === "capture")
+      leaveEditor(() => router.push(macCaptureRoutes[action.kind] as Href));
+    else actionToast("Quick action").error("The desktop action failed. Try again from nohmi.");
+  });
+  useEffect(
+    () =>
+      receiveDesktopActions({
+        run: (action) => run.current(action),
+        failed: () =>
+          actionToast("Quick action").error(
+            "Desktop quick actions couldn’t connect. Reopen nohmi to retry.",
+          ),
+      }),
+    [],
+  );
+}
+
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
@@ -289,15 +314,17 @@ export function ShellFrame({ children }: PropsWithChildren) {
     compose: false,
   };
   const titleBar = useMacWindowControls(controls);
+  const title = shellPageTitle(path, mac);
+  useDesktopActions();
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
     else if (command === "chat" && controls.chat) pane?.toggle();
     else if (command === "find") return focusSearch();
     else if (Object.hasOwn(macCaptureRoutes, command))
-      router.push(macCaptureRoutes[command] as Href);
+      leaveEditor(() => router.push(macCaptureRoutes[command] as Href));
     else if (Object.hasOwn(macDestinations, command))
-      shellNavigate(macDestinations[command as keyof typeof macDestinations]);
+      leaveEditor(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
     else return false;
     return true;
   });
@@ -308,6 +335,16 @@ export function ShellFrame({ children }: PropsWithChildren) {
       {controls.sidebarOpen && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
+          {wide && title ? (
+            <Text
+              accessibilityRole="header"
+              aria-level={1}
+              numberOfLines={1}
+              style={[styles.pageTitle, { color: t.ink }]}
+            >
+              {title}
+            </Text>
+          ) : null}
           <View style={styles.header}>
             <WorkspaceHeader />
           </View>
@@ -371,5 +408,6 @@ const styles = StyleSheet.create({
   column: { flex: 1, minWidth: 0, minHeight: 0 },
   appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
   header: { flex: 1, minWidth: 0 },
+  pageTitle: { flexShrink: 0, maxWidth: 320, paddingLeft: 20, fontSize: 20, fontWeight: "700" },
   content: { flex: 1, minHeight: 0 },
 });

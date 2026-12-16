@@ -100,3 +100,60 @@ export function followDesktopSession(handlers: {
     for (const stop of stops.splice(0)) stop();
   };
 }
+
+/** A native quick action the host queued: open a route, start an editor, or report a failure. */
+export type DesktopAction =
+  | { action: "open"; path: string }
+  | { action: "capture"; kind: "task" | "reminder" | "event" }
+  | { action: "error"; message?: string };
+
+const captureKinds = new Set(["task", "reminder", "event"]);
+
+function parseAction(value: unknown): DesktopAction | null {
+  if (!value || typeof value !== "object") return null;
+  const { action, path, kind, message } = value as Record<string, unknown>;
+  if (action === "open" && typeof path === "string" && path.startsWith("/"))
+    return { action, path };
+  if (action === "capture" && typeof kind === "string" && captureKinds.has(kind))
+    return { action, kind: kind as "task" | "reminder" | "event" };
+  if (action === "error") return typeof message === "string" ? { action, message } : { action };
+  return null;
+}
+
+/**
+ * Drains the host's queued quick action (menu bar Settings, tray items, deep links, widgets) on
+ * start and whenever `desktop-action` fires, as the Vite renderer's `useDesktopActions` does.
+ * The host keeps one pending action and hands it to whichever renderer takes it first, so the
+ * shell frame and the web host never both run it. Returns the cleanup.
+ */
+export function receiveDesktopActions(handlers: {
+  run: (action: DesktopAction) => void;
+  failed: () => void;
+}): () => void {
+  const host = internals();
+  if (!host) return () => undefined;
+  let disposed = false;
+  let stop: (() => void) | undefined;
+  const take = async () => {
+    const value = await host.invoke<unknown>("desktop_take_action");
+    if (disposed) return;
+    const action = parseAction(value);
+    if (action) handlers.run(action);
+  };
+  const fail = () => {
+    if (!disposed) handlers.failed();
+  };
+  listen("desktop-action", () => {
+    void take().catch(fail);
+  }).then((unlisten) => {
+    if (disposed) unlisten();
+    else {
+      stop = unlisten;
+      void take().catch(fail);
+    }
+  }, fail);
+  return () => {
+    disposed = true;
+    stop?.();
+  };
+}

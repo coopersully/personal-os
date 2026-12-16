@@ -4,7 +4,7 @@ import type { FinanceSpendingDashboard, FinanceSpendingMonthlyBudget } from "@pe
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type CSSProperties, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   SpendingBubbles,
   settleSpendingBubbles,
@@ -485,4 +485,103 @@ it("recovers crowded coincident layouts without overlaps or escaping bounds", ()
       for (const b of recovered.slice(index + 1))
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.radius + b.radius - 1e-5);
   }
+});
+
+it("treats unbounded usage as full and unknown usage as empty", () => {
+  expect(spendingBudgetFillHeight(Number.POSITIVE_INFINITY)).toBe(1);
+  expect(spendingBudgetFillHeight(Number.NaN)).toBe(0);
+  expect(spendingBudgetFillHeight(Number.NEGATIVE_INFINITY)).toBe(0);
+});
+
+it("keeps a later dragged body fixed while earlier bodies make room", () => {
+  const nodes = [
+    { x: 0.5, y: 0.5, radius: 0.1 },
+    { x: 0.52, y: 0.5, radius: 0.1 },
+    { x: 0.3, y: 0.3, radius: 0.05 },
+  ];
+  const settled = settleSpendingBubbles(nodes, 1);
+  expect(settled[1]).toEqual(nodes[1]);
+  const [a, b] = settled;
+  if (!a || !b) throw new Error("Missing collision bodies");
+  expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(0.2);
+});
+
+it("does not select a bubble after the pointer moved far enough to arrange it", () => {
+  // jsdom has no PointerEvent; a MouseEvent carries the coordinates the arrangement reads.
+  vi.stubGlobal("PointerEvent", class extends MouseEvent {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const select = vi.fn();
+  const groups = [
+    {
+      id: "food",
+      label: "Food",
+      kind: "category",
+      netCents: 100,
+      positiveAreaCents: 100,
+      categories: [],
+    },
+  ] as unknown as FinanceSpendingDashboard["groups"];
+  render(createElement(SpendingBubbles, { groups, onSelect: select }));
+  const bubble = screen.getByRole("button", { name: /Food:/ });
+  fireEvent.pointerMove(bubble, { clientX: 50, clientY: 50 });
+  fireEvent.click(bubble);
+  expect(select).toHaveBeenCalledTimes(1);
+  fireEvent.pointerDown(bubble, { clientX: 10, clientY: 10 });
+  fireEvent.pointerMove(bubble, { clientX: 12, clientY: 12 });
+  fireEvent.click(bubble);
+  expect(select).toHaveBeenCalledTimes(2);
+  fireEvent.pointerDown(bubble, { clientX: 10, clientY: 10 });
+  fireEvent.pointerMove(bubble, { clientX: 30, clientY: 10 });
+  fireEvent.click(bubble);
+  expect(select).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(bubble, { key: "Enter" });
+  fireEvent.click(bubble);
+  expect(select).toHaveBeenCalledTimes(3);
+});
+
+it("lays out bubbles where resize observation is unavailable", () => {
+  vi.stubGlobal("ResizeObserver", undefined);
+  try {
+    const groups = [
+      {
+        id: "food",
+        label: "Food",
+        kind: "category",
+        netCents: 100,
+        positiveAreaCents: 100,
+        categories: [],
+      },
+      {
+        id: "zero",
+        label: "Zero",
+        kind: "category",
+        netCents: 0,
+        positiveAreaCents: 0,
+        categories: [],
+      },
+    ] as unknown as FinanceSpendingDashboard["groups"];
+    render(createElement(SpendingBubbles, { groups, onSelect: vi.fn() }));
+    expect(screen.getByRole("button", { name: /Food:/ }).style.width).not.toBe("");
+    expect(screen.queryByRole("button", { name: /Zero:/ })).not.toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("explains an empty period instead of drawing bubbles", () => {
+  const groups = [
+    {
+      id: "zero",
+      label: "Zero",
+      kind: "category",
+      netCents: 0,
+      positiveAreaCents: 0,
+      categories: [],
+    },
+  ] as unknown as FinanceSpendingDashboard["groups"];
+  render(createElement(SpendingBubbles, { groups, onSelect: vi.fn() }));
+  expect(screen.getByText("No purchases to show")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Zero:/ })).not.toBeInTheDocument();
 });

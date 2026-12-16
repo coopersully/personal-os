@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
 import type { createAssistantService } from "../assistant-service.js";
+import { errorResponse } from "../errors.js";
 import type { createExecutionPolicyService } from "../execution-policy-service.js";
 import type { AppEnv } from "../types.js";
 import { registerAssistantRoutes } from "./assistant.js";
@@ -222,4 +223,45 @@ describe("assistant setup routes", () => {
       { domain: "mail", stepId: "learn_preferences" },
     );
   });
+});
+
+it("refuses a profile whose body domain differs from the request path", async () => {
+  const app = new Hono<AppEnv>();
+  const upsertProfile = vi.fn();
+  app.use("*", async (context, next) => {
+    context.set("principal", {
+      actorId: id,
+      actorType: "user",
+      scopes: new Set(["calendar:read", "calendar:write"]),
+      userId: id,
+    });
+    context.set("requestId", "profile-domain-mismatch");
+    await next();
+  });
+  app.onError(errorResponse);
+  registerAssistantRoutes({
+    app,
+    assistant: { upsertProfile } as unknown as ReturnType<typeof createAssistantService>,
+    connectionGuide: {} as Parameters<typeof registerAssistantRoutes>[0]["connectionGuide"],
+    executionPolicy: {} as ReturnType<typeof createExecutionPolicyService>,
+    mutationContext: (context) => ({
+      principal: context.get("principal"),
+      requestId: context.get("requestId"),
+    }),
+    workItems: {} as ReturnType<typeof createAgentAccessWorkItemService>,
+  });
+  const { createdAt: _c, id: _i, updatedAt: _u, version: _v, ...input } = profile;
+  const response = await app.request("/v1/assistant/profiles/calendar", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...input, domain: "reminders" }),
+  });
+  expect(response.status).toBe(400);
+  await expect(response.json()).resolves.toMatchObject({
+    error: {
+      code: "invalid_request",
+      message: "The profile domain must match the request path.",
+    },
+  });
+  expect(upsertProfile).not.toHaveBeenCalled();
 });

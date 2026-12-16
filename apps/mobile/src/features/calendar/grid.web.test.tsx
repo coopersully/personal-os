@@ -48,6 +48,8 @@ const h = vi.hoisted(() => ({
   eventsFrom: undefined as unknown,
   eventsDays: 0,
   autoFollowToday: true,
+  timeZone: "America/Chicago" as string | undefined,
+  ready: true,
 }));
 
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
@@ -79,11 +81,11 @@ vi.mock("./ui", async () => {
   };
 });
 vi.mock("./data", () => ({
-  useCalendarScope: () => ({ timeZone: "America/Chicago" }),
+  useCalendarScope: () => ({ timeZone: h.timeZone }),
   useToday: () => ({ year: 2026, month: 11, day: 17 }),
   useWeekStart: () => "sunday",
   useCalendarLayoutPreferences: () => ({
-    ready: true,
+    ready: h.ready,
     calendarView: "auto",
     showWeekends: true,
     autoFollowToday: h.autoFollowToday,
@@ -132,6 +134,8 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 beforeEach(() => {
   h.pending = false;
   h.autoFollowToday = true;
+  h.timeZone = "America/Chicago";
+  h.ready = true;
   h.calendars = [calendar(work, "Work", true), calendar(shared, "Shared", false)];
   h.events = [
     event(meeting, { title: "Planning" }),
@@ -571,4 +575,163 @@ it("shows loading before the first read arrives", () => {
   h.pending = true;
   grid("Week", "");
   expect(screen.getByLabelText("Loading calendar")).toBeTruthy();
+});
+
+it("asks for a timezone before drawing a calendar", () => {
+  h.timeZone = undefined;
+  grid("Week", "view=week");
+  expect(screen.getByText("Choose your account timezone to see your calendar.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+  expect(navigate).toHaveBeenCalledWith("/settings");
+});
+
+it("waits for layout preferences before drawing the grid", () => {
+  h.ready = false;
+  grid("Week", "view=week");
+  expect(screen.getByLabelText("Loading calendar")).toBeTruthy();
+  expect(screen.queryByRole("toolbar")).toBeNull();
+});
+
+it("names one stale calendar, adds events from a week away from today, and invites a first calendar", () => {
+  h.calendars = [
+    { ...calendar(work, "Work", true), provider: "local" } as Calendar,
+    calendar(shared, "Shared", false),
+  ];
+  const view = grid("Week", "view=week&date=2026-12-08");
+  expect(screen.getByRole("button", { name: "Shared may be out of date" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "New event" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { day: "2026-12-08" },
+  });
+  view.unmount();
+  h.calendars = [];
+  grid("Week", "view=week");
+  expect(screen.getByText("No calendars yet. Connect or create one in Settings.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New event" })).toBeNull();
+});
+
+it("can add events before calendars have loaded", () => {
+  h.calendars = undefined;
+  grid("Week", "view=week");
+  expect(screen.getByRole("button", { name: "New event" })).toBeTruthy();
+});
+
+it("leaves keys typed in fields or with modifiers to the page", () => {
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const root = view.container.querySelector("[data-calendar-grid]") as HTMLElement;
+  const input = document.createElement("input");
+  root.appendChild(input);
+  fireEvent.keyDown(input, { key: "ArrowRight" });
+  fireEvent.keyDown(root, { key: "ArrowRight", ctrlKey: true });
+  fireEvent.keyDown(root, { key: "ArrowRight", altKey: true });
+  const handled = new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true });
+  handled.preventDefault();
+  root.dispatchEvent(handled);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it("keeps a move drawn when its Undo is refused and redraws the calendar when it is unknown", async () => {
+  const undos: Array<(result: unknown) => void> = [];
+  h.move.mockImplementation(async (_event, _times, onUndone) => {
+    undos.push(onUndone);
+    return { ok: true, value: {} };
+  });
+  grid("Week", "view=week&date=2026-11-17");
+  await act(async () => {
+    fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowRight", altKey: true });
+  });
+  const tuesday = screen.getByLabelText("Tuesday, November 17 timeline");
+  const wednesday = screen.getByLabelText("Wednesday, November 18 timeline");
+  act(() => undos[0]?.({ ok: false, reason: "rejected" }));
+  expect(within(wednesday).getByLabelText(/^Planning/)).toBeTruthy();
+  act(() => undos[0]?.({ ok: false, reason: "unknown" }));
+  expect(within(tuesday).getByLabelText(/^Planning/)).toBeTruthy();
+  expect(within(wednesday).queryByLabelText(/^Planning/)).toBeNull();
+  // An Undo for a move that is no longer the drawn one changes nothing.
+  act(() => undos[0]?.({ ok: true, value: {} }));
+  expect(within(tuesday).getByLabelText(/^Planning/)).toBeTruthy();
+});
+
+it("starts a drag only with the primary button on a movable event, and only past the threshold", async () => {
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const columns = Array.from(view.container.querySelectorAll("section[aria-label$='timeline']"));
+  columns.forEach((column, index) => {
+    column.getBoundingClientRect = () =>
+      ({ left: 100 + index * 100, right: 200 + index * 100, top: 0 }) as DOMRect;
+  });
+  const preview = () => view.container.querySelector("[data-calendar-drop]");
+  const planning = screen.getByLabelText(/^Planning/);
+  // A secondary button never picks an event up.
+  fireEvent.pointerDown(planning, { button: 2, pointerId: 1, clientX: 350, clientY: 456 });
+  fireEvent.pointerMove(planning, { pointerId: 1, clientX: 550, clientY: 648 });
+  expect(preview()).toBeNull();
+  // Neither does an event on a read-only calendar.
+  const shared = screen.getByLabelText(/^Shared review/);
+  fireEvent.pointerDown(shared, { button: 0, pointerId: 3, clientX: 650, clientY: 600 });
+  fireEvent.pointerMove(shared, { pointerId: 3, clientX: 350, clientY: 600 });
+  expect(preview()).toBeNull();
+
+  fireEvent.pointerDown(planning, { button: 0, pointerId: 4, clientX: 350, clientY: 456 });
+  // Another pointer and a small wobble leave the event where it is.
+  fireEvent.pointerMove(planning, { pointerId: 9, clientX: 550, clientY: 648 });
+  fireEvent.pointerUp(planning, { pointerId: 9, clientX: 550, clientY: 648 });
+  fireEvent.pointerMove(planning, { pointerId: 4, clientX: 351, clientY: 457 });
+  expect(preview()).toBeNull();
+  // Dropped outside every day column: nothing moves.
+  fireEvent.pointerMove(planning, { pointerId: 4, clientX: 20, clientY: 648 });
+  await act(async () => {
+    fireEvent.pointerUp(planning, { pointerId: 4, clientX: 20, clientY: 648 });
+  });
+  expect(h.move).not.toHaveBeenCalled();
+
+  // Dragged away and back to where it started: no write.
+  fireEvent.pointerDown(planning, { button: 0, pointerId: 5, clientX: 350, clientY: 456 });
+  fireEvent.pointerMove(planning, { pointerId: 5, clientX: 450, clientY: 456 });
+  fireEvent.pointerMove(planning, { pointerId: 5, clientX: 350, clientY: 456 });
+  await act(async () => {
+    fireEvent.pointerUp(planning, { pointerId: 5, clientX: 350, clientY: 456 });
+  });
+  expect(h.move).not.toHaveBeenCalled();
+});
+
+it("closes a later day's overlap list from its chip with Escape, ignoring other keys", () => {
+  h.events = [
+    ["critique", 780, 840],
+    ["roadmap", 785, 830],
+    ["partner", 790, 825],
+  ].map(([title, start, end], index) =>
+    event(`f1000000-0000-4000-8000-00000000030${index}`, {
+      title: String(title),
+      // Friday, November 20 in Chicago (UTC-6), 1 PM: past the middle of the week.
+      startsAt: new Date(Date.UTC(2026, 10, 20, 6, Number(start))).toISOString(),
+      endsAt: new Date(Date.UTC(2026, 10, 20, 6, Number(end))).toISOString(),
+      status: index === 1 ? "cancelled" : "confirmed",
+    }),
+  );
+  grid("Week", "view=week&date=2026-11-17");
+  const friday = screen.getByLabelText("Friday, November 20 timeline");
+  const chip = within(friday).getByRole("button", { name: /more events at 1:00 PM/ });
+  // Escape on a closed chip is left to the page.
+  fireEvent.keyDown(chip, { key: "Escape" });
+  fireEvent.click(chip);
+  const more = screen.getByRole("dialog", { name: "More events at 1:00 PM" });
+  fireEvent.keyDown(more, { key: "Tab" });
+  fireEvent.keyDown(chip, { key: "Enter" });
+  expect(screen.getByRole("dialog")).toBe(more);
+  fireEvent.keyDown(chip, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("creates an event on the half hour when the lower half of an hour is picked", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  const slot = screen.getByLabelText("New event Wednesday, November 18 at 2 PM");
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  // jsdom has no layout, so the pointer's offset within the slot is given directly.
+  Object.defineProperty(click, "offsetY", { value: 30 });
+  fireEvent(slot, click);
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { day: "2026-11-18", time: "14:30" },
+  });
 });

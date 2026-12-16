@@ -413,6 +413,150 @@ describe("historical provider read data contracts (no runtime admission)", () =>
     );
     expect(historicalReadHeldReasonSchema.safeParse("assume_usd").success).toBe(false);
   });
+  it("rejects a historical group that names an account outside the bound manifest", () => {
+    const original = manifest();
+    const result = historicalReadManifestSnapshotSchema.safeParse({
+      ...original,
+      groups: [{ localAccountIds: [account, other], startDate, endDate }],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success)
+      expect(result.error.issues.map((issue) => issue.message)).toContain(
+        "A historical group contains an unbound account.",
+      );
+  });
+
+  it("rejects observed pages that report more targets than rows, empty continuations or duplicates", () => {
+    const source = observation();
+    const overfull = historicalReadObservationSchema.safeParse({
+      ...source,
+      page: { ...source.page, returnedCount: 0, totalTransactions: 0, hasMore: false },
+    });
+    expect(overfull.success).toBe(false);
+    if (!overfull.success)
+      expect(overfull.error.issues.map((issue) => issue.message)).toContain(
+        "The observed page bounds are inconsistent.",
+      );
+    const emptyContinuation = historicalReadObservationSchema.safeParse({
+      ...source,
+      page: { ...source.page, returnedCount: 0, totalTransactions: 1, hasMore: true },
+      targets: [],
+    });
+    expect(emptyContinuation.success).toBe(false);
+    if (!emptyContinuation.success)
+      expect(emptyContinuation.error.issues.map((issue) => issue.message)).toContain(
+        "The observed page bounds are inconsistent.",
+      );
+    const duplicated = historicalReadObservationSchema.safeParse({
+      ...source,
+      page: { ...source.page, returnedCount: 2, totalTransactions: 2 },
+      targets: [source.targets[0], source.targets[0]],
+    });
+    expect(duplicated.success).toBe(false);
+    if (!duplicated.success)
+      expect(duplicated.error.issues.map((issue) => issue.message)).toContain(
+        "The observed target set is inconsistent.",
+      );
+  });
+
+  it("requires a date conflict to stay explicitly held", () => {
+    const source = binding();
+    const moved = {
+      ...source.observation,
+      targets: [{ ...source.observation.targets[0], date: "2026-01-16" }],
+    };
+    const unheld = historicalReadObservationBindingSchema.safeParse({
+      ...source,
+      observation: moved,
+    });
+    expect(unheld.success).toBe(false);
+    if (!unheld.success)
+      expect(unheld.error.issues.map((issue) => issue.message)).toContain(
+        "A source conflict must remain explicitly held.",
+      );
+    expect(
+      historicalReadObservationBindingSchema.safeParse({
+        ...source,
+        observation: { ...moved, held: [{ transactionId: transaction, reason: "date_mismatch" }] },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("requires known currency and direction conflicts to stay explicitly held", () => {
+    const original = manifest();
+    // The manifest knows EUR but the provider observed USD.
+    const currencyConflict = {
+      ...binding(),
+      manifest: {
+        ...original,
+        targets: [
+          {
+            ...original.targets[0],
+            currencyCode: "EUR",
+            missingFields: ["providerDirection"],
+          },
+        ],
+      },
+    };
+    expect(historicalReadObservationBindingSchema.safeParse(currencyConflict).success).toBe(false);
+    expect(
+      historicalReadObservationBindingSchema.safeParse({
+        ...currencyConflict,
+        observation: {
+          ...currencyConflict.observation,
+          held: [{ transactionId: transaction, reason: "non_null_conflict" }],
+        },
+      }).success,
+    ).toBe(true);
+    // The manifest knows an expense direction; a negative provider amount reads as income.
+    const directionManifest = {
+      ...original,
+      targets: [
+        {
+          ...original.targets[0],
+          providerDirection: "expense",
+          missingFields: ["currencyCode"],
+        },
+      ],
+    };
+    const directionConflict = { ...binding(), manifest: directionManifest };
+    expect(historicalReadObservationBindingSchema.safeParse(directionConflict).success).toBe(false);
+    expect(
+      historicalReadObservationBindingSchema.safeParse({
+        ...directionConflict,
+        observation: {
+          ...directionConflict.observation,
+          held: [{ transactionId: transaction, reason: "non_null_conflict" }],
+        },
+      }).success,
+    ).toBe(true);
+    const positive = observation();
+    expect(
+      historicalReadObservationBindingSchema.safeParse({
+        ...directionConflict,
+        observation: {
+          ...positive,
+          targets: [{ ...positive.targets[0], signedAmount: "12.34" }],
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a held row for a target the manifest does not bind", () => {
+    const source = binding();
+    const result = historicalReadObservationBindingSchema.safeParse({
+      ...source,
+      observation: {
+        ...source.observation,
+        held: [{ transactionId: other, reason: "not_returned_in_page" }],
+      },
+    });
+    expect(result.success).toBe(false);
+    if (!result.success)
+      expect(result.error.issues.map((issue) => issue.message)).toContain(
+        "The held set contains an unbound target.",
+      );
+  });
 });
 
 describe("historical provider recovery boundaries", () => {

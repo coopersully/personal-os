@@ -890,6 +890,165 @@ describe.sequential("Finance accounts found in Mail", () => {
     });
   });
 
+  it("ends a look done when one mailbox finished before the passes kept failing", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    f.script(f.gmail.id, page([], null, 40, 40));
+    await f.service.scanFinanceMailAccounts(f.context);
+    for (let n = 0; n < financeMailScanTiming.maxPassFailures; n += 1) {
+      f.script(icloud.id, () => {
+        throw new Error("The iCloud pass broke.");
+      });
+      await expect(f.service.runDueScans()).rejects.toThrow("iCloud pass broke");
+      f.advance(financeMailScanTiming.leaseMs + 1_000);
+    }
+    // The finished mailbox is read once and its result kept.
+    expect(f.requests.filter((row) => row.mailAccountId === f.gmail.id)).toHaveLength(1);
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      finishedAt: expect.any(String),
+      mailboxes: [
+        { provider: "google", state: "done", examined: 40, failure: null },
+        { provider: "icloud", state: "failed", failure: "unavailable" },
+      ],
+    });
+  });
+
+  it("holds back a mailbox on its own retry delay while the other keeps reading", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    const busy: MailboxScanOutcome = { ok: false, recovery: "retry", retryAfterMs: null };
+    f.script(f.gmail.id, busy, busy);
+    // The provider gives no estimate, so the total is what has been read so far.
+    f.script(
+      icloud.id,
+      page([], "i-2", 100, null),
+      page([], "i-3", 100, null),
+      page([], "i-4", 100, null),
+      page([], "i-5", 100, null),
+      page([], "i-6", 100, null),
+      page([], null, 100, null),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    const [first] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    expect(first?.mailboxes[0]).toMatchObject({
+      state: "running",
+      attempts: 1,
+      notBefore: new Date(start.getTime() + financeMailScanTiming.retryDelaysMs[0]).toISOString(),
+    });
+    expect(first?.mailboxes[1]).toMatchObject({ state: "running", examined: 200, total: 200 });
+
+    f.advance(financeMailScanTiming.passIntervalMs);
+    await f.service.runDueScans();
+    f.advance(financeMailScanTiming.passIntervalMs);
+    const before = f.requests.length;
+    await f.service.runDueScans();
+    // The held mailbox sat this pass out; only iCloud was read.
+    expect(f.requests.slice(before).map((row) => row.mailAccountId)).toEqual([
+      icloud.id,
+      icloud.id,
+    ]);
+    const [held] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    const resumeAt =
+      start.getTime() +
+      financeMailScanTiming.passIntervalMs +
+      financeMailScanTiming.retryDelaysMs[1];
+    expect(held).toMatchObject({ status: "queued" });
+    expect(held?.nextAttemptAt.getTime()).toBe(resumeAt);
+    expect(held?.mailboxes[0]).toMatchObject({
+      state: "running",
+      attempts: 2,
+      notBefore: new Date(resumeAt).toISOString(),
+    });
+    expect(held?.mailboxes[1]).toMatchObject({
+      state: "done",
+      examined: 600,
+      total: 600,
+      cursor: null,
+    });
+  });
+
+  it("ends only the unfinished mailboxes when Mail search goes away mid-look", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    f.script(f.gmail.id, page([], null, 25, 25));
+    f.script(icloud.id, page([], "i-2", 100, 500), page([], "i-3", 100, 500));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    f.advance(financeMailScanTiming.passIntervalMs);
+    const unavailable = createFinanceMailAccountsService({
+      db: database.db,
+      now: () => new Date(start.getTime() + financeMailScanTiming.passIntervalMs),
+      gateway: {},
+    });
+    await expect(unavailable.runDueScans()).resolves.toEqual({ claimed: 1 });
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      mailboxes: [
+        { provider: "google", state: "done", examined: 25, failure: null },
+        { provider: "icloud", state: "failed", failure: "unavailable", examined: 200 },
+      ],
+    });
+  });
+
+  it("hides only a find whose linked account has the same last four and kind", async () => {
+    const f = await fixture();
+    await database.db.insert(financeAccounts).values({
+      userId: f.owner.id,
+      provider: "plaid",
+      status: "connected",
+      name: "Card",
+      institution: "Discover",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+      balance: 0,
+      currencyCode: "USD",
+      ownershipType: "individual",
+      ownershipShareBps: 10_000,
+      syncState: "current",
+    });
+    // A linked bank without digits on file cannot say which product a find is.
+    await database.db.insert(financeAccounts).values({
+      userId: f.owner.id,
+      provider: "plaid",
+      status: "connected",
+      name: "Rewards card",
+      institution: "Citi",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+      providerAccountMask: "6060",
+      balance: 0,
+      currencyCode: "USD",
+      ownershipType: "individual",
+      ownershipShareBps: 10_000,
+      syncState: "current",
+    });
+    f.script(
+      f.gmail.id,
+      page(
+        [
+          message(1, "alerts@discover.com", "Statement", "Card ending 7710"),
+          message(2, "alerts@citi.com", "Statement", "Card ending in 6060"),
+        ],
+        null,
+      ),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toEqual([
+      expect.objectContaining({ institution: "Discover", last4: "7710", kind: "credit_card" }),
+    ]);
+  });
+
   it("lists the skipped mailbox and rotates the next batch", async () => {
     const f = await fixture();
     const extra = await database.db

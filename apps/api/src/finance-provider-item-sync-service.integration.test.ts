@@ -25,6 +25,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, inArray } from "drizzle-orm";
+import { AppError } from "./errors.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./finance/ledger-relationships.js";
 import { repairFinanceLedger } from "./finance/ledger-repair.js";
@@ -3747,5 +3748,342 @@ describe.sequential("Finance Provider Item synchronization", () => {
       .where(eq(financeProviderItems.id, item.id));
     expect(stored?.institutionBranding).toBeNull();
     expect(stored?.brandingNextRefreshAt).toBeNull();
+  });
+  it("propagates a non-claim maintenance and progress failure without claiming or contacting Plaid", async () => {
+    const { accounts, item, userId } = await fixture({ accountCount: 1 });
+    const target = accounts[0];
+    if (!target) throw new Error("Maintenance target was not created.");
+    const getAccounts = vi.fn(async () => []);
+    const offline = createFinanceProviderItemSyncService({
+      assertMaintenanceClaim: async () => {
+        throw new Error("Maintenance lease store is offline.");
+      },
+      db: database.db,
+      encryptionKey: key,
+      now: () => now,
+      plaid: plaid({ getAccounts }),
+      prepareTransaction: async () => {
+        throw new Error("Unexpected projection.");
+      },
+      resolveProjectionLookups: async () => ({ categoryId: null, merchantId: null }),
+      resolveScopeAccountId: async () => undefined,
+    });
+    await expect(
+      offline.syncAccount(target.id, {
+        principal: principal(userId),
+        requestId: "maintenance-store-offline",
+      }),
+    ).rejects.toThrow("Maintenance lease store is offline.");
+    await expect(
+      service(plaid({ getAccounts })).syncDueItemsForUser(
+        userId,
+        { type: "all_outstanding" },
+        undefined,
+        async () => {
+          throw new Error("Progress heartbeat store is offline.");
+        },
+      ),
+    ).rejects.toThrow("Progress heartbeat store is offline.");
+    await expect(
+      service(plaid({ getAccounts })).syncDueItemsForUser(
+        userId,
+        { type: "all_outstanding" },
+        undefined,
+        async () => {
+          throw new AppError("conflict", "The maintenance lease moved to another runtime.");
+        },
+      ),
+    ).rejects.toMatchObject({ name: "MaintenanceClaimLostError" });
+    expect(getAccounts).not.toHaveBeenCalled();
+    await expect(
+      database.db
+        .select({ claimId: financeProviderItems.syncClaimId })
+        .from(financeProviderItems)
+        .where(eq(financeProviderItems.id, item.id)),
+    ).resolves.toEqual([{ claimId: null }]);
+  });
+
+  it("reuses open reviews for sign reversals and split amount changes, and inserts unmatched posted rows", async () => {
+    const { accounts, userId } = await fixture({ accountCount: 1 });
+    const target = accounts[0];
+    if (!target?.providerAccountId) throw new Error("Review target was not created.");
+    const providerAccountId = target.providerAccountId;
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({ group: "Spending", name: "Dining", slug: `dining-${userId}`, userId })
+      .returning();
+    if (!category) throw new Error("Category fixture was not created.");
+    const reversedId = `reversed-${userId}`;
+    const splitId = `split-${userId}`;
+    const [reversed, split] = await database.db
+      .insert(financeTransactions)
+      .values([
+        {
+          accountId: target.id,
+          amount: 1_000,
+          category: "USER_DECIDED",
+          categoryDecidedAt: now,
+          categorySource: "user",
+          direction: "expense",
+          merchant: "Reversed merchant",
+          needsReview: false,
+          pending: false,
+          providerDirection: "expense",
+          providerTransactionId: reversedId,
+          transactionDate: "2026-08-14",
+          userId,
+        },
+        {
+          accountId: target.id,
+          amount: 3_000,
+          direction: "expense",
+          merchant: "Split merchant",
+          needsReview: false,
+          pending: false,
+          providerDirection: "expense",
+          providerTransactionId: splitId,
+          transactionDate: "2026-08-14",
+          userId,
+        },
+      ])
+      .returning();
+    if (!reversed || !split) throw new Error("Transactions were not created.");
+    await database.db.insert(financeTransactionAllocations).values([
+      {
+        allocationOrder: 0,
+        amount: 1_000,
+        categoryId: category.id,
+        transactionId: split.id,
+        userId,
+      },
+      {
+        allocationOrder: 1,
+        amount: 2_000,
+        categoryId: category.id,
+        transactionId: split.id,
+        userId,
+      },
+    ]);
+    const [reversedReview, splitReview] = await database.db
+      .insert(financeReviewCases)
+      .values([
+        {
+          rationale: "Earlier question.",
+          reason: "refund_or_reversal",
+          status: "open",
+          transactionId: reversed.id,
+          userId,
+        },
+        {
+          rationale: "Earlier split question.",
+          reason: "amount_changed",
+          status: "open",
+          transactionId: split.id,
+          userId,
+        },
+      ])
+      .returning();
+    if (!reversedReview || !splitReview) throw new Error("Reviews were not created.");
+    const remote = (
+      transactionId: string,
+      amount: number,
+      pendingTransactionId: string | null,
+    ) => ({
+      accountId: providerAccountId,
+      amount,
+      currencyCode: "USD",
+      date: "2026-08-15",
+      merchantName: "Provider merchant",
+      name: "PROVIDER ROW",
+      pending: false,
+      pendingTransactionId,
+      personalFinanceCategory: null,
+      transactionId,
+    });
+    const postedId = `posted-${userId}`;
+    await expect(
+      service(
+        plaid({
+          getAccounts: async () => [remoteAccount(providerAccountId)],
+          syncTransactions: async () => ({
+            ...emptyPage("reviews-finished"),
+            added: [remote(postedId, 7.5, `never-seen-pending-${userId}`)],
+            modified: [remote(reversedId, -10, null), remote(splitId, 35, null)],
+          }),
+        }),
+      ).syncAccount(target.id, { principal: principal(userId), requestId: "review-reuse" }),
+    ).resolves.toEqual({ changed: 3 });
+    const reviews = await database.db
+      .select({
+        id: financeReviewCases.id,
+        reason: financeReviewCases.reason,
+        transactionId: financeReviewCases.transactionId,
+      })
+      .from(financeReviewCases)
+      .where(inArray(financeReviewCases.transactionId, [reversed.id, split.id]));
+    expect(reviews).toHaveLength(2);
+    expect(reviews).toEqual(
+      expect.arrayContaining([
+        { id: reversedReview.id, reason: "refund_or_reversal", transactionId: reversed.id },
+        { id: splitReview.id, reason: "amount_changed", transactionId: split.id },
+      ]),
+    );
+    await expect(
+      database.db
+        .select({ state: financeTransactionAllocations.state })
+        .from(financeTransactionAllocations)
+        .where(eq(financeTransactionAllocations.transactionId, split.id)),
+    ).resolves.toEqual([{ state: "invalidated" }, { state: "invalidated" }]);
+    await expect(
+      database.db
+        .select({
+          amount: financeTransactions.amount,
+          pendingTransactionId: financeTransactions.pendingTransactionId,
+        })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.providerTransactionId, postedId)),
+    ).resolves.toEqual([{ amount: 750, pendingTransactionId: `never-seen-pending-${userId}` }]);
+  });
+  it("settles a non-database failure during legacy identity resolution as an Item failure", async () => {
+    const { accounts, item, userId } = await fixture({ accountCount: 1, itemId: null });
+    const target = accounts[0];
+    if (!target) throw new Error("Legacy target was not created.");
+    let checks = 0;
+    const getItem = vi.fn(async () => ({ itemId: `resolved-${userId}` }));
+    const getAccounts = vi.fn(async () => []);
+    const flaky = createFinanceProviderItemSyncService({
+      assertMaintenanceClaim: async () => {
+        checks += 1;
+        if (checks === 2) throw new Error("Lease heartbeat dropped mid-resolution.");
+      },
+      db: database.db,
+      encryptionKey: key,
+      now: () => now,
+      plaid: plaid({ getAccounts, getItem }),
+      prepareTransaction: async () => {
+        throw new Error("Unexpected projection.");
+      },
+      resolveProjectionLookups: async () => ({ categoryId: null, merchantId: null }),
+      resolveScopeAccountId: async () => undefined,
+    });
+    await expect(
+      flaky.syncAccount(target.id, {
+        principal: principal(userId),
+        requestId: "legacy-resolution-failure",
+      }),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    expect(getItem).toHaveBeenCalledTimes(1);
+    expect(getAccounts).not.toHaveBeenCalled();
+    const [settled] = await database.db
+      .select()
+      .from(financeProviderItems)
+      .where(eq(financeProviderItems.id, item.id));
+    expect(settled).toMatchObject({
+      providerItemId: null,
+      syncClaimId: null,
+      syncErrorCode: "connector_unknown_failure",
+      syncFailureCount: 1,
+      syncRecovery: "automatic",
+      syncState: "retrying",
+    });
+  });
+  it("dispatches an owner-requested refresh and fences one whose account changed first", async () => {
+    const future = new Date(now.getTime() + 3_600_000);
+    const prepare = async (changeAccount: boolean) => {
+      await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+      const f = await fixture({ accountCount: 1, nextSyncAt: future });
+      const [account] = await database.db
+        .update(financeAccounts)
+        .set({ providerItemId: f.item.providerItemId })
+        .where(eq(financeAccounts.id, f.accounts[0]?.id ?? ""))
+        .returning();
+      if (!account?.providerAccountId) throw new Error("Missing account");
+      await createFinanceEvidenceRefreshService({
+        db: database.db,
+        now: () => now,
+      }).prepareEvidenceRefresh(
+        {
+          principal: {
+            ...principal(f.userId),
+            scopes: new Set(["finances:read", "finances:write", "finances:maintain"]),
+          },
+          requestId: crypto.randomUUID(),
+        },
+        {
+          period: "2026-08",
+          idempotencyKey: crypto.randomUUID(),
+          sourceRefs: [
+            {
+              accountId: account.id,
+              expectedAccountRevision: account.contextualRevision.toString(),
+            },
+          ],
+        },
+      );
+      if (changeAccount)
+        await database.db
+          .update(financeAccounts)
+          .set({ providerAccountId: `${account.providerAccountId}-relinked` })
+          .where(eq(financeAccounts.id, account.id));
+      const syncTransactions = vi.fn(async () => emptyPage("owner-refreshed"));
+      const result = await service(
+        plaid({
+          syncTransactions,
+          getAccounts: async () => [remoteAccount(account.providerAccountId ?? "")],
+        }),
+      ).syncDueItems();
+      return { item: f.item, result, syncTransactions };
+    };
+    const dispatched = await prepare(false);
+    expect(dispatched.syncTransactions).toHaveBeenCalledTimes(1);
+    expect(dispatched.result).toMatchObject({ attempted: 1, succeeded: 1 });
+    const fenced = await prepare(true);
+    expect(fenced.syncTransactions).not.toHaveBeenCalled();
+    expect(fenced.result.succeeded).toBe(0);
+    expect(
+      (
+        await database.db
+          .select({ nextSyncAt: financeProviderItems.nextSyncAt })
+          .from(financeProviderItems)
+          .where(eq(financeProviderItems.id, fenced.item.id))
+      )[0]?.nextSyncAt,
+    ).toEqual(future);
+  });
+  it("clears projected account cursor shadows when an invalid Item cursor schedules a replay", async () => {
+    const { accounts, item, userId } = await fixture({ cursor: "opaque-cursor" });
+    const target = accounts[0];
+    if (!target) throw new Error("Target account was not created.");
+    await expect(
+      service(
+        plaid({
+          getAccounts: async () =>
+            accounts.map((account) => remoteAccount(account.providerAccountId ?? "")),
+          syncTransactions: async () => {
+            throw new ConnectorError({
+              category: "rejected",
+              code: "plaid_invalid_cursor",
+              disposition: "operator",
+              message: "raw provider cursor canary",
+            });
+          },
+        }),
+      ).syncAccount(target.id, {
+        principal: principal(userId),
+        requestId: "invalid-cursor-with-accounts",
+      }),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    await expect(
+      database.db
+        .select({
+          code: financeAccounts.syncErrorCode,
+          cursor: financeAccounts.syncCursor,
+          nextSyncAt: financeAccounts.nextSyncAt,
+        })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.providerItemRecordId, item.id)),
+    ).resolves.toEqual([
+      { code: "plaid_invalid_cursor_replay_in_progress", cursor: null, nextSyncAt: now },
+      { code: "plaid_invalid_cursor_replay_in_progress", cursor: null, nextSyncAt: now },
+    ]);
   });
 });

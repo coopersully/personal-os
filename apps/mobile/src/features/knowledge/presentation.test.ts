@@ -300,3 +300,33 @@ it("reads missing draft fields as empty and an incomplete edit as incomplete", (
     " (String)",
   );
 });
+
+it("rebases_a_named_field_both_sides_changed_as_its_own_choice", () => {
+  const lisbon = claim;
+  const renamed: KnowledgeRecord["content"] = {
+    kind: "fact",
+    value: { ...lisbon.value, predicate: "residence" },
+  } as KnowledgeRecord["content"];
+  const mine = { ...fieldDraft(lisbon), predicate: "birthplace" };
+  expect(rebaseClaim(lisbon, renamed, { kind: "fact", fields: mine }).conflicts).toEqual([
+    {
+      field: "predicate",
+      label: "Fact",
+      mine: "birthplace",
+      theirs: "residence",
+      fields: { predicate: "residence" },
+    },
+  ]);
+  // A field missing from the person's draft reads as empty, never as undefined.
+  const { predicate: _dropped, ...partial } = mine;
+  const cleared = rebaseClaim(lisbon, renamed, { kind: "fact", fields: partial });
+  expect(cleared.conflicts).toEqual([
+    {
+      field: "predicate",
+      label: "Fact",
+      mine: "",
+      theirs: "residence",
+      fields: { predicate: "residence" },
+    },
+  ]);
+});

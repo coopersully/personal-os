@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { financePlanningEvidenceCurrencySchema } from "./planning-evidence.js";
 import {
   type FinanceLeftToSpend,
   type FinanceSetupVerdict,
@@ -26,6 +27,12 @@ export const financeGlanceReasonCodeSchema = z.enum([
   "no_balance",
   "no_spending_account",
   "mixed_currency",
+  "unsupported_currency",
+  "stale_source",
+  "missing_source",
+  "unconfirmed_schedule",
+  "incomplete_history",
+  "balance_review",
   "reconnect_needed",
   "syncing",
   "not_set_up",
@@ -58,6 +65,7 @@ export const financeGlanceSchema = z.object({
       name: z.string(),
       amountCents: centsSchema,
       dueDate: isoDateSchema,
+      currencyCode: z.string().optional(),
       coveredBeforePayday: z.boolean().nullable(),
     })
     .nullable(),
@@ -101,6 +109,12 @@ const unknownReasons: Record<Extract<FinanceSetupVerdict, { state: "unknown" }>[
     no_balance: "nohmi can’t see your checking balance yet",
     no_spending_account: "nohmi can’t tell which account you spend from",
     mixed_currency: "Your accounts use more than one currency",
+    unsupported_currency: "Check the currency of your accounts",
+    stale_source: "Your bank balances need an update",
+    missing_source: "Check your accounts and ownership",
+    unconfirmed_schedule: "Confirm your payment schedule",
+    incomplete_history: "Review missing statement dates",
+    balance_review: "Check which payments your balance includes",
   };
 
 const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
@@ -195,6 +209,8 @@ export function projectFinanceGlanceVerdict(
     return cantTell("syncing", "nohmi is still syncing your accounts");
   const verdict = input.leftToSpend.verdict;
   if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
+  if (!financePlanningEvidenceCurrencySchema.safeParse(currencyCode).success)
+    return cantTell("mixed_currency", unknownReasons.mixed_currency);
   const when = financeGlanceDayWords(verdict.untilDate, input.asOf);
   const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
   if (verdict.amountCents >= 0)
@@ -262,11 +278,14 @@ export function projectFinanceGlanceLeftToSpend(
       ? "ready"
       : "syncing";
   const currencies = new Set(
-    accounts.map((account) => account.currencyCode).filter((code): code is string => !!code),
+    accounts.map(
+      (account) =>
+        financePlanningEvidenceCurrencySchema.safeParse(account.currencyCode).data ?? null,
+    ),
   );
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   let verdict: FinanceSetupVerdict;
-  if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
+  if (accounts.length && !currencyCode) verdict = { state: "unknown", reason: "mixed_currency" };
   else if (!input.horizon || input.horizon < input.asOf)
     verdict = { state: "unknown", reason: "no_payday" };
   else if (!accounts.length)
@@ -340,28 +359,39 @@ export function selectFinanceGlanceCategories(
 /* ---------- next bill ---------- */
 
 /**
- * The next confirmed bill or subscription on or after `asOf`. When it falls on or before payday,
+ * The earliest outstanding bill or subscription, including an overdue remainder.
+ * When it falls on or before payday,
  * it is covered if left-to-spend, which already subtracts it, is not negative, and not covered
  * otherwise. A bill after payday, or any bill without a left-to-spend amount, is null.
  */
 export function selectFinanceGlanceNextBill(
   leftToSpend: Pick<FinanceLeftToSpend, "bills">,
-  verdict: Pick<FinanceGlanceVerdict, "leftToSpend">,
+  verdict: Pick<FinanceGlanceVerdict, "leftToSpend"> & { currencyCode?: string | null },
   asOf: string,
+  billCurrencies: ReadonlyMap<string, string | null>,
 ): FinanceGlance["nextBill"] {
   const horizon = new Date((dayNumber(asOf) + 400) * 86_400_000).toISOString().slice(0, 10);
   const next = leftToSpend.bills
     .filter((bill) => bill.status === "active" && bill.kind !== "savings")
     .flatMap((bill) => {
-      const dueDate = financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, asOf, horizon)[0];
+      // A past date here represents an unpaid occurrence. Advancing the
+      // calendar would hide an outstanding bill and mislabel its due date.
+      const dueDate = bill.outstanding
+        ? bill.nextDate
+        : financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, asOf, horizon)[0];
       return dueDate ? [{ bill, dueDate }] : [];
     })
     .sort(
       (a, b) => a.dueDate.localeCompare(b.dueDate) || a.bill.name.localeCompare(b.bill.name),
     )[0];
   if (!next) return null;
-  const left = verdict.leftToSpend;
+  const currencyCode = financePlanningEvidenceCurrencySchema.safeParse(
+    billCurrencies.get(next.bill.id),
+  ).data;
+  if (!currencyCode) return null;
+  const left = verdict.currencyCode === currencyCode ? verdict.leftToSpend : null;
   return {
+    currencyCode,
     name: next.bill.name,
     amountCents: next.bill.amountCents,
     dueDate: next.dueDate,

@@ -1409,6 +1409,11 @@ function AuthenticatedApp({ user }: { user: User }) {
       : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
   const expoWorkspace = useContext(ExpoWorkspaceContext);
+  const isFinanceConversation =
+    (shellPathname === "/finances/chat" ||
+      (shellPathname === "/finances/assistant" &&
+        new URLSearchParams(location.search).get("view") === "Conversation")) &&
+    expoWorkspace?.owns(shellPathname, location.search);
   const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
@@ -1462,7 +1467,10 @@ function AuthenticatedApp({ user }: { user: User }) {
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
   const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings");
   const activeSettingsSection = settingsSectionFromSearch(location.search);
-  const pageTitle = workspaceTitleForLocation(shellPathname, location.search);
+  const pageTitle =
+    shellPathname === "/finances/plan" && expoWorkspace?.owns(shellPathname, location.search)
+      ? "Plan"
+      : workspaceTitleForLocation(shellPathname, location.search);
   const activeFinanceSection = financeSectionFromPath(location.pathname);
   const financeInbox = useQuery({
     enabled: sidebarMode === "finances",
@@ -1624,6 +1632,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             hasGlass() &&
             !isMobileWorkspaceDock &&
             !isMessageView &&
+            !isFinanceConversation &&
             shellPathname !== "/finances/chat"
           }
         >
@@ -1683,7 +1692,9 @@ function AuthenticatedApp({ user }: { user: User }) {
               ) : null
             }
             contentMode={
-              !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
+              !navigationSection &&
+              !isMessageView &&
+              (isCalendarWorkspace || isMailInbox || isFinanceConversation)
                 ? "panes"
                 : "page"
             }
@@ -1915,7 +1926,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>,
             chatTriggerTarget,
           )}
-        {!isMessageView && shellPathname !== "/finances/chat" && (
+        {!isMessageView && !isFinanceConversation && shellPathname !== "/finances/chat" && (
           <AgentChatPane
             workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}
@@ -2003,9 +2014,9 @@ function LegacyReviewRedirect({ workspace }: { workspace: "mail" | "calendar" | 
     : contextual
       ? `finance-contextual:${contextual}`
       : question
-        ? `${workspace === "mail" ? "mail-question" : "finance-action"}:${question}`
+        ? `${workspace === "mail" ? "mail-question" : "finance-question"}:${question}`
         : approval
-          ? `finance-action:${approval}`
+          ? `finance-approval:${approval}`
           : "open";
   return <Navigate replace to={`/${workspace}?review=${encodeURIComponent(id)}`} />;
 }
@@ -3633,6 +3644,7 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/motives") return "Motives";
   if (pathname === "/finances") return "Overview";
   if (pathname === "/finances/chat") return "Chat";
+  if (pathname === "/finances/assistant") return "Assistant";
   if (pathname === "/finances/automations") return "Automations";
   if (pathname === "/finances/activity") return "Activity";
   if (pathname === "/finances/spending") return "Spending";

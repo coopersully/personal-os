@@ -594,7 +594,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     finance: finances,
   });
-  const financeActions = createFinanceActionService({ db: dependencies.db, finances, now });
+  const financeActions = createFinanceActionService({
+    db: dependencies.db,
+    finances,
+    now,
+    reviewSigningKey: dependencies.config.encryptionKey,
+  });
   const financeSms = createFinanceSmsPort({
     decideSmsApproval: createFinanceSmsApprovalService({
       db: dependencies.db,

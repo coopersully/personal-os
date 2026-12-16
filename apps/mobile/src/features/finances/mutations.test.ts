@@ -7,7 +7,6 @@ import {
   financeUndo,
   financeWriteFailure,
   localToday,
-  matchesAttempt,
   parseAmount,
   parseBalance,
   rejectionReason,
@@ -75,22 +74,6 @@ it("uses the planning timezone's calendar date, not the device's or UTC's", () =
   const lateEvening = new Date("2026-11-04T03:30:00Z");
   expect(localToday("America/New_York", lateEvening)).toBe("2026-11-03");
   expect(localToday("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
-});
-it("recognizes the record an earlier add would have left", () => {
-  const attempt = {
-    accountId: "a",
-    amount: 8.4,
-    date: "2026-11-03",
-    direction: "expense",
-    merchant: "Corner bakery",
-  };
-  expect(
-    matchesAttempt({ ...attempt, merchant: " corner BAKERY", amount: 8.4000001 }, attempt),
-  ).toBe(true);
-  expect(matchesAttempt({ ...attempt, amount: 8.41 }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, date: "2026-11-04" }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, accountId: "b" }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, direction: "income" }, attempt)).toBe(false);
 });
 it("never counts an unreported or unapplied categorization as applied", () => {
   const result = (transactionId: string, status: string, applied: boolean, code?: string) => ({

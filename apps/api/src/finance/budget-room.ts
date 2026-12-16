@@ -7,6 +7,7 @@ import {
   type FinancePositionEvidence,
   type FinanceSpendingDashboard,
   financeSpendingAssumptionText,
+  selectedBudgetPayday,
 } from "@personal-os/domain";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import { positionRevision } from "./position.js";
@@ -30,6 +31,7 @@ export type BudgetRoomSources = {
   carriedInByCategory?: ReadonlyMap<string, number>;
   /** True when the rollover couldn't be read, so carried money is left out of what's left. */
   carryUnavailable?: boolean;
+  provisionalByCategory?: ReadonlyMap<string, number>;
 };
 export type BudgetCategoryRoom = {
   categoryId: string | null;
@@ -37,6 +39,7 @@ export type BudgetCategoryRoom = {
   budgetCents: number;
   /** Carried over from earlier months; what's left is budget + carried in − spent. */
   carriedInCents: number;
+  provisionalCarryCents?: number;
   observedCents: number | null;
   observedRemainingCents: number | null;
   estimatedUsableCents: number | null;
@@ -65,15 +68,7 @@ export type BudgetRoom = {
  * cash account is passed so a vault in scope still sees the checking account on its connection.
  */
 export function budgetRoomFunding(
-  accounts: readonly {
-    id: string;
-    name: string;
-    kind: string;
-    provider: string;
-    providerSubtype: string | null;
-    connectionId: string | null;
-    includeInPlanning: boolean;
-  }[],
+  accounts: readonly import("@personal-os/domain").FinanceSpendingAccountInput[],
   scopeAccountIds: readonly string[],
 ) {
   const inScope = new Set(scopeAccountIds);
@@ -112,7 +107,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     context.current.version !== budget.version ||
     context.current.planId !== budget.planId ||
     budget.effectiveFrom !== month ||
-    budget.status !== "active" ||
+    (budget.status !== "active" && budget.status !== "retired") ||
     !budget.approvedAt ||
     budget.balanceDelta !== 0 ||
     budget.expectedResources !== budget.allocatedTotal ||
@@ -160,6 +155,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
   if (!observedScopeMatches) reasons.add("spending_scope_unavailable");
   if (!spending?.referenceRevision) reasons.add("spending_revision_unavailable");
   if (spending?.source.freshness !== "current") reasons.add("source_not_current");
+  if (input.carryUnavailable) reasons.add("carry_unverified");
   if (snapshot?.coverage !== "complete") reasons.add("transaction_history_incomplete");
   if (snapshot?.qualifications.length) reasons.add("recognition_unresolved");
   if (spending?.currency.unsupported.length) reasons.add("unsupported_currency");
@@ -190,19 +186,13 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     !position.spendable.sources.length
   )
     reasons.add("funding_unqualified");
-  const incomeResources = budget.resources.filter((row) => row.kind === "income");
-  const incomeIdentities = new Set(incomeResources.map((row) => row.sourceId));
+  const selectedPayday = selectedBudgetPayday(budget.resources);
   const forecast = cashflow?.projection;
   if (!forecast || forecast.status === "unavailable") {
     reasons.add("payday_unavailable");
     for (const reason of forecast?.reasons ?? []) reasons.add(`payday:${reason.code}`);
   } else {
-    if (
-      !incomeResources.length ||
-      incomeIdentities.size !== 1 ||
-      !incomeResources[0]?.sourceId ||
-      !incomeIdentities.has(forecast.selectedIncomeStreamId)
-    )
+    if (!selectedPayday || selectedPayday !== forecast.selectedIncomeStreamId)
       reasons.add("income_scope_unqualified");
     if (
       forecast.asOfInstant !== input.asOf ||
@@ -232,6 +222,9 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
         spending?.categories.find((category) => category.id === id)?.label ?? "Budgeted category",
       budgetCents: 0,
       carriedInCents: id ? (input.carriedInByCategory?.get(id) ?? 0) : 0,
+      ...(id && input.provisionalByCategory?.has(id)
+        ? { provisionalCarryCents: input.provisionalByCategory.get(id) ?? 0 }
+        : {}),
       observedCents: null,
       observedRemainingCents: null,
       estimatedUsableCents: null,
@@ -281,7 +274,9 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       cashflow,
       readUnavailableReasons: input.readUnavailableReasons,
       // Absent carry keeps earlier revisions stable.
-      ...(input.carryUnavailable ? { carryUnavailable: true } : {}),
+      ...(input.carryUnavailable
+        ? { carryUnavailable: true, provisional: [...(input.provisionalByCategory ?? [])].sort() }
+        : {}),
       ...(input.carriedInByCategory?.size
         ? {
             carriedIn: [...input.carriedInByCategory].sort(([a], [b]) => a.localeCompare(b)),
@@ -324,6 +319,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
   const labels: Record<string, string> = {
     ledger_bound_exceeded: "financial evidence exceeds the supported read bound",
     budget_scope_unqualified: "the budget account scope needs qualification",
+    carry_unverified: "earlier carry is unverified and excluded",
     transaction_history_incomplete: "transaction history is incomplete",
     obligation_completeness_unknown: "confirmed obligation coverage is incomplete",
     protection_unknown: "the protected cash floor is not confirmed",
@@ -338,7 +334,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
       row.observedRemainingCents === null
         ? []
         : [
-            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
+            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.provisionalCarryCents ? ` Provisional carry of ${format(row.provisionalCarryCents)} is excluded.` : ""}${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
           ],
     ),
     disclosures:

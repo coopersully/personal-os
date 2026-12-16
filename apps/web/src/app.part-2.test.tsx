@@ -22,6 +22,17 @@ import {
 import type { ExpoWorkspace } from "./components/expo-workspace.js";
 
 describe("Personal OS web app", () => {
+  // Memory, Tasks and Finances are lazy page bodies that these tests navigate into. Compile them
+  // once here, so cold transformation stays out of each test's timeout and of the navigation
+  // assertions' deadlines, which measure rendering rather than module compilation.
+  beforeAll(async () => {
+    await Promise.all([
+      import("./features/knowledge/page.js"),
+      import("./features/tasks/workspace-page.js"),
+      import("./features/finances/workspace-page.js"),
+    ]);
+  }, 60_000);
+
   it.each([
     "/today",
     "/today?verifyEmail=",
@@ -599,6 +610,44 @@ describe("Personal OS web app", () => {
     expect(
       screen.getByText("Your reminder is set for 2 PM today: finish the proposal."),
     ).toBeVisible();
+  });
+
+  it.each([
+    ["/finances/plan", "Plan", "page"],
+    ["/finances/assistant", "Assistant", "page"],
+    ["/finances/chat", "Chat", "panes"],
+    ["/finances/assistant?view=Conversation", "Assistant", "panes"],
+    ["/finances/assistant?view=Activity", "Assistant", "page"],
+  ])("names the Expo Finance page at %s in the shared header", async (url, title, mode) => {
+    if (mode === "panes") localStorage.setItem("finance-chat-hidden", "false");
+    mocks.listAgentAccessWorkItems.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      unavailableDomains: [],
+      summary: { byDomain: { finances: 2 } },
+    });
+    const pathname = new URL(url, "http://localhost").pathname;
+    setup(url, {
+      pathname,
+      owns: (path) => path === pathname,
+      render: (active) => active && <div>Finance body</div>,
+      wrap: (_account, content) => content,
+      enter: vi.fn(),
+      manager: () => null,
+      onSignedOut: vi.fn(),
+    });
+    expect(await screen.findByText("Finance body")).toBeVisible();
+    const bar = screen.getByRole("navigation", { name: "Top navigation" });
+    expect(bar.querySelector(".workspace-app-bar__title")).toHaveTextContent(title);
+    expect(bar.closest(".workspace")).toHaveAttribute("data-content-mode", mode);
+    // Every Finance page keeps a review entry point, including a conversation without the chat pane.
+    expect(await within(bar).findByRole("button", { name: "2 items need review" })).toBeVisible();
+    if (mode === "panes") {
+      expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(Open|Hide) agent chat$/ })).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
+    }
   });
 
   it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {

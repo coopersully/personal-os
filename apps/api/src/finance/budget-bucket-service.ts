@@ -19,6 +19,7 @@ import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
 type MutationContext = {
   principal: { actorId: string; actorType: "agent" | "user"; userId: string };
@@ -26,10 +27,6 @@ type MutationContext = {
 };
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type FinanceExecutor = Pick<Database, "delete" | "execute" | "insert" | "select" | "update">;
-
-function monthNow(now: () => Date) {
-  return now().toISOString().slice(0, 7);
-}
 
 function snapshot(row: typeof financeBudgetBuckets.$inferSelect) {
   return {
@@ -90,7 +87,8 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .select()
       .from(financeBudgetBucketCategories)
       .where(eq(financeBudgetBucketCategories.taxonomyId, taxonomy.id));
-    const month = query.month ?? monthNow(now);
+    const month =
+      query.month ?? (await readFinancePlanningDate(executor, userId, now())).slice(0, 7);
     const budgets = await executor
       .select()
       .from(financeBudgets)
@@ -101,8 +99,8 @@ export function createFinanceBudgetBucketService(input: { db: Database; now: () 
       .where(
         and(
           eq(financeTransactions.userId, userId),
-          gte(financeTransactions.transactionDate, `${month}-01`),
-          lt(financeTransactions.transactionDate, `${month}-32`),
+          gte(ownerPostingDay(userId), `${month}-01`),
+          lt(ownerPostingDay(userId), `${month}-32`),
           eq(financeTransactions.pending, false),
         ),
       );

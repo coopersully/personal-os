@@ -12,6 +12,7 @@ import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { MailComposer } from "./composer";
 import {
@@ -200,7 +201,7 @@ export function MailboxesScreen({
               </SectionItem>
             </Section>
             {draftSection}
-            {accounts.data.map((account) => (
+            {byDisplayName(accounts.data, (account) => account.label).map((account) => (
               <Section
                 key={account.accountId}
                 title={

@@ -1,4 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { type ReactNode, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
@@ -16,6 +17,7 @@ import { KeyMetrics } from "@/components/key-metrics";
 import { PageSearch } from "@/components/page-search";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   accountTypeLabels,
   financeAccountBalance,
@@ -37,6 +39,7 @@ const viewParams = [
   "accountSort",
 ] as const;
 function stateLabel(account: FinanceAccount) {
+  if (account.provider !== "plaid" && account.provider !== "manual") return "CSV imports";
   if (account.status === "needs_reauth") return "Reconnect required";
   if (account.provider === "manual" || account.status === "manual") return "Manually tracked";
   return { current: "Current", stale: "Stale", retrying: "Retrying", blocked: "Blocked" }[
@@ -82,13 +85,14 @@ export function FinanceAccountsView({
       },
       { replace: true },
     );
+  const ordered = byDisplayName(accounts, (account) => account.name);
   const duplicateNames = (account: FinanceAccount) => {
     const ids = new Set(
       duplicateGroups
         .filter((group) => group.accountIds.includes(account.id))
         .flatMap((group) => group.accountIds),
     );
-    return accounts
+    return ordered
       .filter((other) => other.id !== account.id && ids.has(other.id))
       .map((other) => other.name);
   };
@@ -98,7 +102,7 @@ export function FinanceAccountsView({
   const selections = (key: string) => params.getAll(key).filter(Boolean);
   const allows = (key: (typeof viewParams)[number], text: string) =>
     !value(key) || selections(key).includes(text);
-  const matches = accounts.filter((account) => {
+  const matches = ordered.filter((account) => {
     const haystack = [
       account.name,
       account.institution,
@@ -120,8 +124,8 @@ export function FinanceAccountsView({
           state === "attention"
             ? attention(account)
             : state === "manual"
-              ? account.provider === "manual"
-              : account.provider !== "manual" &&
+              ? account.provider !== "plaid"
+              : account.provider === "plaid" &&
                 account.status !== "manual" &&
                 account.synchronization.state === "current" &&
                 !financeAccountNeedsConnectionAttention(account),
@@ -130,29 +134,26 @@ export function FinanceAccountsView({
     );
   });
   const sort = value("accountSort");
-  matches.sort((a, b) => {
-    if (sort === "institution")
-      return a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name);
-    if (sort === "type")
-      return (
-        financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b)) ||
-        a.name.localeCompare(b.name)
-      );
-    if (sort === "balance") {
-      if (a.balance === null || b.balance === null)
-        return a.balance === b.balance ? a.name.localeCompare(b.name) : a.balance === null ? 1 : -1;
-      return (
-        (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") ||
-        b.balance - a.balance ||
-        a.name.localeCompare(b.name)
-      );
-    }
-    return a.name.localeCompare(b.name);
-  });
+  // Stable primary sorting keeps alphabetical order within each explicit sort group.
+  if (sort)
+    matches.sort((a, b) => {
+      if (sort === "institution") return a.institution.localeCompare(b.institution);
+      if (sort === "type")
+        return financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b));
+      if (sort === "balance") {
+        if (a.balance === null || b.balance === null)
+          return a.balance === b.balance ? 0 : a.balance === null ? 1 : -1;
+        return (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") || b.balance - a.balance;
+      }
+      return 0;
+    });
   const cards = matches.filter((account) =>
     ["credit_card", "debit_card"].includes(financeAccountType(account)),
   );
-  const institutions = [...new Set(accounts.map((account) => account.institution))].sort();
+  const institutions = byDisplayName(
+    [...new Set(accounts.map((account) => account.institution))],
+    (name) => name,
+  );
   const filters = [
     {
       id: "accountType",
@@ -417,18 +418,28 @@ export function FinanceAccountsView({
       />
     </FilterBar>
   );
+  const compactHeader = useMediaQuery("(max-width: 767px)");
+  const searchControls = (
+    <PageSearch
+      label="Search accounts"
+      onClear={() => change("accountSearch", "")}
+      value={value("accountSearch")}
+      onChange={(event) => change("accountSearch", event.target.value)}
+    >
+      {!bubbles && <SearchDataControls>{controls}</SearchDataControls>}
+    </PageSearch>
+  );
   return (
     <>
-      <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
-        <PageSearch
-          label="Search accounts"
-          onClear={() => change("accountSearch", "")}
-          value={value("accountSearch")}
-          onChange={(event) => change("accountSearch", event.target.value)}
-        >
-          {!bubbles && <SearchDataControls>{controls}</SearchDataControls>}
-        </PageSearch>
-      </WorkspaceHeaderControls>
+      {compactHeader ? (
+        <fieldset aria-label="Account search and filters" className="min-w-0">
+          {searchControls}
+        </fieldset>
+      ) : (
+        <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
+          {searchControls}
+        </WorkspaceHeaderControls>
+      )}
       {bubbles && (
         <WorkspaceHeaderControls placement="filters" label="Account filters">
           {controls}

@@ -71,6 +71,85 @@ const link = (
 });
 
 describe("recognized Spending contributions", () => {
+  it.each([
+    "split",
+    "personal split",
+    "reimbursable",
+    "cleared",
+    "confirmed",
+  ] as const)("uses the owner's %s decision when a same-amount card receipt arrives", (decision) => {
+    const single = decision !== "split" && decision !== "personal split";
+    const shared = decision === "split" || decision === "reimbursable";
+    const providerCategoryDetailed = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+    const evidence = input({
+      accounts: [
+        account,
+        { ...account, id: "card", kind: "debt", providerType: "credit", status: "connected" },
+      ],
+      transactions: [
+        tx("funding", {
+          category: !single || decision === "cleared" ? null : "LOAN_PAYMENTS",
+          categoryId: null,
+          categorySource: "user",
+          providerCategoryDetailed,
+        }),
+        tx("receipt", {
+          accountId: "card",
+          direction: "income",
+          providerDirection: "income",
+          category: "Transfers",
+          providerCategoryDetailed,
+        }),
+      ],
+      allocations:
+        decision === "cleared"
+          ? []
+          : [
+              ...(single
+                ? []
+                : [
+                    {
+                      id: "travel",
+                      amount: 600,
+                      categoryId: "travel",
+                      state: "active" as const,
+                      transactionId: "funding",
+                      treatment: "personal" as const,
+                    },
+                  ]),
+              {
+                id: "share",
+                amount: single ? 1000 : 400,
+                categoryId: "share",
+                state: "active",
+                transactionId: "funding",
+                treatment: shared ? "reimbursable" : "personal",
+              },
+            ],
+      reimbursements: shared
+        ? [
+            {
+              id: "claim",
+              allocationId: "share",
+              expectedAmount: 400,
+              receivedAmount: 0,
+              status: "expected",
+            },
+          ]
+        : [],
+    });
+    const spending = projectFinanceSpending(evidence, scope);
+    const gross = shared || !single ? 1000 : 0;
+    expect(spending.netCents).toBe(shared ? 600 : gross);
+    expect(projectFinanceSpending(evidence, { ...scope, basis: "full_outflow" }).netCents).toBe(
+      gross,
+    );
+    expect(recognizeFinanceActivity(evidence)).toMatchObject({
+      postedSpendCents: gross,
+      observedIncomeCents: 0,
+    });
+  });
+
   it("leaves out a card payment only when an observed card received it", () => {
     const cardPayment = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
     const card: SpendingEvidenceInput["accounts"][number] = {
@@ -281,6 +360,66 @@ describe("recognized Spending contributions", () => {
     expect(projectFinanceSpending(evidence, scope).netCents).toBe(400);
   });
 
+  it.each([
+    0, 400, 600,
+  ])("excludes %i matched receipt cents once across periods, even on allocated credits", (receivedAmount) => {
+    const evidence = input({
+      transactions: [
+        tx("expense", { transactionDate: "2026-02-20" }),
+        tx("credit", { direction: "income", providerDirection: "income", amount: 600 }),
+      ],
+      allocations: [
+        {
+          id: "share",
+          transactionId: "expense",
+          amount: 1000,
+          state: "active",
+          treatment: "reimbursable",
+          categoryId: "dining",
+        },
+        {
+          id: "a",
+          transactionId: "credit",
+          amount: 300,
+          state: "active",
+          treatment: "personal",
+          categoryId: "dining",
+        },
+        {
+          id: "b",
+          transactionId: "credit",
+          amount: 300,
+          state: "active",
+          treatment: "personal",
+          categoryId: "groceries",
+        },
+      ],
+      reimbursements: [
+        {
+          id: "claim",
+          allocationId: "share",
+          expectedAmount: 600,
+          receivedAmount,
+          status: receivedAmount === 600 ? "received" : "expected",
+        },
+      ],
+      matches: receivedAmount
+        ? [{ reimbursementId: "claim", creditTransactionId: "credit", amount: receivedAmount }]
+        : [],
+      relationships: [link("refund", ["expense", "credit"])],
+    });
+    const february = projectFinanceSpending(evidence, {
+      ...scope,
+      from: "2026-02-01",
+      through: "2026-02-28",
+    });
+    const march = projectFinanceSpending(evidence, scope);
+    expect(march.netCents).toBe(receivedAmount - 600);
+    expect(projectFinanceSpending(evidence, { ...scope, from: "2026-02-01" }).netCents).toBe(
+      february.netCents + march.netCents,
+    );
+  });
+
   it("separates positive category area from negative net and negative-net days", () => {
     const result = projectFinanceSpending(
       input({
@@ -347,6 +486,41 @@ describe("recognized Spending contributions", () => {
       expect.arrayContaining(["unsupported_currency", "ownership_unknown"]),
     );
     expect(projectFinanceSpending(evidence, { ...scope, accountIds: [] }).netCents).toBe(0);
+  });
+
+  it("qualifies elapsed days separately and never lets old foreign evidence taint the month", () => {
+    const covered = input({
+      coverageIntervals: [
+        {
+          id: "statement",
+          userId: "owner",
+          accountId: account.id,
+          currencyCode: "USD",
+          fromDate: "2026-03-07",
+          throughDate: "2026-03-09",
+          timezone: scope.timezone,
+          recordedAt: new Date("2026-03-09T10:00:00Z"),
+          evidenceRef: "statement",
+        },
+      ],
+      transactions: [tx("outside", { currencyCode: "EUR", transactionDate: "2020-01-01" })],
+    });
+    const horizon = { ...scope, through: "2026-03-10" };
+    const quiet = projectFinanceSpending(covered, horizon);
+    expect(quiet.coverage).toBe("complete");
+    expect(quiet.bins.map((row) => row.coverage)).toEqual([
+      "complete",
+      "complete",
+      "complete",
+      "unknown",
+    ]);
+    covered.transactions.push(tx("foreign", { currencyCode: "EUR" }));
+    expect(projectFinanceSpending(covered, horizon).bins.map((row) => row.coverage)).toEqual([
+      "complete",
+      "partial",
+      "complete",
+      "unknown",
+    ]);
   });
 
   it("uses local calendar days across DST without shifting date-only records", () => {

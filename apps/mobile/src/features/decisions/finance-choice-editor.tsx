@@ -2,7 +2,9 @@ import { type FinanceDecision, recordFinanceChoice } from "@personal-os/api-clie
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -98,7 +100,8 @@ export function FinanceChoiceEditor({
             if (!saving) setMode(null);
           }}
         >
-          <View
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
             accessibilityViewIsModal
             style={{
               flex: 1,
@@ -189,7 +192,7 @@ export function FinanceChoiceEditor({
                 </>
               )}
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       )}
     </>

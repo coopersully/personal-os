@@ -82,13 +82,11 @@ describe("MCP shows the agent everything the app shows", () => {
     }
   });
 
-  it("pages capped Finance and attention lists and defaults approvals to pending", async () => {
+  it("pages the capped Finance review queue and attention items", async () => {
     const page = { nextOffset: 50, total: 120 };
     const api = {
       getFinanceReviewQueuePage: vi.fn(async () => ({ ...page, reviews: [] })),
       listAttentionItemPage: vi.fn(async () => ({ ...page, items: [] })),
-      listFinanceActionReviewPage: vi.fn(async () => ({ ...page, reviews: [] })),
-      listFinanceQuestionPage: vi.fn(async () => ({ ...page, questions: [] })),
     };
     const { client, close } = await connect(
       api,
@@ -102,27 +100,6 @@ describe("MCP shows the agent everything the app shows", () => {
       });
       expect(queue.structuredContent).toMatchObject({ result: { nextOffset: 50, total: 120 } });
       expect(api.getFinanceReviewQueuePage).toHaveBeenCalledWith({ limit: 50, offset: 50 });
-      await client.callTool({ name: "list_finance_action_reviews", arguments: {} });
-      expect(api.listFinanceActionReviewPage).toHaveBeenLastCalledWith({
-        limit: 50,
-        offset: 0,
-        status: "pending",
-      });
-      await client.callTool({ name: "list_finance_action_reviews", arguments: { reviewId: id } });
-      expect(api.listFinanceActionReviewPage).toHaveBeenLastCalledWith({
-        limit: 50,
-        offset: 0,
-        reviewId: id,
-        status: "all",
-      });
-      await client.callTool({ name: "list_finance_questions", arguments: { questionId: id } });
-      expect(api.listFinanceQuestionPage).toHaveBeenLastCalledWith({
-        limit: 50,
-        offset: 0,
-        questionId: id,
-      });
-      await client.callTool({ name: "list_finance_questions", arguments: {} });
-      expect(api.listFinanceQuestionPage).toHaveBeenLastCalledWith({ limit: 50, offset: 0 });
       await client.callTool({
         name: "list_attention_items",
         arguments: { domain: "finances", offset: 100 },

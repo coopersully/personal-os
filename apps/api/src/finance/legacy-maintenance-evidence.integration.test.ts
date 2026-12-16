@@ -722,7 +722,7 @@ describe.sequential("Legacy Finance maintenance evidence", () => {
     expect(timestamps).toHaveLength(2);
     for (const [table, id] of [
       ["finance_transaction_revisions", setup.revision.id],
-      ["finance_transaction_relationships", relationship.id],
+      ["finance_active_transaction_relationships", relationship.id],
     ]) {
       const lookup = timestamps.find(({ query }) => query.includes(`from "${table}"`));
       expect(lookup?.params).toEqual([setup.userId, id]);

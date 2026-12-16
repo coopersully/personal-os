@@ -1,3 +1,65 @@
+import type {
+  financeAccounts,
+  financeProfiles,
+  financeProfileVersions,
+  financeTransactions,
+} from "@personal-os/database";
+import { financeOwnedBalanceCents } from "@personal-os/domain";
+import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
+
+export function isIncomeCategory(category: string | null) {
+  return category?.toUpperCase() === "INCOME";
+}
+
+/** Observations describe the ledger, never a promise that a bonus will repeat. */
+export function observedNetDeposits(
+  accounts: (typeof financeAccounts.$inferSelect)[],
+  rows: (typeof financeTransactions.$inferSelect)[],
+  matched: Map<string, number>,
+) {
+  const included = accounts.filter((row) => row.includeInPlanning);
+  const duplicates = new Set(financeProviderDuplicateGroups(included).flat());
+  const byId = new Map(included.map((account) => [account.id, account]));
+  return rows.flatMap((row) => {
+    const account = byId.get(row.accountId);
+    if (
+      !account ||
+      duplicates.has(account.id) ||
+      account.currencyCode !== "USD" ||
+      (row.currencyCode ?? account.currencyCode) !== "USD" ||
+      !["connected", "manual"].includes(account.status) ||
+      account.userId !== row.userId ||
+      row.pending ||
+      row.direction !== "income" ||
+      row.transferGroupId ||
+      row.reconciliationStatus !== "not_applicable" ||
+      !isIncomeCategory(row.category)
+    )
+      return [];
+    const amount = financeOwnedBalanceCents(
+      Math.max(0, row.amount - (matched.get(row.id) ?? 0)),
+      account.ownershipShareBps,
+    );
+    return amount ? [{ ...row, amount }] : [];
+  });
+}
+
+export function profileMonthlyNet(
+  canonical:
+    | Pick<typeof financeProfileVersions.$inferSelect, "expectedMonthlyTakeHome">
+    | undefined,
+  legacy: Pick<typeof financeProfiles.$inferSelect, "expectedNetPay" | "payFrequency"> | undefined,
+) {
+  if (canonical)
+    return canonical.expectedMonthlyTakeHome === null
+      ? null
+      : canonical.expectedMonthlyTakeHome / 100;
+  return monthlyExpectedNetPay(
+    legacy?.expectedNetPay == null ? null : legacy.expectedNetPay / 100,
+    legacy?.payFrequency,
+  );
+}
+
 export function monthlyAmount(amount: number, cadence: string): number | null {
   switch (cadence) {
     case "weekly":
@@ -21,7 +83,7 @@ export function monthlyAmount(amount: number, cadence: string): number | null {
   }
 }
 
-function monthlyExpectedNetPay(
+export function monthlyExpectedNetPay(
   amount: number | null | undefined,
   frequency: string | null | undefined,
 ) {
@@ -41,8 +103,7 @@ function monthlyExpectedNetPay(
     case "irregular":
       return null;
     default:
-      // Older profiles did not always record a cadence; retain the existing monthly interpretation.
-      return amount;
+      return null;
   }
 }
 
@@ -60,8 +121,7 @@ export function reliableMonthlyIncome(input: ReliableMonthlyIncomeInput) {
     : null;
   return (
     observedMonthlyIncome ??
-    monthlyExpectedNetPay(input.expectedNetPay, input.expectedNetPayFrequency) ??
-    (input.grossAnnualIncome == null ? null : input.grossAnnualIncome / 12)
+    monthlyExpectedNetPay(input.expectedNetPay, input.expectedNetPayFrequency)
   );
 }
 

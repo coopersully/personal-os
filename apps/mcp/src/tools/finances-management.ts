@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
-  createFinanceAccountInputSchema,
+  createFinanceAccountAgentInputSchema,
   createFinanceCategoryInputSchema,
   disconnectFinanceAccountInputSchema,
   financeBudgetPacePeriodSchema,
@@ -32,7 +32,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "Resolve Finance transaction review",
       description:
-        "Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.",
+        "Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.",
       inputSchema: financeReviewDecisionInputSchema.safeExtend({ reviewId: idSchema }),
     },
     async ({ reviewId, ...input }) => apiResult(() => api.resolveFinanceReview(reviewId, input)),
@@ -128,45 +128,40 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance questions",
       description:
-        "Read outstanding Finance questions, including the evidence required to answer each. Returns total and nextOffset; pass nextOffset back until it is null to see every question. Requires finances:read.",
+        "Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         offset: z.number().int().min(0).default(0),
         questionId: idSchema.optional(),
+        after: idSchema.optional(),
       },
     },
-    async ({ limit, offset, questionId }) =>
-      apiResult(() =>
-        api.listFinanceQuestionPage({
-          limit,
-          offset,
-          ...(questionId === undefined ? {} : { questionId }),
-        }),
-      ),
+    async ({ limit, questionId, after }) =>
+      apiResult(() => api.listFinanceQuestions(limit, questionId, after)),
   );
   server.registerTool(
     "list_finance_action_reviews",
     {
       title: "List finance action reviews",
       description:
-        "Inspect Finance action approvals and their exact proposed effects. status defaults to pending, matching the Finance review queue; use all to include settled reviews. Returns total and nextOffset; pass nextOffset back until it is null to see every review. Requires finances:read.",
+        "Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         offset: z.number().int().min(0).default(0),
         reviewId: idSchema.optional(),
-        status: z.enum(["pending", "all"]).default("pending"),
+        after: idSchema.optional(),
+        manifest: z.boolean().optional(),
+        cursor: z.string().min(1).max(256).optional(),
       },
     },
-    async ({ limit, offset, reviewId, status }) =>
-      apiResult(() =>
-        api.listFinanceActionReviewPage({
-          limit,
-          offset,
-          // An exact review is returned whatever its state.
-          status: reviewId === undefined ? status : "all",
-          ...(reviewId === undefined ? {} : { reviewId }),
-        }),
-      ),
+    async ({ limit, reviewId, manifest, cursor, after }) => {
+      if (manifest || cursor)
+        return apiResult(async () => {
+          if (!reviewId) throw new Error("A review ID is required for a manifest.");
+          return api.getFinanceReviewManifest(reviewId, cursor);
+        });
+      return apiResult(() => api.listFinanceActionReviews(limit, reviewId, after));
+    },
   );
   server.registerTool(
     "list_finance_budget_policies",
@@ -184,7 +179,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
       title: "Create finance account",
       description:
         "Create a manually maintained financial account. Balance is a decimal currency amount, not integer cents. Bank authentication uses start_finance_account_connection. Requires finances:write, finances:execute and enabled review bypass for agents.",
-      inputSchema: createFinanceAccountInputSchema,
+      inputSchema: createFinanceAccountAgentInputSchema,
     },
     async (input) => apiResult(() => api.createFinanceAccount(input)),
   );

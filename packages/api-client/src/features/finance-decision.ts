@@ -230,6 +230,7 @@ export async function applyTransactionReview(
   const result = await api
     .resolveFinanceReview(review.id, {
       action,
+      expectedEditRevision: tx.editRevision,
       expectedTransactionUpdatedAt: tx.updatedAt,
       learnMerchant: "never",
       rationale: null,

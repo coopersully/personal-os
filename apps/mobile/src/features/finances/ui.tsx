@@ -4,6 +4,7 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -17,6 +18,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
+import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -40,19 +42,45 @@ export function FinanceScreen({
   children,
   scroll = true,
   tabBar = false,
+  browserPage = tabBar,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
   /** Set on the five Finances tab pages; detail and editor routes open above the tabs. */
   tabBar?: boolean;
+  /** Includes the browser chat route, which has no native tab of its own. */
+  browserPage?: boolean;
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
+  const frame = useContext(FinanceBrowserFrame);
+  const showHeading = !browserPage || !frame?.shellTitle;
+  const heading = <PageTitle>{title}</PageTitle>;
   return (
-    <Screen chrome scroll={scroll} tabBar={tabBar}>
+    <Screen
+      chrome
+      scroll={scroll}
+      tabBar={tabBar}
+      contentMaxWidth={frame?.shellTitle && browserPage ? 944 : undefined}
+    >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        <PageTitle>{title}</PageTitle>
+        {showHeading &&
+          (frame?.inlineAction ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing.sm,
+              }}
+            >
+              {heading}
+              {frame.inlineAction}
+            </View>
+          ) : (
+            heading
+          ))}
         {children}
       </View>
     </Screen>

@@ -665,6 +665,36 @@ it("drops a reopen result that lands after the account changed", async () => {
   expect(h.toast.success).not.toHaveBeenCalled();
 });
 
+it.each([
+  "mail",
+  "finances",
+] as const)("reports only the %s action error when React publishes the failed retry over cached data", async (workspace) => {
+  const view = mount();
+  await screen.findByText("Loaded");
+  const error = new Error("offline");
+  h.api.getTodayGlance.mockRejectedValue(error);
+  await act(() => hook.retrySource(workspace));
+  // Publish the query state even when notifyManager would run after the assertion.
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+    workspace === "finances" ? "Couldn’t check Finances" : "Couldn’t check Mail",
+    { id: "toast-1", description: errorMessage(error) },
+  );
+  expect(screen.getByText("Loaded")).toBeVisible();
+  expect(screen.queryByText(/Couldn’t check/)).toBeNull();
+  // A later background failure still gets its own feedback, even for the same error.
+  await act(async () => h.listener?.("active"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Today couldn’t refresh.",
+      expect.objectContaining({ id: "today-glance-owner" }),
+    ),
+  );
+});
 it("reports a Retry whose reread fails, and a source missing from the glance as checked", async () => {
   const view = mount();
   await screen.findByText("Loaded");

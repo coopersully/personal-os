@@ -261,6 +261,81 @@ describe.sequential("Calendar service validation and local edits", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it("joins a title match and a shared-UID copy once a later copy links them", async () => {
+    const accounts = await database.db
+      .insert(calendarAccounts)
+      .values(
+        ["mirror", "bridge"].map((name) => ({
+          label: name,
+          provider: "google" as const,
+          providerAccountId: `${name}-account`,
+          userId,
+        })),
+      )
+      .returning();
+    const created = await database.db
+      .insert(calendars)
+      .values(
+        accounts.map((account) => ({
+          accountId: account.id,
+          isWritable: true,
+          name: account.label,
+          provider: "google" as const,
+          remoteCalendarId: `${account.label}-calendar`,
+          timezone: "UTC",
+          userId,
+        })),
+      )
+      .returning();
+    const mirror = created.find((row) => row.name === "mirror");
+    const bridge = created.find((row) => row.name === "bridge");
+    if (!mirror || !bridge) throw new Error("Calendar fixtures were not created.");
+    const occurrence = {
+      endsAt: new Date("2026-08-10T17:00:00.000Z"),
+      provider: "google" as const,
+      startsAt: new Date("2026-08-10T16:00:00.000Z"),
+      timezone: "UTC",
+      userId,
+    };
+    // Rows are read oldest first. The title copy and the UID copy start apart,
+    // and only the last copy, which shares both, shows they are one event.
+    await database.db.insert(calendarEvents).values([
+      {
+        ...occurrence,
+        calendarId: remoteCalendarId,
+        createdAt: new Date("2026-07-01T00:00:00.000Z"),
+        remoteEventId: "title-copy",
+        title: "Board review",
+      },
+      {
+        ...occurrence,
+        calendarId: bridge.id,
+        createdAt: new Date("2026-07-02T00:00:00.000Z"),
+        raw: { iCalUID: "board-review@example.com" },
+        remoteEventId: "uid-copy",
+        title: "Quarterly board meeting",
+      },
+      {
+        ...occurrence,
+        calendarId: mirror.id,
+        createdAt: new Date("2026-07-03T00:00:00.000Z"),
+        raw: { iCalUID: "board-review@example.com" },
+        remoteEventId: "linking-copy",
+        title: "Board review",
+      },
+    ]);
+
+    const visible = await service.listEvents(userId, {
+      from: "2026-08-10T00:00:00.000Z",
+      to: "2026-08-11T00:00:00.000Z",
+    });
+
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.sourceCalendarIds?.sort()).toEqual(
+      [remoteCalendarId, bridge.id, mirror.id].sort(),
+    );
+  });
+
   it("records a provider event without a remote id as having no remote source id", async () => {
     const [event] = await database.db
       .insert(calendarEvents)

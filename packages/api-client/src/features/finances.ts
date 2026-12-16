@@ -63,6 +63,7 @@ import type {
   FinanceCategory,
   FinanceConfiguration,
   FinanceContextualQuestionResult,
+  FinanceCreationIntent,
   FinanceCsvImportInput,
   FinanceDomainOutcome,
   FinanceExport,
@@ -106,7 +107,9 @@ import type {
   FinanceReviewHistoryItem,
   FinanceReviewHistoryPage,
   FinanceReviewHistoryQuery,
+  FinanceReviewManifestPage,
   FinanceRule,
+  FinanceRulePreview,
   FinanceScenarioInput,
   FinanceScenarioResult,
   FinanceSetupDraft,
@@ -117,6 +120,8 @@ import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
   FinanceSpendingReferencePage,
+  FinanceStatementAction,
+  FinanceStatementResult,
   FinanceStatus,
   FinanceToolResult,
   FinanceTransaction,
@@ -132,6 +137,7 @@ import type {
   MergeFinanceMerchantsInput,
   PrepareFinanceBudgetBaselineQualificationInput,
   PreviewFinanceBudgetPolicyInput,
+  PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   RemoveFinanceTransactionInput,
   ResolveFinanceAccountDuplicateInput,
@@ -161,21 +167,27 @@ import {
   answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
+  type FinancePlaidLink,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
+  type FinanceSetupBudgetIntent,
   type FinanceSyncRequestResult,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
+  financeCreationReceiptSchema,
   financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
   financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
+  financePlaidLinkSchema,
   financeProviderSourceAdmissionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeProviderTransactionEvidenceSchema,
+  financeSetupBudgetIntentSchema,
+  financeSetupBudgetRecoverySchema,
   financeSetupDraftResponseSchema,
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
@@ -411,6 +423,14 @@ export function createFinanceApi(request: FinanceRequest) {
         }),
       );
     },
+    async manageFinanceStatementCoverage(
+      input: FinanceStatementAction,
+    ): Promise<FinanceStatementResult> {
+      return request("/v1/finances/spending/statements", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
     async getFinanceSpending(query: FinanceSpendingQuery): Promise<FinanceSpendingDashboard> {
       const search = new URLSearchParams({
         from: query.scope.from,
@@ -605,6 +625,14 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "POST",
       });
       return actionResult(response, "results");
+    },
+    async recoverFinanceCreation(input: FinanceCreationIntent) {
+      return financeCreationReceiptSchema.parse(
+        await request("/v1/finances/creations/recover", {
+          body: JSON.stringify(input),
+          method: "POST",
+        }),
+      );
     },
     async createFinanceAccount(input: CreateFinanceAccountInput): Promise<FinanceAccount> {
       const response = await request<{ account: FinanceAccount }>("/v1/finances/accounts", {
@@ -806,6 +834,14 @@ export function createFinanceApi(request: FinanceRequest) {
         body: JSON.stringify(input),
         method: "PATCH",
       });
+    },
+    async recoverFinanceSetupBudget(intent: FinanceSetupBudgetIntent) {
+      return financeSetupBudgetRecoverySchema.parse(
+        await request("/v1/finances/setup/budget/recover", {
+          method: "POST",
+          body: JSON.stringify(financeSetupBudgetIntentSchema.parse(intent)),
+        }),
+      );
     },
     async getFinanceBudget(planId?: string): Promise<FinanceBudgetReadResult> {
       return request(
@@ -1032,6 +1068,11 @@ export function createFinanceApi(request: FinanceRequest) {
       }
       return request(`/v1/finances/transactions${search.size ? `?${search}` : ""}`);
     },
+    async listRecoverableFinanceConnections(): Promise<
+      Array<{ id: string; createdAt: string; expiresAt: string; busy: boolean }>
+    > {
+      return request("/v1/finances/account-connections");
+    },
     async getFinanceAccountConnection(
       id: string,
     ): Promise<FinanceToolResult<FinanceAccountConnection>> {
@@ -1132,6 +1173,9 @@ export function createFinanceApi(request: FinanceRequest) {
     async listFinanceRules(): Promise<FinanceToolResult<FinanceRule[]>> {
       return request("/v1/finances/rules");
     },
+    async previewFinanceRule(input: PreviewFinanceRuleInput): Promise<FinanceRulePreview> {
+      return request("/v1/finances/rules/preview", { method: "POST", body: JSON.stringify(input) });
+    },
     async manageFinanceRule(
       input: ManageFinanceRuleInput,
     ): Promise<FinanceToolResult<FinanceRule | { id: string; removed: true }>> {
@@ -1204,8 +1248,8 @@ export function createFinanceApi(request: FinanceRequest) {
       });
     },
     /** `client` names a native app whose bank sign-in needs a return address on the token. */
-    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<string> {
-      const response = await request<{ linkToken: string }>("/v1/finances/plaid/link-token", {
+    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<FinancePlaidLink> {
+      const response = await request<unknown>("/v1/finances/plaid/link-token", {
         ...(accountId || client
           ? {
               body: JSON.stringify({
@@ -1216,7 +1260,10 @@ export function createFinanceApi(request: FinanceRequest) {
           : {}),
         method: "POST",
       });
-      return response.linkToken;
+      const link = financePlaidLinkSchema.parse(response);
+      if (Boolean(accountId) !== (link.intentId === null))
+        throw new Error("Bank sign-in did not match this request. Start again.");
+      return link;
     },
     /** Asks for a background sync of stale connected accounts; it never waits for Plaid. */
     async requestFinanceSync(): Promise<FinanceSyncRequestResult> {
@@ -1230,6 +1277,19 @@ export function createFinanceApi(request: FinanceRequest) {
       environment?: "sandbox" | "development" | "production" | null;
     }> {
       return request<{ available: boolean }>("/v1/finances/plaid/status");
+    },
+    async previewFinanceImport(input: FinanceCsvImportInput): Promise<{
+      revision: string;
+      importable: number;
+      directionRepairs?: number;
+      unsupported: number;
+      duplicates: number;
+      ambiguous: number;
+    }> {
+      return request(
+        `/v1/finances/accounts/${encodeURIComponent(input.accountId)}/import/preview`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
     },
     async importFinanceCsv(
       input: FinanceCsvImportInput,
@@ -1273,6 +1333,7 @@ export function createFinanceApi(request: FinanceRequest) {
     async answerFinanceQuestion(
       id: string,
       answer: string | FinanceReimbursementQuestionAnswer,
+      expectedQuestionRevision: string,
     ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/questions/${encodeURIComponent(id)}/answer`,
@@ -1281,6 +1342,7 @@ export function createFinanceApi(request: FinanceRequest) {
           // reimbursement answers are nested under the generic bounded
           // `answer` field rather than flattened into a prior action input.
           body: JSON.stringify({
+            expectedQuestionRevision,
             answer: typeof answer === "string" ? answer : JSON.stringify({ answer }),
           }),
           method: "POST",
@@ -1288,22 +1350,41 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.outcome;
     },
-    async listFinanceActionReviews(limit = 50, id?: string): Promise<FinanceActionReview[]> {
+    async listFinanceActionReviews(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceActionReview[]> {
       const response = await request<{ reviews: FinanceActionReview[] }>(
-        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.reviews;
     },
-    async listFinanceQuestions(limit = 50, id?: string): Promise<FinanceQuestion[]> {
+    async listFinanceQuestions(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceQuestion[]> {
       const response = await request<{ questions: FinanceQuestion[] }>(
-        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.questions;
     },
-    async approveFinanceActionReview(id: string): Promise<FinanceActionOutcome<unknown>> {
+    async getFinanceReviewManifest(
+      id: string,
+      cursor?: string,
+    ): Promise<FinanceReviewManifestPage> {
+      return request(
+        `/v1/finances/action-reviews/${encodeURIComponent(id)}/manifest${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+    },
+    async approveFinanceActionReview(
+      id: string,
+      manifestProof?: string,
+    ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/action-reviews/${encodeURIComponent(id)}/approve`,
-        { method: "POST" },
+        { method: "POST", ...(manifestProof ? { body: JSON.stringify({ manifestProof }) } : {}) },
       );
       return response.outcome;
     },

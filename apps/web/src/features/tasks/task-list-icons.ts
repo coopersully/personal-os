@@ -1,30 +1,12 @@
 import type { TaskListIcon } from "@personal-os/domain";
-import {
-  CalendarIcon,
-  HouseIcon,
-  type Icon,
-  ListTodoIcon,
-  ReceiptIcon,
-  StarIcon,
-  TargetIcon,
-  UsersIcon,
-  WalletIcon,
-} from "@/components/icons";
+import { collectionIconOptions } from "@/components/collection-icons";
+import { type Icon, ListTodoIcon } from "@/components/icons";
 
 export const taskListIconOptions: ReadonlyArray<{
   icon: Icon;
   label: string;
   value: TaskListIcon;
-}> = [
-  { icon: ListTodoIcon, label: "List", value: "list" },
-  { icon: HouseIcon, label: "Home", value: "home" },
-  { icon: StarIcon, label: "Star", value: "star" },
-  { icon: TargetIcon, label: "Goal", value: "target" },
-  { icon: CalendarIcon, label: "Calendar", value: "calendar" },
-  { icon: WalletIcon, label: "Money", value: "wallet" },
-  { icon: UsersIcon, label: "People", value: "people" },
-  { icon: ReceiptIcon, label: "Shopping", value: "receipt" },
-];
+}> = collectionIconOptions;
 
 const taskListIcons = Object.fromEntries(
   taskListIconOptions.map((option) => [option.value, option.icon]),

@@ -5,19 +5,19 @@ This checklist owns tracking under Cooper’s Markdown exception. Sources includ
 the December 12 audit, [external boundary](../engineering/external-boundary-reliability.md#plaid-transaction-webhooks-and-sync-on-open)
 and [connector contract](../engineering/connector-reliability.md).
 
-- [x] Reconcile main through 409f1dad. Preserve its migration ledger and append the draft SQL at 0187.
+- [x] Reconcile main through dd204aa7. Preserve its migration ledger and append the draft SQL at 0230.
 - [x] Verify exact signed bytes, malformed and oversized bodies, retryable failures and ignored notifications.
 - [x] Prove webhook handoff across settlement, duplicate delivery, lease expiry, repair and provider failure.
 - [x] Verify registration for new and existing Items, ordinary cursor sync and the six-hour fallback.
 - [x] Verify stale owner-only opens, retry, foreground behavior and a single refresh through quick remounts.
-- [x] Test fresh PostgreSQL and upgrade from 0186, preserving existing Items.
+- [x] Test fresh PostgreSQL and upgrade from main's ledger, preserving existing Items.
 - [x] Review the integrated diff and run focused checks, formatting, lint, types and builds.
 - [x] Refine the existing draft, verify its remote state and record any blockers.
 
 ## Dependencies and remaining evidence
 
-Main through 0186 must precede this migration. Recheck concurrent 0187 candidates against actual
-main before integration. Do not change applied history. The original draft CI reported a missing
+Main through 0197 must precede this migration, which is reserved as 0230. Recheck concurrent
+candidates against actual main before integration. Do not change applied history. The original draft CI reported a missing
 `sync_requested_at` column. The integrated migration and service suites now pass locally. Real delivery, network routing and device behavior require separate
 evidence. No live financial actions or deployment are authorized.
 

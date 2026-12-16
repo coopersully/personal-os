@@ -17,13 +17,13 @@ const CompatWebHost = lazy(async () => {
 });
 
 /**
- * The Expo-native browser shell's entry (NOH-140): when the opt-in flag is on and outside the
- * Mac app, every document opens in the shell, which loads the web host on demand for locations
- * Expo does not own. The entry location first goes through the central dispatch, so a legacy
+ * The Expo-native browser shell's entry (NOH-140): when the opt-in flag is on, in a browser or the
+ * Mac app (NOH-300), every document opens in the shell, which loads the web host on demand for
+ * locations Expo does not own. The entry location first goes through the central dispatch, so a legacy
  * link becomes canonical and an invalid one recovers with its notice.
  */
 function nativeShellEntry(enabled: boolean): ExpoDispatch | null {
-  if (!enabled || "__TAURI_INTERNALS__" in window) return null;
+  if (!enabled) return null;
   return dispatch(`${window.location.pathname}${window.location.search}${window.location.hash}`);
 }
 

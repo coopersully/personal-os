@@ -100,6 +100,7 @@ import SettingsSource from "reicon-react/icons/Settings";
 import ShieldCheckSource from "reicon-react/icons/ShieldCheck";
 import MerchantSource from "reicon-react/icons/Shop2";
 import PanelLeftSource from "reicon-react/icons/Sidebar";
+import DockChatSource from "reicon-react/icons/SidebarRight";
 import PanelTopSource from "reicon-react/icons/SidebarTop";
 import SideProfileSource from "reicon-react/icons/SideProfile";
 import SliderHorizontalSource from "reicon-react/icons/Sliders";
@@ -110,6 +111,7 @@ import SunSource from "reicon-react/icons/Sun";
 import TagsSource from "reicon-react/icons/Tag";
 import TargetSource from "reicon-react/icons/Target";
 import ListTodoSource from "reicon-react/icons/Task";
+import FloatChatSource from "reicon-react/icons/ToPip";
 import TrashSource from "reicon-react/icons/Trash2";
 import UploadSource from "reicon-react/icons/Upload";
 import UserSource from "reicon-react/icons/User";
@@ -274,3 +276,7 @@ export const EducationIcon: Icon = EducationSource;
 export const GiftIcon: Icon = GiftSource;
 export const HealthIcon: Icon = HealthSource;
 export const EntertainmentIcon: Icon = EntertainmentSource;
+
+export const FloatChatIcon: Icon = FloatChatSource;
+
+export const DockChatIcon: Icon = DockChatSource;

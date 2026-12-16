@@ -73,8 +73,8 @@ describe("qualified Finance position producer", () => {
     const { position } = buildFinancePosition(base);
     expect(financePositionEvidenceSchema.safeParse(position).success).toBe(true);
     expect(position.cash).toMatchObject({ cents: 10_000, quality: "verified" });
-    expect(position.debt.cents).toBe(2_000);
-    expect(position.netWorth.cents).toBe(8_000);
+    expect(position.debt.cents).toBe(-2_000);
+    expect(position.netWorth.cents).toBe(12_000);
     expect(position.postedSpend.cents).toBe(1_000);
     expect(position.committed).toMatchObject({ cents: null, reasons: ["missing_commitments"] });
     expect(position.spendable).toMatchObject({
@@ -120,10 +120,10 @@ describe("qualified Finance position producer", () => {
       const { position } = buildFinancePosition({ ...base, accounts });
       expect(position.cash.cents).toBeNull();
       expect(position.netWorth.cents).toBeNull();
-      expect(position.debt.cents).toBe(2_000);
+      expect(position.debt.cents).toBe(-2_000);
     }
   });
-  it("keeps reported balances qualified when ownership is unknown", () => {
+  it("withholds personal balances when ownership is unknown", () => {
     const accounts = base.accounts.map((account) =>
       account.id === cashId
         ? { ...account, ownershipShareBps: null, ownershipType: "unknown" as const }
@@ -136,8 +136,8 @@ describe("qualified Finance position producer", () => {
       protected: reservation(userId),
     });
     expect(position.cash).toMatchObject({
-      cents: 10_000,
-      quality: "qualified",
+      cents: null,
+      quality: "unavailable",
       reasons: ["incomplete_evidence"],
     });
     expect(position.spendable.cents).toBeNull();
@@ -234,7 +234,7 @@ describe("qualified Finance position producer", () => {
     expect(financePositionEvidenceSchema.safeParse(position).success).toBe(true);
     expect(position.cash.cents).toBe(735_000);
     expect(position.spendingCash).toMatchObject({ cents: 10_000, quality: "verified" });
-    expect(position.netWorth.cents).toBe(733_000);
+    expect(position.netWorth.cents).toBe(737_000);
     expect(position.spendable).toMatchObject({ cents: 8_000, quality: "verified" });
   });
   it("qualifies spendable when it guessed which account is spent from", () => {
@@ -311,7 +311,7 @@ describe("qualified Finance position producer", () => {
         {
           ...expense,
           id: debtId,
-          accountId: cashId,
+          accountId: debtId,
           direction: "income",
           providerDirection: "income",
           transactionDate: "2026-08-31",
@@ -319,6 +319,50 @@ describe("qualified Finance position producer", () => {
       ],
     });
     expect(result.position.postedSpend).toMatchObject({ cents: 0, quality: "verified" });
+  });
+  it("retains a repayment leg across accounts while counting only the scoped purchase", () => {
+    const charge = base.transactions[0];
+    if (!charge) throw new Error("Missing charge");
+    const selected = (id: string) =>
+      buildFinancePosition({
+        ...base,
+        scope: { ...base.scope, accountIds: [id] },
+        transactions: [
+          charge,
+          {
+            ...charge,
+            accountId: debtId,
+            id: "receipt",
+            amount: 250,
+            direction: "income",
+            providerDirection: "income",
+          },
+          { ...charge, accountId: debtId, id: "unrelated", amount: 7000 },
+        ],
+        relationships: [
+          {
+            id: cashId,
+            eventId: debtId,
+            eventUserId: userId,
+            createdAt: base.asOf,
+            provenance: { actorType: "user" },
+            provenanceValidated: true,
+            relationship: "reimbursement",
+            transactionIds: [charge.id, "receipt"],
+            userId,
+          },
+        ],
+      }).activity;
+    expect(selected(cashId)).toMatchObject({
+      postedSpendCents: 750,
+      observedIncomeCents: 0,
+      reimbursementReceivedCents: 250,
+    });
+    expect(selected(debtId)).toMatchObject({
+      postedSpendCents: 7000,
+      observedIncomeCents: 0,
+      reimbursementReceivedCents: 0,
+    });
   });
   it("does not qualify this period with invalidated allocations from an earlier period", () => {
     const transactions = base.transactions.map((transaction) => ({

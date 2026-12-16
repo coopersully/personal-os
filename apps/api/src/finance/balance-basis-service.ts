@@ -5,15 +5,13 @@ import {
   financeAccounts,
   financeBalanceInclusions,
   financeCashBalanceBases,
-  financeEconomicEvents,
   financeIncomeStreams,
   financeRecurringObligations,
   financeRecurringScheduleVersions,
-  financeReimbursementMatches,
-  financeReimbursements,
-  financeTransactionAllocations,
+  type financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactions,
+  users,
 } from "@personal-os/database";
 import {
   type ConfirmFinanceBalanceBasisInput,
@@ -39,15 +37,15 @@ import {
   type PaydayOccurrence,
   projectPaydayCycle,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
 import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
 import { financeScopedLedgerReadLimit, readScopedFinanceLedger } from "./scoped-ledger-reader.js";
+import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";
 
 type Executor = Database | CashflowTransaction;
 /** Private source-read ceiling shared by composed Finance projections. */
@@ -95,114 +93,73 @@ export function isIncludedNonRecurringCredit(input: {
 }
 
 export async function readCashflowActuals(
-  tx: Executor,
+  tx: Pick<Database, "select">,
   userId: string,
-  query: FinanceRecurringOccurrencesQuery,
-  scopedActuals = false,
+  query:
+    | FinanceRecurringOccurrencesQuery
+    | { actuals: Pick<typeof financeTransactions.$inferSelect, "accountId" | "transactionDate">[] },
 ) {
+  const requestedAccounts =
+    "actuals" in query ? [...new Set(query.actuals.map((row) => row.accountId))] : query.accountIds;
   const accounts = await tx
     .select()
     .from(financeAccounts)
     .where(
       and(
         eq(financeAccounts.userId, userId),
-        ...(query.accountIds !== undefined ? [inArray(financeAccounts.id, query.accountIds)] : []),
+        ...(requestedAccounts !== undefined
+          ? [inArray(financeAccounts.id, requestedAccounts)]
+          : []),
       ),
     )
     .orderBy(financeAccounts.id)
     .limit(101);
-  const scoped = scopedActuals
-    ? await readScopedFinanceLedger(tx as CashflowTransaction, userId, {
-        from: query.from,
-        through: query.to,
-        accountIds: accounts.map((row) => row.id),
-      })
-    : null;
-  const ledger = scoped?.state === "complete" ? scoped.ledger : null;
-  const transactions = scopedActuals
-    ? (ledger?.transactions ?? [])
-    : await tx
+  const [owner] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!owner) throw new AppError("not_found", "The user was not found.");
+  // Compare owner-local days before choosing bounds. A timestamped posting
+  // can precede an earlier-looking date-only posting in the owner's zone.
+  const dates =
+    "actuals" in query
+      ? query.actuals
+          .map((row) => financeSpendingLocalDate(row.transactionDate, owner.timezone))
+          .sort()
+      : [query.from, query.to];
+  const from = dates[0];
+  const through = dates.at(-1);
+  if (!from || !through) throw new AppError("invalid_request", "Cash Flow needs a posting date.");
+  const accountIds = new Set(accounts.map((row) => row.id));
+  const scoped = await readScopedFinanceLedger(tx, userId, {
+    from,
+    through,
+    accountIds: [...accountIds],
+  });
+  const ledger = scoped.state === "complete" ? scoped.ledger : null;
+  const transactions = localPostingDates(ledger?.transactions ?? [], owner.timezone);
+  const allocations = ledger?.allocations ?? [];
+  const cases = ledger?.reimbursements ?? [];
+  const matches = ledger?.matches ?? [];
+  const events = ledger?.events ?? [];
+  // Persisted occurrence-match fingerprints bind raw relationship history.
+  // Include superseding rows even when their transaction set changes.
+  const relationships = events.length
+    ? await tx
         .select()
-        .from(financeTransactions)
+        .from(financeTransactionRelationships)
         .where(
           and(
-            eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, query.from),
-            lte(financeTransactions.transactionDate, query.to),
-            ...(query.accountIds !== undefined
-              ? [inArray(financeTransactions.accountId, query.accountIds)]
-              : []),
+            eq(financeTransactionRelationships.userId, userId),
+            inArray(
+              financeTransactionRelationships.economicEventId,
+              events.map((event) => event.id),
+            ),
           ),
         )
-        .orderBy(financeTransactions.id)
-        .limit(LIMIT + 1);
-  const ids = transactions.slice(0, LIMIT).map((row) => row.id);
-  const allocations = scopedActuals
-    ? (ledger?.allocations ?? [])
-    : ids.length
-      ? await tx
-          .select()
-          .from(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.userId, userId),
-              inArray(financeTransactionAllocations.transactionId, ids),
-            ),
-          )
-          .limit(5001)
-      : [];
-  const cases = scopedActuals
-    ? (ledger?.reimbursements ?? [])
-    : await tx
-        .select()
-        .from(financeReimbursements)
-        .where(eq(financeReimbursements.userId, userId))
-        .limit(LIMIT + 1);
-  const matches = scopedActuals
-    ? (ledger?.matches ?? [])
-    : await tx
-        .select()
-        .from(financeReimbursementMatches)
-        .where(eq(financeReimbursementMatches.userId, userId))
-        .limit(LIMIT + 1);
-  // Persisted occurrence-match fingerprints bind raw relationship history.
-  // Reuse the closed ledger's bounded, owner-validated event discovery so that
-  // superseding rows remain included even when their transaction set changes.
-  const relationships =
-    scopedActuals && !ledger?.events.length
-      ? []
-      : await tx
-          .select()
-          .from(financeTransactionRelationships)
-          .where(
-            scopedActuals
-              ? and(
-                  eq(financeTransactionRelationships.userId, userId),
-                  inArray(
-                    financeTransactionRelationships.economicEventId,
-                    ledger?.events.map((event) => event.id) ?? [],
-                  ),
-                )
-              : eq(financeTransactionRelationships.userId, userId),
-          )
-          .limit(LIMIT + 1);
-  const events = scopedActuals
-    ? (ledger?.events ?? [])
-    : relationships.length
-      ? await tx
-          .select()
-          .from(financeEconomicEvents)
-          .where(
-            and(
-              eq(financeEconomicEvents.userId, userId),
-              inArray(
-                financeEconomicEvents.id,
-                relationships.map((row) => row.economicEventId),
-              ),
-            ),
-          )
-          .limit(LIMIT + 1)
-      : [];
+        .limit(LIMIT + 1)
+    : [];
   const eventById = new Map(events.map((row) => [row.id, row]));
   const projectedRelationships = relationships.flatMap((row) => {
     const event = eventById.get(row.economicEventId);
@@ -232,13 +189,19 @@ export async function readCashflowActuals(
     relationships: projectedRelationships,
   });
   const truncated =
-    (scopedActuals && scoped?.state !== "complete") ||
-    accounts.length > 100 ||
-    transactions.length > LIMIT ||
-    allocations.length > 5000 ||
-    cases.length > LIMIT ||
-    matches.length > LIMIT ||
-    relationships.length > LIMIT;
+    scoped.state !== "complete" || accounts.length > 100 || relationships.length > LIMIT;
+  // Card receipts and other dependency rows establish recognition only.
+  // Never add them to the caller's timeline or opening balance.
+  const selected = transactions
+    .filter(
+      (row) =>
+        accountIds.has(row.accountId) &&
+        row.transactionDate >= from &&
+        row.transactionDate <= through,
+    )
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .slice(0, LIMIT);
+  const selectedIds = new Set(selected.map((row) => row.id));
   function eligibility(
     transaction: typeof financeTransactions.$inferSelect,
     kind: "income" | "expense",
@@ -263,11 +226,13 @@ export async function readCashflowActuals(
       transaction.transferGroupId ||
       transaction.reconciliationStatus === "matched" ||
       transaction.reconciliationStatus === "confirmed" ||
-      resolved.evidence.transferTransactionIds.has(transaction.id)
+      resolved.evidence.transferTransactionIds.has(transaction.id) ||
+      resolved.evidence.cardPayments.has(transaction.id)
     )
       reasons.push("transfer_or_card_payment");
     const linked = relationships.filter((row) => row.transactionIds.includes(transaction.id));
     if (
+      !selectedIds.has(transaction.id) ||
       resolved.evidence.excludedTransactionIds.has(transaction.id) ||
       linked.some((row) => !projectedRelationships.some((valid) => valid.id === row.id)) ||
       truncated
@@ -326,11 +291,8 @@ export async function readCashflowActuals(
   }
   return {
     accounts: accounts.slice(0, 100),
-    transactions: transactions.slice(0, LIMIT),
-    allocations,
-    cases,
-    matches,
-    relationships,
+    transactions: selected,
+    allocations: allocations.filter((row) => selectedIds.has(row.transactionId)),
     truncated,
     eligibility,
     recognitionFingerprint,
@@ -398,11 +360,9 @@ export function createFinanceBalanceBasisService({
   db,
   now,
   readOccurrences,
-  scopedActuals = false,
 }: {
   db: Database;
   now: () => Date;
-  scopedActuals?: boolean;
   readOccurrences: (
     userId: string,
     query: FinanceRecurringOccurrencesQuery,
@@ -599,10 +559,9 @@ export function createFinanceBalanceBasisService({
           operation: "finance.balance_basis.confirm",
           idempotencyKey: input.idempotencyKey,
           payload: input,
-          lockIdentities: [`finance-reimbursement-topology:${context.userId}`],
+          lockLedgerTopology: true,
         },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const [account] = await tx
             .select()
             .from(financeAccounts)
@@ -695,6 +654,7 @@ export function createFinanceBalanceBasisService({
                   input.reflections.map((ref) => ({
                     userId: context.userId,
                     basisId: saved.id,
+                    recordedAt: saved.recordedAt,
                     transactionId: ref.transactionId,
                     transactionContextualRevision: BigInt(ref.transactionRevision),
                     reimbursementRelationshipRevision: BigInt(
@@ -762,16 +722,11 @@ export function createFinanceBalanceBasisService({
             return unavailable("unconfirmed_schedule");
           // Preserve full selected-account history for opening-balance reflection checks.
           // A scoped closure overflow remains unavailable; never drop old unreviewed actuals.
-          const data = await readCashflowActuals(
-            tx,
-            userId,
-            {
-              ...query,
-              from: "0001-01-01",
-              to: "9999-12-31",
-            },
-            scopedActuals,
-          );
+          const data = await readCashflowActuals(tx, userId, {
+            ...query,
+            from: "0001-01-01",
+            to: "9999-12-31",
+          });
           const bases = await listFinanceBalanceBases(userId, query.accountIds, tx);
           const selected = data.accounts.filter((row) => row.includeInPlanning);
           if (

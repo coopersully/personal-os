@@ -1,5 +1,6 @@
 import type { SearchableWorkspace, WorkspaceSearchResult } from "@personal-os/domain";
 import { isTauri } from "@tauri-apps/api/core";
+import { hasGlass } from "@/features/desktop/glass";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { settingMatchScore, settingsFieldId, settingsFields } from "../settings/settings-fields";
 
@@ -58,15 +59,17 @@ const destinations: Record<SearchableWorkspace, Array<[string, string, string]>>
 export function workspaceCatalog(workspace: SearchableWorkspace, query: string): SearchOption[] {
   const label = workspace[0]?.toUpperCase() + workspace.slice(1);
   const options: Array<SearchOption & { aliases: string }> = [
-    ...destinations[workspace].map(([title, href, aliases]) => ({
-      id: href,
-      kind: "Navigation",
-      title,
-      href,
-      preview: label,
-      state: null,
-      aliases,
-    })),
+    ...destinations[workspace]
+      .filter(([, href]) => !hasGlass() || !["/tasks", "/reminders"].includes(href))
+      .map(([title, href, aliases]) => ({
+        id: href,
+        kind: "Navigation",
+        title,
+        href,
+        preview: label,
+        state: null,
+        aliases: hasGlass() && href === "/tasks?view=all" ? "tasks reminders inbox" : aliases,
+      })),
     ...actions[workspace].map(([action, title]) => ({
       id: action,
       kind: "Action",

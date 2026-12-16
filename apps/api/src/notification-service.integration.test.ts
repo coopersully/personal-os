@@ -142,6 +142,37 @@ describe.sequential("durable notifications", () => {
     });
     service = makeService();
   });
+  it("discovers an action question with an exact app-only link and no SMS reply binding", async () => {
+    service = makeService(resolveFinanceWorks);
+    const id = crypto.randomUUID();
+    await database.db.insert(financeAgentActionReviews).values({
+      id,
+      userId: owner,
+      requestingAgentId: "agent",
+      actionKind: "question",
+      privatePayload: { question: "Private payload" },
+      fingerprint: crypto.randomUUID(),
+      createdAt: current,
+      updatedAt: current,
+    });
+    const dispatch = createFinanceNotificationDispatcher({
+      db: database.db,
+      enabled: () => true,
+      notifications: service,
+    });
+    await dispatch();
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = send.mock.calls[0]?.[0].body;
+    expect(body).toContain(`https://nohmi.test/finances/review?question=${id}`);
+    expect(body).not.toMatch(/private|reply (?!STOP)|approv/i);
+    expect(await database.db.select().from(textReplyBindings)).toEqual([]);
+    const work = (await service.status(principal)).intents[0]?.work;
+    expect(work).toMatchObject({ id, kind: "question" });
+    if (!work) throw new Error("missing work");
+    await expect(
+      service.publish(principal, { work: [{ ...work, kind: "approval" }] }),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
   it.each([
     "blocked",
     "failed_terminal",

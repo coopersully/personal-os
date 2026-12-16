@@ -33,7 +33,7 @@ import { resolveMaintenanceReviewQuestion } from "./review-action-service.js";
 
 import { minimalSmsQuestionPrompt } from "./review-prompt.js";
 
-import { resolveSmsApproval } from "./sms-approval-service.js";
+import { resolveActionNotification, resolveSmsApproval } from "./sms-approval-service.js";
 
 const batchSchema = z.array(financeHumanWorkRefSchema).min(1).max(100);
 
@@ -508,7 +508,9 @@ export async function resolveFinanceWorks(
               ? (await exactContextualAnswer(tx, userId, contextual.question, ref))
                 ? { state: "resolved" as const }
                 : contextualResolution(contextual, ref)
-              : await resolveMaintenanceReviewQuestion(userId, ref, tx);
+              : reviews.some((review) => review.id === ref.id.toLowerCase())
+                ? await resolveMaintenanceReviewQuestion(userId, ref, tx)
+                : await resolveActionNotification(userId, ref, tx);
       // The SMS answer port also returns a private prompt. Notification resolution is strict
       // and must expose only its own contract; keep the answer-port shape unchanged.
       results.push(result.state === "current" ? { state: "current", value: result.value } : result);

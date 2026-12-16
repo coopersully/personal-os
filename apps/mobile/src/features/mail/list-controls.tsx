@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
+import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -28,14 +29,14 @@ function useSaveList() {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    const id = toast.loading("Saving list…");
+    const id = actionToast("Saving list…").loading();
     try {
       const result = await operation();
       await cache.invalidateQueries({ queryKey: ["mail", owner] });
-      toast.success("List saved", { id });
+      actionToast("List saved").success({ id });
       done(result);
     } catch {
-      toast.error("Couldn’t save the list. Try again.", { id });
+      actionToast("Couldn’t save the list. Try again.").error({ id });
     } finally {
       lock.current = false;
       setBusy(false);
@@ -101,8 +102,8 @@ export function MailListEditor({
             disabled={busy}
             trailing={<Action label="Save" disabled={busy || !title.trim()} onPress={submit} />}
           />
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
+          <KeyboardSheetBody
+            testID="mail-list-fields"
             contentContainerStyle={{ paddingHorizontal: spacing.page }}
           >
             <Field
@@ -130,7 +131,7 @@ export function MailListEditor({
                 <ToggleRow label="Allow agent management" value={agent} onChange={setAgent} />
               </>
             )}
-          </ScrollView>
+          </KeyboardSheetBody>
         </SafeAreaView>
       </SettingsAccentProvider>
     </Modal>

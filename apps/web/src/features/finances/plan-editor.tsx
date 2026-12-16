@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type CreateFinanceBudgetVersionInput,
   createFinanceBudgetVersionInputSchema,
   type FinanceAccount,
@@ -100,6 +101,7 @@ export function FinancePlanEditor({
   error: unknown;
   onReload: () => void;
 }) {
+  const accountChoices = byDisplayName(accounts, (account) => account.name);
   const [name, setName] = useState("Monthly plan");
   const [month, setMonth] = useState(plan?.effectiveFrom ?? new Date().toISOString().slice(0, 7));
   const [rationale, setRationale] = useState(plan?.rationale ?? "");
@@ -324,7 +326,7 @@ export function FinancePlanEditor({
                         <RecordChoice
                           id={`resource-source-${row.rowId}`}
                           label={`Resource ${index + 1} source`}
-                          options={accounts}
+                          options={accountChoices}
                           value={row.value.sourceId}
                           onChange={(sourceId) =>
                             updateResource(row.rowId, { sourceId: sourceId || undefined })
@@ -485,7 +487,7 @@ export function FinancePlanEditor({
                             id={`allocation-account-${row.rowId}`}
                             label={`Allocation ${index + 1} account`}
                             required
-                            options={accounts}
+                            options={accountChoices}
                             value={row.value.accountId}
                             onChange={(accountId) => updateAllocation(row.rowId, { accountId })}
                           />

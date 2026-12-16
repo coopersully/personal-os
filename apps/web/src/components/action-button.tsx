@@ -1,4 +1,4 @@
-import { type ComponentProps, isValidElement } from "react";
+import { type ComponentProps, isValidElement, type ReactElement } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -30,11 +30,22 @@ export function ActionButton({
   const label = tooltip ?? props.title ?? props["aria-label"] ?? childLabel;
   if ((!props.size?.startsWith("icon") && !tooltip) || !label) return <Button {...props} />;
   return (
+    <ActionTooltip label={label}>
+      <Button
+        {...props}
+        aria-label={props["aria-label"] ?? label}
+        title={undefined}
+        data-action-tooltip=""
+      />
+    </ActionTooltip>
+  );
+}
+
+export function ActionTooltip({ label, children }: { label: string; children: ReactElement }) {
+  return (
     <TooltipProvider delayDuration={300}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button {...props} aria-label={props["aria-label"] ?? label} title={undefined} />
-        </TooltipTrigger>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6} className="action-tooltip pointer-events-none">
           {label}
         </TooltipContent>

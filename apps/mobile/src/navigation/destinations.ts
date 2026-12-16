@@ -1,6 +1,7 @@
 import {
   type Destination,
   destinationHref,
+  financeActionTarget,
   parseDestination,
   type SettingsDestination,
 } from "@personal-os/client-features/navigation";
@@ -61,6 +62,7 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   profile: "/settings/profile",
   setup: "/settings/profile",
   connections: "/settings/connections",
+  "agent-settings": "/settings/agents",
   "agent-connections": "/settings/agents/connected",
   security: "/settings/security",
   sessions: "/settings/security",
@@ -78,7 +80,8 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   tasks: "/settings/tasks",
   mail: "/settings/mail",
   finances: "/settings/finances",
-  appearance: "/settings/appearance",
+  // nohmi follows the system theme, so the old Appearance page opens Settings itself.
+  appearance: "/settings",
   notifications: "/settings/notifications",
   texting: "/settings/texting",
   wallpaper: null,
@@ -107,6 +110,12 @@ export function nativeDestination(destination: Destination): NativeLink {
       if (destination.event) return screen("/calendar-event", { id: destination.event });
       break;
     case "finances":
+      if (
+        destination.section === "overview" &&
+        destination.review &&
+        financeActionTarget(destination.review)
+      )
+        return screen("/finances/assistant", { view: "For you", review: destination.review });
       if (destination.section === "transactions" && destination.transactionId)
         return screen("/finance-transaction", { id: destination.transactionId });
       break;

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { hasGlass } from "@/features/desktop/glass";
 import type { WorkspaceId } from "../navigation/manifest.js";
 import { WorkspaceBreadcrumbs } from "./workspace-breadcrumbs";
 import { WorkspaceHeaderControlsSlot } from "./workspace-header-controls";
@@ -52,7 +53,7 @@ export function WorkspaceAppBar({
         {context}
         <WorkspaceHeaderControlsSlot placement="workspace" />
       </div>
-      {title && workspace !== "today" ? (
+      {title && (workspace !== "today" || hasGlass()) ? (
         <div className="workspace-app-bar__page-actions" data-slot="workspace-app-bar-page-actions">
           <WorkspaceHeaderControlsSlot placement="leading" />
           <WorkspaceHeaderControlsSlot />

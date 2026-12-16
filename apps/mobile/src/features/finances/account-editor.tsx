@@ -1,21 +1,29 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceAccount, FinanceAccountKind } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinanceAccountKind,
+  type FinanceAccountRole,
+  financeAccountRoleEdit,
+  financeAccountRoleOptions,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput, type TextInputProps, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
-import { type CsvProvider, csvProviders } from "./csv-import";
+import { type CreationChoice, useFinanceCreation } from "./creation-intent";
+import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
 import { useFinance, useFinanceRead } from "./data";
+import { ManualCreationGate } from "./manual-creation";
 import { confirmedRejection, parseBalance } from "./mutations";
-import { Card, Copy, FinanceScreen, ReadState } from "./ui";
+import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const kinds: readonly { value: FinanceAccountKind; label: string }[] = [
   { value: "cash", label: "Cash" },
@@ -76,17 +84,30 @@ export function TextRow({
   );
 }
 
-function AccountForm({ record, known }: { record: FinanceAccount | null; known: string[] }) {
+function AccountForm({
+  record,
+  accounts = [],
+}: {
+  record: FinanceAccount | null;
+  accounts?: readonly FinanceAccount[];
+}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the reviewed revision with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
-  const [knownIds] = useState(known);
+  const creation = useFinanceCreation();
+  const previous = creation.previous;
+  const latestSave = useRef<(choice: CreationChoice) => void>(() => {});
   const manual = !snapshot || snapshot.provider === "manual";
   const [name, setName] = useState(snapshot?.name ?? "");
   const [institution, setInstitution] = useState(snapshot?.institution ?? "");
   const [kind, setKind] = useState<FinanceAccountKind>(snapshot?.kind ?? "cash");
+  const [role, setRole] = useState<FinanceAccountRole | null>(snapshot?.confirmedRole ?? null);
+  const [parentAccountId, setParentAccountId] = useState(snapshot?.parentAccountId ?? null);
+  const structure = snapshot
+    ? financeAccountRoleEdit(snapshot, accounts, { role, kind, parentAccountId })
+    : null;
   // Where a new account's records come from: entered by hand, or CSV exports of one service.
   const [provider, setProvider] = useState<AccountSource>("manual");
   const [currency, setCurrency] = useState("");
@@ -95,11 +116,6 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const unconfirmed = useRef<{
-    name: string;
-    institution: string;
-    provider: AccountSource;
-  } | null>(null);
   const active = useRef(true);
   const currentOwner = useRef(owner);
   currentOwner.current = owner;
@@ -117,10 +133,15 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
     };
   };
   const amount = parseBalance(balance);
+  const canSetCurrency = !snapshot || (csvFed(snapshot) && snapshot.currencyCode === null);
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
   const invalidBalance = manual && amount === undefined;
   const invalid =
-    !name.trim() || !institution.trim() || invalidBalance || (!snapshot && invalidCurrency);
+    !!structure?.problem ||
+    !name.trim() ||
+    !institution.trim() ||
+    invalidBalance ||
+    (canSetCurrency && invalidCurrency);
   const close = () =>
     edited
       ? Alert.alert("Discard changes?", "Unsaved edits will be lost.", [
@@ -130,7 +151,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
       : router.back();
   const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
 
-  async function create(id: string | number) {
+  async function create(id: string | number, choice?: CreationChoice) {
     const input = {
       balance: amount ?? null,
       currencyCode: currency || null,
@@ -139,71 +160,19 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
       name: name.trim(),
       provider,
     };
-    const earlier = unconfirmed.current;
-    if (earlier) {
-      // Account creation has no retry key: look for the earlier attempt, under the values it
-      // was sent with, before writing again. The draft may have been corrected since.
-      let recorded: boolean;
-      try {
-        recorded = (await api.listFinanceAccounts()).accounts.some(
-          (item) =>
-            !knownIds.includes(item.id) &&
-            item.provider === earlier.provider &&
-            item.name === earlier.name &&
-            item.institution === earlier.institution,
-        );
-      } catch {
-        if (current())
-          toast.error("Couldn’t check whether the account was added. Try again shortly.", { id });
-        else toast.dismiss(id);
-        return;
-      }
-      if (!current()) return void toast.dismiss(id);
-      if (recorded) {
-        await refresh();
-        if (!current()) return void toast.dismiss(id);
-        if (earlier.name === input.name && earlier.institution === input.institution)
-          toast.success("Account added", { id });
-        else
-          toast.info(
-            `Your earlier attempt already added “${earlier.name}”. Edit that account to change it.`,
-            { id },
-          );
-        router.back();
-        return;
-      }
-      unconfirmed.current = null;
-    }
-    try {
-      await api.createFinanceAccount(input);
-    } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      unconfirmed.current = confirmedRejection(error)
-        ? null
-        : { name: input.name, institution: input.institution, provider: input.provider };
-      toast.error(
-        unconfirmed.current
-          ? "Couldn’t confirm the account was added. Your draft is still here; saving again checks Accounts first."
-          : "Couldn’t add this account. Your draft is still here.",
-        { id },
-      );
-      return;
-    }
-    await refresh();
-    if (!current()) return void toast.dismiss(id);
-    toast.success("Account added", { id });
-    router.back();
+    await creation.save({ kind: "account", input }, id, (next) => latestSave.current(next), choice);
   }
 
   async function update(account: FinanceAccount, id: string | number) {
     const changes = {
       ...(name.trim() !== account.name ? { name: name.trim() } : {}),
       ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
-      ...(kind !== account.kind ? { kind } : {}),
+      ...structure?.changes,
+      ...(canSetCurrency && currency ? { currencyCode: currency } : {}),
       ...(manual && (amount ?? null) !== account.balance ? { balance: amount ?? null } : {}),
     };
     if (!Object.keys(changes).length) {
-      toast.info("No changes to save", { id });
+      actionToast("No changes to save").info({ id });
       router.back();
       return;
     }
@@ -215,47 +184,50 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
         expectedUpdatedAt: account.updatedAt,
         idempotencyKey: attempt.current.key,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       if (result.outcome !== "completed") {
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         void refresh();
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Account updated", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Account updated").success({ id });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
-      toast.error(
+      actionToast(
         error instanceof ApiClientError && error.status === 409
           ? "This account changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this account. Your draft is still here."
             : "Couldn’t confirm the save. Your draft is still here. Check the account before retrying.",
-        { id },
-      );
+      ).error({ id });
       // Rejected or unknown, the cached record may be stale: reopening must show the latest.
       void refresh();
     }
   }
 
-  async function save() {
+  async function save(choice?: CreationChoice) {
+    if (!creation.canStart(choice)) return;
     if (lock.current || !edited || invalid) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(snapshot ? "Saving account…" : "Adding account…");
+    const id = actionToast(snapshot ? "Saving account…" : "Adding account…").loading(
+      choice ? { id: choice.toastId, action: undefined } : undefined,
+    );
     try {
-      await (snapshot ? update(snapshot, id) : create(id));
+      await (snapshot ? update(snapshot, id) : create(id, choice));
     } finally {
       lock.current = false;
       if (active.current) setPending(false);
     }
   }
 
+  latestSave.current = save;
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -272,6 +244,12 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
         }}
       />
       <FinanceScreen title={snapshot ? "Edit account" : "Add account"}>
+        {previous && (
+          <FinanceRow
+            title="Review earlier account"
+            onPress={() => router.push({ pathname: "/finance-account", params: { id: previous } })}
+          />
+        )}
         <Card rows>
           {/* Shared rows pad themselves; let them span the card so every row lines up. */}
           <PaddedSurfaceRows>
@@ -291,13 +269,37 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
               maxLength={160}
               placeholder="Required"
             />
-            <EnumChoice
-              label="Account type"
-              value={kind}
-              disabled={pending}
-              options={kinds}
-              onChange={(value) => edit(setKind)(value as FinanceAccountKind)}
-            />
+            {!role && (
+              <EnumChoice
+                label="Account type"
+                value={kind}
+                disabled={pending}
+                options={kinds}
+                onChange={(value) => edit(setKind)(value as FinanceAccountKind)}
+              />
+            )}
+            {snapshot && (
+              <EnumChoice
+                label="Account role"
+                stacked={role === "vault"}
+                value={role}
+                {...(!role ? { valueLabel: "Choose" } : {})}
+                disabled={pending}
+                options={financeAccountRoleOptions}
+                onChange={(value) => edit(setRole)(value as FinanceAccountRole)}
+              />
+            )}
+            {role === "vault" && structure && (
+              <EnumChoice
+                label="Parent account"
+                stacked
+                value={structure.selectedParent}
+                {...(!structure.selectedParent ? { valueLabel: "Choose" } : {})}
+                disabled={pending || !structure.parents.length}
+                options={structure.parents}
+                onChange={edit(setParentAccountId)}
+              />
+            )}
             {!snapshot && (
               <EnumChoice
                 label="Records from"
@@ -308,7 +310,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
                 onChange={(value) => edit(setProvider)(value as AccountSource)}
               />
             )}
-            {!snapshot && (
+            {canSetCurrency && (
               <TextRow
                 label="Currency"
                 value={currency}
@@ -334,6 +336,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
             )}
           </PaddedSurfaceRows>
         </Card>
+        {structure?.problem && <Copy secondary>{structure.problem}</Copy>}
         <Copy secondary>
           Name and Institution are required.{" "}
           {!snapshot
@@ -344,6 +347,12 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
                 ? "Balances for a connected account come from its institution."
                 : "This account takes CSV imports from its service. Its balance is not edited here."}
         </Copy>
+        {snapshot && canSetCurrency && (
+          <Copy secondary>
+            Check your export first. Setting a currency applies it to every record without one and
+            can’t be undone here.
+          </Copy>
+        )}
         {/* Clears the floating Save, also when it rides above the keyboard. */}
         <View style={{ height: 120 + keyboardOffset }} />
       </FinanceScreen>
@@ -360,6 +369,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
 /** Adds a manual account, or edits the identity of the account named by `id`. */
 export function FinanceAccountEditor() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const { owner } = useFinance();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const record = id ? query.data?.accounts.find((item) => item.id === id) : null;
   return (
@@ -368,12 +378,16 @@ export function FinanceAccountEditor() {
         <FinanceScreen title="Account">
           <Copy secondary>This account is unavailable.</Copy>
         </FinanceScreen>
-      ) : (
+      ) : record ? (
         <AccountForm
-          key={id ?? "new"}
+          key={JSON.stringify([owner, id])}
           record={record}
-          known={query.data?.accounts.map((item) => item.id) ?? []}
+          accounts={query.data?.accounts ?? []}
         />
+      ) : (
+        <ManualCreationGate account>
+          <AccountForm key={owner} record={null} />
+        </ManualCreationGate>
       )}
     </ReadState>
   );

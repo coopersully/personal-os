@@ -44,6 +44,17 @@ describe("Finance allocation projections", () => {
       },
     ]);
     expect(personalAllocationCents("purchase", 140, allocations, excluded)).toBe(50);
+    const credits = activeAllocationsByTransaction([
+      {
+        amount: 100,
+        id: "receipt",
+        state: "active",
+        transactionId: "credit",
+        treatment: "personal",
+      },
+    ]);
+    expect(personalAllocationCents("credit", 100 - (matched.get("credit") ?? 0), credits)).toBe(50);
+    expect(personalAllocationCents("credit", 0, credits)).toBe(0);
     expect(personalAllocationCents("changed-purchase", 50, allocations, excluded)).toBe(0);
     expect(personalAllocationCents("unallocated", 25, allocations, excluded)).toBe(25);
   });

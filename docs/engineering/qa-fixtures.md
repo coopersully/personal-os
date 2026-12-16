@@ -17,11 +17,33 @@ Loading into a non-loopback database is refused unless
 `QA_FIXTURES_ALLOW_REMOTE=true` is explicitly set for an intentional disposable
 QA environment.
 
+### Finance verification in an isolated database
+
+Run `pnpm qa:finance` from the repository root with Node 22, pnpm and a running local
+Docker daemon. The command uses a disposable PostgreSQL 17.5 container and ignores
+`DATABASE_URL`. It loads the complete catalog, checks each fixture password against
+the saved user, reads setup, Forecast and Glance, and prints one row per user.
+It leaves worktree data alone. No provider credentials or remote services are required.
+
+| Command | Checks |
+| --- | --- |
+| `pnpm qa:finance --strict` | Require every named role, run startup repairs, repeat cash-flow discovery and rerun import maintenance. Check pay decisions, dates, amounts, statement matches, period totals and each recovery reason. |
+| `pnpm qa:finance --strict --calendar` | Repeat in one database on Dec 12, 2026, Jan 1, 2027 at 00:01 in New York, the Mar 14, 2027 DST transition and Feb 29, 2028. |
+| `pnpm qa:finance --quick --strict` | First run the focused fixture, domain, mobile setup, recurring payment, payday and Glance tests with a single Vitest worker. Add `--calendar` to follow them with all four dates. |
+| `pnpm test:e2e:finance` | Sign in as all 20 users on Expo web at desktop and phone widths. Check ownership, setup, payroll decisions, balances, recovery and reviews. Install Chromium once with `pnpm exec playwright install chromium`. The suite starts its own local API, Expo server and disposable database. |
+
+The calendar run reloads each date from scratch. The fixture clock integration test
+also advances an existing demo across DST and the year boundary, preserving edits,
+a paused stream, sessions and other owners. For UI testing, use `pnpm fixtures:load`
+in a disposable worktree and follow the [Finances runbook](../../.agents/skills/personal-os-qa/references/finances.md).
+The command alone does not verify device behavior, connection recovery or delivery by a real bank.
+
 ### Automatic local Finance activity
 
 The worktree Compose API opts into `QA_FIXTURE_CLOCK=true`. On startup and every
 minute it catches the full demo's Finance ledger up to the current date in
-America/New_York. It appends deterministic fictional daily purchases, fills missed
+America/New_York. It appends deterministic fictional daily purchases and the original
+reviewed 1st/15th payroll while that schedule remains active. It fills missed
 days in batches of 31, extends complete coverage only through yesterday, and carries
 the latest active budget/limits into a new month with a canonical monthly baseline
 confirmation. Spending rechecks its clock and data every minute and on focus, so an
@@ -59,9 +81,30 @@ for a real account.
 | Empty workspace | `qa+empty@nohmi.test` | `Testing12345!` | Completed setup with no material beyond the local calendar |
 | Recovery states | `qa+recovery@nohmi.test` | `Testing12345!` | Populated account with expired Google authorization and a finance account requiring reauthentication |
 
+### Additional Finance users
+
+These users share the QA password listed for the loaded workspace above. Use
+`pnpm fixtures:list` for the complete catalog. The original linked setup remains
+available, and the empty workspace and five app onboarding users start without
+financial accounts or transactions.
+
+| Email | Expected behavior after a fresh load |
+| --- | --- |
+| `qa+finance-preview@nohmi.test` | Two unreviewed payroll labels, a final old payment and a refund. The estimate waits for the person's decision. |
+| `qa+finance-switch@nohmi.test` | Same evidence, processor changed. Northstar is paused, Harbor keeps the original job identity. |
+| `qa+finance-job@nohmi.test` | Same evidence, new employer. Northstar is paused, Harbor has a distinct job identity. |
+| `qa+finance-concurrent@nohmi.test` | Two current jobs, separate payday choices. |
+| `qa+finance-split@nohmi.test` | $3,625 to checking and $500 to savings. Only the checking leg determines the payday horizon. |
+| `qa+finance-ledger@nohmi.test` | A paid and an upcoming weekly bill, a split grocery receipt, a partial repayment and a saved period review. |
+| `qa+finance-import@nohmi.test` | Edited Venmo note, opposite transfers, one confirmed duplicate pair and specific amount, refund and reimbursement review cases. |
+| `qa+finance-currency@nohmi.test` | Separate USD and EUR wallets with a 50-unit purchase in each. No combined spending estimate. |
+| `qa+finance-gap@nohmi.test` | Bank history has a missing interval. The connection needs transaction coverage. |
+| `qa+finance-reconnect@nohmi.test` | One USD bank connection needs renewed authorization. |
+
 ## Data contract
 
-- IDs are stable UUIDs scoped to each persona except the protected Task Inbox. PostgreSQL creates
+- Users and seeded records use stable UUIDs. Service-created records such as reviews,
+  allocations, CSV imports and match events receive fresh IDs on reload. PostgreSQL creates
   each user's Inbox through the user trigger; the loader resolves that generated ID before
   assigning Inbox Tasks and never inserts or mutates Inbox directly.
 - Calendar, task, and financial dates are regenerated relative to load time so
@@ -139,14 +182,18 @@ Use fictional people/providers and relative dates; do not equate more records wi
 
 ## Finance planning coverage
 
-`demo+full@nohmi.test` has a reviewed manual Finance setup, individual account ownership,
+`demo+full@nohmi.test` has reviewed Finance setup, individual account ownership,
 a canonical financial profile, and an approved, balanced $8,250 monthly budget. It covers
 housing, groceries, dining, subscriptions, travel, card repayment, emergency savings, a hiking trip,
 long-term investing, and a $500 buffer. Wealth includes active, paused, and completed goals,
 with explicit progress evidence. Cash flow includes confirmed payroll and bill schedules,
 cash-balance statements with protected floors, and explicit transaction reflection evidence.
+The payroll calendar deposits $4,125 on the 1st and 15th, for $8,250 per month and
+$99,000 annual take-home. The salary field separately stores $145,000 before tax.
+Rounded annual labels are display values only. The Dec 12 calendar example starts
+with $8,425.34 in checking and $2,800 rent due by Dec 15, leaving $5,625.34.
 
-`qa+loaded@nohmi.test` has the same populated profile, goals and schedules, but an incomplete
+`qa+loaded@nohmi.test` has unreviewed biweekly income, populated goals, and an incomplete
 budget with $500 still to allocate. Use it for incomplete-plan and approval recovery checks.
 The empty, onboarding and connector-recovery personas keep their original missing setup,
 unknown ownership and missing planning data. No real provider or automation is connected.
@@ -164,8 +211,8 @@ other manual-source history remains uncertified. Coverage is separate from budge
 The full demo additionally seeds four completed calendar months of posted transactions relative
 to the reload date: twice-monthly payroll, rent, weekly groceries, weekday coffee, weekend dining,
 subscriptions, and variable travel (including one larger trip). Monthly amounts and weekday
-activity vary deterministically for Trends and Rhythm. Current-month records and partial QA
-personas are unchanged; current balances remain explicit statements, not a fabricated roll-forward.
+activity vary deterministically for Trends and Rhythm. Current-month payroll includes only deposits through the
+owner’s local date. Current balances come from explicit statements.
 
 ## Settings collection state previews (development only)
 
@@ -214,7 +261,7 @@ Full-demo coverage records certify all four accounts from the start of its four 
 through yesterday in America/New_York. Rhythm shows populated historical days and confirmed zeros;
 today stays provisional and future days stay unknown. Reload recreates both records and coverage.
 
-The full demo also includes five recent fictional Finance Activity records: account ownership/planning confirmation, transaction categorization, and emergency-fund progress. Completed owner receipts and matching audits drive the real Activity projection and before/after disclosures. Dates are relative to fixture load; reloads replace the same stable records. Other personas keep empty Activity coverage. No live agent automation or financial action is executed by these history fixtures.
+The full demo also includes five recent fictional Finance Activity records: account ownership/planning confirmation, transaction categorization, and emergency-fund progress. Completed owner receipts and matching audits drive the real Activity projection and before/after disclosures. Dates are relative to fixture load; reloads replace the same stable records. The focused Finance users also record the actual service decisions used to build their scenarios. No live agent automation or financial action is executed by these history fixtures.
 
 ### Browser recovery acceptance isolation
 

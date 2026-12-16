@@ -11,15 +11,16 @@ export const agentPlatformLabels = {
 
 // The offline kit shares the app’s files through its relative asset directory.
 export const AgentPortraitDirectory = createContext("/brand/agents/");
-export function useAgentPortrait(account: AgentAccount) {
-  return useContext(AgentPortraitDirectory) + "portrait-" + agentPortraitPose(account) + ".png";
+type Portrait = Pick<AgentAccount, "avatarSeed" | "avatarVersion">;
+export function useAgentPortrait(account: Portrait) {
+  return `${useContext(AgentPortraitDirectory)}portrait-${agentPortraitPose(account)}.png`;
 }
 
 export function AgentAvatar({
   account,
   large = false,
 }: {
-  account: AgentAccount;
+  account: Portrait & Pick<AgentAccount, "displayName">;
   large?: boolean;
 }) {
   const src = useAgentPortrait(account);

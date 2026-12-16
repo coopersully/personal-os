@@ -1,5 +1,6 @@
 import type { AgentAccessDomain } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { ApprovalHandIcon } from "@/components/icons";
@@ -13,7 +14,19 @@ import {
 import { api } from "../../api.js";
 import { isLocalChatDemo } from "../texting/demo-conversation";
 
+export const ReviewsInChat = createContext(false);
+
 export function ReviewNavigation({
+  workspace,
+  footer = false,
+}: {
+  workspace: AgentAccessDomain;
+  footer?: boolean;
+}) {
+  return useContext(ReviewsInChat) ? null : <ReviewButton workspace={workspace} footer={footer} />;
+}
+
+function ReviewButton({
   workspace,
   footer = false,
 }: {

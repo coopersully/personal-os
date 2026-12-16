@@ -6,22 +6,14 @@ import {
   users,
 } from "@personal-os/database";
 import { type FinanceBudgetPlanContext, financeBudgetPlanContextSchema } from "@personal-os/domain";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  gte,
-  inArray,
-  isNotNull,
-  lt,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AppError } from "../errors.js";
+import {
+  approvedBudgetVersion,
+  latestBudgetApprovalFirst,
+  selectApplicableBudgetVersion,
+} from "./applicable-budget.js";
 
 type Reader = Pick<Database, "select">;
 
@@ -58,12 +50,7 @@ async function loadBudgetPlanContext(
     .where(eq(users.id, userId));
   if (!owner) throw new AppError("not_found", "The budget owner was not found.");
   const month = budgetPlanningDate(now, owner.timezone).slice(0, 7);
-  const approved = and(
-    inArray(financeBudgetVersions.status, ["active", "retired"]),
-    isNotNull(financeBudgetVersions.approvedAt),
-    eq(financeBudgetVersions.balanceDelta, 0),
-    eq(financeBudgetVersions.expectedResources, financeBudgetVersions.allocatedTotal),
-  );
+  const approved = approvedBudgetVersion();
   const query = () =>
     reader
       .select({ version: financeBudgetVersions })
@@ -76,23 +63,8 @@ async function loadBudgetPlanContext(
         ),
       );
   const owned = eq(financeBudgetVersions.userId, userId);
-  const latest = [
-    desc(financeBudgetVersions.approvedAt),
-    desc(financeBudgetVersions.version),
-    desc(financeBudgetVersions.id),
-  ];
-  // Retirement of October on approval of November does not erase October's approval history.
-  const [current] = await query()
-    .where(
-      and(
-        owned,
-        eq(financeBudgetPlans.status, "active"),
-        approved,
-        eq(financeBudgetVersions.effectiveFrom, month),
-      ),
-    )
-    .orderBy(...latest)
-    .limit(1);
+  const latest = latestBudgetApprovalFirst();
+  const current = await selectApplicableBudgetVersion(reader, userId, month);
   const [previous] = await query()
     .where(and(owned, approved, lt(financeBudgetVersions.effectiveFrom, month)))
     .orderBy(desc(financeBudgetVersions.effectiveFrom), ...latest)
@@ -131,9 +103,8 @@ async function loadBudgetPlanContext(
       desc(financeBudgetVersions.id),
     )
     .limit(1);
-  async function summary(row: typeof current) {
-    if (!row) return null;
-    const version = row.version;
+  async function summary(version: typeof current) {
+    if (!version) return null;
     const [spending] = await reader
       .select({ amount: sql<number>`coalesce(sum(${financeBudgetAllocations.amount}), 0)::bigint` })
       .from(financeBudgetAllocations)
@@ -169,8 +140,8 @@ async function loadBudgetPlanContext(
           ? "revise_proposal"
           : "create_proposal",
     current: await summary(current),
-    previous: await summary(previous),
-    upcoming: await summary(upcoming),
+    previous: await summary(previous?.version),
+    upcoming: await summary(upcoming?.version),
   });
 }
 

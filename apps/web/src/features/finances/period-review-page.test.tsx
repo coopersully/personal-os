@@ -84,6 +84,30 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Saved Finance period review", () => {
+  it("separates unapplied changes and links to the previous review", async () => {
+    api.getFinancePeriodReview.mockResolvedValue({
+      ...review,
+      proposed: { personal: 20, personalDelta: 20, gross: 20, income: 0 },
+      basis: {
+        through: "2026-08-31",
+        currency: "USD",
+        timezone: "UTC",
+        sourceCutoff: null,
+        supersedesReviewId: "older",
+        qualified: true,
+      },
+    });
+    mount();
+    expect(await screen.findByText(/Proposed personal spending \$20.00/)).toHaveTextContent(
+      "$20.00 change",
+    );
+    expect(screen.getByText("Personal spending").closest("div")).toHaveTextContent("$0.00");
+    expect(screen.getByText(/Provisional USD activity/)).toHaveTextContent("2026-08-31");
+    expect(screen.getByRole("link", { name: "Open previous review" })).toHaveAttribute(
+      "href",
+      "/finances/reviews/older",
+    );
+  });
   it("loads the exact requested review and distinguishes unavailable historical amounts from a recorded zero", async () => {
     mount();
     expect(screen.getByRole("status")).toHaveTextContent("Loading financial review");

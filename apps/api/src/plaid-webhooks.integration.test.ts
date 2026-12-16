@@ -66,7 +66,9 @@ describe.sequential("Plaid webhook and Finance open sync routes", () => {
     return verificationKey;
   });
   const syncTransactions = vi.fn<PlaidConnector["syncTransactions"]>();
-  const createLinkToken = vi.fn<PlaidConnector["createLinkToken"]>(async () => "link");
+  const createLinkToken = vi.fn<PlaidConnector["createLinkToken"]>(
+    async () => `link-${randomUUID()}`,
+  );
   const plaid: PlaidConnector = {
     createLinkToken,
     exchangePublicToken: async () => ({ accessToken: "a", itemId: "i" }),

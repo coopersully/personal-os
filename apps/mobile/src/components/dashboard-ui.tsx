@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { radius, spacing, useTheme } from "../theme";
+import { motion, radius, spacing, useReduceMotion, useTheme } from "../theme";
 import { Icon } from "./icons";
 export function SecondaryItem({
   children,
@@ -32,19 +32,20 @@ export function SecondaryItem({
     <View style={style}>{children}</View>
   );
 }
-/** A measured disclosure that animates its height on native and web. */
+/** A measured disclosure; it opens instantly when the system asks for reduced motion. */
 export function Collapsible({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) {
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
   const [contentHeight, setContentHeight] = useState(0);
+  const reduceMotion = useReduceMotion();
   useEffect(() => {
     const animation = Animated.timing(progress, {
       toValue: expanded ? 1 : 0,
-      duration: 180,
+      duration: reduceMotion ? 0 : motion.feedback,
       useNativeDriver: false,
     });
     animation.start();
     return () => animation.stop();
-  }, [expanded, progress]);
+  }, [expanded, progress, reduceMotion]);
   return (
     <Animated.View
       pointerEvents={expanded ? "auto" : "none"}
@@ -142,9 +143,7 @@ function NativeSheet({
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    close ? "Close settings" : cards ? "Close cards" : "Close agent note"
-                  }
+                  accessibilityLabel={`Close ${title}`}
                   onPress={close ?? (() => setOpen(false))}
                   style={{ height: 44, width: 44, alignItems: "center", justifyContent: "center" }}
                 >

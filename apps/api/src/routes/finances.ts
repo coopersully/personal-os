@@ -1061,26 +1061,29 @@ export function registerFinanceRoutes({
       });
     },
   );
-  app.get("/v1/finances/action-reviews", async (context) =>
-    context.json({
-      reviews: await requireActions().listReviews(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-        idSchema.optional().parse(context.req.query("after")),
-      ),
-    }),
-  );
-  app.get("/v1/finances/questions", async (context) =>
-    context.json({
-      questions: await requireActions().listQuestions(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-        idSchema.optional().parse(context.req.query("after")),
-      ),
-    }),
-  );
+  // A page of pending items carries the pending total; an exact id lookup does not.
+  app.get("/v1/finances/action-reviews", async (context) => {
+    const userId = context.get("principal").userId;
+    const limit = financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50);
+    const id = idSchema.optional().parse(context.req.query("id"));
+    const after = idSchema.optional().parse(context.req.query("after"));
+    return context.json(
+      id
+        ? { reviews: await requireActions().listReviews(userId, limit, id, after) }
+        : await requireActions().listReviewsPage(userId, limit, after),
+    );
+  });
+  app.get("/v1/finances/questions", async (context) => {
+    const userId = context.get("principal").userId;
+    const limit = financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50);
+    const id = idSchema.optional().parse(context.req.query("id"));
+    const after = idSchema.optional().parse(context.req.query("after"));
+    return context.json(
+      id
+        ? { questions: await requireActions().listQuestions(userId, limit, id, after) }
+        : await requireActions().listQuestionsPage(userId, limit, after),
+    );
+  });
   app.get("/v1/finances/action-reviews/:id/manifest", async (context) =>
     context.json(
       await requireActions().readReviewManifest(

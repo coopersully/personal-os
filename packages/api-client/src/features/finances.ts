@@ -1365,6 +1365,22 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.reviews;
     },
+    /** A page of pending action reviews with the pending total; page with the last ID as after. */
+    async listFinanceActionReviewsPage(
+      input: { after?: string | undefined; limit?: number } = {},
+    ): Promise<{ reviews: FinanceActionReview[]; total: number }> {
+      return request(
+        `/v1/finances/action-reviews?limit=${encodeURIComponent(input.limit ?? 50)}${input.after ? `&after=${encodeURIComponent(input.after)}` : ""}`,
+      );
+    },
+    /** A page of pending questions with the pending total; page with the last ID as after. */
+    async listFinanceQuestionsPage(
+      input: { after?: string | undefined; limit?: number } = {},
+    ): Promise<{ questions: FinanceQuestion[]; total: number }> {
+      return request(
+        `/v1/finances/questions?limit=${encodeURIComponent(input.limit ?? 50)}${input.after ? `&after=${encodeURIComponent(input.after)}` : ""}`,
+      );
+    },
     async getFinanceReviewQueuePage(
       input: { limit?: number; offset?: number; reviewId?: string } = {},
     ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {

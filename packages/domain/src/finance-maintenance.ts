@@ -228,6 +228,23 @@ export const financeStatusDetailsSchema = z.object({
     total: z.int().nonnegative(),
   }),
   rulebookVersion: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+  /**
+   * Pending questions whose stored form no longer reads as a question. They stay
+   * visible so nothing the person owes an answer to silently disappears.
+   */
+  unreadableQuestions: z
+    .object({
+      total: z.int().nonnegative(),
+      items: z.array(
+        z.object({
+          createdAt: z.iso.datetime(),
+          id: z.uuid(),
+          /** Which stored fields failed, never their private contents. */
+          invalidFields: z.array(z.string()),
+        }),
+      ),
+    })
+    .optional(),
   // Optional only for historical status snapshots; live status lists every effect.
   unverifiedEffects: z
     .object({

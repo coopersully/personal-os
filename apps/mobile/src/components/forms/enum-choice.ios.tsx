@@ -8,6 +8,8 @@ import {
   tag,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAssets } from "expo-asset";
+import { useState } from "react";
+import { View } from "react-native";
 import { useTheme } from "../../theme";
 import { enumMenuIcons } from "../enum-menu-icons";
 import { useSettingsAccent } from "../settings-accent";
@@ -17,13 +19,14 @@ export type { EnumChoiceProps } from "./enum-choice-label";
 
 /** SwiftUI owns popup placement, Liquid Glass, dismissal and platform selection marks. */
 export function EnumChoice(props: EnumChoiceProps) {
+  const [width, setWidth] = useState(0);
   const t = useTheme();
   const accent = useSettingsAccent();
   const selected =
     props.valueLabel ??
     props.options.find((option) => option.value === props.value)?.label ??
     "None";
-  return (
+  const menu = (
     <Host
       matchContents={{ vertical: true }}
       colorScheme={t.dark ? "dark" : "light"}
@@ -35,7 +38,13 @@ export function EnumChoice(props: EnumChoiceProps) {
         modifiers={[disabled(!!props.disabled), accessibilityLabel(`${props.label}, ${selected}`)]}
         label={
           <RNHostView matchContents={{ vertical: true }}>
-            <EnumChoiceLabel {...props} />
+            {props.stacked ? (
+              <View style={{ width }}>
+                <EnumChoiceLabel {...props} />
+              </View>
+            ) : (
+              <EnumChoiceLabel {...props} />
+            )}
           </RNHostView>
         }
       >
@@ -67,6 +76,13 @@ export function EnumChoice(props: EnumChoiceProps) {
         </Picker>
       </Menu>
     </Host>
+  );
+  // A SwiftUI menu proposes its label's ideal width. Measure the containing form row
+  // before hosting multiline React Native text so it wraps inside the actual card.
+  return props.stacked ? (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>{width > 0 && menu}</View>
+  ) : (
+    menu
   );
 }
 

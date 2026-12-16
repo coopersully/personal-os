@@ -4,7 +4,6 @@ import type {
   FinancePeriodReview,
   FinanceStatus,
   FinanceToolResult,
-  FinanceWealthSummary,
 } from "@personal-os/domain";
 import {
   buildFinancePeriodReviewResult,
@@ -40,7 +39,19 @@ function statusFixture(
   return {
     asOf: now,
     details: {
-      accounts: { blocked: 0, current: 2, retrying: 0, stale: 0 },
+      accounts: {
+        blocked: 0,
+        current: 2,
+        retrying: 0,
+        stale: 0,
+        semantics: {
+          excludedAccountIds: [],
+          possibleDuplicateGroups: [],
+          unresolvedOwnershipAccountIds: [],
+          trustworthy: true,
+        },
+      },
+      budget: { month: "2026-08", planContext: { current: null, upcoming: null } },
       closeReadiness: {
         missingProvenance: 0,
         possibleDuplicates: 0,
@@ -95,30 +106,6 @@ function budgetFixture(changes: Partial<FinanceBudgetVersion> = {}): FinanceBudg
   };
 }
 
-function wealthFixture(changes: Partial<FinanceWealthSummary> = {}): FinanceWealthSummary {
-  return {
-    accountSemantics: {
-      excludedAccountIds: [],
-      possibleDuplicateGroups: [],
-      trustworthy: true,
-      unresolvedOwnershipAccountIds: [],
-    },
-    annualIncome: 60_000,
-    cash: 12_000,
-    debt: 2_000,
-    incomeBasis: "stated",
-    investments: 10_000,
-    monthlyIncome: 5_000,
-    monthlyPlanRemaining: 1_000,
-    netWorth: 20_000,
-    observedAnnualIncome: 60_000,
-    otherAssets: 0,
-    plannedThisMonth: 4_000,
-    statedAnnualIncome: 60_000,
-    ...changes,
-  };
-}
-
 function inboxCase(): FinanceInboxCase {
   return {
     economicEventId: "33333333-3333-4333-8333-333333333333",
@@ -143,28 +130,24 @@ describe("Finance presentation builders", () => {
         freshnessState: "partial",
         wealth: { cash: null, debt: 2_300, investments: null, netWorth: null },
       }),
-      result<FinanceBudgetVersion | null>(null),
-      wealthFixture(),
     );
     expect(built.data).toMatchObject({ cash: null, investments: null, netWorth: null });
     expect(built.presentation).toMatchObject({
       kind: "finance_snapshot",
-      position: { cash: null, debt: 2_000, investments: null, netWorth: null },
+      position: { cash: null, debt: 2_300, investments: null, netWorth: null },
       trust: { state: "partial", trustworthy: false },
     });
   });
 
-  it("uses the ownership-weighted debt from the authoritative wealth summary", () => {
+  it("uses signed debt from the same status read", () => {
     const built = buildFinanceSnapshotResult(
       statusFixture({
-        wealth: { cash: 12_000, debt: 2_300, investments: 10_000, netWorth: 19_700 },
+        wealth: { cash: 12_000, debt: -100, investments: 10_000, netWorth: 22_100 },
       }),
-      result<FinanceBudgetVersion | null>(null),
-      wealthFixture({ debt: 1_500, netWorth: 20_500 }),
     );
 
-    expect(built.data.debt).toBe(1_500);
-    expect(built.presentation).toMatchObject({ position: { debt: 1_500 } });
+    expect(built.data.debt).toBe(-100);
+    expect(built.presentation).toMatchObject({ position: { debt: -100 } });
   });
 
   it("names every close-readiness gap and preserves an active budget and pending input", () => {
@@ -180,11 +163,46 @@ describe("Finance presentation builders", () => {
     status.recommendedNextOperation = null;
     status.work.awaitingInput = 2;
 
-    const built = buildFinanceSnapshotResult(
-      status,
-      result<FinanceBudgetVersion | null>(budgetFixture({ status: "active" })),
-      wealthFixture(),
-    );
+    const current = {
+      ...budgetFixture({ status: "retired", approvedAt: now }),
+      profileVersionId: null,
+      spendingTotal: 2000,
+    };
+    const draft = {
+      ...current,
+      id: crypto.randomUUID(),
+      status: "proposed" as const,
+      allocatedTotal: 6000,
+    };
+    status.details.budget.planContext = {
+      current,
+      upcoming: draft,
+      previous: null,
+      state: "approved",
+      month: "2026-08",
+      timezone: "UTC",
+      recovery: "none",
+    };
+    status.details.month.spending = 500;
+    const built = buildFinanceSnapshotResult(status);
+    expect(built.data.budget).toMatchObject({
+      allocated: 5000,
+      spendingLimit: 2000,
+      spent: 500,
+      remaining: 1500,
+      unallocated: 0,
+      draftVersionId: draft.id,
+    });
+    status.details.budget.planContext.upcoming = {
+      ...draft,
+      status: "active",
+      effectiveFrom: "2026-09",
+    };
+    expect(buildFinanceSnapshotResult(status).data.budget).toMatchObject({
+      activeVersionId: id,
+      draftVersionId: null,
+      remaining: 1500,
+    });
 
     expect(built.data.budget.activeVersionId).toBe(id);
     expect(built.outcome).toBe("user_input_required");
@@ -211,23 +229,14 @@ describe("Finance presentation builders", () => {
       message: `Evidence gap ${index}.`,
       recovery: null,
     }));
-    const built = buildFinanceSnapshotResult(
-      status,
-      result<FinanceBudgetVersion | null>(null),
-      wealthFixture({
-        accountSemantics: {
-          excludedAccountIds: [],
-          possibleDuplicateGroups: [{ accountIds: [id, "44444444-4444-4444-8444-444444444444"] }],
-          trustworthy: false,
-          unresolvedOwnershipAccountIds: [id],
-        },
-        cash: 9_000,
-        investments: 11_000,
-        netWorth: 18_000,
-      }),
-    );
-
-    expect(built.data).toMatchObject({ cash: 9_000, investments: 11_000, netWorth: 18_000 });
+    status.details.accounts.semantics = {
+      excludedAccountIds: [],
+      possibleDuplicateGroups: [{ accountIds: [id, "44444444-4444-4444-8444-444444444444"] }],
+      trustworthy: false,
+      unresolvedOwnershipAccountIds: [id],
+    };
+    const built = buildFinanceSnapshotResult(status);
+    expect(built.data).toMatchObject({ cash: 12_000, investments: 10_000, netWorth: 20_000 });
     expect(built.remainingWork.count).toBe(27);
     expect(built.presentation).toMatchObject({
       trust: { trustworthy: false },
@@ -310,7 +319,24 @@ describe("Finance presentation builders", () => {
       status: "completed_with_questions",
       work: { approvals: 1, exceptions: 2, questions: 3, rulesAndActions: 4 },
     } as unknown as FinancePeriodReview;
-    expect(buildFinancePeriodReviewResult(review).presentation).toMatchObject({
+    const result = buildFinancePeriodReviewResult({
+      ...review,
+      basis: {
+        qualified: true,
+        through: "2026-08-28",
+        currency: "USD",
+        sourceCutoff: null,
+        timezone: "UTC",
+        supersedesReviewId: null,
+      },
+      proposed: { personal: 80, personalDelta: -20, gross: 100, income: 200 },
+    });
+    expect(result.communication.requiredDisclosures.map((row) => row.message)).toEqual([
+      "3 question(s) remain unresolved.",
+      "USD activity through 2026-08-28 is provisional.",
+      "Proposed personal spending is USD 80.00, a change of USD -20.00. It remains unapplied.",
+    ]);
+    expect(result.presentation).toMatchObject({
       kind: "finance_period_verification",
       recommendations: [
         { disposition: "needs_input", recommendation: "Confirm the unmatched transfer." },

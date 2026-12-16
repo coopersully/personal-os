@@ -65,3 +65,17 @@ describe("CurrencyInput", () => {
     expect(input).toHaveValue("0.00");
   });
 });
+
+it("handles a partial currency code during account entry without changing the decimal draft", () => {
+  const field = (currencyCode: string | null) => (
+    <CurrencyInput currencyCode={currencyCode} value="50" onValueChange={() => undefined} />
+  );
+  const { rerender } = render(field(null));
+  expect(screen.getByText("Currency unknown")).toBeVisible();
+  rerender(field("EU"));
+  expect(screen.getByText("Currency unknown")).toBeVisible();
+  rerender(field("EUR"));
+  expect(screen.getByText("€")).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("50.00");
+  expect(screen.queryByText("$")).toBeNull();
+});

@@ -27,6 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { hasGlass } from "@/features/desktop/glass";
 import { formatRelativeMaterialDateTime } from "../../lib/date-format";
 import {
   availableActions,
@@ -74,6 +75,9 @@ export function WorkspaceRow({
   const context =
     item.kind === "task" ? [list?.name, project?.name].filter(Boolean).join(" / ") : "";
   const meta = [
+    item.kind === "task" && !item.record.dueAt && !completed && !item.deletedAt && hasGlass()
+      ? "No due date"
+      : null,
     item.kind === "task" && details.includes("estimate") && item.record.estimateMinutes
       ? `${item.record.estimateMinutes} min`
       : null,

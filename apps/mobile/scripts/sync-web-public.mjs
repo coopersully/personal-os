@@ -32,6 +32,7 @@ const webOnly = new Set([
   "data-use",
   "sms",
   "support",
+  "sitemap.xml",
 ]);
 
 const isExpoDocument = (name) => name.toLowerCase() === "index.html";

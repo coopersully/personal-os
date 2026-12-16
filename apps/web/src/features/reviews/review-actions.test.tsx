@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   answerMailQuestion: vi.fn(),
   getFinanceReviewQueue: vi.fn(),
   getFinanceCategories: vi.fn(),
+  getFinanceTransaction: vi.fn(),
+  readFinanceProviderTransactionEvidence: vi.fn(),
   resolveFinanceReview: vi.fn(),
   listAttentionItems: vi.fn(),
   updateAttentionItem: vi.fn(),
@@ -305,12 +307,22 @@ it.each([
   "recategorize",
 ])("guards the transaction revision when choosing %s", async (action) => {
   const transfer = action !== "approve";
+  mocks.resolveFinanceReview.mockResolvedValue({
+    applied: true,
+    transaction: {
+      id: "source",
+      categoryId: "business",
+      direction: action === "confirm_transfer" ? "transfer" : "income",
+    },
+  });
   mocks.getFinanceReviewQueue.mockResolvedValue([
     {
       id: "older",
       reason: transfer ? "possible_transfer" : "unknown_merchant",
       rationale: "Check this deposit",
       transaction: {
+        id: "source",
+        category: transfer ? null : "Business",
         merchant: "Print store",
         amount: 40,
         currencyCode: "USD",
@@ -330,11 +342,7 @@ it.each([
   if (action === "recategorize") {
     await userEvent.click(screen.getByRole("combobox", { name: "Category" }));
     await userEvent.click(await screen.findByRole("option", { name: "Business" }));
-    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
-    await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: "Money direction" }),
-      "expense",
-    );
+    expect(screen.queryByRole("combobox", { name: "Money direction" })).toBeNull();
   }
   const label =
     action === "approve"
@@ -350,7 +358,75 @@ it.each([
     learnMerchant: "never",
     rationale: null,
     ...(action === "recategorize"
-      ? { categoryId: "business", nonTransferDirection: "expense" }
+      ? { categoryId: "business", nonTransferDirection: "income" }
       : {}),
   });
+});
+
+const transaction = {
+  id: "t",
+  accountId: "a",
+  category: "Food",
+  categoryId: "food",
+  amount: 20,
+  merchant: "Market",
+  date: "2026-12-14",
+  currencyCode: "USD",
+  direction: "expense",
+  updatedAt: "current",
+};
+function openTransaction(reason: string, overrides: Record<string, unknown> = {}) {
+  mocks.getFinanceReviewQueue.mockResolvedValue([
+    { id: "review", status: "open", reason, transaction: { ...transaction, ...overrides } },
+  ]);
+  mocks.getFinanceCategories.mockResolvedValue([{ id: "food", name: "Food" }]);
+  return setup("finance-review:review", {
+    to: "/finances/review/legacy?item=review",
+    label: "Review",
+  });
+}
+it("approves only the displayed category against the current transaction", async () => {
+  mocks.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
+  const changed = openTransaction("low_confidence");
+  await userEvent.click(await screen.findByRole("button", { name: "Approve category" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(mocks.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
+    "review",
+    expect.objectContaining({ action: "approve", expectedTransactionUpdatedAt: "current" }),
+  );
+});
+it("shows a duplicate check without offering a category change", async () => {
+  openTransaction("possible_duplicate");
+  expect(await screen.findByText(/possible duplicate/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /category/i })).toBeNull();
+  expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
+});
+it("protects a saved allocation from quick approval in the transaction editor", async () => {
+  openTransaction("low_confidence", {
+    allocations: [{ state: "active", amount: 20, categoryId: "food", treatment: "reimbursable" }],
+  });
+  expect(await screen.findByText(/has a breakdown/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /category/i })).toBeNull();
+});
+it("does not offer approval when the selected review is missing", async () => {
+  mocks.getFinanceReviewQueue.mockResolvedValue([]);
+  mocks.getFinanceCategories.mockResolvedValue([]);
+  setup("finance-review:missing", { to: "/finances/review/legacy", label: "Review" });
+  expect(await screen.findByText(/decision is unavailable/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /category/i })).toBeNull();
+});
+it("keeps transfer correction disabled without provider direction and still allows explicit confirmation", async () => {
+  mocks.getFinanceTransaction.mockRejectedValue(Error("offline"));
+  mocks.resolveFinanceReview.mockResolvedValue({
+    applied: true,
+    transaction: { ...transaction, direction: "transfer" },
+  });
+  const changed = openTransaction("possible_transfer", { direction: "transfer" });
+  expect(await screen.findByRole("button", { name: "Save category" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Confirm transfer" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(mocks.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
+    "review",
+    expect.objectContaining({ action: "confirm_transfer" }),
+  );
 });

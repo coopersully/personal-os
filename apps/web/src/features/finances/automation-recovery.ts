@@ -89,3 +89,16 @@ export function financeRecoveryHref(href: string, returnTo: string) {
   const safeReturn = financeConversationReturnTo(returnTo) ?? "/finances/chat";
   return `${href}${href.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(safeReturn)}`;
 }
+
+/** Only conversation targets should cross from retired chat routes onto Overview. */
+export function embeddedFinanceChatPath(params: URLSearchParams, hash: string) {
+  const target = new URLSearchParams();
+  for (const name of ["message", "question", "batch"]) {
+    const value = params.get(name);
+    if (value?.trim()) target.set(name, value);
+  }
+  const suffix = `${target.size ? `?${target}` : ""}${hash}`;
+  return financeConversationReturnTo(`/finances/chat${suffix}`)
+    ? `/finances${suffix}`
+    : "/finances";
+}

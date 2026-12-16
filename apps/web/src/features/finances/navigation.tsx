@@ -13,8 +13,10 @@ import {
   ReplyIcon,
   ShieldCheckIcon,
   TargetIcon,
+  TrendChartIcon,
   WalletIcon,
 } from "@/components/icons";
+import { useSidebarCards } from "@/components/sidebar-cards";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import {
   SidebarGroup,
@@ -71,7 +73,7 @@ const navigation: Array<{
     label: "Planning",
     items: [
       { icon: WalletIcon, id: "plan", label: "Budget" },
-      { icon: DollarIcon, id: "cashflow", label: "Cash flow" },
+      { icon: TrendChartIcon, id: "cashflow", label: "Cash flow" },
       { icon: TargetIcon, id: "wealth", label: "Wealth" },
     ],
   },
@@ -137,14 +139,17 @@ export function FinanceSidebarNavigation({
   reviewCount: number;
   section: FinanceSection;
 }) {
+  const pin = useSidebarCards();
   const navigationSection = useNavigationSection();
   const navigationShortcuts = useNavigationShortcuts();
   const configuration = useFinanceConfiguration();
   const unread = useFinanceConversationUnread(ownerId, sessionKey);
   const unreadCount = BigInt(unread?.unreadCount ?? "0");
+  const compactUnread = unreadCount > 99n ? "99+" : unreadCount.toString();
   const readiness = useQuery({
     queryKey: ["finance-conversation-readiness", ownerId],
     queryFn: () => api.getFinanceConversationReadiness(),
+    enabled: !pin,
     refetchInterval: 30_000,
   });
   const accounts =
@@ -155,9 +160,16 @@ export function FinanceSidebarNavigation({
   const budget = configuration.data?.budget;
   const budgetNeedsInput = configuration.data?.capabilities.budget.state === "needs_input";
   return navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => !pin || !["setup", "chat", "automations"].includes(item.id),
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
     .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
     .map((group) => (
-      <div key={group.label}>
+      <div key={group.label} hidden={!!pin && group.label === "Manage"}>
         <SidebarGroup>
           <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -185,7 +197,7 @@ export function FinanceSidebarNavigation({
                     const locked =
                       (id === "plan" && budgetNeedsInput) ||
                       (id === "chat" && readiness.data?.canSend !== true);
-                    return (
+                    const destination = (
                       <SidebarMenuItem key={id} data-locked={locked || undefined}>
                         <SidebarMenuButton
                           className={
@@ -249,14 +261,13 @@ export function FinanceSidebarNavigation({
                             role="group"
                             aria-label={`Chat: ${unreadCount} unread messages`}
                             className="sidebar-item-meta"
+                            data-compact-count={compactUnread}
                           >
                             <CircleAlertIcon
                               aria-label="Unread messages need attention"
                               className="size-3"
                             />
-                            <span aria-hidden="true">
-                              {unreadCount > 99n ? "99+" : unreadCount.toString()}
-                            </span>
+                            <span aria-hidden="true">{compactUnread}</span>
                           </SidebarMenuBadge>
                         ) : null}
                         <SidebarItemMeta
@@ -266,6 +277,9 @@ export function FinanceSidebarNavigation({
                         />
                       </SidebarMenuItem>
                     );
+                    return pin && (id === "overview" || id === "spending" || id === "activity")
+                      ? pin(destination, id)
+                      : destination;
                   })}
               </SidebarMenu>
             </nav>

@@ -1,8 +1,7 @@
 import type { MailSenderDecision, MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 
@@ -32,18 +31,18 @@ export function useKeepInInbox() {
   const refresh = () => cache.invalidateQueries({ queryKey: ["mail", owner] });
   async function change(thread: MailThreadSummary, kept: boolean) {
     const title = kept ? "Moved to inbox" : "Filed again";
-    const id = toast.loading(kept ? "Moving to inbox" : "Filing again");
+    const id = actionToast(kept ? "Moving to inbox" : "Filing again").loading();
     try {
       await api.keepMailInInbox(thread.id, kept);
     } catch {
-      toast.dismiss(id);
+      dismissToast(id);
       actionToast(kept ? "Couldn’t move to inbox" : "Couldn’t file again").error(
         "Nothing changed. Try again.",
       );
       return;
     }
     let undone = false;
-    toast.success(title, {
+    actionToast(title).success({
       id,
       description: kept ? "Rules won’t file this conversation again." : undefined,
       ...(kept
@@ -143,15 +142,15 @@ export function useScreenSender() {
     undoable: boolean,
     copy: { pending: string; done: string; failed: string },
   ) {
-    const id = toast.loading(copy.pending);
+    const id = actionToast(copy.pending).loading();
     try {
       await session.api().screenMailSender(address, decision);
       if (epoch !== session.epoch()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
     } catch {
-      toast.dismiss(id);
+      dismissToast(id);
       if (epoch !== session.epoch()) return;
       actionToast(copy.failed).error("Nothing changed. Try again.");
       return;
@@ -160,7 +159,7 @@ export function useScreenSender() {
       inFlight.current.delete(address);
     }
     let undone = false;
-    toast.success(copy.done, {
+    actionToast(copy.done).success({
       id,
       description:
         decision === "blocked" ? `Mail from ${address} stays out of your inbox.` : undefined,

@@ -112,17 +112,21 @@ export function DemoCardDashboard({
     if (pref?.visibility === "always" || pref?.date === day) return pref.visibility;
     return undefined;
   }
+  const available = catalog.filter(
+    ({ id }) =>
+      !((id === "decisions" && decisions === null) || (id === "weather" && weather === null)),
+  );
   function shown(id: CardId) {
     const choice = visibility(id);
     return choice ? choice === "show" : prefs[id]?.slot !== undefined || morningCards.includes(id);
   }
 
   const slots: (CardId | undefined)[] = Array(catalog.length).fill(undefined);
-  for (const { id } of catalog) {
+  for (const { id } of available) {
     const slot = prefs[id]?.slot;
     if (slot !== undefined) slots[slot] = id;
   }
-  for (const { id } of catalog) {
+  for (const { id } of available) {
     if (shown(id) && prefs[id]?.slot === undefined) slots[slots.indexOf(undefined)] = id;
   }
   const liveContent = { decisions, schedule, tasks, weather };
@@ -139,7 +143,7 @@ export function DemoCardDashboard({
           </PopoverTrigger>
           <PopoverContent align="end" aria-label="Dashboard cards" className="demo-card-menu">
             <h3 className="px-1 font-semibold">Dashboard cards</h3>
-            {catalog.map(({ id, title, icon: Icon }) => (
+            {available.map(({ id, title, icon: Icon }) => (
               <label
                 htmlFor={"card-pref-" + id}
                 key={id}

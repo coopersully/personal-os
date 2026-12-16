@@ -1504,6 +1504,19 @@ export function createMailStewardshipService({ db, now }: Options) {
         )
         .orderBy(asc(mailStewardshipQuestions.createdAt))
         .limit(100);
+      const [openQuestionTotal] = await db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(mailStewardshipQuestions)
+        .where(
+          and(
+            eq(mailStewardshipQuestions.userId, userId),
+            eq(mailStewardshipQuestions.status, "open"),
+          ),
+        );
+      // Only stored questions can be answered. Questions the assessment derives but maintenance
+      // has not stored yet are maintenance work, so status never promises input it cannot show.
+      const openQuestionCount = openQuestionTotal?.total ?? 0;
+      const unmaterializedQuestionCount = assessment.questions.length;
       const unresolvedObligations =
         assessment.obligationCounts.open +
         assessment.obligationCounts.waiting +
@@ -1512,10 +1525,11 @@ export function createMailStewardshipService({ db, now }: Options) {
       const state: MailStatus["state"] =
         assessment.blockers.length > 0
           ? "blocked"
-          : assessment.openQuestionCount > 0
+          : openQuestionCount > 0
             ? "needs_input"
             : !reviewCurrent ||
                 unresolvedObligations > 0 ||
+                unmaterializedQuestionCount > 0 ||
                 Object.values(snapshot.effectCounts).some((count) => count > 0)
               ? "needs_work"
               : "clean";
@@ -1559,7 +1573,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             summary: MAIL_PLAYBOOK.defaultObjective,
           },
           obligationCounts: assessment.obligationCounts,
-          openQuestionCount: assessment.openQuestionCount,
+          openQuestionCount,
           openQuestions: openQuestions.map(serializeQuestion),
           playbookVersion: MAIL_PLAYBOOK.version,
           rulebookVersion: snapshot.rulebookVersion,
@@ -1585,9 +1599,9 @@ export function createMailStewardshipService({ db, now }: Options) {
           { href: null, label: "Maintain Mail workspace", operation: "maintain_mail" },
         ],
         work: {
-          actionable: unresolvedObligations,
+          actionable: unresolvedObligations + unmaterializedQuestionCount,
           awaitingApproval: 0,
-          awaitingInput: assessment.openQuestionCount,
+          awaitingInput: openQuestionCount,
           blocked: assessment.blockers.length,
           oldestOutstandingAt: null,
         },

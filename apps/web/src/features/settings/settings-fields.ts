@@ -180,7 +180,6 @@ export const settingsFields: SettingsField[] = [
     ["Finances workspace", "setup-finances"],
     ["Guided setup experience", "View setup experience", "onboarding welcome tour"],
   ]),
-  ...fields("appearance", [["Color mode", "Color mode", "theme light dark system appearance"]]),
   ...["morning", "evening"].flatMap((kind) => {
     const title = kind === "morning" ? "Morning" : "Evening";
     return [

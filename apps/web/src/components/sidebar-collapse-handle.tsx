@@ -3,6 +3,7 @@ export function SidebarCollapseHandle({
   onResize,
   collapsedWidth = 48,
   expandedWidth = 256,
+  minimumOpenWidth = collapsedWidth,
   label = "Collapse or show sidebar",
   reversed = false,
   controls = "app-sidebar",
@@ -13,6 +14,7 @@ export function SidebarCollapseHandle({
   width: number;
   collapsedWidth?: number;
   expandedWidth?: number;
+  minimumOpenWidth?: number;
   label?: string;
   reversed?: boolean;
   controls?: string;
@@ -21,11 +23,12 @@ export function SidebarCollapseHandle({
   const resizeFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (reversed && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
+      const shrink = event.key === "ArrowRight";
+      const next = width + (shrink ? -24 : 24);
       onResize(
-        Math.max(
-          collapsedWidth,
-          Math.min(expandedWidth, width + (event.key === "ArrowLeft" ? 24 : -24)),
-        ),
+        shrink && width <= minimumOpenWidth
+          ? collapsedWidth
+          : Math.max(minimumOpenWidth, Math.min(expandedWidth, next)),
         true,
       );
       return;

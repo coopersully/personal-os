@@ -594,7 +594,7 @@ describe.sequential("real contextual question producer", () => {
       // Observe PostgreSQL's actual waiting edge, not a timer-based guess about completion.
       await vi.waitFor(async () => {
         const waiting = await database.pool.query(
-          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%update%finance_transactions%'",
+          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%finance_active_transactions%'",
         );
         expect(waiting.rows.length).toBeGreaterThan(0);
       });
@@ -2104,7 +2104,7 @@ describe.sequential("real contextual question producer", () => {
                 ? input.text
                 : "";
           const parentQuery =
-            /from "finance_transactions"/i.test(text) && /for update nowait/i.test(text);
+            /from "finance_active_transactions"/i.test(text) && /for update nowait/i.test(text);
           const reviewQuery = /from "finance_review_cases"/i.test(text) && /for update/i.test(text);
           if (
             !injected &&

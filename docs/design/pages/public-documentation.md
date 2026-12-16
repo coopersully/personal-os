@@ -63,7 +63,7 @@ context, tools, and controls. The landing hero says “a little less to keep in 
 
 Show one interactive premiere workspace at a time. Lead with Tasks. Run the mobile Tasks list and record editor inside the phone with disposable sample records. Frame Mail and Calendar in the laptop and Finances in the tablet. On static HTML, provide the capture and working guide links. Pair each agent’s circular portrait and name with a proactive suggestion in the shared Texting message bubble. Follow the Manage Mail reply decision pattern for the cinema example. Visitors can select a suggestion, edit it, write their own, defer or simulate sending. Keep all preview edits local. Use standard rounding on inset surfaces and photography. Edge-to-edge sections have square edges. The public header uses the favicon and docks into a glass pill as the visitor scrolls. Keep access controls and the invitation requirement easy to find.
 
-The application cursor is adapted from Cooper’s portfolio worktree (`7399f03`, `src/lib/dot-cursor.ts`). Preserve native text/resize/action semantics, keyboard and touch fallbacks, forced-color/high-contrast opt-out, and reduced-motion behavior; remove all listeners and restore the native cursor on unmount.
+Use the platform pointer throughout public and signed-in surfaces. Preserve native text selection, links, drag and resize affordances.
 
 
 ### Document layout families

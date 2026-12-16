@@ -5,6 +5,7 @@ import { ActionButton as Button } from "@/components/action-button";
 import {
   ArchiveIcon,
   CalendarIcon,
+  CheckSquareIcon,
   CircleCheckIcon,
   ClockIcon,
   EditIcon,
@@ -13,10 +14,13 @@ import {
   InboxIcon,
   ListTodoIcon,
   MoreHorizontalIcon,
+  NotificationIcon,
   ProjectIcon,
   TrashIcon,
   XIcon,
 } from "@/components/icons";
+import { SidebarIconAction, useSidebarCards } from "@/components/sidebar-cards";
+import { SidebarCollection } from "@/components/sidebar-collection";
 import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import {
   DropdownMenu,
@@ -31,7 +35,6 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -46,6 +49,7 @@ import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { TaskListDialog } from "./task-list-dialog";
 import { getTaskListIcon } from "./task-list-icons";
 import { TaskProjectDialog } from "./task-project-dialog";
+import { isTaskResultView } from "./workspace-query";
 
 export const taskViews: Array<{ icon: Icon; label: string; value: TaskSystemView }> = [
   { icon: CalendarIcon, label: "Today", value: "today" },
@@ -101,8 +105,21 @@ export function taskPath(
       key !== "q"
     )
       continue;
-    const value = current.get(key);
-    if (value) params.set(key, value);
+    for (const value of current.getAll(key)) {
+      if (value) params.append(key, value);
+    }
+  }
+  // In a global view lists and projects are filters. A container or directory
+  // navigation changes their meaning, so never carry them into that route.
+  if (
+    isTaskResultView(current.get("view")) &&
+    isTaskResultView(selection.view) &&
+    !selection.list &&
+    !selection.project
+  ) {
+    for (const key of ["list", "project"]) {
+      for (const value of current.getAll(key)) if (value) params.append(key, value);
+    }
   }
   if (preserveTask && current.get("task")) params.set("task", current.get("task") as string);
   if (selection.view) params.set("view", selection.view);
@@ -132,7 +149,7 @@ export function TaskContainerActions({
     <>
       {project ? (
         sidebar ? (
-          <SidebarMenuAction
+          <SidebarIconAction
             aria-label={`Edit ${project.name}`}
             title={`Edit ${project.name}`}
             onClick={() => setDialog("edit")}
@@ -140,7 +157,7 @@ export function TaskContainerActions({
             className="[@media(hover:none)]:opacity-100"
           >
             <EditIcon aria-hidden="true" />
-          </SidebarMenuAction>
+          </SidebarIconAction>
         ) : (
           <Button
             aria-label={`Edit ${project.name}`}
@@ -156,14 +173,14 @@ export function TaskContainerActions({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {sidebar ? (
-              <SidebarMenuAction
+              <SidebarIconAction
                 aria-label={label}
                 title={label}
                 className="[@media(hover:none)]:opacity-100"
                 showOnHover
               >
                 <MoreHorizontalIcon aria-hidden="true" />
-              </SidebarMenuAction>
+              </SidebarIconAction>
             ) : (
               <Button aria-label={label} title={label} size="icon-sm" variant="ghost">
                 <MoreHorizontalIcon aria-hidden="true" />
@@ -315,6 +332,7 @@ export function TaskNavigation({
   status?: ReactNode;
   onNavigate: () => void;
 }) {
+  const pin = useSidebarCards();
   const navigationSection = useNavigationSection();
   const navigationShortcuts = useNavigationShortcuts();
   const [params] = useSearchParams();
@@ -323,30 +341,31 @@ export function TaskNavigation({
   const messages = pathname === "/tasks/messages";
   const reminders = pathname === "/reminders";
   const rawView = params.get("view");
-  const selectedView = reminders
-    ? rawView === "completed"
-      ? "history"
-      : "all"
-    : rawView === "all" || rawView === "history" || rawView === "lists" || rawView === "projects"
-      ? rawView
-      : rawView === "scheduled"
-        ? "all"
-        : rawView === "completed" || rawView === "cancelled"
-          ? "history"
-          : taskViewFromParams(params);
-  const archive = !reminders && archiveScopeFromParams(params) !== null;
+  const taskPage = !reminders && !decisions && !messages;
+  const archive = taskPage && archiveScopeFromParams(params) !== null;
+  const selectedView =
+    !taskPage || archive
+      ? null
+      : rawView === "all" || rawView === "history" || rawView === "lists" || rawView === "projects"
+        ? rawView
+        : rawView === "scheduled"
+          ? "all"
+          : rawView === "completed" || rawView === "cancelled"
+            ? "history"
+            : taskViewFromParams(params);
   const selectedProject =
-    !reminders && !selectedView && !archive
+    taskPage && !selectedView && !archive
       ? projects.find((project) => project.id === params.get("project"))
       : undefined;
   const selectedListId =
-    decisions || messages || reminders || selectedView || archive
+    !taskPage || selectedView || archive
       ? null
       : (selectedProject?.listId ??
         params.get("list") ??
         lists.find((list) => list.kind === "inbox")?.id ??
         null);
   const pins = useWorkspacePreferences("tasks");
+  const parents = pin && new Map(lists.map((list) => [list.id, list]));
   // A destination changes scope, not the user's presentation preferences.
   const taskParams = new URLSearchParams();
   for (const key of ["q", "sort", "group", "details"]) {
@@ -362,30 +381,29 @@ export function TaskNavigation({
         : value === "lists"
           ? { icon: ListTodoIcon, label: "All Lists" }
           : value === "projects"
-            ? { icon: ProjectIcon, label: "Projects" }
+            ? { icon: ProjectIcon, label: pin ? "All Projects" : "Projects" }
             : value === "all"
-              ? { icon: ListTodoIcon, label: "All" }
+              ? { icon: CheckSquareIcon, label: "All" }
               : value === "history"
                 ? { icon: HistoryIcon, label: "History" }
                 : taskViews.find((candidate) => candidate.value === value);
     if (!view) return null;
     const ViewIcon = view.icon;
+    const active = archive ? value === "archive" : selectedView === value;
     return (
       <SidebarMenuItem key={value}>
         <SidebarMenuButton
           asChild
-          isActive={selectedView === value || (archive && value === "archive")}
+          isActive={active}
           className="max-md:h-10 sidebar-item-with-meta"
           tooltip={view.label}
         >
           <Link
-            aria-current={
-              selectedView === value || (archive && value === "archive") ? "page" : undefined
-            }
+            aria-current={active ? "page" : undefined}
             onClick={onNavigate}
             to={value === "archive" ? "/tasks?archive=all" : taskPath(taskParams, { view: value })}
           >
-            <ViewIcon aria-hidden="true" weight={selectedView === value ? "Filled" : "Outline"} />
+            <ViewIcon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
             <span>{view.label}</span>
           </Link>
         </SidebarMenuButton>
@@ -408,105 +426,169 @@ export function TaskNavigation({
   );
   return (
     <>
-      {(!navigationSection || navigationSection === "views") && (
-        <SidebarGroup>
-          <SidebarGroupLabel>Views</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <nav aria-label="Task views">
-              <SidebarMenu>
-                {lists.filter((list) => list.kind === "inbox").map(renderList)}
-                {!navigationShortcuts.includes("today") && renderView("today")}
-                {renderView("upcoming")}
-                {renderView("all")}
-                {renderView("lists")}
-                {renderView("projects")}
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={reminders} tooltip="Reminders">
-                    <Link to="/reminders" onClick={onNavigate}>
-                      <ClockIcon aria-hidden="true" />
-                      <span>Reminders</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </nav>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      )}
-      {(!navigationSection || navigationSection === "pinned") && (
-        <SidebarGroup>
-          <SidebarGroupLabel>Pinned</SidebarGroupLabel>
-          <SidebarGroupContent>
-            {status}
-            <nav aria-label="Pinned lists and projects">
-              <SidebarMenu>
-                {lists
-                  .filter((list) => pins.data?.preferences.pinnedListIds?.includes(list.id))
-                  .map((list) => (
-                    <TaskListBranch
-                      key={list.id}
-                      list={list}
-                      lists={lists}
-                      projects={[]}
-                      params={taskParams}
-                      selectedListId={selectedListId}
-                      selectedProjectId={selectedProject?.id ?? null}
-                      onNavigate={onNavigate}
-                    />
-                  ))}
-                {projects
-                  .filter((project) =>
-                    pins.data?.preferences.pinnedProjectIds?.includes(project.id),
-                  )
-                  .map((project) => (
-                    <SidebarMenuItem key={project.id}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={selectedProject?.id === project.id}
-                        tooltip={project.name}
-                      >
+      {pin
+        ? pin(
+            <>
+              {renderView("today")}
+              {renderView("all")}
+              {renderView("upcoming")}
+            </>,
+            "tasks",
+          )
+        : (!navigationSection || navigationSection === "views") && (
+            <SidebarGroup>
+              <SidebarGroupLabel>Views</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <nav aria-label="Task views">
+                  <SidebarMenu>
+                    {lists.filter((list) => list.kind === "inbox").map(renderList)}
+                    {!navigationShortcuts.includes("today") && renderView("today")}
+                    {renderView("upcoming")}
+                    {renderView("all")}
+                    {renderView("lists")}
+                    {renderView("projects")}
+                    <SidebarMenuItem>
+                      <SidebarMenuButton asChild isActive={reminders} tooltip="Reminders">
                         <Link
-                          to={taskPath(taskParams, { list: project.listId, project: project.id })}
+                          to="/reminders"
+                          aria-current={reminders ? "page" : undefined}
                           onClick={onNavigate}
-                          aria-current={selectedProject?.id === project.id ? "page" : undefined}
                         >
-                          <ProjectIcon aria-hidden="true" />
-                          <span data-user-content>{project.name}</span>
+                          <NotificationIcon aria-hidden="true" />
+                          <span>Reminders</span>
                         </Link>
                       </SidebarMenuButton>
-                      {lists
-                        .filter((list) => list.id === project.listId)
-                        .map((list) => (
-                          <TaskContainerActions
-                            key={list.id}
-                            list={list}
-                            project={project}
-                            lists={lists}
-                            projects={projects}
-                            sidebar
-                          />
-                        ))}
                     </SidebarMenuItem>
-                  ))}
-              </SidebarMenu>
-              {pins.isError ? (
-                <p className="sidebar-helper-text px-2 text-xs text-muted-foreground">
-                  Couldn’t load pins.
-                </p>
-              ) : pins.isSuccess &&
-                !(
-                  lists.some((list) => pins.data.preferences.pinnedListIds?.includes(list.id)) ||
-                  projects.some((project) =>
-                    pins.data.preferences.pinnedProjectIds?.includes(project.id),
-                  )
-                ) ? (
-                <p className="sidebar-helper-text px-2 text-xs text-muted-foreground">
-                  Pin items from Lists or Projects.
-                </p>
-              ) : null}
-            </nav>
-          </SidebarGroupContent>
-        </SidebarGroup>
+                  </SidebarMenu>
+                </nav>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
+      {pin ? (
+        <>
+          {status}
+          <SidebarCollection
+            kind="projects"
+            selected={selectedProject?.id ?? null}
+            pinnedIds={pins.data?.preferences.pinnedProjectIds}
+            onNavigate={onNavigate}
+            items={projects.map((project) => {
+              const parent = parents?.get(project.listId);
+              return {
+                id: project.id,
+                label: project.name,
+                icon: ProjectIcon,
+                to: taskPath(taskParams, { list: project.listId, project: project.id }),
+                action: parent && (
+                  <TaskContainerActions
+                    list={parent}
+                    project={project}
+                    lists={lists}
+                    projects={projects}
+                    sidebar
+                  />
+                ),
+              };
+            })}
+          />
+          <SidebarCollection
+            kind="lists"
+            selected={selectedProject ? null : selectedListId}
+            pinnedIds={pins.data?.preferences.pinnedListIds}
+            onNavigate={onNavigate}
+            items={lists
+              .filter((list) => list.kind !== "inbox")
+              .map((list) => ({
+                id: list.id,
+                label: list.name,
+                icon: getTaskListIcon(list.icon),
+                to: taskPath(taskParams, { list: list.id }),
+                action: (
+                  <TaskContainerActions list={list} lists={lists} projects={projects} sidebar />
+                ),
+              }))}
+          />
+        </>
+      ) : (
+        (!navigationSection || navigationSection === "pinned") && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {status}
+              <nav aria-label="Pinned lists and projects">
+                <SidebarMenu>
+                  {lists
+                    .filter(
+                      (list) =>
+                        (navigationSection || list.kind !== "inbox") &&
+                        pins.data?.preferences.pinnedListIds?.includes(list.id),
+                    )
+                    .map((list) => (
+                      <TaskListBranch
+                        key={list.id}
+                        list={list}
+                        lists={lists}
+                        projects={[]}
+                        params={taskParams}
+                        selectedListId={selectedListId}
+                        selectedProjectId={selectedProject?.id ?? null}
+                        onNavigate={onNavigate}
+                      />
+                    ))}
+                  {projects
+                    .filter((project) =>
+                      pins.data?.preferences.pinnedProjectIds?.includes(project.id),
+                    )
+                    .map((project) => (
+                      <SidebarMenuItem key={project.id}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={selectedProject?.id === project.id}
+                          tooltip={project.name}
+                        >
+                          <Link
+                            to={taskPath(taskParams, { list: project.listId, project: project.id })}
+                            onClick={onNavigate}
+                            aria-current={selectedProject?.id === project.id ? "page" : undefined}
+                          >
+                            <ProjectIcon aria-hidden="true" />
+                            <span data-user-content>{project.name}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        {lists
+                          .filter((list) => list.id === project.listId)
+                          .map((list) => (
+                            <TaskContainerActions
+                              key={list.id}
+                              list={list}
+                              project={project}
+                              lists={lists}
+                              projects={projects}
+                              sidebar
+                            />
+                          ))}
+                      </SidebarMenuItem>
+                    ))}
+                </SidebarMenu>
+                {pins.isError ? (
+                  <p className="sidebar-helper-text px-2 text-xs text-muted-foreground">
+                    Couldn’t load pins.
+                  </p>
+                ) : pins.isSuccess &&
+                  !(
+                    lists.some((list) => pins.data.preferences.pinnedListIds?.includes(list.id)) ||
+                    projects.some((project) =>
+                      pins.data.preferences.pinnedProjectIds?.includes(project.id),
+                    )
+                  ) ? (
+                  <p className="sidebar-helper-text px-2 text-xs text-muted-foreground">
+                    Pin items from Lists or Projects.
+                  </p>
+                ) : null}
+              </nav>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )
       )}
       {(!navigationSection || navigationSection === "history") && (
         <SidebarGroup>

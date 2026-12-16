@@ -1,4 +1,9 @@
-import type { FinanceAccount, FinanceTransaction } from "@personal-os/domain";
+import {
+  byDisplayName,
+  type FinanceAccount,
+  type FinanceTransaction,
+  financeAccountEligibleForPreference,
+} from "@personal-os/domain";
 import type { ReactNode } from "react";
 import { ActionButton as ShadcnButton } from "@/components/action-button";
 import {
@@ -15,6 +20,7 @@ import {
   FieldLabel as ShadcnFieldLabel,
 } from "@/components/settings-field";
 import { Checkbox as ShadcnCheckbox } from "@/components/ui/checkbox";
+import { financeAccountPreferenceKeys } from "./account-preferences";
 import { BankAccount } from "./bank-account";
 import { formatMoney } from "./format";
 
@@ -27,6 +33,7 @@ export function AccountScopeDialog({
   onOpenChange,
   scope,
   selectedIds,
+  savedIds,
   transactions,
   viewOnly = false,
 }: {
@@ -38,13 +45,17 @@ export function AccountScopeDialog({
   onOpenChange: (open: boolean) => void;
   scope: "spend" | "cash" | "investments" | null;
   selectedIds: string[];
+  savedIds?: string[] | null | undefined;
   transactions?: FinanceTransaction[];
   viewOnly?: boolean;
 }) {
   if (!scope) return null;
-  const eligible = accounts.filter(
-    (account) => scope === "spend" || account.kind === (scope === "cash" ? "cash" : "investment"),
+  const eligible = byDisplayName(accounts, (account) => account.name).filter((account) =>
+    financeAccountEligibleForPreference(account.kind, financeAccountPreferenceKeys[scope]),
   );
+  const accountName = (id: string) =>
+    accounts.find((account) => account.id === id)?.name ?? "Unavailable account";
+  const invalid = (savedIds ?? []).filter((id) => !eligible.some((account) => account.id === id));
   const title = viewOnly
     ? `${scope === "spend" ? "Spending" : scope === "cash" ? "Cash" : "Investment"} account view selections`
     : scope === "spend"
@@ -66,6 +77,13 @@ export function AccountScopeDialog({
         </ShadcnDialogHeader>
         <ResponsiveDialogBody>
           {feedback}
+          {invalid.length > 0 && (
+            <p className="text-sm">
+              No longer eligible for this view:{" "}
+              {byDisplayName(invalid, accountName).map(accountName).join(", ")}. Saving your
+              selection will remove these choices.
+            </p>
+          )}
           <ShadcnButton
             type="button"
             variant="secondary"

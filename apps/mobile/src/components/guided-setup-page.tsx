@@ -1,9 +1,10 @@
 import { Stack } from "expo-router";
 import type { PropsWithChildren } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
 import { GlassButton } from "./glass-button";
+import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { SetupAvatar } from "./setup-avatar";
 export function GuidedSetupPage({
   children,
@@ -36,7 +37,10 @@ export function GuidedSetupPage({
   const t = useTheme(),
     insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: accent, paddingTop: insets.top }}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={{ flex: 1, backgroundColor: accent, paddingTop: insets.top }}
+    >
       <Stack.Screen
         options={{ statusBarStyle: "dark", ...(hideHeader ? { headerShown: false } : {}) }}
       />
@@ -61,8 +65,9 @@ export function GuidedSetupPage({
         <SetupAvatar step={step} />
       </View>
       <View style={[s.panel, { backgroundColor: t.canvas }]}>
-        <ScrollView
+        <KeyboardScrollView
           key={title}
+          automaticallyAdjustKeyboardInsets={false}
           testID="tour-content"
           contentContainerStyle={{
             paddingTop: 20,
@@ -72,7 +77,7 @@ export function GuidedSetupPage({
           }}
         >
           {children}
-        </ScrollView>
+        </KeyboardScrollView>
         <View
           testID="tour-footer"
           style={[
@@ -103,7 +108,7 @@ export function GuidedSetupPage({
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 const s = StyleSheet.create({

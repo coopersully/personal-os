@@ -1,3 +1,4 @@
+import { byDisplayName } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { CurrencyInput } from "@/components/currency-input";
@@ -217,11 +218,11 @@ export function SetupAnswerFields({
                               {goal.name}
                             </NativeSelectOption>
                           ))
-                        : accounts.data?.accounts
+                        : byDisplayName(accounts.data?.accounts, (account) => account.name)
                             .filter((account) => account.kind === "debt")
                             .map((account) => (
                               <NativeSelectOption key={account.id} value={account.id}>
-                                {account.institution}
+                                {account.name} · {account.institution}
                               </NativeSelectOption>
                             ))}
                     </NativeSelect>

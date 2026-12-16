@@ -23,8 +23,8 @@ it.each([
   ["semimonthly", 2_400],
   ["annual", 100],
   ["yearly", 100],
-  ["irregular", 5_000],
-  [undefined, 1_200],
+  ["irregular", null],
+  [undefined, null],
 ] as const)("normalizes %s expected net income", (frequency, expected) => {
   expect(
     reliableMonthlyIncome({
@@ -36,7 +36,7 @@ it.each([
   ).toBe(expected);
 });
 
-it("uses complete observed income, then gross income, and preserves unavailable capacity", () => {
+it("uses qualified observations and never converts gross salary to capacity", () => {
   expect(
     reliableMonthlyIncome({
       expectedNetPay: null,
@@ -51,7 +51,16 @@ it("uses complete observed income, then gross income, and preserves unavailable 
       grossAnnualIncome: 60_000,
       observedMonthlyIncome: null,
     }),
-  ).toBe(5_000);
+  ).toBeNull();
+  expect(
+    reliableMonthlyCapacity({
+      expectedNetPay: 7000,
+      expectedNetPayFrequency: "monthly",
+      grossAnnualIncome: 120000,
+      observedMonthlyIncome: null,
+      recurring: [{ amount: 8000, cadence: "monthly" }],
+    }),
+  ).toBe(-1000);
   expect(
     reliableMonthlyCapacity({
       expectedNetPay: null,

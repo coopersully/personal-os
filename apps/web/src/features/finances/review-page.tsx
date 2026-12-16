@@ -7,7 +7,7 @@ import {
   idSchema,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ContentSkeleton } from "@/components/content-skeleton";
@@ -89,12 +89,28 @@ function evidenceTransactionIds(review: FinanceInboxCase) {
   ];
 }
 
-function TransactionEvidence({ id }: { id: string }) {
+type ReviewedLeg = NonNullable<AnswerFinanceReviewInput["expectedEdits"]>[number];
+
+function TransactionEvidence({
+  id,
+  onReviewed,
+}: {
+  id: string;
+  onReviewed: (leg: ReviewedLeg) => void;
+}) {
   const transaction = useQuery({
     queryKey: ["finance-transaction", id],
     queryFn: () => api.getFinanceTransaction(id),
   });
   const record = transaction.data?.data;
+  useEffect(() => {
+    if (record?.id !== id || !record.editRevision || !record.updatedAt) return;
+    onReviewed({
+      transactionId: id,
+      expectedEditRevision: record.editRevision,
+      expectedTransactionUpdatedAt: record.updatedAt,
+    });
+  }, [id, onReviewed, record]);
   return (
     <Item>
       <ItemContent>
@@ -499,6 +515,18 @@ export function ReviewQuestion({
   headline: string;
   onResponse: (result: FinanceToolResult<FinanceInboxCase[]>) => void;
 }) {
+  // Capture the evidence displayed when the draft opened. Background refreshes
+  // must not silently rebase an answer onto a changed decision.
+  const [opened] = useState(() => ({
+    expectedRevision: review.revision,
+    expectedTransactionRevision: review.context?.revision,
+  }));
+  const [reviewedLegs, setReviewedLegs] = useState<Record<string, ReviewedLeg>>({});
+  const rememberLeg = useCallback((leg: ReviewedLeg) => {
+    setReviewedLegs((seen) =>
+      seen[leg.transactionId] ? seen : { ...seen, [leg.transactionId]: leg },
+    );
+  }, []);
   const parsedProposal = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const proposal = parsedProposal.success ? parsedProposal.data : null;
   const [resolutionType, setResolutionType] = useState<ResolutionType>(initialResolution);
@@ -553,11 +581,19 @@ export function ReviewQuestion({
     proposal && "categoryId" in proposal
       ? categories.data?.find((category) => category.id === proposal.categoryId)
       : null;
+  const primary = primaryId ? reviewedLegs[primaryId] : undefined;
+  const counterpart = reviewedLegs[relatedTransactionId];
+  const expectedEdits =
+    resolutionType === "link_transactions" && primary && counterpart
+      ? [primary, counterpart]
+      : undefined;
   const missingSelection =
     (resolutionType === "classify_transaction" &&
       !categories.data?.some((category) => category.id === categoryId)) ||
     (resolutionType === "link_transactions" &&
-      (!idSchema.safeParse(relatedTransactionId).success || relatedTransactionId === primaryId));
+      (!expectedEdits ||
+        !idSchema.safeParse(relatedTransactionId).success ||
+        relatedTransactionId === primaryId));
   const answerLimit = resolutionType === "classify_transaction" ? 500 : 1000;
   const clarification = savedClarification(review);
   const invalidAnswer =
@@ -575,10 +611,16 @@ export function ReviewQuestion({
       resolution = { type: "link_transactions", relatedTransactionId, relationship };
     else if (resolutionType === "dismiss") resolution = { type: "dismiss", rationale: value };
     else resolution = { type: "clarify", clarification: value };
-    const signature = JSON.stringify({ answer: value, resolution });
+    const signature = JSON.stringify({ answer: value, resolution, expectedEdits });
     if (signature !== requestKey.current.signature)
       requestKey.current = { signature, key: crypto.randomUUID() };
-    mutation.mutate({ answer: value, resolution, idempotencyKey: requestKey.current.key });
+    mutation.mutate({
+      ...opened,
+      ...(expectedEdits ? { expectedEdits } : {}),
+      answer: value,
+      resolution,
+      idempotencyKey: requestKey.current.key,
+    });
   }
   return (
     <Card>
@@ -620,7 +662,7 @@ export function ReviewQuestion({
         {evidenceIds.length ? (
           <ItemGroup aria-label="Transaction evidence">
             {evidenceIds.map((id) => (
-              <TransactionEvidence id={id} key={id} />
+              <TransactionEvidence onReviewed={rememberLeg} id={id} key={id} />
             ))}
           </ItemGroup>
         ) : (
@@ -758,7 +800,7 @@ export function ReviewQuestion({
                 </div>
                 {relatedTransactionId && !evidenceIds.includes(relatedTransactionId) ? (
                   <ItemGroup>
-                    <TransactionEvidence id={relatedTransactionId} />
+                    <TransactionEvidence onReviewed={rememberLeg} id={relatedTransactionId} />
                   </ItemGroup>
                 ) : null}
               </>

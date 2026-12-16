@@ -47,6 +47,7 @@ struct FinanceNextBill: Codable, Equatable {
   var name: String
   var amountCents: Int
   var dueDate: String
+  var currencyCode: String? = nil
   var coveredBeforePayday: Bool?
 }
 struct FinanceGlanceGoal: Codable, Equatable {
@@ -112,9 +113,10 @@ struct FinanceGlance: Codable, Equatable {
     reason = Self.trimmed(try? c.decodeIfPresent(String.self, forKey: .reason))
     reasonCode = (try? c.decodeIfPresent(String.self, forKey: .reasonCode)) ?? ""
     currencyCode = Self.trimmed(try? c.decodeIfPresent(String.self, forKey: .currencyCode))
-    leftToSpend = try? c.decodeIfPresent(FinanceLeftToSpend.self, forKey: .leftToSpend)
+    if let code = currencyCode, !Locale.Currency.isoCurrencies.contains(Locale.Currency(code)) { currencyCode = nil }
+    leftToSpend = currencyCode == nil ? nil : try? c.decodeIfPresent(FinanceLeftToSpend.self, forKey: .leftToSpend)
     let rows = (try? c.decodeIfPresent([Lossy<FinanceGlanceCategory>].self, forKey: .categories))
-    categories = Array((rows ?? []).compactMap(\.value).prefix(4))
+    categories = currencyCode == nil ? [] : Array((rows ?? []).compactMap(\.value).prefix(4))
     nextBill = try? c.decodeIfPresent(FinanceNextBill.self, forKey: .nextBill)
     openQuestions = max(0, (try? c.decodeIfPresent(Int.self, forKey: .openQuestions)) ?? 0)
     goal = try? c.decodeIfPresent(FinanceGlanceGoal.self, forKey: .goal)
@@ -157,10 +159,11 @@ struct FinanceGlance: Codable, Equatable {
 enum FinanceMoney {
   /// "$310", "$310.50", "-$12": whole amounts drop the cents.
   static func format(cents: Int, currencyCode: String?, locale: Locale = .current) -> String {
+    guard let currencyCode, Locale.Currency.isoCurrencies.contains(Locale.Currency(currencyCode)) else { return "—" }
     let f = NumberFormatter()
     f.numberStyle = .currency
     f.locale = locale
-    f.currencyCode = currencyCode ?? "USD"
+    f.currencyCode = currencyCode
     let whole = cents % 100 == 0
     f.minimumFractionDigits = whole ? 0 : 2
     f.maximumFractionDigits = whole ? 0 : 2
@@ -208,7 +211,7 @@ enum FinanceGlanceText {
   static func leftToSpendLine(
     _ glance: FinanceGlance, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
   ) -> String? {
-    guard glance.state.showsAmounts, let left = glance.leftToSpend else { return nil }
+    guard glance.currencyCode != nil, glance.state.showsAmounts, let left = glance.leftToSpend else { return nil }
     let amount = FinanceMoney.leftOrOver(
       cents: left.amountCents, currencyCode: glance.currencyCode, locale: locale)
     guard let until = untilPhrase(left, now: now, timeZone: timeZone, locale: locale) else {
@@ -299,4 +302,15 @@ struct FinanceGlanceCache {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
+}
+
+enum FinanceWidgetFailure: Error { case signedOut, financesOff, needsKeychain, unavailable }
+
+struct FinanceWidgetResult {
+  let glance: FinanceGlance
+  let identity: String
+  let timeZone: TimeZone
+  let fromCache: Bool
+
+  func isVisible(in snapshot: NativeSnapshot?) -> Bool { snapshot?.financeIdentity == identity }
 }

@@ -5,9 +5,9 @@ description: Use when running a Nohmi Linear hygiene sweep, stale issue audit, i
 
 # Nohmi Linear Janitor
 
-Run one bounded hygiene pass over Nohmi Linear issues and GitHub evidence. Interactive runs are
-dry-run by default and require `confirm` before writes. A scheduled automation may apply conservative
-high-confidence actions only when its saved prompt explicitly authorizes writes.
+Run only when requested. Start read-only. Group evidence from related PRs under the existing
+effort. Multiple PRs per issue are expected. Markdown-only PRs need no Linear repair.
+Report possible duplication without consolidating or deleting existing issues.
 
 ## Boundaries
 
@@ -15,7 +15,7 @@ high-confidence actions only when its saved prompt explicitly authorizes writes.
 - Sweep only issues in the unique live `Nohmi` Project with GitHub evidence from this repository.
   If that Project is missing or ambiguous, stop without writes.
 - Limit writes to a missing structured GitHub link or a status that clearly trails PR/branch
-  evidence. Report a missing or incorrect PR Work map as GitHub-side drift; do not edit GitHub.
+  evidence. Report incorrect issue links without editing GitHub.
 - Scheduled status writes are limited to `Todo` to `In Progress`. A transition to `Done` always
   requires issue-specific completion evidence and explicit confirmation in chat.
 - Do not create issues or taxonomy; do not change assignee, priority, project, cycle, or scope.
@@ -34,7 +34,7 @@ high-confidence actions only when its saved prompt explicitly authorizes writes.
    Project issues too. Paginate to completion.
 3. Keep candidates with a GitHub URL, PR number, branch, or started status.
 4. Collect exact GitHub evidence: linked PR state, draft/merge/review/check state, head branch,
-   branch existence, and the PR Work map's Nohmi Project and direct issue links.
+   branch existence, and any explicit nohmi issue links.
 5. Classify each candidate using the action table and build a dry-run plan with issue, current state,
    evidence, confidence, action, and reason.
 6. In an interactive run, append a `mode: "dry-run"` audit row and stop for `confirm`.
@@ -51,9 +51,9 @@ high-confidence actions only when its saved prompt explicitly authorizes writes.
 | No GitHub link; exactly one active branch matches and no PR exists | Add a stable branch link and move `Todo` to `In Progress`. |
 | `Todo` but a uniquely matching branch has recent commits | Move to `In Progress`. |
 | `In Progress` and the linked PR is open | No status change; repair only a missing link. |
-| Issue has a structured PR link but the PR Work map omits or misidentifies it | Report GitHub-side drift; do not mutate GitHub. |
+| PR Work map explicitly links the wrong issue | Report GitHub-side drift; do not mutate GitHub. |
 | PR Work map links an issue but that issue lacks the structured PR backlink | Propose adding the exact structured link. |
-| Linked PR merged and acceptance evidence is sufficient for this issue | Propose `Done`; require confirmation in chat. |
+| All required PRs merged and full effort acceptance is evidenced | Propose `Done`; require confirmation in chat. |
 | Completed issue has an open PR, or matches conflict | Report needs review; do not reopen or guess. |
 | Issue belongs to another Project or no Project | Exclude it; do not repair or comment. |
 
@@ -65,7 +65,7 @@ this skill.
 ```markdown
 | Issue | Evidence | Proposed action | Result |
 | --- | --- | --- | --- |
-| NOH-123 | PR #123 open | add structured PR link | pending confirmation |
+| NOH-123 — Sync | PR #123 — Sync retries is open | add structured PR link | pending confirmation |
 ```
 
 List ambiguous cases and the audit path. For dry runs, ask for `confirm` to apply exactly the shown

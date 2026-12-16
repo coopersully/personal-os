@@ -125,9 +125,40 @@ describe("createBrowserSession", () => {
     expect(states.filter((state) => state.status === "signedOut")).toHaveLength(1);
   });
 
+  it("invalidates saved Undo clients when a cookie changes owner or a new login replaces it", async () => {
+    let current = account;
+    const { session, fetch } = harness({
+      "/v1/me": () => json(200, { user: current }),
+      "/v1/auth/login": () => json(200, { user: current, sessionToken: "cookie-only" }),
+    });
+    await session.restore();
+    const first = session.api();
+    const epoch = session.epoch();
+    await session.revalidate();
+    expect(session.epoch()).toBe(epoch);
+    current = { ...account, id: "other" };
+    await session.revalidate();
+    expect(session.epoch()).toBeGreaterThan(epoch);
+    expect(session.acceptUserUpdate(account, session.epoch())).toBe(false);
+    const second = session.api();
+    const next = session.epoch();
+    await session.login({ email: "other@example.test", password: "test" });
+    expect(session.epoch()).toBeGreaterThan(next);
+    const calls = fetch.mock.calls.length;
+    for (const stale of [first, second]) {
+      await expect(
+        stale.updateFinanceTransaction("transaction", {
+          notes: null,
+          expectedTransactionUpdatedAt: "2026-12-12T10:00:00.000Z",
+        }),
+      ).rejects.toThrow("session changed");
+    }
+    expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
   it("runs one session operation at a time", async () => {
     let release = () => {};
-    const { session } = harness({
+    const { session, fetch } = harness({
       "/v1/me": () =>
         new Promise((resolve) => {
           release = () => resolve(json(200, { user: account }));
@@ -135,9 +166,17 @@ describe("createBrowserSession", () => {
       "/v1/auth/logout": () => json(204),
     });
     const restoring = session.restore();
-    await expect(session.restore()).resolves.toBeUndefined();
     await expect(session.logout()).rejects.toThrow("already in progress");
+    // A restore asked for meanwhile waits for the current read, then reads again; two such asks
+    // share that one read.
+    const queued = session.restore();
+    expect(session.restore()).toBe(queued);
     release();
     await restoring;
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/v1/me"))).toHaveLength(2),
+    );
+    release();
+    await queued;
   });
 });

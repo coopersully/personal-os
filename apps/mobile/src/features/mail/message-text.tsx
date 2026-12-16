@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { mailParagraphs } from "./message-content";
 
@@ -41,7 +41,7 @@ export function MailMessageText({ source, html }: { source: string; html?: strin
                 href
                   ? () =>
                       void Linking.openURL(href).catch(() =>
-                        toast.error("Couldn’t open this link."),
+                        actionToast("Couldn’t open this link.").error(),
                       )
                   : undefined
               }

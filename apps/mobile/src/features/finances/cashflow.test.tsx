@@ -781,6 +781,7 @@ it("confirms an income pattern and reports it only after the item is re-read", a
   expect(h.loading).toHaveBeenCalledWith("Confirming…");
   await waitFor(() => expect(button("Confirm pattern")).toHaveProperty("disabled", true));
   expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith({
+    expectedRevision: payroll.revision,
     operation: "resume",
     itemId: "inc-1",
     itemType: "income",
@@ -950,7 +951,12 @@ it("marks a bill cancelled only after a destructive confirmation", async () => {
     expect(h.success).toHaveBeenCalledWith("Recurring item marked cancelled", { id: "feedback" }),
   );
   expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith(
-    expect.objectContaining({ operation: "cancel", itemType: "obligation", itemId: "ob-1" }),
+    expect.objectContaining({
+      operation: "cancel",
+      itemType: "obligation",
+      itemId: "ob-1",
+      expectedRevision: rent.revision,
+    }),
   );
   expectNoInlineResult();
 });
@@ -1940,5 +1946,6 @@ it("does not reuse an unanswered change's key once the item has changed", async 
   const calls = h.api.manageFinanceRecurringItem.mock.calls.map((call) => call[0]);
   expect(calls[1].idempotencyKey).toBe(calls[0].idempotencyKey);
   expect(calls[3].idempotencyKey).not.toBe(calls[0].idempotencyKey);
-  expect(calls[3]).not.toHaveProperty("revision");
+  expect(calls[0].expectedRevision).toBe(rent.revision);
+  expect(calls[3].expectedRevision).toBe(3);
 });

@@ -1,14 +1,14 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, type Mock, vi } from "vitest";
 import { preloadFocusedRoutes } from "./route-preload";
 
 vi.mock("expo-router", () => ({ Navigator: { useContext: () => ({ state: undefined }) } }));
 vi.mock("expo-router/build/Route", () => ({ useRouteNode: () => null }));
 
-type TestNode = { route: string; children: TestNode[]; loadRoute: ReturnType<typeof vi.fn> };
+type TestNode = { route: string; children: TestNode[]; loadRoute: Mock<() => Promise<unknown>> };
 const node = (route: string, children: TestNode[] = []): TestNode => ({
   route,
   children,
-  loadRoute: vi.fn(() => Promise.resolve({})),
+  loadRoute: vi.fn<() => Promise<unknown>>(() => Promise.resolve({})),
 });
 
 it("loads each focused route module from the layout down", () => {

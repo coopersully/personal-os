@@ -265,3 +265,106 @@ describe("Finance budget approval readiness client", () => {
     ]);
   });
 });
+
+describe("Finance guarded requests", () => {
+  it("encodes follow-up cursors separately from exact question and approval targets", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ questions: [{ id: "q" }] })
+      .mockResolvedValueOnce({ reviews: [{ id: "r" }] })
+      .mockResolvedValueOnce({ proof: "manifest" });
+    const api = createFinanceApi(request);
+    await expect(api.listFinanceQuestions(50, undefined, "p/+")).resolves.toEqual([{ id: "q" }]);
+    await expect(api.listFinanceActionReviews(50, undefined, "p/+")).resolves.toEqual([
+      { id: "r" },
+    ]);
+    await expect(api.getFinanceReviewManifest("r/1", "c?=")).resolves.toEqual({
+      proof: "manifest",
+    });
+    expect(request.mock.calls).toEqual([
+      ["/v1/finances/questions?limit=50&after=p%2F%2B"],
+      ["/v1/finances/action-reviews?limit=50&after=p%2F%2B"],
+      ["/v1/finances/action-reviews/r%2F1/manifest?cursor=c%3F%3D"],
+    ]);
+  });
+  it("keeps recoverable bank receipts separate from reconnect and export evidence", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "saved" }])
+      .mockResolvedValueOnce({ authorizationVerified: true })
+      .mockResolvedValueOnce({ revision: "preview", directionRepairs: 1 })
+      .mockResolvedValueOnce({ statements: [], next: null });
+    const api = createFinanceApi(request);
+    const accountId = "checking/2";
+    const file = { accountId, csv: "date,amount\n2026-09-01,5.00", provider: "venmo" as const };
+    const statement = { action: "list" as const, accountId, before: "previous" };
+    await expect(api.listRecoverableFinanceConnections()).resolves.toEqual([{ id: "saved" }]);
+    await expect(api.completePlaidReconnect(accountId, "same-attempt")).resolves.toEqual({
+      authorizationVerified: true,
+    });
+    await expect(api.previewFinanceImport(file)).resolves.toMatchObject({ directionRepairs: 1 });
+    await expect(api.manageFinanceStatementCoverage(statement)).resolves.toMatchObject({
+      statements: [],
+    });
+    expect(request.mock.calls).toEqual([
+      ["/v1/finances/account-connections"],
+      [
+        "/v1/finances/accounts/checking%2F2/reconnect",
+        { method: "POST", body: JSON.stringify({ idempotencyKey: "same-attempt" }) },
+      ],
+      [
+        "/v1/finances/accounts/checking%2F2/import/preview",
+        { method: "POST", body: JSON.stringify(file) },
+      ],
+      ["/v1/finances/spending/statements", { method: "POST", body: JSON.stringify(statement) }],
+    ]);
+  });
+  it("rejects incomplete baseline evidence and sends only a reviewed fingerprint for confirmation", async () => {
+    const missing = {
+      state: "unavailable",
+      reason: "baseline_missing",
+      qualificationRequired: true,
+      candidates: [],
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce({ fingerprint: "missing snapshot" })
+      .mockResolvedValueOnce(missing);
+    const api = createFinanceApi(request);
+    const prepare = {
+      month: "2026-09",
+      currency: "USD",
+      timezone: "America/New_York",
+      accountIds: ["11111111-1111-4111-8111-111111111111"],
+      budgetVersionId: "22222222-2222-4222-8222-222222222222",
+      idempotencyKey: "prepare",
+    };
+    const confirm = {
+      reviewId: "33333333-3333-4333-8333-333333333333",
+      expectedFingerprint: "b".repeat(64),
+      idempotencyKey: "confirm",
+    };
+    await expect(api.getFinanceBudgetBaselineQualification(prepare.month)).resolves.toEqual(
+      missing,
+    );
+    await expect(api.prepareFinanceBudgetBaselineQualification(prepare)).rejects.toMatchObject({
+      name: "ZodError",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    await expect(api.confirmFinanceBudgetBaselineQualification(confirm)).resolves.toEqual(missing);
+    const root = "/v1/finances/budget-baselines/qualification";
+    expect(request.mock.calls).toEqual([
+      [`${root}?month=2026-09`],
+      [`${root}/prepare`, { method: "POST", body: JSON.stringify(prepare) }],
+      [`${root}/confirm`, { method: "POST", body: JSON.stringify(confirm) }],
+    ]);
+  });
+  it("does not turn all outstanding work into a narrower status query", async () => {
+    const request = vi.fn().mockRejectedValue(new Error("offline"));
+    await expect(
+      createFinanceApi(request).getFinanceStatus({ type: "all_outstanding" }),
+    ).rejects.toThrow("offline");
+    expect(request).toHaveBeenCalledExactlyOnceWith("/v1/finances/status");
+  });
+});

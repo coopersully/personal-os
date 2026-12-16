@@ -765,3 +765,14 @@ it("restores the actual owned Activity opener when keyboard dismissal closes det
   );
   await waitFor(() => expect(opener).toHaveFocus());
 });
+
+it("keeps a path past the first page when all records there are filtered", async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(page([], "next"))
+    .mockResolvedValueOnce(page([entry]));
+  render(view(read));
+  await screen.findByText(/Some activity is missing/);
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  expect(await screen.findByText(entry.action)).toBeVisible();
+});

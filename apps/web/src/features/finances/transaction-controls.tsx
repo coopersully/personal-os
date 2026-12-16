@@ -4,7 +4,13 @@ import type {
   FinancesWorkspacePreferences,
   FinanceTransaction,
 } from "@personal-os/domain";
-import { addLocalDays, localDateAt, localDateToIso, type User } from "@personal-os/domain";
+import {
+  addLocalDays,
+  byDisplayName,
+  localDateAt,
+  localDateToIso,
+  type User,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -66,7 +72,7 @@ import { hasGlass } from "@/features/desktop/glass";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { api } from "../../api.js";
 import { InlineError } from "../../components/async-state.js";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney } from "./format.js";
 import { requireFinanceResult } from "./position-material.js";
 import {
   useFinancePresentationParams,
@@ -348,7 +354,10 @@ export function FinanceTransactionControls({
                 "accountId",
                 "Account",
                 params.get("accountId") ?? "",
-                [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as const)],
+                [
+                  ["", "All accounts"],
+                  ...byDisplayName(accounts, (a) => a.name).map((a) => [a.id, a.name] as const),
+                ],
                 (v) => change("accountId", v),
                 "",
                 multiple("accountId"),
@@ -477,7 +486,7 @@ export function FinanceTransactionControls({
                         defaultValue={params.get("accountId") ?? ""}
                       >
                         <NativeSelectOption value="">All accounts</NativeSelectOption>
-                        {accounts.map((account) => (
+                        {byDisplayName(accounts, (account) => account.name).map((account) => (
                           <NativeSelectOption key={account.id} value={account.id}>
                             {account.name}
                           </NativeSelectOption>
@@ -687,7 +696,7 @@ export function FinanceLinkedTransaction({
           <p className="text-sm text-muted-foreground">Source transaction</p>
           <h2 className="font-medium">{item.merchant}</h2>
           <p>
-            {formatMoney(item.amount)} · {item.date}
+            {formatAccountMoney(item.amount, item.currencyCode)} · {item.date}
           </p>
         </div>
         <Badge variant="secondary">{item.pending ? "Pending" : "Posted"}</Badge>

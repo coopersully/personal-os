@@ -88,6 +88,28 @@ describe.sequential("tenant-bound host schedules", () => {
       recurrence: { type: "interval", everyMinutes: 15, timeZone: "America/New_York" },
     },
   });
+  it("commits one schedule and one prompt per exact owner intent", async () => {
+    const f = await fixture();
+    const request = { ...input(f.connectionId), registrationId: randomUUID() };
+    const [one, two] = await Promise.all([
+      f.service.create(f.human, request),
+      f.service.create(f.human, request),
+    ]);
+    expect(one.schedule.id).toBe(two.schedule.id);
+    expect(one.prompt.latestIssued).toEqual(two.prompt.latestIssued);
+    expect(await f.service.list(f.human)).toHaveLength(1);
+    await expect(f.service.create(f.human, { ...request, label: "Changed" })).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    const another = await f.service.create(f.human, { ...request, registrationId: randomUUID() });
+    expect(another.schedule.id).not.toBe(one.schedule.id);
+    const other = await fixture();
+    const independent = await other.service.create(other.human, {
+      ...request,
+      tenantAuthorizationConnectionId: other.connectionId,
+    });
+    expect(independent.schedule.id).not.toBe(one.schedule.id);
+  });
   it("requires explicit execution authority for setup and one owner's live grant", async () => {
     const f = await fixture(),
       other = await fixture();
@@ -576,6 +598,18 @@ describe.sequential("tenant-bound host schedules", () => {
       ]),
     );
   });
+  async function binding(id: string, scheduleId: string) {
+    const row = await database.db.query.financeAnswerContinuations.findFirst({
+      where: eq(financeAnswerContinuations.id, id),
+    });
+    if (!row) throw new Error("missing answer");
+    return {
+      scheduleId,
+      expectedScheduleId: row.automationScheduleId,
+      expectedFireState: row.fireState === "unavailable" ? "unavailable" : "pending",
+      expectedUpdatedAt: row.updatedAt.toISOString(),
+    };
+  }
   async function fireFixture() {
     const f = await fixture();
     const setup = await f.service.create(f.human, {
@@ -1253,7 +1287,21 @@ describe.sequential("tenant-bound host schedules", () => {
       hostAutomationId: "replacement-host",
       nextExpectedAt: "2026-10-09T15:15:00Z",
     });
-    expect(await f.service.bindAnswer(f.human, f.answer.id, bound.schedule.id)).toEqual({
+    const pending = await binding(f.answer.id, bound.schedule.id);
+    const other = await f.service.create(f.human, input(f.connectionId));
+    const loser = await f.service.bind(f.human, other.schedule.id, {
+      expectedVersion: 1,
+      expectedState: "setup_pending",
+      hostSurface: "codex_desktop",
+      hostAutomationId: "other-host",
+      nextExpectedAt: "2026-10-09T15:15:00Z",
+    });
+    expect(await f.service.bindAnswer(f.human, f.answer.id, pending)).toEqual({ id: f.answer.id });
+    await expect(
+      f.service.bindAnswer(f.human, f.answer.id, { ...pending, scheduleId: loser.schedule.id }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect((await f.service.continuations(f.agent, loser.schedule.id)).continuations).toEqual([]);
+    expect(await f.service.bindAnswer(f.human, f.answer.id, pending)).toEqual({
       id: f.answer.id,
     });
     for (const state of ["submitting", "uncertain", "accepted"] as const) {
@@ -1261,9 +1309,9 @@ describe.sequential("tenant-bound host schedules", () => {
         .update(financeAnswerContinuations)
         .set({ fireState: state })
         .where(eq(financeAnswerContinuations.id, f.answer.id));
-      await expect(
-        f.service.bindAnswer(f.human, f.answer.id, bound.schedule.id),
-      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(f.service.bindAnswer(f.human, f.answer.id, pending)).rejects.toMatchObject({
+        code: "conflict",
+      });
     }
   });
   it("requires the saved host connection even for same-owner run resume and challenge authority", async () => {
@@ -1364,7 +1412,7 @@ describe.sequential("tenant-bound host schedules", () => {
         expectedUpdatedAt: stale.toISOString(),
         hostChecked: true,
       });
-      await f.service.bindAnswer(f.human, row.id, f.scheduleId);
+      await f.service.bindAnswer(f.human, row.id, await binding(row.id, f.scheduleId));
       if (row.id === f.answer.id) expect(await dispatch()).toEqual({ processed: 0 });
     }
     expect(await dispatch()).toEqual({ processed: 1 });
@@ -1443,7 +1491,9 @@ describe.sequential("tenant-bound host schedules", () => {
         hostChecked: true,
       }),
     ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(f.service.bindAnswer(f.human, answer.id, f.scheduleId)).rejects.toMatchObject({
+    await expect(
+      f.service.bindAnswer(f.human, answer.id, await binding(answer.id, f.scheduleId)),
+    ).rejects.toMatchObject({
       code: "conflict",
     });
     await f.service.reconcileDelivery(f.human, answer.id, {
@@ -1456,7 +1506,7 @@ describe.sequential("tenant-bound host schedules", () => {
         hostChecked: true,
       }),
     ).rejects.toMatchObject({ code: "conflict" });
-    await f.service.bindAnswer(f.human, answer.id, f.scheduleId);
+    await f.service.bindAnswer(f.human, answer.id, await binding(answer.id, f.scheduleId));
     expect(await dispatch()).toEqual({ processed: 1 });
     expect(fetch).toHaveBeenCalledTimes(1);
   });

@@ -108,7 +108,7 @@ export function FinancePlanScreen() {
   const [mode, setMode] = useState<"Budget" | "Cash flow" | "Wealth">("Budget");
   const { view } = useLocalSearchParams<{ view?: string }>();
   useEffect(() => {
-    if (view === "Budget" || view === "Cash flow" || view === "Wealth") setMode(view);
+    setMode(view === "Cash flow" || view === "Wealth" ? view : "Budget");
   }, [view]);
   return (
     <FinanceScreen title="Plan" tabBar>

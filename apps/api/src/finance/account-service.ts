@@ -5,6 +5,7 @@ import {
   financeAccounts,
   financeCategories,
   financeProviderItems,
+  financeTransactions,
 } from "@personal-os/database";
 import type {
   FinanceAccount,
@@ -18,17 +19,21 @@ import type {
 } from "@personal-os/domain";
 import {
   financeAccountBalances,
+  financeAccountParentRules,
   financeAccountRoleKind,
-  projectFinanceInstitutionBranding,
-  suggestFinanceAccountStructure,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
   financeProviderDuplicateGroups,
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
+import {
+  isFinanceAccountSourceIdentified,
+  serializeFinanceAccount,
+} from "./account-source-current.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
   executeFinanceIdempotently,
@@ -36,9 +41,12 @@ import {
   requireFinanceExecution,
 } from "./context.js";
 
+import { providerHistoryGaps } from "./provider-history-gaps.js";
+
 type AccountChange = {
   expectedUpdatedAt?: string | undefined;
   balance?: number | null | undefined;
+  currencyCode?: string | undefined;
   includeInPlanning?: boolean | undefined;
   institution?: string | undefined;
   kind?: "cash" | "investment" | "debt" | "other" | undefined;
@@ -50,6 +58,12 @@ type AccountChange = {
   purposeCategoryId?: string | null | undefined;
   notes?: string | null | undefined;
 };
+
+function editsAccountStructure(change: AccountChange) {
+  return (
+    change.role !== undefined || change.kind !== undefined || change.parentAccountId !== undefined
+  );
+}
 
 function result<T>(
   data: T,
@@ -66,68 +80,11 @@ function result<T>(
   };
 }
 
-function account(
-  row: typeof financeAccounts.$inferSelect,
-  item?: typeof financeProviderItems.$inferSelect,
-  includeArtwork = false,
-): FinanceAccount {
-  // A healthy Item cannot certify an account absent from its latest snapshot.
-  // Item-wide failures still take precedence so repair targets the connection.
-  const synchronization =
-    item?.syncState === "current" && row.syncState === "blocked" ? row : (item ?? row);
-  return {
-    balance: row.balance === null ? null : row.balance / 100,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    id: row.id,
-    includeInPlanning: row.includeInPlanning,
-    institution: row.institution,
-    accountMask: row.providerAccountMask,
-    institutionBranding: projectFinanceInstitutionBranding(
-      item?.institutionBranding,
-      includeArtwork,
-    ),
-    kind: row.kind,
-    kindSource: row.kindSource,
-    lastSyncedAt: synchronization.lastSyncedAt?.toISOString() ?? null,
-    name: row.name,
-    ownershipShare: row.ownershipShareBps === null ? null : row.ownershipShareBps / 10_000,
-    ownershipType: row.ownershipType,
-    confirmedRole: row.confirmedRole,
-    parentAccountId: row.parentAccountId,
-    purposeCategoryId: row.purposeCategoryId,
-    notes: row.notes,
-    provider: row.provider,
-    providerSubtype: row.providerSubtype,
-    providerType: row.providerType,
-    providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
-    status:
-      synchronization === row
-        ? row.status
-        : item?.syncRecovery === "reconnect"
-          ? "needs_reauth"
-          : "connected",
-    synchronization: {
-      failureCode: synchronization.syncErrorCode,
-      failureCount: synchronization.syncFailureCount,
-      lastAttemptAt: synchronization.lastSyncAttemptAt?.toISOString() ?? null,
-      lastSuccessAt: synchronization.lastSyncedAt?.toISOString() ?? null,
-      message: synchronization.syncError,
-      nextRetryAt:
-        synchronization.syncFailureCount > 0
-          ? (synchronization.nextSyncAt?.toISOString() ?? null)
-          : null,
-      recovery: synchronization.syncRecovery,
-      state: synchronization.syncState,
-    },
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
 function accountAudit(row: typeof financeAccounts.$inferSelect) {
   return {
     id: row.id,
     kind: row.kind,
+    currencyCode: row.currencyCode,
     includeInPlanning: row.includeInPlanning,
     kindSource: row.kindSource,
     confirmedRole: row.confirmedRole,
@@ -147,10 +104,12 @@ type AccountWithProviderItem = {
   item: typeof financeProviderItems.$inferSelect | null;
 };
 
-function serializeAccountPairs(
+async function serializeAccountPairs(
+  executor: Pick<Database, "select">,
   pairs: AccountWithProviderItem[],
+  at: Date,
   includeArtwork = false,
-): FinanceAccount[] {
+): Promise<FinanceAccount[]> {
   if (
     pairs.some(
       ({ account: row, item }) =>
@@ -163,12 +122,28 @@ function serializeAccountPairs(
   ) {
     throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
   }
-  return pairs.map(({ account: row, item }) => account(row, item ?? undefined, includeArtwork));
+  const blocked = await providerHistoryGaps(
+    executor,
+    pairs.flatMap(({ account }) =>
+      account.providerItemRecordId && account.syncState === "current" ? [account.id] : [],
+    ),
+    at,
+  );
+  return pairs.map(({ account: row, item }) => {
+    const gap = blocked.get(row.id);
+    return serializeFinanceAccount(
+      gap ? { ...row, ...gap } : row,
+      item ?? undefined,
+      at,
+      includeArtwork,
+    );
+  });
 }
 
 export async function serializeFinanceAccountRows(
   executor: Pick<Database, "select">,
   rows: Array<typeof financeAccounts.$inferSelect>,
+  at: Date,
   includeArtwork = false,
 ): Promise<FinanceAccount[]> {
   if (rows.length === 0) return [];
@@ -187,10 +162,12 @@ export async function serializeFinanceAccountRows(
     );
   const pairById = new Map(pairs.map((pair) => [pair.account.id, pair]));
   return serializeAccountPairs(
+    executor,
     rows.flatMap((row) => {
       const pair = pairById.get(row.id);
       return pair ? [pair] : [];
     }),
+    at,
     includeArtwork,
   );
 }
@@ -231,13 +208,50 @@ function connection(
   };
 }
 
+/** Called under the owner topology lock, for both stop-sync and deletion. */
+export async function pruneFinanceConnectionMembership(
+  tx: Pick<Database, "select" | "update">,
+  account: Pick<typeof financeAccounts.$inferSelect, "userId" | "id" | "provider">,
+  at: Date,
+) {
+  const connections = await tx
+    .select()
+    .from(financeAccountConnections)
+    .where(
+      and(
+        eq(financeAccountConnections.userId, account.userId),
+        eq(financeAccountConnections.provider, account.provider),
+        sql`${financeAccountConnections.accountIds} @> ${JSON.stringify([account.id])}::jsonb`,
+      ),
+    )
+    .orderBy(financeAccountConnections.id)
+    .for("update");
+  for (const connection of connections) {
+    const accountIds = connection.accountIds.filter((id) => id !== account.id);
+    await tx
+      .update(financeAccountConnections)
+      .set({
+        accountIds,
+        status: accountIds.length ? connection.status : "disconnected",
+        updatedAt: at,
+        version: connection.version + 1,
+      })
+      .where(
+        and(
+          eq(financeAccountConnections.userId, account.userId),
+          eq(financeAccountConnections.id, connection.id),
+        ),
+      );
+  }
+}
+
 export function createFinanceAccountService(input: { db: Database; now: () => Date }) {
   const { db, now } = input;
 
   /**
    * Validates a role, parent, purpose or notes change. A confirmed role sets the account's kind
-   * to match; a parent is only for a vault, must be another of the person's accounts and can't be
-   * a vault itself. Clearing the role (null) returns the account to nohmi's guess.
+   * to match. A vault requires another cash account as its parent, which cannot itself be a
+   * vault. Clearing the role (null) returns the account to nohmi's guess.
    */
   async function accountStructure(
     executor: Pick<Database, "select">,
@@ -255,14 +269,18 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         throw new AppError("invalid_request", "Only a vault can sit inside another account.");
       parentAccountId = null;
     }
-    if (parentAccountId && parentAccountId !== before.parentAccountId) {
+    const editingStructure = editsAccountStructure(change);
+    if (editingStructure && role === "vault" && !parentAccountId)
+      throw new AppError("invalid_request", "Choose the cash account that holds this vault.");
+    if (editingStructure) {
       if (parentAccountId === before.id)
         throw new AppError("invalid_request", "An account can’t sit inside itself.");
-      // A vault the person confirmed, or one nohmi guesses (as the setup screen shows it), can't
-      // hold another vault.
+      // A role change can alter the inferred parents of other accounts on this connection.
+      // The owner topology lock covers this read through the update.
       const owned = await executor
         .select({
           id: financeAccounts.id,
+          kind: financeAccounts.kind,
           providerType: financeAccounts.providerType,
           providerSubtype: financeAccounts.providerSubtype,
           providerItemRecordId: financeAccounts.providerItemRecordId,
@@ -272,34 +290,23 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         })
         .from(financeAccounts)
         .where(eq(financeAccounts.userId, userId));
-      if (!owned.some((account) => account.id === parentAccountId))
-        throw new AppError("not_found", "That account was not found.");
-      const structure = suggestFinanceAccountStructure(
+      const rules = financeAccountParentRules(
         owned.map((account) => ({
-          id: account.id,
-          providerType: account.providerType ?? null,
-          providerSubtype: account.providerSubtype ?? null,
-          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          confirmedRole: account.confirmedRole,
-          parentAccountId: account.parentAccountId,
+          ...account,
+          providerConnectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
         })),
+        before.id,
+        { role, kind: change.kind ?? before.kind, parentAccountId },
       );
-      if (structure.get(parentAccountId)?.role === "vault")
-        throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
-    }
-    if (role === "vault" && before.confirmedRole !== "vault") {
-      const [child] = await executor
-        .select({ id: financeAccounts.id })
-        .from(financeAccounts)
-        .where(
-          and(eq(financeAccounts.userId, userId), eq(financeAccounts.parentAccountId, before.id)),
-        )
-        .limit(1);
-      if (child)
-        throw new AppError(
-          "invalid_request",
-          "Other vaults sit inside this account, so it can’t be a vault.",
-        );
+      if (parentAccountId) {
+        const parent = owned.find((account) => account.id === parentAccountId);
+        if (!parent) throw new AppError("not_found", "That account was not found.");
+        if (parent.kind !== "cash")
+          throw new AppError("invalid_request", "A vault must be inside a cash account.");
+        if (!rules.parentIds.has(parent.id))
+          throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
+      }
+      if (rules.problem) throw new AppError("invalid_request", rules.problem);
     }
     if (change.purposeCategoryId) {
       const [category] = await executor
@@ -351,54 +358,84 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
       },
       async (tx) => {
         // Match connection/relink lock order: topology, Item, then accounts.
-        const [candidate] = await tx
+        const ids = duplicate ? [id, duplicate.keepAccountId] : [id];
+        const candidates = await tx
           .select()
           .from(financeAccounts)
-          .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, context.userId)))
-          .limit(1);
-        if (!candidate) throw new AppError("not_found", "The financial account was not found.");
+          .where(and(inArray(financeAccounts.id, ids), eq(financeAccounts.userId, context.userId)));
+        const candidate = candidates.find((row) => row.id === id);
+        if (!candidate || candidates.length !== new Set(ids).size)
+          throw new AppError("not_found", "The financial account was not found.");
         const itemId = candidate.providerItemRecordId;
-        let lastLinkedAccount = false;
-        if (itemId) {
-          const [item] = await tx
-            .select({
-              userId: financeProviderItems.userId,
-              activeClaim: sql<boolean>`${financeProviderItems.syncClaimId} IS NOT NULL AND ${financeProviderItems.syncClaimExpiresAt} > CURRENT_TIMESTAMP`,
-            })
-            .from(financeProviderItems)
-            .where(eq(financeProviderItems.id, itemId))
-            .for("update");
-          if (!item || item.userId !== context.userId || candidate.provider !== "plaid") {
-            throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
-          }
-          if (item.activeClaim) {
-            throw new AppError(
-              "conflict",
-              "The Plaid connection is synchronizing. Retry disconnection after it finishes.",
-            );
-          }
-          const siblings = await tx
-            .select()
-            .from(financeAccounts)
-            .where(eq(financeAccounts.providerItemRecordId, itemId))
-            .orderBy(financeAccounts.id)
-            .for("update");
-          if (siblings.some((row) => row.userId !== context.userId || row.provider !== "plaid")) {
-            throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
-          }
-          lastLinkedAccount = siblings.length === 1;
-        }
-        const before = await owned(tx, context.userId, id);
-        if (before.providerItemRecordId !== itemId) {
-          throw new AppError("conflict", "The Plaid connection topology changed. Try again.");
-        }
+        const itemIds = [
+          ...new Set(
+            candidates.flatMap((row) =>
+              row.providerItemRecordId ? [row.providerItemRecordId] : [],
+            ),
+          ),
+        ];
+        const items = await tx
+          .select()
+          .from(financeProviderItems)
+          .where(
+            and(
+              inArray(financeProviderItems.id, itemIds),
+              eq(financeProviderItems.userId, context.userId),
+            ),
+          )
+          .orderBy(financeProviderItems.id)
+          .for("update");
+        if (items.length !== itemIds.length)
+          throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
+        const linked = await tx
+          .select()
+          .from(financeAccounts)
+          .where(
+            or(
+              inArray(financeAccounts.providerItemRecordId, itemIds),
+              inArray(financeAccounts.id, ids),
+            ),
+          )
+          .orderBy(financeAccounts.id)
+          .for("update");
+        if (
+          linked.some(
+            (row) =>
+              row.userId !== context.userId ||
+              (row.providerItemRecordId && row.provider !== "plaid"),
+          ) ||
+          candidates.some(
+            (row) =>
+              linked.find((locked) => locked.id === row.id)?.providerItemRecordId !==
+              row.providerItemRecordId,
+          )
+        )
+          throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
+        const lastLinkedAccount =
+          linked.filter((row) => row.providerItemRecordId === itemId).length === 1;
+        const before = linked.find((row) => row.id === id);
+        if (!before) throw new AppError("not_found", "The financial account was not found.");
+        const [activeItemClaim] = await tx
+          .select({ id: financeProviderItems.id })
+          .from(financeProviderItems)
+          .where(
+            and(
+              inArray(financeProviderItems.id, itemIds),
+              sql`${financeProviderItems.syncClaimId} IS NOT NULL AND ${financeProviderItems.syncClaimExpiresAt} > clock_timestamp()`,
+            ),
+          );
+        if (activeItemClaim)
+          throw new AppError(
+            "conflict",
+            "The Plaid connection is synchronizing. Retry disconnection after it finishes.",
+          );
         const [activeAccountClaim] = await tx
           .select({ id: financeAccounts.id })
           .from(financeAccounts)
           .where(
             and(
-              eq(financeAccounts.id, id),
-              sql`${financeAccounts.syncClaimId} IS NOT NULL AND ${financeAccounts.syncClaimExpiresAt} > CURRENT_TIMESTAMP`,
+              inArray(financeAccounts.id, ids),
+              sql`${financeAccounts.syncClaimId} IS NOT NULL AND ${financeAccounts.syncClaimExpiresAt} > clock_timestamp()`,
             ),
           );
         if (activeAccountClaim) {
@@ -415,6 +452,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             id,
             duplicate.keepAccountId,
             true,
+            now,
           );
           if (evidence.revision !== duplicate.revision)
             throw new AppError(
@@ -430,7 +468,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             // Keep remote identity so a later consented reconnect reuses ledger history.
             providerItemId: null,
             providerItemRecordId: null,
-            status: before.provider === "manual" ? "manual" : "needs_reauth",
+            status: before.provider === "plaid" ? "needs_reauth" : "manual",
             syncCursor: null,
             syncClaimId: null,
             syncClaimExpiresAt: null,
@@ -455,28 +493,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         if (itemId && lastLinkedAccount) {
           await tx.delete(financeProviderItems).where(eq(financeProviderItems.id, itemId));
         }
-        const connections = await tx
-          .select()
-          .from(financeAccountConnections)
-          .where(
-            and(
-              eq(financeAccountConnections.userId, context.userId),
-              eq(financeAccountConnections.provider, before.provider),
-            ),
-          );
-        for (const connection of connections.filter((connection) =>
-          connection.accountIds.includes(id),
-        )) {
-          const remainingIds = connection.accountIds.filter((accountId) => accountId !== id);
-          await tx
-            .update(financeAccountConnections)
-            .set({
-              accountIds: remainingIds,
-              status: remainingIds.length === 0 ? "disconnected" : connection.status,
-              updatedAt: now(),
-            })
-            .where(eq(financeAccountConnections.id, connection.id));
-        }
+        await pruneFinanceConnectionMembership(tx, before, now());
         await tx.insert(auditEvents).values({
           action: duplicate ? "finance.account_duplicate_resolved" : "finance.account_disconnected",
           actorId: context.actorId,
@@ -491,15 +508,19 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           requestId: context.requestId,
           userId: context.userId,
         });
-        return result(account(updated), "Account disconnected; ledger history was preserved.", [
-          {
-            affectedEntityId: id,
-            description:
-              "Stopped local synchronization while preserving the account and its transactions. Provider consent is managed at the institution.",
-            reversible: true,
-            type: "account_disconnected",
-          },
-        ]);
+        return result(
+          serializeFinanceAccount(updated, undefined, now()),
+          "Account disconnected; ledger history was preserved.",
+          [
+            {
+              affectedEntityId: id,
+              description:
+                "Stopped local synchronization while preserving the account and its transactions. Provider consent is managed at the institution.",
+              reversible: true,
+              type: "account_disconnected",
+            },
+          ],
+        );
       },
     );
   }
@@ -518,9 +539,8 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
         )
         .where(eq(financeAccounts.userId, userId));
-      const matching = serializeAccountPairs(pairs, includeArtwork).filter((item) =>
-        accountMatchesQuery(item, query),
-      );
+      const siblings = await serializeAccountPairs(db, pairs, now(), includeArtwork);
+      const matching = siblings.filter((item) => accountMatchesQuery(item, query));
       const { accountSemantics, totals } = summarizeFinanceAccounts(
         matching,
         financeProviderDuplicateGroups(pairs.map((pair) => pair.account)),
@@ -530,7 +550,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           ? matching
           : matching.filter((item) => item.includeInPlanning),
         accountSemantics,
-        balances: financeAccountBalances(matching, accountSemantics),
+        balances: financeAccountBalances(matching, accountSemantics, siblings),
         totals,
       };
     },
@@ -563,6 +583,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         {
           idempotencyKey: change.idempotencyKey,
           operation: "finance.account.update",
+          // Validate both sides of a vault relationship under the same lock as relinks.
+          lockIdentities: editsAccountStructure(change)
+            ? [`finance-provider-topology:${context.userId}`]
+            : [],
           payload: { ...change, id },
         },
         async (tx) => {
@@ -575,6 +599,41 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               "conflict",
               "This account changed. Reload it before saving your changes.",
             );
+          }
+          if (change.currencyCode !== undefined) {
+            if (context.actorType !== "user" || context.actorId !== context.userId)
+              throw new AppError(
+                "forbidden",
+                "Only the account owner can confirm an export currency.",
+              );
+            if (
+              !change.expectedUpdatedAt ||
+              before.currencyCode !== null ||
+              !isFinanceExportProvider(before.provider) ||
+              !isFinanceAccountSourceIdentified(before, undefined)
+            )
+              throw new AppError(
+                "conflict",
+                "Only an export account without a currency can be identified. Reload the account.",
+              );
+            // Imports take the same account lock. Unknown currency was common on
+            // older files. Never reinterpret evidence with an explicit unit.
+            const [conflict] = await tx
+              .select({ id: financeTransactions.id })
+              .from(financeTransactions)
+              .where(
+                and(
+                  eq(financeTransactions.userId, context.userId),
+                  eq(financeTransactions.accountId, id),
+                  sql`${financeTransactions.currencyCode} <> ${change.currencyCode}`,
+                ),
+              )
+              .limit(1);
+            if (conflict)
+              throw new AppError(
+                "conflict",
+                "The currency conflicts with imported transactions. Check the original export.",
+              );
           }
           const ownershipType = change.ownershipType ?? before.ownershipType;
           const ownershipShareBps =
@@ -594,6 +653,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           const [updated] = await tx
             .update(financeAccounts)
             .set({
+              currencyCode: change.currencyCode,
               balance:
                 change.balance === undefined
                   ? undefined
@@ -606,6 +666,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               kindSource: (structure.kind ?? change.kind) === undefined ? undefined : "user",
               includeInPlanning: change.includeInPlanning,
               name: change.name,
+              userAlias:
+                before.provider === "plaid" && change.name !== before.name
+                  ? change.name
+                  : undefined,
               ownershipShareBps,
               ownershipType,
               updatedAt: new Date(Math.max(now().getTime(), before.updatedAt.getTime() + 1)),
@@ -631,6 +695,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           const [serialized] = await serializeFinanceAccountRows(
             tx,
             [updated],
+            now(),
             context.actorType === "user",
           );
           if (!serialized) {
@@ -671,11 +736,14 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           context.userId,
           id,
           keepAccountId,
+          false,
+          now,
         );
-        const serialized = await serializeFinanceAccountRows(tx, [
-          evidence.redundant,
-          evidence.kept,
-        ]);
+        const serialized = await serializeFinanceAccountRows(
+          tx,
+          [evidence.redundant, evidence.kept],
+          now(),
+        );
         const redundantAccount = serialized.find((row) => row.id === id);
         const keptAccount = serialized.find((row) => row.id === keepAccountId);
         if (!redundantAccount || !keptAccount)

@@ -27,6 +27,16 @@ const read = (
 ) => findFinanceMailAccount({ authentication: passed(message.from), ...message }, own);
 
 describe("reading an email for an account", () => {
+  it("uses visible account digits and ignores incomplete or repeated markup", () => {
+    const lookup = (text: string) =>
+      read({ from: "alerts@chase.com", subject: "Your statement is ready", text })?.last4;
+    expect(lookup("<SCRIPT>ending in 1111</script><style>ending in 2222</style>xxxx - 4567")).toBe(
+      "4567",
+    );
+    expect(lookup("<script>".repeat(10000) + "ending in 3333")).toBeNull();
+    expect(lookup("<".repeat(10000) + " last four digits is **** 6789")).toBe("6789");
+    expect(lookup("x".repeat(20000))).toBeNull();
+  });
   it("reads the bank from the sender and the kind and last four from the content", () => {
     expect(
       read({
@@ -294,13 +304,20 @@ describe("matching a find against linked accounts", () => {
     expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: "0001" }, linked)).toBe(
       false,
     );
-    expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: null }, linked)).toBe(true);
+    expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: null }, linked)).toBe(
+      false,
+    );
     expect(financeMailAccountIsLinked({ institutionKey: "citi", last4: null }, linked)).toBe(false);
     expect(
       financeMailAccountIsLinked({ institutionKey: "chase", last4: "0001" }, [
         { institution: "Chase", mask: null },
       ]),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      financeMailAccountIsLinked({ institutionKey: "chase", last4: "4821", kind: "savings" }, [
+        { ...linked[0], institution: "Chase", mask: "4821", kind: "credit_card" },
+      ]),
+    ).toBe(false);
     // A bank known only by its website is matched by the key its domain gave it.
     const own = [
       {

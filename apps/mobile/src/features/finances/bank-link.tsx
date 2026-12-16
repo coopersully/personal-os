@@ -1,5 +1,10 @@
-import type { FinanceAccount } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { ApiClientError } from "@personal-os/api-client";
+import {
+  type FinanceAccount,
+  type FinancePlaidLink,
+  financeBankRecoveryMessage,
+} from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -49,10 +54,11 @@ export function useBankLink() {
   const began = useRef(session.epoch());
   const stale = () => session.epoch() !== began.current;
 
-  async function exchange(id: string | number, bank: LinkedBank) {
+  async function exchange(id: string | number, bank: LinkedBank, intentId: string) {
     try {
       // A public token is exchanged once. An unconfirmed exchange is never sent again.
       const accounts = await api.exchangePlaidToken({
+        intentId,
         publicToken: bank.publicToken,
         institution: bank.institution,
         metadata: { institutionId: bank.institutionId, accounts: bank.accounts },
@@ -65,6 +71,9 @@ export function useBankLink() {
       ).success({ id });
     } catch (error) {
       if (stale()) return void dismissToast(id);
+      const bankMessage =
+        error instanceof ApiClientError ? financeBankRecoveryMessage(error.details) : null;
+      if (bankMessage) return void actionToast(bankMessage).error({ id });
       actionToast(
         financeWriteFailure(error) === "revoked"
           ? revokedAccess
@@ -106,7 +115,7 @@ export function useBankLink() {
     const unchanged = account ? "Nothing changed." : "Nothing was connected.";
     const id = actionToast("Opening bank sign-in…").loading();
     try {
-      let token: string;
+      let link: FinancePlaidLink;
       try {
         const status = await api.getPlaidStatus();
         if (stale()) return void dismissToast(id);
@@ -116,7 +125,7 @@ export function useBankLink() {
           ).error({
             id,
           });
-        token = await api.getPlaidLinkToken(account?.id, "ios");
+        link = await api.getPlaidLinkToken(account?.id, "ios");
       } catch (error) {
         if (stale()) return void dismissToast(id);
         return void actionToast(
@@ -128,7 +137,7 @@ export function useBankLink() {
       if (stale()) return void dismissToast(id);
       let outcome: Awaited<ReturnType<typeof openBankLink>>;
       try {
-        outcome = await openBankLink(token);
+        outcome = await openBankLink(link.linkToken);
       } catch {
         if (stale()) return void dismissToast(id);
         return void actionToast(`Bank sign-in couldn’t open on this iPhone. ${unchanged}`).error({
@@ -142,7 +151,8 @@ export function useBankLink() {
         return void actionToast(`Bank sign-in didn’t finish. ${unchanged}`).error({ id });
       actionToast(account ? "Verifying bank sign-in…" : "Connecting accounts…").loading({ id });
       if (account) await verify(id, account);
-      else await exchange(id, outcome.bank);
+      else if (link.intentId) await exchange(id, outcome.bank, link.intentId);
+      else actionToast("Start bank sign-in again to connect this account.").error({ id });
     } finally {
       busy.current = false;
       if (mounted.current) setPending(false);
@@ -150,21 +160,65 @@ export function useBankLink() {
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     }
   }
-  return { pending, start };
+  async function resume(connectionId: string) {
+    if (!owner || busy.current) return;
+    busy.current = true;
+    began.current = session.epoch();
+    setPending(true);
+    const id = actionToast("Saving bank accounts…").loading();
+    try {
+      const result = await api.completeFinanceAccountConnection(connectionId);
+      if (stale()) return void dismissToast(id);
+      if (result.data.status === "connected") actionToast("Bank connected.").success({ id });
+      else actionToast("Check this connection before trying again.").error({ id });
+    } catch (error) {
+      if (stale()) return void dismissToast(id);
+      actionToast(
+        confirmedRejection(error)
+          ? `Couldn’t save this bank.${reason(error)}`
+          : "Check Accounts before trying again.",
+      ).error({ id });
+    } finally {
+      busy.current = false;
+      if (mounted.current) setPending(false);
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
+    }
+  }
+  return { pending, start, resume };
 }
 
 /** Accounts tab entry: connect a bank or card through Plaid without leaving the app. */
 export function ConnectBank() {
   const link = useBankLink();
-  if (!canLinkBank()) return null;
+  const { api, owner } = useFinance();
+  const receipts = useQuery({
+    queryKey: ["finances", owner, "bank-recovery"],
+    enabled: Boolean(owner),
+    queryFn: () => api.listRecoverableFinanceConnections(),
+    refetchInterval: (query) => (query.state.data?.some((receipt) => receipt.busy) ? 5000 : false),
+  });
+  if (!canLinkBank() && !receipts.data?.length) return null;
   return (
     <Actions inset={false}>
-      <Action
-        label="Connect a bank"
-        accessibilityLabel="Connect a bank or card with Plaid"
-        disabled={link.pending}
-        onPress={() => void link.start()}
-      />
+      {receipts.isError && (
+        <Action label="Check saved bank connections" onPress={() => void receipts.refetch()} />
+      )}
+      {receipts.data?.map((receipt) => (
+        <Action
+          key={receipt.id}
+          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${new Date(receipt.createdAt).toLocaleString()} · ${receipt.id.slice(-8)}`}
+          disabled={receipt.busy || link.pending}
+          onPress={() => void link.resume(receipt.id)}
+        />
+      ))}
+      {canLinkBank() && (
+        <Action
+          label="Connect a bank"
+          accessibilityLabel="Connect a bank or card with Plaid"
+          disabled={link.pending}
+          onPress={() => void link.start()}
+        />
+      )}
     </Actions>
   );
 }

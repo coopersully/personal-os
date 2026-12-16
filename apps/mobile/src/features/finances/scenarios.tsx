@@ -204,7 +204,7 @@ function ScenarioResult({
           <FinanceRow centered title={projection.label} icon="views" />
           <FinanceRow
             centered
-            title="Monthly cash flow"
+            title="First-month cash flow"
             value={plainAmount(projection.monthlyCashFlow)}
             icon="wallet"
           />
@@ -217,6 +217,11 @@ function ScenarioResult({
           <FinanceRow
             centered
             title="Reserve runway"
+            subtitle={
+              projection.runwayMonthlyOutflow !== undefined
+                ? `Based on ${plainAmount(projection.runwayMonthlyOutflow)} of first-month outflows`
+                : undefined
+            }
             value={
               projection.reserveRunwayMonths === null
                 ? "Unavailable"

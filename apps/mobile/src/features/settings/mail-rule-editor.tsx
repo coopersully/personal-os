@@ -12,6 +12,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { byDisplayName } from "../../lib/display-order";
 import { Choice, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsListPublisher, useSettingsResource } from "./data";
 import {
@@ -155,21 +156,23 @@ export function MailRuleEditorScreen() {
           />
         </Section>
         <Section title="Accounts">
-          {accounts.data?.map((account) => (
-            <ToggleRow
-              key={account.accountId}
-              label={account.email ?? account.label}
-              value={sourceIds.includes(account.accountId)}
-              disabled={action.pending}
-              onChange={(on) =>
-                setChosen(
-                  on
-                    ? [...sourceIds, account.accountId]
-                    : sourceIds.filter((id) => id !== account.accountId),
-                )
-              }
-            />
-          ))}
+          {byDisplayName(accounts.data, (account) => account.email ?? account.label).map(
+            (account) => (
+              <ToggleRow
+                key={account.accountId}
+                label={account.email ?? account.label}
+                value={sourceIds.includes(account.accountId)}
+                disabled={action.pending}
+                onChange={(on) =>
+                  setChosen(
+                    on
+                      ? [...sourceIds, account.accountId]
+                      : sourceIds.filter((id) => id !== account.accountId),
+                  )
+                }
+              />
+            ),
+          )}
           {!accounts.data && (
             <State
               loading={accounts.isPending}

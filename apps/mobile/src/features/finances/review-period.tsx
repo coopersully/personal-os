@@ -10,7 +10,7 @@ const count = (value: number, one: string, many = `${one}s`) =>
 export function PeriodReview({ id }: { id: string }) {
   const query = useFinanceRead(["period-review", id], (api) => api.getFinancePeriodReview(id));
   const review = query.data;
-  // The review records no currency; amounts use the product's default, as Overview does.
+  const previous = review?.basis?.supersedesReviewId;
   const money = (value: number | null) => formatMoney(value, "USD");
   return (
     <FinanceScreen title="Period review">
@@ -23,6 +23,11 @@ export function PeriodReview({ id }: { id: string }) {
               value={`${formatLocalDate(review.period.start)} – ${formatLocalDate(review.period.end)}`}
               hint={review.status === "completed" ? "Completed" : "Completed with questions"}
             />
+            {review.basis && (
+              <Copy
+                secondary
+              >{`${review.basis.qualified ? "Provisional" : "Posted"} USD activity through ${formatLocalDate(review.basis.through)} (${review.basis.timezone}).`}</Copy>
+            )}
             <Card rows>
               <FinanceRow centered title="Income" value={money(review.income)} icon="finances" />
               <FinanceRow
@@ -56,6 +61,23 @@ export function PeriodReview({ id }: { id: string }) {
                 icon="attention"
               />
             </Card>
+            {review.proposed && (
+              <Copy>{`Proposed personal spending ${money(review.proposed.personal)} (${money(review.proposed.personalDelta)} change). These changes are not applied.`}</Copy>
+            )}
+            {previous && (
+              <Card rows>
+                <FinanceRow
+                  title="Open previous review"
+                  icon="calendar"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/finance-reviews",
+                      params: { view: "period", id: previous },
+                    })
+                  }
+                />
+              </Card>
+            )}
             <Copy secondary>
               {`Recorded ${new Date(review.createdAt).toLocaleString()}. Evidence through ${new Date(review.cutoff).toLocaleString()}.`}
             </Copy>

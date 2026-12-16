@@ -22,6 +22,7 @@ import { z } from "zod";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { type FinanceMutationContext, requireFinanceMutation } from "./context.js";
+import { carrySchedule } from "./schedule-revision.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type StoredEvidence = typeof financePlanningEvidence.$inferSelect;
@@ -213,7 +214,11 @@ export function createFinancePlanningEvidenceService({
       }
       const [source] = await tx
         .update(financeRecurringObligations)
-        .set({ revision: before.revision + 1, updatedAt: now() })
+        .set({
+          scheduleCarry: carrySchedule(before, {}),
+          revision: before.revision + 1,
+          updatedAt: now(),
+        })
         .where(
           and(
             eq(financeRecurringObligations.userId, context.userId),

@@ -16,10 +16,36 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { householdFor } from "./setup-about";
 import { chargeGroups } from "./setup-add-bill";
 import { budgetRuleRows, groupOf, versionLines } from "./setup-budget";
+import { beginSetupBudgetIntent } from "./setup-budget-intent";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 import { mailScanPollMs } from "./setup-mail-accounts";
 
-vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+// Metro resolves the .web adapter for Expo browser builds. Exercise both
+// adapters across unmounts with a fresh query client, just like a reload.
+const adapter = vi.hoisted(() => ({ browser: false }));
+vi.mock("./setup-budget-storage", async (importOriginal) => {
+  const native = await importOriginal<typeof import("./setup-budget-storage")>();
+  const web = await import("./setup-budget-storage.web");
+  const selected = () => (adapter.browser ? web : native);
+  return {
+    read: (key: string) => selected().read(key),
+    write: (key: string, value: string) => selected().write(key, value),
+    remove: (key: string) => selected().remove(key),
+  };
+});
+const retryStore = vi.hoisted(() => new Map<string, string>());
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => retryStore.get(key),
+  setItemAsync: async (key: string, value: string) => retryStore.set(key, value),
+  deleteItemAsync: async (key: string) => retryStore.delete(key),
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device",
+}));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => crypto.randomUUID(),
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digestStringAsync: async (_algorithm: string, text: string) =>
+    (await import("node:crypto")).createHash("sha256").update(text).digest("hex"),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -61,6 +87,7 @@ const h = vi.hoisted(() => ({
     getFinanceBudget: vi.fn(),
     createFinanceBudget: vi.fn(),
     approveFinanceBudget: vi.fn(),
+    recoverFinanceSetupBudget: vi.fn(),
     getFinancialProfile: vi.fn(),
     getFinanceProfile: vi.fn(),
     listFinanceGoals: vi.fn(),
@@ -74,6 +101,7 @@ const h = vi.hoisted(() => ({
     scanFinanceMailAccounts: vi.fn(),
     answerFinanceMailAccount: vi.fn(),
     getWorkspaceSettings: vi.fn(),
+    updateWorkspaceSettings: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -109,6 +137,9 @@ vi.mock("../../components/glass-button", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../notifications/finance-push-provider", () => ({
   useFinancePush: () => h.notifications,
@@ -132,12 +163,14 @@ vi.mock("../auth/context", () => ({
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
+  usePreventRemove: () => () => {},
   useFocusEffect: () => undefined,
   Stack: { Screen: () => null },
 }));
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const draft: FinanceSetupDraft = {
+  reviewRevision: "a".repeat(64),
   asOf: "2026-12-06",
   currencyCode: "USD",
   source: "ready",
@@ -157,11 +190,14 @@ const draft: FinanceSetupDraft = {
       id: id(1),
       revision: 1,
       name: "Harbor payroll",
+      accountId: id(5),
+      currencyCode: "USD",
       amountCents: 200_000,
       cadence: "biweekly",
       nextDate: "2026-12-11",
       steady: true,
-      status: "needs_review",
+      status: "active",
+      reviewed: true,
     },
   ],
   bills: [
@@ -300,6 +336,14 @@ const knownPayroll: FinanceProfile = {
   role: null,
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
+const progress = (amountCents = 0) => ({
+  state: "applicable" as const,
+  evidenceId: id(79),
+  currencyCode: "USD",
+  asOf: "2026-11-01",
+  version: 1,
+  amountCents,
+});
 const knownGoal = {
   id: id(72),
   name: "Emergency fund",
@@ -316,7 +360,7 @@ const rejection = (status: number, message = "rejected") =>
 
 function mount(node: ReactNode = <FinanceSetupFlow />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return { ...render(<QueryClientProvider client={client}>{node}</QueryClientProvider>), client };
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -327,6 +371,9 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
+  adapter.browser = false;
+  localStorage.clear();
+  retryStore.clear();
   h.notifications = null;
   // Everything About you, goals and keep in mind ask is already known, so those steps are skipped.
   h.api.getFinancialProfile.mockResolvedValue(result(knownProfile));
@@ -353,17 +400,180 @@ afterEach(() => {
   for (const mock of Object.values(h.api)) mock.mockReset();
 });
 
+it("opens the supported onboarding review when the server lacks the draft endpoint", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValue(
+    new ApiClientError({
+      code: "not_found",
+      message: "The requested endpoint does not exist.",
+      status: 404,
+    }),
+  );
+  h.api.getFinanceOnboarding.mockResolvedValue(saved);
+  mount();
+  await screen.findByText("Review your setup");
+  press("Finish later");
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
+  h.canGoBack.mockReturnValueOnce(false);
+  press("Later");
+  expect(h.replace).toHaveBeenCalledWith("/finances");
+  expect(h.api.getFinanceMailAccounts).not.toHaveBeenCalled();
+  press("Finish setup");
+  await screen.findByText("Setup is complete. Your workspace remains available.");
+  expect(h.api.completeFinanceOnboarding).toHaveBeenCalledExactlyOnceWith({
+    automationChoice: "later",
+    expectedRevision: saved.revision,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+});
+
+it("saves real debts and bills on separate steps and edits both display sections", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValue(
+    new ApiClientError({ code: "not_found", status: 404, message: "Endpoint unavailable" }),
+  );
+  h.api.getFinanceOnboarding.mockResolvedValue({
+    ...snapshot,
+    questions: [
+      ...snapshot.questions,
+      {
+        questionId: "planning:obligations",
+        label: "Which bills are due?",
+        disposition: "unreviewed",
+        answerSummary: null,
+        allowsNone: true,
+      },
+    ],
+  });
+  let profile = knownProfile;
+  h.api.getFinancialProfile.mockImplementation(async () => result(profile));
+  h.api.updateFinancialProfile.mockImplementation(async (input) => {
+    profile = { ...profile, ...input.changes, version: profile.version + 1 };
+    return result(profile);
+  });
+  let settings = {
+    workspace: "finances",
+    revision: 0,
+    preferences: workspacePreferenceSchemas.finances.parse({}),
+  };
+  h.api.getWorkspaceSettings.mockImplementation(async () => settings);
+  h.api.updateWorkspaceSettings.mockImplementation(async (_, input) => {
+    settings = {
+      ...settings,
+      revision: settings.revision + 1,
+      preferences: { ...settings.preferences, ...input.preferences },
+    };
+    return settings;
+  });
+  mount();
+  await screen.findByText("Add debt");
+  expect(screen.queryByText("Add bill")).toBeNull();
+  press("Add debt");
+  fireEvent.change(screen.getByLabelText("Debt name"), { target: { value: "Car loan" } });
+  fireEvent.change(screen.getByLabelText("Balance"), { target: { value: "1250.50" } });
+  fireEvent.change(screen.getByLabelText("Monthly minimum"), { target: { value: "85" } });
+  press("Save and continue");
+  await screen.findByText("Add bill");
+  expect(profile.debts[0]).toMatchObject({
+    name: "Car loan",
+    balance: 1250.5,
+    minimumMonthlyPayment: 85,
+  });
+  press("Add bill");
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rent" } });
+  fireEvent.change(screen.getByLabelText("Monthly amount"), { target: { value: "875.25" } });
+  fireEvent.change(screen.getByLabelText("Due day of month"), { target: { value: "5" } });
+  press("Save and continue");
+  await screen.findByText("Transaction view");
+  expect(profile.planning?.obligations?.[0]).toMatchObject({
+    name: "Rent",
+    amountCents: 87525,
+    dueDay: 5,
+  });
+  press(/^Transaction view/);
+  fireEvent.click(screen.getByRole("radio", { name: "Cards" }));
+  press("Save and continue");
+  await screen.findByText("Spending view");
+  expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("finances", {
+    expectedRevision: 0,
+    preferences: { financeTransactionView: "cards" },
+  });
+  press(/^Spending view/);
+  fireEvent.click(screen.getByRole("radio", { name: "Trends" }));
+  press("Save and continue");
+  await screen.findByText("Review your setup");
+  expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("finances", {
+    expectedRevision: 1,
+    preferences: { financeSpendingView: "trends" },
+  });
+  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
+});
+
+async function reviewAndSave() {
+  await screen.findByText("Not sure yet");
+  press("Not sure yet");
+  await screen.findByText("Transaction view");
+  press("Continue");
+  await screen.findByText("Spending view");
+  press("Continue");
+  press(/^Automation/);
+  fireEvent.click(screen.getByRole("radio", { name: /Later/ }));
+  press("Save review");
+  await waitFor(() => expect(button("Finish setup").disabled).toBe(false));
+  await act(async () => {
+    press("Finish setup");
+  });
+}
+
+it("keeps a failed draft request retryable", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503));
+  mount();
+  await screen.findByText(/Setup couldn’t be loaded/);
+  press("Try again");
+  await screen.findByText("About $1,300.00 left until Dec 11");
+});
+
 it("opens on a marked draft verdict with what nohmi found", async () => {
   mount();
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(screen.getByText("Draft")).toBeTruthy();
-  expect(screen.getByText("Pay: Harbor payroll, $2,000.00 every 2 weeks")).toBeTruthy();
-  expect(screen.getByText("1 bill before payday, $1,200.00")).toBeTruthy();
+  expect(button("Review pay")).toBeTruthy();
+  expect(screen.getByText("1 bill through payday, $1,200.00")).toBeTruthy();
   expect(
     screen.getByText("1 move between accounts, card payments or refunds left out of spending"),
   ).toBeTruthy();
-  expect(button("Check these")).toBeTruthy();
-  expect(button("Looks right, skip")).toBeTruthy();
+  expect(button("Review bills")).toBeTruthy();
+  expect(screen.queryByText("Use these bills")).toBeNull();
+});
+
+it("reveals the dated balance, pending payments and partially settled bills on demand", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: {
+      ...draft.verdict,
+      pendingCents: 10000,
+      reflectedCents: 5000,
+      spendingAccounts: [
+        {
+          id: id(53),
+          name: "Checking",
+          amountCents: 250000,
+          shareBps: 5000,
+          asOf: "2026-12-06T12:00:00Z",
+        },
+      ],
+      remainingBills: [{ key: "rent", name: "Rent", amountCents: 110000, date: "2026-12-11" }],
+    },
+  });
+  mount();
+  await screen.findByText("About $1,300.00 left until Dec 11");
+  press("How was this calculated?");
+  expect(screen.getByText(/Checking · 50%/)).toBeTruthy();
+  expect(screen.getByText("Dec 11 · Rent · $1,100.00")).toBeTruthy();
+  expect(screen.getByText("Pending payments reserved · $100.00")).toBeTruthy();
+  expect(screen.getByText(/Already paid and included/)).toBeTruthy();
+  press("Hide calculation");
+  expect(screen.queryByText(/Already paid and included/)).toBeNull();
 });
 
 it("shows which accounts it guessed about and lets the person change them", async () => {
@@ -380,7 +590,7 @@ it("shows which accounts it guessed about and lets the person change them", asyn
   mount();
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(
-    screen.getByText("Your spending balance, $2,500.00, less bills due before payday."),
+    screen.getByText("Your spending balance, $2,500.00, less payments through payday."),
   ).toBeTruthy();
   expect(
     screen.getByText(
@@ -404,10 +614,16 @@ it("says it can't tell which account is spent from rather than guessing", async 
   expect(screen.getByText("nohmi can’t tell which account you spend from yet.")).toBeTruthy();
 });
 
-it("accepts nohmi's draft as is and goes straight to the budget", async () => {
+function confirmDraftBills() {
+  press("Review bills");
+  press("All correct");
+  press("Correct");
+}
+
+it("saves a reviewed bill list before starting the budget", async () => {
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   // The rules read the person's own rollover settings, here the defaults.
   await screen.findByText("Starts fresh each month");
@@ -418,8 +634,9 @@ it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   screen.getByText("Never borrows from next month. Bills and set-asides never cover an overspend.");
   screen.getByText("Change any of these in Settings › Finances.");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
-    pay: [{ id: id(1), revision: 1, keep: true }],
+    pay: [],
     bills: [
       { id: id(2), revision: 1, keep: true },
       { id: id(3), revision: 4, keep: true },
@@ -427,6 +644,275 @@ it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   });
   expect(h.success).toHaveBeenCalledWith("Saved what you confirmed", { id: "feedback" });
   expectNoInlineResult();
+});
+
+it("shows an unconfirmed recurring source before giving a payday estimate even with variable deposits", async () => {
+  const candidate = {
+    ...draft.pay[0],
+    id: id(86),
+    steady: false,
+    name: "New processor",
+    status: "needs_review" as const,
+    reviewed: false,
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [...draft.pay, candidate] });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("New processor");
+  expect(screen.queryByText("About $1,300.00 left until Dec 11")).toBeNull();
+  expect(screen.getByText("Still estimating")).toBeTruthy();
+});
+it("confirms a payroll switch once and reveals payday only after the server saves it", async () => {
+  const previous = {
+    ...draft.pay[0],
+    name: "Old processor",
+    lastDate: "2026-11-27",
+    reviewed: false,
+  };
+  const current = {
+    ...draft.pay[0],
+    id: id(86),
+    name: "New processor",
+    lastDate: "2026-12-04",
+    reviewed: false,
+  };
+  h.api.getFinanceProfile.mockResolvedValue({ ...knownPayroll, grossAnnualIncome: 145000 });
+  const other = { ...current, id: id(87), steady: false, name: "Another deposit", nextDate: null };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [previous, current, other] });
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({
+    draft: {
+      ...draft,
+      pay: [{ ...current, reviewed: true }],
+      pastPay: [{ ...previous, reviewed: true, status: "paused" }],
+      plan: { ...draft.plan, incomeMonthlyCents: 1032376 },
+    },
+    profileVersion: 2,
+  });
+  mount();
+  await screen.findByText("$145,000 a year");
+  expect(screen.getByText("Still estimating")).toBeTruthy();
+  expect(screen.queryByText("About $1,300.00 left until Dec 11")).toBeNull();
+  expect(button("Other deposits (1)")).toBeTruthy();
+  expect(screen.queryByText("Another deposit")).toBeNull();
+  press("Did your pay change?");
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.click(screen.getAllByRole("radio", { name: /Old processor · Last deposit/ })[0]);
+  fireEvent.click(
+    screen.getAllByRole("radio", { name: /New processor · Last deposit/ }).at(-1) as HTMLElement,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "Same job, new payroll provider" }));
+  fireEvent.change(screen.getByLabelText("Effective date (YYYY-MM-DD)"), {
+    target: { value: "2026-12-02" },
+  });
+  press("Confirm pay change");
+  await screen.findByText("About $1,300.00 left until Dec 11");
+  expect(screen.getByText("About $125,000 a year")).toBeTruthy();
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
+    reviewRevision: "a".repeat(64),
+    idempotencyKey: expect.any(String),
+    pay: [
+      { id: previous.id, revision: previous.revision, keep: false },
+      { id: current.id, revision: current.revision, keep: true },
+      { id: other.id, revision: other.revision, keep: null },
+    ],
+    bills: [],
+    payReview: {
+      transition: {
+        previousId: previous.id,
+        currentId: current.id,
+        kind: "payroll_switch",
+        effectiveDate: "2026-12-02",
+      },
+    },
+  });
+});
+
+async function reachApproval() {
+  const ui = mount();
+  await screen.findByText("Draft");
+  confirmDraftBills();
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for December");
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  press("Approve budget");
+  return ui;
+}
+
+const recoveredBudget = {
+  id: id(9),
+  version: 1,
+  status: "proposed",
+  profileVersionId: id(8),
+  createdByActorType: "user",
+  effectiveFrom: "2026-12",
+  allocations: [
+    { key: "Rent", kind: "spending", group: "fixed", amount: 1200 },
+    { key: "Buffer", kind: "buffer", amount: 3133.33 },
+  ],
+  assumptions: ["Review this saved plan."],
+};
+
+it.each([
+  "native",
+  "browser",
+])("resumes the exact proposal after a lost approval reply and %s reload before reconfirming bills", async (platform) => {
+  adapter.browser = platform === "browser";
+  const confirmed = {
+    ...draft,
+    reviewRevision: "b".repeat(64),
+    bills: draft.bills.map((bill) => ({ ...bill, revision: bill.revision + 1 })),
+  };
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: confirmed, profileVersion: 1 });
+  h.api.createFinanceBudget.mockResolvedValue(result(recoveredBudget));
+  h.api.approveFinanceBudget
+    .mockRejectedValueOnce(new Error("reply lost"))
+    .mockResolvedValue(result({ ...recoveredBudget, status: "active" }));
+  h.api.recoverFinanceSetupBudget.mockRejectedValue(new Error("offline"));
+  const ui = await reachApproval();
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(h.api.createFinanceBudget.mock.calls[0][0].resources[0].setupRevision).toBe(
+    confirmed.reviewRevision,
+  );
+  expect(retryStore.size).toBe(adapter.browser ? 0 : 1);
+  expect(localStorage.length).toBe(adapter.browser ? 1 : 0);
+  const [[key, raw]] = adapter.browser ? Object.entries(localStorage) : Array.from(retryStore);
+  expect(key).toMatch(/^finance-setup-v2\.[0-9a-f]{64}$/u);
+  const intent = {
+    create: h.api.createFinanceBudget.mock.calls[0][0].idempotencyKey,
+    approve: h.api.approveFinanceBudget.mock.calls[0][0].idempotencyKey,
+  };
+  expect(JSON.parse(raw)).toEqual(intent);
+  ui.unmount();
+  h.api.getFinanceSetupDraft.mockResolvedValue(confirmed);
+  h.api.getFinanceBudget.mockResolvedValue(result(recoveredBudget));
+  h.api.recoverFinanceSetupBudget.mockResolvedValue({ state: "proposal", budget: recoveredBudget });
+  mount();
+  await screen.findByText(/Review your saved budget for December/);
+  expect(screen.getByText("Review this saved plan.")).toBeTruthy();
+  expect(h.api.recoverFinanceSetupBudget).toHaveBeenLastCalledWith(intent);
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(1);
+  press("Approve budget");
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(1);
+  expect(h.api.createFinanceBudget).toHaveBeenCalledTimes(1);
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(2);
+  expect(h.api.approveFinanceBudget.mock.calls[1]).toEqual(
+    h.api.approveFinanceBudget.mock.calls[0],
+  );
+  expect(retryStore.size).toBe(0);
+  expect(localStorage.length).toBe(0);
+  expectNoInlineResult();
+});
+
+it("reconciles a lost creation response without a proposal ID on the device", async () => {
+  h.api.createFinanceBudget.mockRejectedValue(new Error("lost response"));
+  h.api.recoverFinanceSetupBudget.mockResolvedValue({ state: "proposal", budget: recoveredBudget });
+  h.api.approveFinanceBudget.mockResolvedValue(result({ ...recoveredBudget, status: "active" }));
+  await reachApproval();
+  await screen.findByText(/Review your saved budget for December/);
+  expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
+  press("Approve budget");
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  expect(h.api.createFinanceBudget).toHaveBeenCalledTimes(1);
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledWith(
+    expect.objectContaining({ budgetVersionId: recoveredBudget.id }),
+  );
+  expect(retryStore.size).toBe(0);
+});
+
+it("acknowledges an already active budget after reload without another write", async () => {
+  const intent = await beginSetupBudgetIntent(h.owner, id(9));
+  h.api.recoverFinanceSetupBudget.mockResolvedValue({ state: "active", month: "2026-12" });
+  mount();
+  await screen.findByText(/Your budget for December 2026 is active/);
+  expect(h.api.recoverFinanceSetupBudget).toHaveBeenCalledWith(intent);
+  press("Continue");
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+  expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
+  expect(retryStore.size).toBe(0);
+});
+
+it("does not use another owner's approval and holds a failed recovery for a fresh read", async () => {
+  await beginSetupBudgetIntent("different owner");
+  const ui = mount();
+  await screen.findByText("Draft");
+  expect(h.api.recoverFinanceSetupBudget).not.toHaveBeenCalled();
+  ui.unmount();
+  await beginSetupBudgetIntent(h.owner);
+  h.api.recoverFinanceSetupBudget
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ state: "changed", versionId: id(9) });
+  h.api.getFinanceBudget.mockResolvedValue(result(recoveredBudget));
+  mount();
+  await screen.findByText(/Setup couldn’t be loaded/);
+  expect(retryStore.size).toBe(2);
+  press("Try again");
+  await screen.findByText(/This budget changed/);
+  expect(screen.queryByRole("button", { name: "Approve budget" })).toBeNull();
+  press("Review setup");
+  await screen.findByText("Draft");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
+  expect(retryStore.size).toBe(1);
+  confirmDraftBills();
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for December");
+});
+
+it("clears an interrupted attempt with no saved proposal before setup", async () => {
+  await beginSetupBudgetIntent(h.owner);
+  h.api.recoverFinanceSetupBudget.mockResolvedValue({ state: "missing" });
+  mount();
+  await screen.findByText("Draft");
+  expect(retryStore.size).toBe(0);
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+});
+
+it("discards a malformed browser marker without using its contents to approve anything", async () => {
+  adapter.browser = true;
+  await beginSetupBudgetIntent(h.owner);
+  const key = localStorage.key(0);
+  if (!key) throw new Error("Expected the pending owner marker");
+  localStorage.setItem(key, JSON.stringify({ agentVersionId: "not-a-version" }));
+  mount();
+  await screen.findByText("Draft");
+  expect(localStorage.length).toBe(0);
+  expect(h.api.recoverFinanceSetupBudget).not.toHaveBeenCalled();
+  expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
+});
+
+it("releases the pinned approval after a concurrent proposal change, including in the same visit", async () => {
+  h.api.createFinanceBudget.mockResolvedValue(result(recoveredBudget));
+  h.api.approveFinanceBudget.mockRejectedValueOnce(new Error("lost reply"));
+  h.api.recoverFinanceSetupBudget.mockResolvedValue({
+    state: "changed",
+    versionId: recoveredBudget.id,
+  });
+  await reachApproval();
+  await screen.findByText(/This budget changed/);
+  press("Review setup");
+  await screen.findByText("Draft");
+  expect(retryStore.size).toBe(0);
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(1);
+  confirmDraftBills();
+  await screen.findByText("How your budget works");
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes pinned pay and bill evidence after approval conflicts", async () => {
+  h.api.createFinanceBudget.mockResolvedValue(
+    result({ id: id(9), version: 1, status: "proposed" }),
+  );
+  h.api.approveFinanceBudget.mockRejectedValueOnce(rejection(409));
+  await reachApproval();
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  await screen.findByText("Draft");
+  expect(h.api.getFinanceSetupDraft.mock.calls.length).toBeGreaterThan(1);
+  expect(retryStore.size).toBe(0);
 });
 
 it("walks pay, bills and transfers, then approves a balanced plan and finishes", async () => {
@@ -437,28 +923,54 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   h.api.approveFinanceBudget.mockResolvedValue(result({ id: id(9), version: 1, status: "active" }));
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-
-  await screen.findByText("Is this your pay?");
+  press("Review pay");
+  await screen.findByText("Which deposits are regular pay now?");
   expect(screen.getByText("$2,000.00 every 2 weeks · Steady")).toBeTruthy();
-  expect(screen.getByText("Next payday Dec 11")).toBeTruthy();
+  expect(screen.getByText("Expected payday Dec 11")).toBeTruthy();
   press("Fix amount or day");
   fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2100" } });
   fireEvent.change(screen.getByLabelText("Next payday"), { target: { value: "2026-12-12" } });
-  press("Continue");
+  press("Confirm selected pay");
+  await screen.findByText("Draft");
+  press("Review bills");
 
   await screen.findByText("2 bills found. All correct?");
   fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
   press("Continue");
 
   await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
+  // The server advances the rent revision and removes the cancelled Gym from
+  // the next draft and its fixed allocations.
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
+    draft: {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: [{ ...draft.bills[0], status: "active", revision: 2 }],
+      plan: {
+        ...draft.plan,
+        billsMonthlyCents: 120_000,
+        categories: draft.plan.categories.map((row) =>
+          row.name === "Fitness" ? { ...row, billsMonthlyCents: 0 } : row,
+        ),
+      },
+    },
+    profileVersion: 2,
+  });
   press("Correct");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
     pay: [{ id: id(1), revision: 1, keep: true, amountCents: 210_000, nextDate: "2026-12-12" }],
+    payReview: {},
+    bills: [],
+  });
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenLastCalledWith({
+    reviewRevision: "a".repeat(64),
+    idempotencyKey: expect.any(String),
+    pay: [],
     bills: [
       { id: id(2), revision: 1, keep: true },
       { id: id(3), revision: 4, keep: false },
@@ -466,12 +978,12 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   });
 
   expect(screen.getByText("$1,500.00 a month")).toBeTruthy();
-  screen.getByText("Fixed · $1,240.00");
+  screen.getByText("Fixed · $1,200.00");
   screen.getByText("Flexible · $1,500.00");
   expect(screen.getAllByText("Your average over 3 months")).toHaveLength(3);
   press("Looks good");
   await screen.findByText("What nohmi can track for you");
-  screen.getByText("Housing, Fitness, Groceries");
+  screen.getByText("Housing, Groceries, Fitness");
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
   press("Approve budget");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
@@ -479,16 +991,35 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
     expect.objectContaining({
       effectiveFrom: "2026-12",
       status: "proposed",
-      resources: [{ key: "Pay", kind: "income", amount: 4333.33 }],
+      resources: [
+        {
+          key: `Pay ${id(1)}`,
+          kind: "income",
+          amount: 4333.33,
+          sourceId: id(1),
+          description: "Harbor payroll",
+          payday: true,
+          setupRevision: "b".repeat(64),
+          setupGoals: {
+            mode: "reviewed",
+            goals: [
+              {
+                id: knownGoal.id,
+                version: 1,
+                progress: { state: "unknown", reason: "missing_evidence" },
+              },
+            ],
+          },
+        },
+      ],
       allocations: [
         fixed("Housing", id(20), 1200),
-        fixed("Fitness bills", id(22), 40),
         flexible("Groceries", id(21), 1000),
         flexible("Fitness", id(22), 500),
         {
           key: "Buffer",
           kind: "buffer",
-          amount: 1593.33,
+          amount: 1633.33,
           description: "What’s left after bills, spending and goals",
         },
       ],
@@ -506,12 +1037,16 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   await screen.findByText("Tell you when this changes?");
 
   press("Yes, tell me");
+  await reviewAndSave();
   await screen.findByText("Finances is set up");
   expect(h.notifications.change).toHaveBeenCalledWith(true);
   expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledWith({
     expectedRevision: 2,
     idempotencyKey: expect.any(String),
-    answers: [{ questionId: "profile:debts", disposition: "unknown" }],
+    answers: [
+      { questionId: "profile:monthly_take_home", disposition: "answered" },
+      { questionId: "profile:debts", disposition: "unknown" },
+    ],
     displayPreferencesReviewed: true,
     automationChoice: "later",
   });
@@ -545,8 +1080,10 @@ it("says it can't tell instead of inventing a verdict or a plan", async () => {
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: unknown, profileVersion: 1 });
   mount();
   await screen.findByText("Can’t tell yet");
-  expect(screen.getByText("nohmi hasn’t found a regular payday yet.")).toBeTruthy();
-  press("Check these");
+  expect(
+    screen.getByText("Confirm your current pay and an upcoming payday to see what’s left."),
+  ).toBeTruthy();
+  press("Review bills");
   await screen.findByText("No bills found yet.");
   press("Continue");
   await screen.findByText("How your budget works");
@@ -559,6 +1096,7 @@ it("says it can't tell instead of inventing a verdict or a plan", async () => {
   press("Skip for now");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
   press("Got it");
+  await reviewAndSave();
   await waitFor(() => expect(h.api.completeFinanceOnboarding).toHaveBeenCalled());
   await screen.findByText("No plan yet");
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
@@ -568,13 +1106,14 @@ it("keeps an existing budget instead of approving another", async () => {
   h.api.getFinanceBudget.mockResolvedValue(result({ id: id(7), status: "active" }));
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("You already have a budget.");
   press("Continue");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
   press("Got it");
+  await reviewAndSave();
   await screen.findByText("Finances is set up");
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
 });
@@ -652,6 +1191,9 @@ it("shows every account with its kind, then checks each one before the draft", a
   screen.getByText("Bank account · checking");
   expect(screen.getAllByText("Vault inside Everyday checking")).toHaveLength(2);
   screen.getByText("Credit card");
+  const emergency = screen.getByText("Emergency fund vault");
+  const travel = screen.getByText("Travel vault");
+  expect(emergency.compareDocumentPosition(travel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   press("Check each one");
 
   // nohmi's guess is filled in; going on confirms it and says the money is yours.
@@ -680,12 +1222,12 @@ it("shows every account with its kind, then checks each one before the draft", a
   );
   screen.getByText("Inside which account?");
   // Another vault, even one nohmi only guessed, can't hold this one.
-  expect(screen.queryByRole("radio", { name: "Emergency fund vault" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Travel vault" })).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Emergency only" }));
   press("Next account");
   await waitFor(() =>
     expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(
-      id(6),
+      id(8),
       expect.objectContaining({ role: "vault", parentAccountId: id(5), notes: "Emergency only" }),
     ),
   );
@@ -785,7 +1327,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   mount();
   await screen.findByText("Draft");
   h.api.confirmFinanceSetupDraft.mockRejectedValueOnce(rejection(409));
-  press("Looks right, skip");
+  confirmDraftBills();
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Something changed since this was shown. Nothing was saved; check again.",
@@ -796,7 +1338,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   expect(screen.getByText("Draft")).toBeTruthy();
 
   h.api.confirmFinanceSetupDraft.mockRejectedValueOnce(rejection(502));
-  press("Looks right, skip");
+  confirmDraftBills();
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm this was saved. Try again; it won’t be saved twice.",
@@ -805,7 +1347,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   );
   const [first] = h.api.confirmFinanceSetupDraft.mock.calls.at(-1) ?? [];
   h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({ draft, profileVersion: 1 });
-  press("Looks right, skip");
+  press("Correct");
   await screen.findByText("How your budget works");
   const [retry] = h.api.confirmFinanceSetupDraft.mock.calls.at(-1) ?? [];
   expect(retry.idempotencyKey).toBe(first.idempotencyKey);
@@ -822,11 +1364,16 @@ it("does not show completion when the server still has a blocker", async () => {
   press("Skip for now");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
   press("Got it");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Link a bank in Accounts to finish setup.", {
-      id: "feedback",
-    }),
-  );
+  await screen.findByText("Add debt");
+  press("Not sure yet");
+  await screen.findByText("Transaction view");
+  press("Continue");
+  await screen.findByText("Spending view");
+  press("Continue");
+  press(/^Automation/);
+  fireEvent.click(screen.getByRole("radio", { name: /Later/ }));
+  press("Save review");
+  await screen.findByText("Add an account or import records to continue.");
   expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
   expect(screen.queryByText("Finances is set up")).toBeNull();
 });
@@ -872,6 +1419,7 @@ it("splits bills and flexible spending across categories to the cent, then funds
       status: "active",
       priority: "medium",
       currentAmount: 0,
+      progress: progress(Math.round((extra.currentAmount ?? 0) * 100)),
       targetAmount: 3000,
       deadline: "2027-09-01",
       version: 1,
@@ -919,6 +1467,8 @@ it("asks for everything left when a goal is due this month", () => {
     deadline: "2026-12-31",
     targetAmount: 500,
     currentAmount: 100.5,
+    version: 1,
+    progress: progress(10050),
   } as FinanceGoal;
   expect(goalMonthlyCents(due, "2026-12-06")).toBe(39_950);
   expect(goalMonthlyCents({ ...due, status: "paused" }, "2026-12-06")).toBeNull();
@@ -999,7 +1549,7 @@ it("continues a budget made with Claude without making another", async () => {
   );
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("It looks like you already made a budget. Continue?");
@@ -1039,7 +1589,7 @@ it("ignores an agent's proposal for another month", async () => {
   );
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
@@ -1074,10 +1624,10 @@ const flexible = (key: string, categoryId: string, amount: number) => ({
   group: "flexible",
 });
 
-/** From the draft's "Looks right, skip" through How it works to the budget. */
+/** From the draft through bills, transfers and How it works to the budget. */
 async function skipToBudget() {
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
@@ -1389,9 +1939,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   h.api.updateFinanceRecurringObligation.mockResolvedValue({ id: id(40), status: "cancelled" });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   await screen.findByText("2 bills found. All correct?");
   press("Add another one");
 
@@ -1434,7 +1982,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   expect(options).toMatchObject({ duration: 10_000, action: { label: "Undo" } });
   expectNoInlineResult();
 
-  h.api.getFinanceSetupDraft.mockResolvedValue(draft);
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503)).mockResolvedValue(draft);
   options.action.onClick();
   options.action.onClick();
   await waitFor(() =>
@@ -1444,8 +1992,14 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   );
   expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledTimes(1);
   expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledWith(id(40), {
+    expectedRevision: 1,
     status: "cancelled",
   });
+  await screen.findByText(/Setup couldn’t be loaded/);
+  expect(screen.queryByText("Peak Gym")).toBeNull();
+  expect(screen.queryByText("All correct")).toBeNull();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Try again");
   await screen.findByText("2 bills found. All correct?");
 
   // Moving on saves the bills again, so the profile hears about what changed.
@@ -1453,6 +2007,76 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
   press("Correct");
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
+  expectNoInlineResult();
+});
+
+it("rechecks changed bill revisions across all pages after adding and undoing another bill", async () => {
+  const extra = Array.from({ length: 49 }, (_, index) => ({
+    ...draft.bills[1],
+    id: id(100 + index),
+    name: `Bill ${index}`,
+  }));
+  const bill = { ...draft.bills[1], id: id(40), name: "Peak Gym" };
+  const rent = { ...draft.bills[0], revision: 2, amountCents: 145000 };
+  const account = synced(5, { confirmedRole: "checking", ownershipType: "individual" });
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
+  h.api.listFinanceTransactions.mockResolvedValue({ nextCursor: null, items: [charge(30, {})] });
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, bills: [...draft.bills, ...extra] });
+  h.api.addFinanceSetupBill.mockResolvedValue({
+    bill,
+    linkedCharges: 1,
+    draft: {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: [rent, draft.bills[1], ...extra, bill],
+    },
+  });
+  h.api.updateFinanceRecurringObligation.mockResolvedValue({ id: bill.id, status: "cancelled" });
+
+  mount();
+  await screen.findByText("Draft");
+  press("Review bills");
+  press("Fix Rent");
+  enterCorrection("Amount", "1350");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
+  press("Review next bill");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bill 48 is a bill" }));
+  press("Add another one");
+  fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Every month" }));
+  press("Add bill");
+
+  await screen.findByText("52 bills found. All correct?");
+  expect(button("Review next 2 bills")).toBeDisabled();
+  expect(screen.getByText(/\$1,450.00 every month/)).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Gym is a bill" })).not.toBeChecked();
+  press("Use updated Rent");
+  press("Review next 2 bills");
+  expect(screen.getByRole("checkbox", { name: "Bill 48 is a bill" })).not.toBeChecked();
+  press("Continue");
+  await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
+  const undo = h.success.mock.calls.at(-1)?.[1] as unknown as { action: { onClick: () => void } };
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    reviewRevision: "c".repeat(64),
+    bills: [rent, draft.bills[1], ...extra.slice(0, -1), { ...extra[48], revision: 5 }],
+  });
+  undo.action.onClick();
+  await screen.findByText("51 bills found. All correct?");
+  press("Review next bill");
+  expect(button("Continue")).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "Bill 48 is a bill" })).toBeChecked();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Use updated Bill 48");
+  press("Continue");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  const input = h.api.confirmFinanceSetupDraft.mock.calls[0][0];
+  expect(input.reviewRevision).toBe("c".repeat(64));
+  expect(input.bills).toHaveLength(51);
+  expect(input.bills[0]).toEqual({ id: id(2), revision: 2, keep: true });
+  expect(input.bills[1]).toEqual({ id: id(3), revision: 4, keep: false });
+  expect(input.bills[50]).toEqual({ id: id(148), revision: 5, keep: true });
   expectNoInlineResult();
 });
 
@@ -1464,9 +2088,7 @@ it("keeps the charge picked when a bill can't be added", async () => {
   h.api.addFinanceSetupBill.mockRejectedValue(rejection(409, "Peak Gym is already a bill."));
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   press("Add another one");
   fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
   fireEvent.click(await screen.findByRole("radio", { name: "Every year" }));
@@ -1497,9 +2119,7 @@ it("offers Add another one when no bills were found", async () => {
   h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, bills: [] });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   await screen.findByText("No bills found yet.");
   expect(button("Add another one")).toBeTruthy();
 });
@@ -1538,9 +2158,7 @@ it("says when Undo of an added bill wasn't confirmed, and when a search finds no
   });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   press("Add another one");
   fireEvent.change(await screen.findByLabelText("Search your charges"), {
     target: { value: "zzz" },
@@ -1596,17 +2214,21 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
   let finish: (value: unknown) => void = () => {};
   h.api.scanFinanceMailAccounts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
   mount();
+  await screen.findByText("Check Mail");
+  screen.getByText(/sender, mailbox, date, a thread reference/);
+  expect(h.api.scanFinanceMailAccounts).not.toHaveBeenCalled();
+  press("Check Mail");
   await screen.findByText("Looking in Mail…");
   expect(button("Continue").disabled).toBe(true);
   finish({ mailConnected: true, finds: [card, savings] });
-  await screen.findByText("Your Mail has 2 accounts that aren’t linked.");
+  await screen.findByText("2 possible accounts to check.");
   screen.getByText("Chase ••9911");
   screen.getByText("Credit card · from alerts@chase.com on Nov 9");
 
   // Linking a bank answers its own find: the list is read again after Plaid.
   h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [savings] });
   fireEvent.click(screen.getAllByRole("button", { name: "Link it" })[0] as HTMLElement);
-  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  await screen.findByText("1 possible account to check.");
   expect(h.link).toHaveBeenCalledWith();
   expect(h.api.answerFinanceMailAccount).not.toHaveBeenCalled();
 
@@ -1614,7 +2236,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
     find: { ...savings, revision: 2, answer: "closed" },
   });
   press("Closed");
-  await screen.findByText("Nothing missing.");
+  await screen.findByText("No more accounts found in the mail we checked.");
   expect(h.api.answerFinanceMailAccount).toHaveBeenCalledWith(id(81), {
     revision: 1,
     answer: "closed",
@@ -1633,7 +2255,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
   });
   options.action.onClick();
   options.action.onClick();
-  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  await screen.findByText("1 possible account to check.");
   expect(h.api.answerFinanceMailAccount).toHaveBeenLastCalledWith(id(81), {
     revision: 2,
     answer: null,
@@ -1655,12 +2277,14 @@ it("offers a retry or a skip when Mail can't be searched, and skips the page wit
     .mockRejectedValueOnce(rejection(503, "Couldn’t search Mail right now."))
     .mockResolvedValueOnce({ mailConnected: true, finds: [] });
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Look in Mail for accounts you haven’t linked?");
   expect(h.error).toHaveBeenCalledWith(
     "Couldn’t look in Mail. Check your connection and try again.",
   );
   press("Try again");
-  await screen.findByText("Nothing missing.");
+  await screen.findByText("No more accounts found in the mail we checked.");
   press("Continue");
   await screen.findByText("Draft");
   expectNoInlineResult();
@@ -1672,6 +2296,8 @@ it("offers a retry or a skip when Mail can't be searched, and skips the page wit
   });
   h.api.scanFinanceMailAccounts.mockRejectedValueOnce(rejection(409, "Busy."));
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Look in Mail for accounts you haven’t linked?");
   expect(h.error).toHaveBeenLastCalledWith("Couldn’t look in Mail. Busy.");
   press("Skip");
@@ -1692,6 +2318,8 @@ it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", a
     .mockRejectedValueOnce(new TypeError("Network request failed"))
     .mockRejectedValueOnce(rejection(409, "This changed since it was shown. Check again."));
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Chase ••9911");
   press("Not mine");
   await waitFor(() =>
@@ -1778,6 +2406,8 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
       ]),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     await screen.findByText("Looked through 340 of about 1,200 emails in iCloud Mail");
     screen.getByText("Looking in Mail…");
     screen.getByText("Starting on Gmail…");
@@ -1791,7 +2421,7 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
       scan: look("running", [failed, mailbox(91, "icloud", { examined: 700, total: 1_200 })], 1),
     });
     await held.poll();
-    await screen.findByText("Your Mail has 1 account that isn’t linked.");
+    await screen.findByText("1 possible account to check.");
     screen.getByText("Chase ••9911");
     screen.getByText("Looked through 700 of about 1,200 emails in iCloud Mail");
     expect(screen.queryByText(/emails in Gmail/)).toBeNull();
@@ -1808,6 +2438,8 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
     });
     await held.poll();
     await screen.findByText("Leave one for now and nohmi asks again next time.");
+    screen.getByText("Gmail · Reconnect in Settings");
+    screen.getByText("Check Mail again");
     expect(screen.queryByText(/Looked through/)).toBeNull();
     expect(h.error).toHaveBeenCalledTimes(1);
     // A finished look isn't read again.
@@ -1834,6 +2466,8 @@ it("tells a lone mailbox's failure once, not again when the whole look then fail
       scan: look("running", [mailbox(90, "google")]),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     await screen.findByText("Starting on Gmail…");
     const failed = mailbox(90, "google", { state: "failed", failure: "reconnect" });
     h.api.getFinanceMailAccounts.mockResolvedValueOnce({
@@ -1874,6 +2508,8 @@ it("lets setup continue while the look runs and offers Try again when every mail
       scan: look("running", both),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     // Two of the same kind are told apart by address.
     await screen.findByText("Starting on Gmail (me@gmail.com)…");
     screen.getByText("Starting on Gmail (work@gmail.com)…");
@@ -1971,7 +2607,7 @@ it("says when the rollover settings didn't load, with Sonner only", async () => 
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -2030,6 +2666,7 @@ it("paces goals from the month the budget starts", () => {
     status: "active",
     priority: "medium",
     currentAmount: 0,
+    progress: progress(),
     targetAmount: 3000,
     deadline: "2027-09-01",
     version: 1,
@@ -2042,16 +2679,24 @@ it("paces goals from the month the budget starts", () => {
 });
 
 it("suggests next month late in a month, lets the person pick, and starts the budget then", async () => {
-  h.api.getFinanceSetupDraft.mockResolvedValue({ ...withSetAside, asOf: "2026-12-28" });
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...withSetAside,
+    asOf: "2026-12-28",
+    pay: withSetAside.pay.map((row) => ({ ...row, nextDate: "2027-01-08" })),
+  });
   h.api.confirmFinanceSetupDraft.mockResolvedValue({
-    draft: { ...withSetAside, asOf: "2026-12-28" },
+    draft: {
+      ...withSetAside,
+      asOf: "2026-12-28",
+      pay: withSetAside.pay.map((row) => ({ ...row, nextDate: "2027-01-08" })),
+    },
     profileVersion: 1,
   });
   h.api.createFinanceBudget.mockResolvedValue(result({ id: id(60), version: 1 }));
   h.api.approveFinanceBudget.mockResolvedValue(result({ id: id(60), status: "active" }));
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for January");
@@ -2084,6 +2729,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
               "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
             group: "fixed",
             setAside: true,
+            obligationId: id(30),
           },
         ]),
       }),
@@ -2103,8 +2749,15 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
       cardBalancesExcluded: true,
     },
     pay: [
-      { ...draft.pay[0], steady: false, nextDate: null },
-      { ...draft.pay[0], id: id(5), name: "Side gig", cadence: "irregular", steady: false },
+      { ...draft.pay[0], steady: false },
+      {
+        ...draft.pay[0],
+        id: id(5),
+        name: "Side gig",
+        cadence: "irregular",
+        steady: false,
+        nextDate: null,
+      },
     ],
     bills: [{ ...draft.bills[0], nextDate: null }],
     plan: { ...draft.plan, incomeMonthlyCents: null, basisMonths: 1 },
@@ -2122,26 +2775,27 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: short, profileVersion: 1 });
   mount();
   await screen.findByText("Draft");
-  expect(screen.getByText("2 bills before payday, $1,200.00")).toBeTruthy();
+  expect(screen.getByText("2 bills through payday, $1,200.00")).toBeTruthy();
   expect(
     screen.getByText("4 moves between accounts, card payments or refunds left out of spending"),
   ).toBeTruthy();
   expect(
-    screen.getByText("Bills before payday are $200.00 more than your checking balance."),
+    screen.getByText("Payments through payday are $200.00 more than your checking balance."),
   ).toBeTruthy();
   expect(screen.getByText("Your bank is still syncing, so this may change.")).toBeTruthy();
   expect(
     screen.getByText("Your pay looks irregular, so the plan can’t be filled in from it yet."),
   ).toBeTruthy();
   expect(
-    screen.getByText(
-      "Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.",
-    ),
+    screen.getByText("Card payments count as bills. Card balances stay separate."),
   ).toBeTruthy();
-  press("Check these");
-  await screen.findByText("Are these your pay?");
-  expect(screen.getAllByText("Next payday: can’t tell yet").length).toBeGreaterThan(0);
-  press("Continue");
+  press("Review pay");
+  await screen.findByText("Which deposits are regular pay now?");
+  expect(screen.getByText("Upcoming payday unknown")).toBeTruthy();
+  expect(screen.getByText("Expected payday Dec 11")).toBeTruthy();
+  press("Confirm selected pay");
+  await screen.findByText("Draft");
+  press("Review bills");
   await screen.findByText("1 bill found. All correct?");
   press("All correct");
   await screen.findByText(
@@ -2261,6 +2915,7 @@ it("budgets nothing flexible, numbers repeated names, and orders same-priority g
       status: "active",
       priority: "medium",
       currentAmount: 0,
+      progress: progress(),
       targetAmount: 1200,
       deadline,
       version: 1,
@@ -2316,4 +2971,1313 @@ it("lists a retirement account whose balance isn't in yet", async () => {
   await screen.findByText("Work 401k");
   expect(screen.getByText("Retirement account")).toBeTruthy();
   expect(screen.getByText("Balance not in yet")).toBeTruthy();
+});
+
+it("requires a deliberate choice to omit goals when a read fails", async () => {
+  h.api.listFinanceGoals.mockRejectedValue(new Error("Offline"));
+  mount();
+  await skipToBudget();
+  expect(button("Looks good").disabled).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: "Continue without funding goals" }));
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  expect(
+    screen.getByText("Goals couldn’t load. This plan sets nothing aside for goals."),
+  ).toBeTruthy();
+  press("Approve budget");
+  await waitFor(() =>
+    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resources: [expect.objectContaining({ setupGoals: { mode: "without_goals" } })],
+        assumptions: expect.arrayContaining([
+          "Goals couldn’t load. This plan sets nothing aside for goals.",
+        ]),
+      }),
+    ),
+  );
+});
+
+it("shows why a goal is unverified and can reload before approving", async () => {
+  const goal = {
+    ...knownGoal,
+    targetAmount: 500,
+    currentAmount: 0,
+    deadline: "2027-06-01",
+    priority: "medium",
+  };
+  h.api.listFinanceGoals.mockResolvedValue(
+    result([{ ...goal, progress: { ...progress(), currencyCode: "EUR" } }]),
+  );
+  mount();
+  await skipToBudget();
+  expect(button("Looks good").disabled).toBe(true);
+  expect(
+    screen.getByText(/No contribution for Emergency fund because progress is in another currency/),
+  ).toBeTruthy();
+  h.api.listFinanceGoals.mockResolvedValue(result([{ ...goal, progress: progress() }]));
+  press("Check goals again");
+  await waitFor(() => expect(button("Looks good").disabled).toBe(false));
+  expect(screen.queryByText(/No contribution for Emergency fund/)).toBeNull();
+  expect(h.success).toHaveBeenCalledWith("Goals refreshed.", expect.any(Object));
+});
+
+it("never funds a missing, future, stale or mismatched goal statement as confirmed zero", () => {
+  const goal = { ...knownGoal, targetAmount: 500, currentAmount: 0, deadline: "2027-06-01" };
+  for (const statement of [
+    undefined,
+    { ...progress(), asOf: "2026-12-07" },
+    { ...progress(), version: 2 },
+    { ...progress(), currencyCode: "EUR" },
+  ]) {
+    expect(goalMonthlyCents({ ...goal, progress: statement }, "2026-12-06")).toBeNull();
+  }
+  expect(goalMonthlyCents({ ...goal, progress: progress() }, "2026-12-06")).toBe(8334);
+});
+
+it("keeps gross salary separate from net pay and retains an unsaved correction through failure", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], reviewed: false }],
+  });
+  h.api.updateFinanceProfile.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    ...knownPayroll,
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    grossAnnualIncome: 146012.34,
+  });
+  mount();
+  await screen.findByText("Your pay");
+  press("Enter gross salary");
+  const field = screen.getByLabelText("Annual gross salary before tax");
+  fireEvent.change(field, { target: { value: "0" } });
+  expect(button("Save salary")).toBeDisabled();
+  fireEvent.change(field, { target: { value: "146012.34" } });
+  expect(button("Continue")).toBeDisabled();
+  press("Save salary");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save gross salary. Reload or try again.", {
+      id: "feedback",
+    }),
+  );
+  expect(field).toHaveValue("146012.34");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Save salary");
+  await screen.findByText("$145,000 a year");
+  expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      employer: "Harbor",
+      grossAnnualIncome: 146012.34,
+      expectedNetPay: null,
+      expectedUpdatedAt: knownPayroll.updatedAt,
+    }),
+  );
+  expect(h.success).toHaveBeenCalledWith("Gross salary saved", { id: "feedback" });
+  expect(screen.getByText("Still estimating")).toBeTruthy();
+  press("Edit gross salary");
+  expect(screen.getByLabelText("Annual gross salary before tax")).toHaveValue("146012.34");
+  press("Cancel");
+  expect(button("Continue")).toBeEnabled();
+  expectNoInlineResult();
+});
+
+it("requires the selected deposit account, a future day and both anchors for manually entered semimonthly pay", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [],
+    fundingAccounts: [
+      { id: id(7), name: "Bank A" },
+      { id: id(8), name: "Bank B" },
+    ],
+  });
+  mount();
+  await screen.findByText("Review pay");
+  press("Review pay");
+  press("Add current pay manually");
+  const type = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  type("Job or pay source", " Job ");
+  type("Take-home per paycheck", "4764.81");
+  fireEvent.click(screen.getByRole("radio", { name: "Twice a month" }));
+  type("Next payday (YYYY-MM-DD)", "2026-12-01");
+  expect(screen.getByText(/Use an upcoming date/)).toBeTruthy();
+  type("Next payday (YYYY-MM-DD)", "2026-12-15");
+  type("First payday of the month", "15");
+  type("Second payday of the month", "31");
+  expect(button("Continue")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Bank B" }));
+  type("Second payday of the month", "15");
+  expect(button("Continue")).toBeDisabled();
+  type("Second payday of the month", "31");
+  press("Confirm selected pay");
+  await waitFor(() =>
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pay: [],
+        payReview: {
+          manual: {
+            name: "Job",
+            accountId: id(8),
+            amountCents: 476481,
+            nextDate: "2026-12-15",
+            cadence: "semimonthly",
+            semimonthlyDays: [15, 31],
+          },
+        },
+      }),
+    ),
+  );
+});
+
+it("requires the person to distinguish a new job from a processor switch on the same pair of deposits", async () => {
+  const current = { ...draft.pay[0], name: "Current", lastDate: "2026-12-04", reviewed: false };
+  const prior = {
+    ...current,
+    id: id(84),
+    name: "Earlier",
+    lastDate: "2026-10-20",
+    nextDate: null,
+    status: "paused",
+    reviewed: true,
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [current], pastPay: [prior] });
+  mount();
+  await screen.findByText("Your pay");
+  press("View excluded deposits");
+  expect(screen.getByText("Earlier")).toBeTruthy();
+  press("Hide excluded deposits");
+  press("Did your pay change?");
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Same paycheck, split deposits" }));
+  expect(screen.getByText(/Use separate accounts/)).toBeTruthy();
+  press("Cancel change");
+  press("Did your pay change?");
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "New job, old job ended" }));
+  const date = screen.getByLabelText("Effective date (YYYY-MM-DD)");
+  fireEvent.change(date, { target: { value: "2026-12-07" } });
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.change(date, { target: { value: "2026-11-02" } });
+  press("Confirm pay change");
+  await waitFor(() =>
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pay: [
+          { id: current.id, revision: 1, keep: true },
+          { id: prior.id, revision: 1, keep: false },
+        ],
+        payReview: {
+          transition: {
+            currentId: current.id,
+            previousId: prior.id,
+            kind: "job_change",
+            effectiveDate: "2026-11-02",
+          },
+        },
+      }),
+    ),
+  );
+});
+
+function openSetupReview(initial: FinanceOnboardingSnapshot) {
+  h.api.getFinanceSetupDraft.mockRejectedValue(
+    new ApiClientError({ code: "not_found", status: 404, message: "Endpoint unavailable" }),
+  );
+  h.api.getFinanceOnboarding.mockResolvedValue(initial);
+  return mount();
+}
+
+function unanswered(
+  questionId: FinanceOnboardingSnapshot["questions"][number]["questionId"],
+  allowsNone = false,
+) {
+  return {
+    questionId,
+    label: "Review this answer",
+    disposition: "unreviewed" as const,
+    answerSummary: null,
+    allowsNone,
+  };
+}
+
+it("retries a profile read and saves only each reviewed answer against the latest version", async () => {
+  let profile: FinanceProfileVersion | null = null;
+  h.api.getFinancialProfile.mockRejectedValue(rejection(503));
+  h.api.updateFinancialProfile.mockImplementation(async ({ changes }) => {
+    profile = { ...(profile ?? knownProfile), ...changes, version: (profile?.version ?? 0) + 1 };
+    return result(profile);
+  });
+  openSetupReview({
+    ...saved,
+    questions: [
+      unanswered("profile:location"),
+      unanswered("profile:monthly_take_home"),
+      unanswered("profile:income_stability"),
+      unanswered("profile:household_size"),
+      unanswered("profile:debts", true),
+      unanswered("planning:obligations", true),
+    ],
+  });
+  await screen.findByText("Couldn’t load your answer.");
+  h.api.getFinancialProfile.mockImplementation(async () => result(profile));
+  press("Retry");
+  fireEvent.change(await screen.findByLabelText("Country and state or region"), {
+    target: { value: "US-NC" },
+  });
+  press("Save and continue");
+  const income = await screen.findByLabelText("Monthly income");
+  expect(button("Continue")).toBeDisabled();
+  fireEvent.change(income, { target: { value: "4523.25" } });
+  press("Save and continue");
+  fireEvent.click(await screen.findByRole("button", { name: /Income pattern/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Variable" }));
+  press("Save and continue");
+  await screen.findByLabelText("Household size");
+  press("Continue");
+  await screen.findByText("I have no debts");
+  press("I have no debts");
+  await screen.findByText("I have no bills");
+  press("I have no bills");
+  await screen.findByText("6 of 6 reviewed");
+  expect(h.api.updateFinancialProfile.mock.calls.map(([input]) => input)).toEqual([
+    { expectedVersion: 0, idempotencyKey: expect.any(String), changes: { jurisdiction: "US-NC" } },
+    {
+      expectedVersion: 1,
+      idempotencyKey: expect.any(String),
+      changes: { expectedMonthlyTakeHome: 4523.25 },
+    },
+    {
+      expectedVersion: 2,
+      idempotencyKey: expect.any(String),
+      changes: { incomeStability: "variable" },
+    },
+  ]);
+  press("Save review");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Setup review saved", { id: "feedback" }),
+  );
+  expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledExactlyOnceWith({
+    expectedRevision: saved.revision,
+    idempotencyKey: expect.any(String),
+    displayPreferencesReviewed: true,
+    automationChoice: "later",
+    answers: [
+      { questionId: "profile:location", disposition: "answered" },
+      { questionId: "profile:monthly_take_home", disposition: "answered" },
+      { questionId: "profile:income_stability", disposition: "answered" },
+      { questionId: "profile:household_size", disposition: "answered" },
+      { questionId: "profile:debts", disposition: "none" },
+      { questionId: "planning:obligations", disposition: "none" },
+    ],
+  });
+  expectNoInlineResult();
+});
+
+it("requires a fresh answer before editing again after a rejected change", async () => {
+  h.api.updateFinancialProfile.mockRejectedValueOnce(rejection(409));
+  openSetupReview({ ...saved, questions: [unanswered("profile:liquid_reserves")] });
+  fireEvent.change(await screen.findByLabelText("Cash reserves"), { target: { value: "970" } });
+  press("Save and continue");
+  await screen.findByText("Reload saved answer");
+  expect(button("Save and continue")).toBeDisabled();
+  expect(h.error).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+  h.api.getFinancialProfile.mockResolvedValue(
+    result({ ...knownProfile, version: 5, liquidReserves: 380 }),
+  );
+  press("Reload saved answer");
+  await screen.findByText("0 of 1 reviewed");
+  press(/^Cash reserves/);
+  expect(await screen.findByLabelText("Cash reserves")).toHaveValue("380");
+  press("Back");
+  await screen.findByText("0 of 1 reviewed");
+  expect(h.api.updateFinancialProfile).toHaveBeenCalledOnce();
+  expect(h.api.saveFinanceOnboardingAnswers).not.toHaveBeenCalled();
+});
+
+it("keeps goals unanswered when unavailable, then opens only active goals for editing", async () => {
+  h.api.listFinanceGoals
+    .mockResolvedValueOnce(result([], "failed"))
+    .mockResolvedValue(
+      result([knownGoal, { ...knownGoal, id: id(73), name: "Old trip", status: "removed" }]),
+    );
+  openSetupReview({ ...saved, questions: [unanswered("profile:goals", true)] });
+  await screen.findByText("Retry loading goals");
+  expect(button("No goals")).toBeDisabled();
+  expect(button("Add goal")).toBeDisabled();
+  press("Retry loading goals");
+  await screen.findByText(knownGoal.name);
+  expect(screen.queryByText("Old trip")).toBeNull();
+  press(knownGoal.name);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-goal-edit",
+    params: { id: knownGoal.id },
+  });
+  press("Add goal");
+  expect(h.push).toHaveBeenCalledWith("/finance-goal-edit");
+  press("Continue");
+  await screen.findByText("1 of 1 reviewed");
+  press(/^Financial goals/);
+  press("Not sure yet");
+  expect(await screen.findByText("Unsaved · Not sure")).toBeTruthy();
+  expect(h.api.saveFinanceOnboardingAnswers).not.toHaveBeenCalled();
+});
+
+it("accepts an explicit empty goals answer after removed goals are filtered", async () => {
+  h.api.listFinanceGoals.mockResolvedValue(result([{ ...knownGoal, status: "removed" }]));
+  openSetupReview({ ...saved, questions: [unanswered("profile:goals", true)] });
+  await waitFor(() => expect(button("No goals")).toBeEnabled());
+  press("No goals");
+  expect(await screen.findByText("Unsaved · None")).toBeTruthy();
+  press("Save review");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Setup review saved", { id: "feedback" }),
+  );
+  expect(h.api.saveFinanceOnboardingAnswers.mock.calls[0][0].answers).toEqual([
+    { questionId: "profile:goals", disposition: "none" },
+  ]);
+  expectNoInlineResult();
+});
+
+it("pins the review after an unknown completion, retries reload and never infers completion", async () => {
+  h.api.completeFinanceOnboarding
+    .mockRejectedValueOnce(new Error("Lost response"))
+    .mockResolvedValueOnce(saved);
+  openSetupReview(saved);
+  await screen.findByText("Review your setup");
+  press("Finish setup");
+  await screen.findByText("Reload setup review");
+  expect(button("Finish setup")).toBeDisabled();
+  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Couldn’t confirm setup finished"), {
+    id: "feedback",
+  });
+  h.api.getFinanceOnboarding.mockRejectedValueOnce(rejection(503));
+  press("Reload setup review");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Couldn’t reload"), {
+      id: "feedback",
+    }),
+  );
+  expect(button("Finish setup")).toBeDisabled();
+  press("Reload setup review");
+  await waitFor(() => expect(button("Finish setup")).toBeEnabled());
+  expect(h.success).toHaveBeenCalledWith("Setup review reloaded", { id: "feedback" });
+  press("Finish setup");
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith("Setup is still pending", { id: "feedback" }),
+  );
+  const [first, retry] = h.api.completeFinanceOnboarding.mock.calls;
+  expect(retry).toEqual(first);
+  expect(screen.queryByText(/Setup is complete/)).toBeNull();
+  expectNoInlineResult();
+});
+
+it("reloads a changed review on conflict before another completion attempt", async () => {
+  h.api.completeFinanceOnboarding.mockRejectedValueOnce(rejection(409));
+  openSetupReview(saved);
+  await screen.findByText("Review your setup");
+  h.api.getFinanceOnboarding.mockResolvedValue({ ...saved, revision: 22 });
+  press("Finish setup");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("latest review is shown"), {
+      id: "feedback",
+    }),
+  );
+  press("Finish setup");
+  await screen.findByText(/Setup is complete/);
+  expect(h.api.completeFinanceOnboarding.mock.calls[1][0].expectedRevision).toBe(22);
+  expectNoInlineResult();
+});
+
+it("reloads completed setup read-only and links to automation registration for an unfinished review", async () => {
+  openSetupReview(done);
+  await screen.findByText(/Setup is complete/);
+  h.api.getFinanceOnboarding.mockResolvedValue({ ...saved, automationChoice: "now", revision: 5 });
+  press("Reload review");
+  await screen.findByText("Finance automations");
+  press(/^Finance automations/);
+  expect(h.push).toHaveBeenCalledWith("/finance-automations");
+  expect(button("Finish setup")).toBeDisabled();
+  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
+  expect(h.success).toHaveBeenCalledWith("Setup review reloaded", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("retries preferences and saves only selected accounts in Spending after reloading a stale edit", async () => {
+  h.api.getWorkspaceSettings.mockRejectedValueOnce(rejection(503));
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      { id: id(6), name: "Zeta" },
+      { id: id(7), name: "Alpha" },
+    ],
+  });
+  h.api.updateWorkspaceSettings.mockRejectedValueOnce(rejection(409)).mockResolvedValueOnce({
+    workspace: "finances",
+    revision: 10,
+    preferences: workspacePreferenceSchemas.finances.parse({ spendAccountIds: [id(7)] }),
+  });
+  openSetupReview({ ...saved, displayPreferences: snapshot.displayPreferences });
+  await screen.findByText("Couldn’t load preferences.");
+  press("Retry");
+  await screen.findByText("Transaction view");
+  press("Continue");
+  const all = await screen.findByRole("switch", { name: "Include all eligible accounts" });
+  await waitFor(() => expect(all).toBeEnabled());
+  fireEvent.click(all);
+  const alpha = await screen.findByRole("switch", { name: "Alpha" });
+  const zeta = screen.getByRole("switch", { name: "Zeta" });
+  expect(alpha.compareDocumentPosition(zeta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(zeta);
+  press("Save and continue");
+  await screen.findByText("Reload preferences");
+  expect(button("Save and continue")).toBeDisabled();
+  expect(h.error).toHaveBeenCalledOnce();
+  h.api.getWorkspaceSettings.mockResolvedValue({
+    workspace: "finances",
+    revision: 9,
+    preferences: workspacePreferenceSchemas.finances.parse({ spendAccountIds: [id(6)] }),
+  });
+  press("Reload preferences");
+  await waitFor(() => expect(button("Continue")).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Zeta" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Alpha" }));
+  press("Save and continue");
+  await screen.findByText("Review your setup");
+  expect(h.api.updateWorkspaceSettings).toHaveBeenLastCalledWith("finances", {
+    expectedRevision: 9,
+    preferences: { spendAccountIds: [id(7)] },
+  });
+  press(/^Spending preferences/);
+  await screen.findByText("Spending view");
+  press("Back");
+  expect(await screen.findByText("Review your setup")).toBeTruthy();
+  expect(h.success).toHaveBeenCalledWith("Preferences saved", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("blocks an unmatched twice-monthly payday until both anchors match the corrected date", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [
+      {
+        ...draft.pay[0],
+        cadence: "semimonthly",
+        payCalendarDays: null,
+        reviewed: false,
+        currencyCode: null,
+      },
+    ],
+  });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Your pay");
+  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  expect(button("Confirm selected pay")).toBeDisabled();
+  expect(screen.getByText(/enter both monthly paydays/)).toBeTruthy();
+  press("Fix amount or day");
+  const first = screen.getByLabelText("First monthly payday"),
+    second = screen.getByLabelText("Second monthly payday");
+  fireEvent.change(first, { target: { value: "100" } });
+  expect(first).toHaveValue("");
+  for (const [a, b] of [
+    ["28", "31"],
+    ["15", "15"],
+    ["15", "32"],
+    ["15", "31"],
+  ]) {
+    fireEvent.change(first, { target: { value: a } });
+    fireEvent.change(second, { target: { value: b } });
+    expect(button("Confirm selected pay")).toBeDisabled();
+  }
+  fireEvent.change(screen.getByLabelText("Next payday"), { target: { value: "2026-12-15" } });
+  expect(button("Confirm selected pay")).toBeEnabled();
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
+    { id: id(1), revision: 1, keep: true, semimonthlyDays: [15, 31], nextDate: "2026-12-15" },
+  ]);
+  expect(h.api.recoverFinanceSetupBudget).not.toHaveBeenCalled();
+  expect(h.success).toHaveBeenCalledWith("Saved what you confirmed", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("removes a payroll link without bringing the old deposit back into the forecast", async () => {
+  const previous = {
+    ...draft.pay[0],
+    id: id(33),
+    name: "Earlier payroll",
+    status: "paused",
+    nextDate: null,
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [
+      {
+        ...draft.pay[0],
+        transition: {
+          kind: "payroll_switch",
+          previousId: previous.id,
+          effectiveDate: "2026-11-10",
+        },
+      },
+    ],
+    pastPay: [previous],
+  });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText(/Payroll provider change confirmed/);
+  press("Unlink Harbor payroll from Earlier payroll");
+  expect(screen.getByText(/Confirm to remove the link/)).toBeTruthy();
+  press("Keep pay link");
+  expect(screen.queryByText(/Confirm to remove the link/)).toBeNull();
+  press("Unlink Harbor payroll from Earlier payroll");
+  press("View excluded deposits");
+  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[1]);
+  press("Keep excluded");
+  expect(screen.queryByText("Keep excluded")).toBeNull();
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      payReview: { unlinkId: id(1) },
+      pay: [{ id: id(1), revision: 1, keep: true }],
+    }),
+  );
+  expectNoInlineResult();
+});
+
+it("returns from pay-only review without writing when no deposit was changed", async () => {
+  h.api.getFinanceProfile.mockResolvedValue({ ...knownPayroll, grossAnnualIncome: 145000 });
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    currencyCode: null,
+    fundingAccounts: [],
+  });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Currency unavailable");
+  press("Add current pay manually");
+  expect(screen.getByText(/Connect a current checking account/)).toBeTruthy();
+  expect(button("Confirm selected pay")).toBeDisabled();
+  press("Cancel new pay");
+  press("Confirm selected pay");
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+});
+
+it("retains the salary draft and requires comparison after a concurrent edit", async () => {
+  const newer = {
+    ...knownPayroll,
+    updatedAt: "2026-12-04T00:00:00.000Z",
+    grossAnnualIncome: 132400,
+  };
+  h.api.updateFinanceProfile
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ ...newer, grossAnnualIncome: 147400 });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Enter gross salary");
+  press("Enter gross salary");
+  const gross = screen.getByLabelText("Annual gross salary before tax");
+  fireEvent.change(gross, { target: { value: "147400" } });
+  h.api.getFinanceProfile.mockRejectedValueOnce(rejection(503)).mockResolvedValueOnce(newer);
+  press("Save salary");
+  await screen.findByText("Reload salary");
+  press("Reload salary");
+  await screen.findByText(/Currently saved: .132,400 a year/);
+  expect(gross).toHaveValue("147400");
+  expect(h.api.updateFinanceProfile).toHaveBeenCalledTimes(1);
+  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    id: "feedback",
+  });
+  expectNoInlineResult();
+  press("Replace saved salary");
+  await waitFor(() =>
+    expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedUpdatedAt: newer.updatedAt, grossAnnualIncome: 147400 }),
+    ),
+  );
+  await screen.findByText("Edit gross salary");
+});
+
+it("keeps a first salary unsaved while approval is pending, then accepts the applied profile", async () => {
+  h.api.getFinanceProfile.mockResolvedValue(null);
+  h.api.updateFinanceProfile
+    .mockResolvedValueOnce({ status: "pending", result: null })
+    .mockResolvedValueOnce({
+      status: "applied",
+      result: { ...knownPayroll, grossAnnualIncome: 147400 },
+    });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Enter gross salary");
+  press("Enter gross salary");
+  const gross = screen.getByLabelText("Annual gross salary before tax");
+  fireEvent.change(gross, { target: { value: "147400" } });
+  press("Save salary");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm the salary was saved.", {
+      id: "feedback",
+    }),
+  );
+  expect(gross).toHaveValue("147400");
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+  press("Save salary");
+  await screen.findByText("$145,000 a year");
+  expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      expectedUpdatedAt: null,
+      effectiveDate: draft.asOf,
+      grossAnnualIncome: 147400,
+    }),
+  );
+  expect(h.success).toHaveBeenCalledWith("Gross salary saved", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("pages uncertain deposits without treating unreviewed rows as pay", async () => {
+  const pay = Array.from({ length: 51 }, (_, index) => ({
+    ...draft.pay[0],
+    id: id(300 + index),
+    name: `Deposit ${index}`,
+    reviewed: false,
+    steady: false,
+    nextDate: null,
+  }));
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Other deposits (51)");
+  press("Other deposits (51)");
+  expect(screen.queryByText("Deposit 50")).toBeNull();
+  press("Show more deposits");
+  expect(screen.getByText("Deposit 50")).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("radio", { name: "Exclude from forecast" })[50]);
+  press("Hide other deposits");
+  expect(screen.queryByText("Deposit 50")).toBeNull();
+  press("Continue");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual(
+    pay.map((row, i) => ({ id: row.id, revision: 1, keep: i === 50 ? false : null })),
+  );
+});
+
+it("pages likely pay and never submits the first page as a complete review", async () => {
+  const pay = Array.from({ length: 51 }, (_, index) => ({
+    ...draft.pay[0],
+    id: id(300 + index),
+    name: `Pay ${index}`,
+  }));
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Review more pay sources");
+  expect(screen.queryByText("Pay 50")).toBeNull();
+  press("Review more pay sources");
+  expect(screen.getByText("Pay 50")).toBeTruthy();
+  expect(button("Confirm selected pay")).toBeEnabled();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+});
+
+it("shows all payments in the calculation and preserves bill changes across review pages", async () => {
+  const bills = Array.from({ length: 52 }, (_, index) => ({
+    ...draft.bills[0],
+    id: id(300 + index),
+    name: `Bill ${index}`,
+    amountCents: 100,
+  }));
+  const remainingBills = bills.map(({ id: key, name, amountCents, nextDate: date }) => ({
+    key,
+    name,
+    amountCents,
+    date,
+  }));
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    bills,
+    verdict: {
+      ...draft.verdict,
+      spendingAccounts: [],
+      remainingBills,
+      billsBeforePaydayCount: 52,
+      billsBeforePaydayCents: 5200,
+    },
+    notSpending: { ...draft.notSpending, cardPaymentCount: 1, refundCount: 2 },
+  });
+  mount();
+  await screen.findByText("Review later");
+  expect(screen.queryByText("Use these bills")).toBeNull();
+  press("How was this calculated?");
+  expect(screen.queryByText(/Dec 8 · Bill 12 ·/)).toBeNull();
+  press("Show more payments");
+  expect(screen.getByText(/Dec 8 · Bill 12 ·/)).toBeTruthy();
+  press("Review bills");
+  press("Fix Bill 0");
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "12.35" } });
+  fireEvent.change(screen.getByLabelText("Next due"), { target: { value: "2026-12-09" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bill 1 is a bill" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bill 1 is a bill" }));
+  press("Review next 2 bills");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bill 51 is a bill" }));
+  press("Continue");
+  await screen.findByText(/1 transfer, 1 card payment, 2 refunds/);
+  press("Correct");
+  await screen.findByText("How your budget works");
+  const sent = h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills;
+  expect(sent).toHaveLength(52);
+  expect(sent[0]).toEqual({
+    id: id(300),
+    revision: 1,
+    keep: true,
+    amountCents: 1235,
+    nextDate: "2026-12-09",
+  });
+  expect(sent[1]).toEqual({ id: id(301), revision: 1, keep: true });
+  expect(sent[51]).toEqual({ id: id(351), revision: 1, keep: false });
+});
+
+it("redirects oversized payment reviews to Cash Flow without submitting a partial review", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    bills: Array.from({ length: 1001 }, (_, index) => ({ ...draft.bills[0], id: id(300 + index) })),
+  });
+  mount();
+  await screen.findByText("Open Cash Flow");
+  press("Open Cash Flow");
+  expect(h.push).toHaveBeenCalledWith("/finance-cashflow");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+});
+
+it("keeps a selected card purpose visible during search and restores its notes on one Undo", async () => {
+  const account = synced(5, {
+    name: "Travel card",
+    kind: "debt",
+    providerType: "credit",
+    providerSubtype: "credit card",
+    confirmedRole: "credit_card",
+    purposeCategoryId: id(92),
+    notes: "Keep receipts",
+  });
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
+  h.api.getFinanceCategories.mockResolvedValue(
+    Array.from({ length: 10 }, (_, i) => ({
+      name: `Travel ${i}`,
+      id: id(83 + i),
+      group: i === 1 ? "Spending" : "Travel",
+      slug: `travel-${i}`,
+    })),
+  );
+  h.api.updateFinanceAccount.mockImplementation(savedAccount);
+  mount();
+  await screen.findByText("1 account found. Right?");
+  press("Missing one? Add another bank");
+  expect(h.link).toHaveBeenCalledOnce();
+  press("Check each one");
+  const search = await screen.findByLabelText("Search your categories");
+  fireEvent.change(search, { target: { value: "TRAVEL 2" } });
+  expect(screen.getByRole("radio", { name: "Travel 9" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByRole("radio", { name: "Travel 1" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Travel 2" }));
+  fireEvent.click(screen.getByRole("radio", { name: "A mix" }));
+  press("Shared with someone?");
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-account", params: { id: id(5) } });
+  const notes = screen.getByLabelText("Notes for nohmi about Travel card");
+  fireEvent.change(notes, { target: { value: "Trips only" } });
+  const chip = screen.getByRole("checkbox", { name: "Autopay in full" });
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(chip);
+  expect(notes).toHaveValue("Trips only");
+  press("Done");
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
+    account.id,
+    expect.objectContaining({ purposeCategoryId: null, notes: "Trips only" }),
+  );
+  const undo = undoOf(h.success, 0);
+  act(() => {
+    undo();
+    undo();
+  });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Travel card is back as it was", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceAccount).toHaveBeenCalledTimes(2);
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(
+    account.id,
+    expect.objectContaining({
+      purposeCategoryId: id(92),
+      notes: "Keep receipts",
+      expectedUpdatedAt: savedUpdatedAt,
+    }),
+  );
+  expectNoInlineResult();
+});
+
+it("discards a rejected account key and waits for a completed result before moving on", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [synced(5, { name: "Current account" })],
+  });
+  h.api.updateFinanceAccount
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce(result(null, "failed", "Could not apply this change"))
+    .mockResolvedValueOnce(result(null, "pending_review", "Account review requested"));
+  mount();
+  await screen.findByText("1 account found. Right?");
+  press("Check each one");
+  await screen.findByText("Account 1 of 1");
+  press("Done");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Current account not saved."), {
+      id: "feedback",
+    }),
+  );
+  press("Done");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Could not apply this change", { id: "feedback" }),
+  );
+  press("Done");
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith("Account review requested", { id: "feedback" }),
+  );
+  expect(screen.getByText("Account 1 of 1")).toBeTruthy();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(
+    new Set(h.api.updateFinanceAccount.mock.calls.map(([, payload]) => payload.idempotencyKey))
+      .size,
+  ).toBe(3);
+  expectNoInlineResult();
+});
+
+it("keeps an excluded account outside planning without inferring ownership or rewriting its role", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      synced(5, {
+        name: "Current account",
+        confirmedRole: "checking",
+        includeInPlanning: false,
+      }),
+    ],
+  });
+  mount();
+  await screen.findByText("1 account found. Right?");
+  press("Check each one");
+  await screen.findByText("Account 1 of 1");
+  press("Done");
+  await screen.findByText("Draft");
+  expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+});
+
+function enterCorrection(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+it("holds a cleared pay amount and an impossible date until the visible values are corrected", async () => {
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Fix amount or day");
+  press("Fix amount or day");
+  for (const value of ["1200", "120", "12", "1", ""]) enterCorrection("Amount", value);
+  for (const value of ["", "12.", "0", "123.123", "21474836.48", "oops"]) {
+    enterCorrection("Amount", value);
+    expect(button("Confirm selected pay")).toBeDisabled();
+    press("Confirm selected pay");
+  }
+  enterCorrection("Amount", "4567.89");
+  for (const value of ["2026-12-19", "", "2026-12", "2026-12-06", "2027-02-29"]) {
+    enterCorrection("Next payday", value);
+    if (value !== "2026-12-19") expect(button("Confirm selected pay")).toBeDisabled();
+  }
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  enterCorrection("Next payday", "2026-12-18");
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
+    { id: id(1), revision: 1, keep: true, amountCents: 456789, nextDate: "2026-12-18" },
+  ]);
+});
+
+it("requires a future date when resuming regular pay and leaves irregular pay undated", async () => {
+  const paused = { ...draft.pay[0], status: "paused", nextDate: null };
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [],
+    pastPay: [paused, { ...paused, id: id(23), name: "Occasional", cadence: "irregular" }],
+  });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("View excluded deposits");
+  press("View excluded deposits");
+  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[0]);
+  expect(button("Confirm selected pay")).toBeDisabled();
+  expect(screen.getByLabelText("Next payday")).toHaveValue("");
+  enterCorrection("Next payday", "2026-12-03");
+  expect(button("Confirm selected pay")).toBeDisabled();
+  enterCorrection("Next payday", "2026-12-14");
+  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[1]);
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
+    { id: id(1), revision: 1, keep: true, nextDate: "2026-12-14" },
+    { id: id(23), revision: 1, keep: true },
+  ]);
+});
+
+it("never confirms unseen bills from the draft after deferring pay", async () => {
+  const bills = ["Rent", "Con Edison", "Verizon", "Figma"].map((name, i) => ({
+    ...draft.bills[0],
+    id: id(41 + i),
+    name,
+  }));
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], reviewed: false }],
+    bills,
+  });
+  const { client } = mount();
+  await screen.findByText("Your pay");
+  press("Review pay later");
+  expect(screen.getByText("4 bills found")).toBeTruthy();
+  expect(screen.queryByText("Use these bills")).toBeNull();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Review bills");
+  for (const bill of bills) expect(screen.getByText(bill.name)).toBeTruthy();
+  expect(screen.getAllByText(/\$1,200.00 every month.*Dec 8/)).toHaveLength(4);
+  press("All correct");
+  await act(async () => {
+    client.setQueryData(["finances", h.owner, "setup-draft"], {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: [...bills, draft.bills[1]],
+    });
+  });
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0]).toMatchObject({
+    reviewRevision: draft.reviewRevision,
+    pay: [],
+    bills: bills.map(({ id, revision }) => ({ id, revision, keep: true })),
+  });
+});
+
+it("keeps independent bill edits when returning to confirm pay before continuing", async () => {
+  const updated = {
+    ...draft,
+    reviewRevision: "b".repeat(64),
+    bills: [{ ...draft.bills[0], revision: 2, amountCents: 142_000 }, draft.bills[1]],
+  };
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({ draft: updated, profileVersion: 1 });
+  mount();
+  await screen.findByText("Review bills");
+  press("Review bills");
+  press("Fix Rent");
+  enterCorrection("Amount", "1300");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
+  press("Back");
+  press("Review pay");
+  press("Fix amount or day");
+  enterCorrection("Amount", "2100");
+  press("Confirm selected pay");
+  await screen.findByText("Review bills");
+  press("Review bills");
+  expect(screen.getByRole("checkbox", { name: "Gym is a bill" })).not.toBeChecked();
+  expect(button("Continue")).toBeDisabled();
+  press("Use updated Rent");
+  press("Continue");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(2));
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
+    reviewRevision: updated.reviewRevision,
+    bills: [
+      { id: id(2), revision: 2, keep: true },
+      { id: id(3), revision: 4, keep: false },
+    ],
+  });
+});
+
+it("holds invalid bill corrections through navigation and never sends a previous valid prefix", async () => {
+  mount();
+  await screen.findByText("Review bills");
+  press("Review bills");
+  press("Fix Rent");
+  enterCorrection("Amount", "1");
+  enterCorrection("Amount", "");
+  expect(button("Continue")).toBeDisabled();
+  press("Back");
+  press("Review bills");
+  expect(button("Continue")).toBeDisabled();
+  expect(screen.getByLabelText("Amount")).toHaveValue("");
+  enterCorrection("Amount", "200");
+  enterCorrection("Next due", "2026-12-20");
+  enterCorrection("Next due", "2026-12-");
+  expect(button("Continue")).toBeDisabled();
+  enterCorrection("Next due", "2027-02-29");
+  expect(button("Continue")).toBeDisabled();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  enterCorrection("Next due", "2026-12-22");
+  press("Continue");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills[0]).toEqual({
+    id: id(2),
+    revision: 1,
+    keep: true,
+    amountCents: 20000,
+    nextDate: "2026-12-22",
+  });
+});
+
+it("will not approve flexible spending after an incomplete edit", async () => {
+  mount();
+  await skipToBudget();
+  press(/Flexible spending/);
+  enterCorrection("Flexible spending", "20");
+  enterCorrection("Flexible spending", "");
+  expect(button("Looks good")).toBeDisabled();
+  enterCorrection("Flexible spending", "20.012");
+  expect(button("Looks good")).toBeDisabled();
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+  enterCorrection("Flexible spending", "0");
+  expect(button("Looks good")).toBeEnabled();
+});
+
+it("keeps changed planning exclusions when returning to setup from account details", async () => {
+  const initial = synced(15, { name: "Main", confirmedRole: "checking" });
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [initial] });
+  const { client } = mount();
+  await screen.findByText("Check each one");
+  press("Check each one");
+  press("Shared with someone?");
+  act(() => {
+    client.setQueryData(["finances", h.owner, "accounts"], {
+      accounts: [{ ...initial, updatedAt: savedUpdatedAt, includeInPlanning: false }],
+    });
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("switch", { name: "This money is yours" })).not.toBeChecked(),
+  );
+  press("Done");
+  await screen.findByText("Draft");
+  expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("holds local edits on a changed account until the owner reviews the latest details", async () => {
+  const initial = synced(15, { name: "Main", confirmedRole: "checking" });
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [initial] });
+  const { client } = mount();
+  await screen.findByText("Check each one");
+  press("Check each one");
+  enterCorrection("Notes for nohmi about Main", "Draft correction");
+  act(() => {
+    client.setQueryData(["finances", h.owner, "accounts"], {
+      accounts: [
+        {
+          ...initial,
+          updatedAt: savedUpdatedAt,
+          includeInPlanning: false,
+          notes: "Updated elsewhere",
+        },
+      ],
+    });
+  });
+  await waitFor(() => expect(button("Done")).toBeDisabled());
+  expect(screen.getByRole("switch", { name: "This money is yours" })).not.toBeChecked();
+  expect(screen.getByLabelText("Notes for nohmi about Main")).toHaveValue("Draft correction");
+  press("Use latest details");
+  expect(screen.getByLabelText("Notes for nohmi about Main")).toHaveValue("Updated elsewhere");
+  press("Done");
+  await screen.findByText("Draft");
+  expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("disambiguates and naturally sorts pay accounts, and requires reselection after removal", async () => {
+  const options = ["Checking 10", "Checking", "Checking 2", "Checking"].map((name, i) => ({
+    id: id(i + 5),
+    name,
+    currencyCode: "USD",
+  }));
+  const source = { ...draft, pay: [], fundingAccounts: options };
+  h.api.getFinanceSetupDraft.mockResolvedValue(source);
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: options.map((row, i) =>
+      synced(i + 5, {
+        ...row,
+        confirmedRole: "checking",
+        ownershipType: "individual",
+        ownershipShare: 1,
+        institution: "Bank",
+        accountMask: String(1100 + i),
+      }),
+    ),
+  });
+  const { client } = mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Add current pay manually");
+  press("Add current pay manually");
+  enterCorrection("Job or pay source", "Job");
+  enterCorrection("Take-home per paycheck", "1450.72");
+  enterCorrection("Next payday (YYYY-MM-DD)", "2026-12-11");
+  const labels = screen.getAllByRole("radio", { name: /Checking/ }).map((node) => node.textContent);
+  expect(labels).toEqual([
+    "Checking · Bank ••1101",
+    "Checking · Bank ••1103",
+    "Checking 2 · Bank ••1102",
+    "Checking 10 · Bank ••1100",
+  ]);
+  fireEvent.click(screen.getByRole("radio", { name: /Checking · Bank ••1101/ }));
+  expect(button("Confirm selected pay")).toBeEnabled();
+  act(() => {
+    client.setQueryData(["finances", h.owner, "setup-draft"], {
+      ...source,
+      fundingAccounts: [options[3]],
+    });
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("radio", { name: /Checking · Bank ••1101/ })).toBeNull(),
+  );
+  expect(button("Continue")).toBeDisabled();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: /Checking · Bank ••1103/ }));
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].payReview.manual.accountId).toBe(
+    options[3].id,
+  );
+});
+
+it("explains why a confirmed savings payday cannot fund a checking budget", async () => {
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({
+    draft: { ...draft, fundingAccounts: [{ id: id(15), name: "Checking", currencyCode: "USD" }] },
+    profileVersion: 1,
+  });
+  mount();
+  await skipToBudget();
+  expect(screen.getByText(/Confirm a payday in a spending account/)).toBeTruthy();
+  expect(button("Looks good")).toBeDisabled();
+  expect(button("Skip for now")).toBeEnabled();
+});
+
+it("keeps a resumed pay date visible when hiding other excluded deposits and resetting a correction", async () => {
+  const paused = { ...draft.pay[0], status: "paused", nextDate: null };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [], pastPay: [paused] });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("View excluded deposits");
+  press("View excluded deposits");
+  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  enterCorrection("Amount", "0");
+  press("Hide excluded deposits");
+  expect(screen.getByLabelText("Amount")).toHaveValue("0");
+  press("Reset changes");
+  expect(screen.getByLabelText("Amount")).toHaveValue("2000.00");
+  expect(button("Confirm selected pay")).toBeDisabled();
+  enterCorrection("Next payday", "2026-12-13");
+  press("Confirm selected pay");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
+    { id: id(1), revision: 1, keep: true, nextDate: "2026-12-13" },
+  ]);
+});
+
+it("allows review of later sources before correcting a missing payday on the last page", async () => {
+  const pay = Array.from({ length: 51 }, (_, i) => ({
+    ...draft.pay[0],
+    id: id(i + 300),
+    name: `Pay ${i}`,
+    nextDate: i === 50 ? null : draft.pay[0].nextDate,
+  }));
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Review more pay sources");
+  press("Review more pay sources");
+  expect(button("Confirm selected pay")).toBeDisabled();
+  enterCorrection("Next payday", "2026-12-12");
+  expect(button("Confirm selected pay")).toBeEnabled();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+});
+
+it("requires a replacement deposit date when both jobs continue after a payroll change", async () => {
+  const current = { ...draft.pay[0], reviewed: false, lastDate: "2026-12-05" };
+  const prior = {
+    ...current,
+    id: id(89),
+    name: "Earlier",
+    status: "paused",
+    reviewed: true,
+    nextDate: null,
+    lastDate: "2026-11-09",
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [current], pastPay: [prior] });
+  mount(<FinanceSetupFlow payOnly />);
+  await screen.findByText("Did your pay change?");
+  press("Did your pay change?");
+  fireEvent.click(screen.getByRole("radio", { name: "Both jobs are current" }));
+  expect(button("Confirm pay change")).toBeDisabled();
+  enterCorrection("Next payday", "2026-12-11");
+  expect(button("Confirm pay change")).toBeEnabled();
+  press("Confirm pay change");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
+    { id: id(1), revision: 1, keep: true },
+    { id: id(89), revision: 1, keep: true, nextDate: "2026-12-11" },
+  ]);
+});
+
+it.each([
+  true,
+  false,
+])("offers bill review after direct pay confirmation without silently accepting bills (review %s)", async (review) => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], reviewed: false }],
+  });
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
+    draft: { ...draft, verdict: { ...draft.verdict, billReviewRequired: true } },
+    profileVersion: 1,
+  });
+  const { client } = mount(<FinanceSetupFlow payOnly />);
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  await screen.findByText("Your pay");
+  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  press("Confirm selected pay");
+  await screen.findByText("Review bills");
+  expect(h.back).not.toHaveBeenCalled();
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["today", h.owner, "glance"] });
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills).toEqual([]);
+  expect(screen.getByText(/Review the bills due by payday/)).toBeTruthy();
+  if (review) {
+    press("Review bills");
+    await screen.findByText("Rent");
+    press("All correct");
+  } else press("Review later");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(review ? 2 : 1);
+  if (review)
+    expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
+      pay: [],
+      bills: draft.bills.map((row) => ({ id: row.id, revision: row.revision, keep: true })),
+    });
+});
+
+it("explains a later selected payday using the lowest balance when earlier income covers a bill", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: { ...draft.verdict, spendingAccounts: [], amountCents: 250_000 },
+  });
+  mount();
+  await screen.findByText(/lowest projected balance through payday/);
+  expect(screen.queryByText(/less payments through payday/)).toBeNull();
+});
+
+it("keeps the reviewed shortfall visible when setup finishes", async () => {
+  const short = {
+    ...draft,
+    verdict: { ...draft.verdict, amountCents: -30_000, billsBeforePaydayCents: 280_000 },
+  };
+  h.api.getFinanceBudget.mockResolvedValue(result({ id: id(7), status: "active" }));
+  h.api.getFinanceSetupDraft.mockResolvedValue(short);
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: short, profileVersion: 1 });
+  mount();
+  const headline = (await screen.findByText(/\$300.00 short by/)).textContent;
+  confirmDraftBills();
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("You already have a budget.");
+  press("Continue");
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  press("Got it");
+  await reviewAndSave();
+  await screen.findByText("Finances is set up");
+  expect(screen.getByText(headline ?? "")).toBeTruthy();
+  expect(screen.queryByText(/About \$0.00 left/)).toBeNull();
 });

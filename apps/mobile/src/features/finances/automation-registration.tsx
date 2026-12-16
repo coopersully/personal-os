@@ -1,6 +1,7 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, financeRegistrationIntent } from "@personal-os/api-client";
 import type { AutomationHostScheduleCreateInput } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -8,6 +9,7 @@ import { agentPortraitSource } from "../../components/agent-portrait";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useAuth } from "../auth/context";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import { useCurrentSession } from "./budget-write";
@@ -192,30 +194,6 @@ type DeclaredSchedule = AutomationHostScheduleCreateInput extends infer Input
     : never
   : never;
 
-/** Whether a listed trigger declares the cadence and time zone a submitted one asked for. */
-function sameTrigger(
-  listed: HostStatus["schedule"]["trigger"],
-  asked: DeclaredSchedule["trigger"],
-) {
-  if (asked.type === "event")
-    return (
-      listed.type === "event" &&
-      listed.expectedMaximumLatencyMinutes === asked.expectedMaximumLatencyMinutes
-    );
-  if (asked.type === "scheduled")
-    return (
-      listed.type === "scheduled" &&
-      listed.timeZone === asked.timeZone &&
-      // The server stores the times sorted.
-      [...listed.localTimes].sort().join() === [...asked.localTimes].sort().join()
-    );
-  return (
-    listed.type === "recurring" &&
-    listed.recurrence.everyMinutes === asked.recurrence.everyMinutes &&
-    listed.recurrence.timeZone === asked.recurrence.timeZone
-  );
-}
-
 /** Whole minutes from 1 to `max`; `null` for anything else. */
 function wholeMinutes(text: string, max: number): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
@@ -241,13 +219,15 @@ function localTimes(text: string): string[] | null {
  * host's job: a new registration waits in setup until the person binds the job they made.
  */
 export function FinanceAutomationRegistrationScreen() {
-  const { api, timezone } = useFinance();
+  const { api, timezone, owner } = useFinance();
+  const cache = useQueryClient();
+  const { session } = useAuth();
   const { pending, perform, readSchedules } = useAutomationWrite();
   const current = useCurrentSession();
   const connections = useFinanceRead(["automation-connections"], (api) =>
     api.listAutomationHostConnections(),
   );
-  // The registrations that exist now: a new one can only be recognised against them.
+  // This list is unpaginated and includes each original registration receipt.
   const schedules = useFinanceRead(["automation-schedules"], (api) =>
     api.listAutomationHostSchedules(),
   );
@@ -312,25 +292,33 @@ export function FinanceAutomationRegistrationScreen() {
   const registered = "Automation registered. Set it up in your host.";
   function register() {
     if (!input || !schedules.data) return;
-    const known = new Set(schedules.data.map((item) => item.schedule.id));
-    // A registration this form did not see before, declaring what this form asked for.
-    const landed = (list: HostStatus[]) =>
-      list.some(
-        ({ schedule }) =>
-          !known.has(schedule.id) &&
-          schedule.label === input.label &&
-          schedule.tenantAuthorizationConnectionId === input.tenantAuthorizationConnectionId &&
-          schedule.hostSurface === input.hostSurface &&
-          sameTrigger(schedule.trigger, input.trigger),
-      );
-    void perform(() => api.createAutomationHostSchedule(input), registered, landed).then(
-      (outcome) => {
-        if (outcome === "saved") router.back();
-        // A read that does not show the request is no proof it failed: it may still be landing.
-        // Registering stays closed until the person reads the list again.
-        else if (outcome === "unchecked" || outcome === "unknown") setUnchecked({ landed });
-      },
+    const intent = financeRegistrationIntent(
+      cache,
+      JSON.stringify([owner, session.epoch()]),
+      input,
+      randomUUID,
     );
+    const landed = (list: HostStatus[]) => {
+      const found = list.some(
+        ({ schedule }) => schedule.registration?.id === intent.input.registrationId,
+      );
+      if (found) intent.settle();
+      return found;
+    };
+    void perform(
+      async () => {
+        const response = await api.createAutomationHostSchedule(intent.input);
+        intent.settle();
+        return response;
+      },
+      registered,
+      landed,
+    ).then((outcome) => {
+      if (outcome === "saved") router.back();
+      // A read that does not show the request is no proof it failed: it may still be landing.
+      // Registering stays closed until the person reads the list again.
+      else if (outcome === "unchecked" || outcome === "unknown") setUnchecked({ landed });
+    });
   }
   /** Reads the registrations again after an unconfirmed registration, under its own toast. */
   async function check() {
@@ -345,7 +333,7 @@ export function FinanceAutomationRegistrationScreen() {
       if (found) {
         actionToast(registered).success({ id });
         router.back();
-      } else actionToast("That registration isn’t listed. You can register it again.").info({ id });
+      } else actionToast("No confirmation yet. Retry to check the same request.").info({ id });
     } catch {
       if (!current()) return void dismissToast(id);
       actionToast("Couldn’t read your automations. Check again before registering.").error({ id });

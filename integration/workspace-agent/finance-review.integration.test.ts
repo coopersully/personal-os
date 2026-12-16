@@ -136,6 +136,7 @@ describe("Finance deliberate review execution", () => {
       reviewId: review.id,
       action: "confirm_transfer",
       expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
+      expectedEditRevision: (await api.getFinanceTransaction(transaction.id)).data.editRevision,
       confidence: 1,
       rationale: "The matching owned savings statement identifies this exact transfer.",
       learnMerchant: "never",
@@ -232,7 +233,7 @@ describe("Finance deliberate review execution", () => {
       proposalResponse.structuredContent as {
         result: {
           items: Array<{
-            transaction: { id: string; updatedAt: string };
+            transaction: { id: string; updatedAt: string; editRevision: string };
             confidence: number;
             meetsPolicyThreshold: boolean;
           }>;
@@ -246,6 +247,7 @@ describe("Finance deliberate review execution", () => {
       categoryId: category.id,
       confidence: proposal.confidence,
       expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
+      expectedEditRevision: proposal.transaction.editRevision,
       learnMerchant: "never",
       rationale: "Two persisted owner confirmations",
     };

@@ -3,6 +3,7 @@ import type {
   FinanceSpendingMonthlyBudget,
   User,
 } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api";
@@ -93,6 +94,8 @@ export function SpendingBudgetQualification({
   const [usd, setUsd] = useState(false);
   const [preview, setPreview] = useState<FinanceBudgetBaselineReview | null>(null);
   const attempt = useRef<{ signature: string; prepare: string; confirm: string } | null>(null);
+  const accountName = (id: string) =>
+    accounts.data?.accounts.find((account) => account.id === id)?.name ?? "Unavailable account";
   const signature = JSON.stringify({
     month,
     timezone,
@@ -226,7 +229,7 @@ export function SpendingBudgetQualification({
         </fieldset>
         <fieldset disabled={!sourceReady || busy} className="flex flex-col gap-2">
           <legend>Budget accounts · choose each account</legend>
-          {accounts.data?.accounts.map((account) => (
+          {byDisplayName(accounts.data?.accounts, (account) => account.name).map((account) => (
             <label
               key={account.id}
               htmlFor={`budget-qualification-account-${account.id}`}
@@ -309,11 +312,9 @@ export function SpendingBudgetQualification({
               </ul>
             </details>
             <ul>
-              {preview.snapshot.accountIds.map((id) => (
+              {byDisplayName(preview.snapshot.accountIds, accountName).map((id) => (
                 <li key={id}>
-                  {accounts.data?.accounts.find((account) => account.id === id)?.name ??
-                    "Unavailable account"}{" "}
-                  · {id}
+                  {accountName(id)} · {id}
                 </li>
               ))}
             </ul>

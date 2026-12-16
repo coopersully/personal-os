@@ -81,19 +81,23 @@ export function FinanceCashflowPage() {
     mutationFn: async (input: ManageFinanceRecurringItemInput) =>
       requireFinanceResult(await api.manageFinanceRecurringItem(input)),
     onSuccess: refresh,
+    onError: refresh,
   });
   const income = recurring.data?.data.income ?? [];
   const obligations = recurring.data?.data.obligations ?? [];
   const change = (
     item: FinanceIncomeStream | FinanceRecurringObligation,
     itemType: "income" | "obligation",
-  ) =>
+  ) => {
+    if (!item.revision) return;
     update.mutate({
+      expectedRevision: item.revision,
       itemId: item.id,
       itemType,
       operation: item.status === "active" ? "pause" : "resume",
       idempotencyKey: crypto.randomUUID(),
     });
+  };
   const selectedId = params.get("record");
   const sourceItems = <T extends { id: string }>(items: T[]) =>
     selectedId === null
@@ -106,7 +110,7 @@ export function FinanceCashflowPage() {
     <Button
       size="icon-sm"
       variant="ghost"
-      disabled={update.isPending}
+      disabled={update.isPending || !item.revision}
       aria-label={`${item.status === "active" ? "Pause" : item.status === "needs_review" ? "Confirm" : "Resume"} ${item.displayName}`}
       onClick={() => change(item, itemType)}
     >
@@ -123,6 +127,10 @@ export function FinanceCashflowPage() {
           key={item.id}
           title={item.displayName}
           amount={item.expectedAmount}
+          currencyCode={
+            accounts.data?.accounts.find((account) => account.id === item.accountId)
+              ?.currencyCode ?? null
+          }
           direction={itemType === "income" ? "income" : "expense"}
           status={item.status === "active" ? "expected" : undefined}
           description={`${cadence[item.cadence] ?? item.cadence}${item.nextExpectedDate ? ` · Next ${date(item.nextExpectedDate)}` : " · Date not established"}`}
@@ -142,13 +150,18 @@ export function FinanceCashflowPage() {
   return (
     <div className="wide-page flex min-w-0 w-full max-w-6xl flex-col gap-6 pb-8">
       <div className="flex flex-col gap-4">
-        <WorkspaceHeaderControls label="Cash flow views" placement="title">
+        <WorkspaceHeaderControls label="Cash flow views" placement="leading">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" aria-label="Cash flow view" className="max-w-48">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Cash flow view"
+                className="finance-view-picker max-w-36"
+              >
                 <DollarIcon data-icon="inline-start" />
                 <span className="truncate text-xs font-normal text-muted-foreground sm:text-sm">
-                  {cashflowViews.find((item) => item.value === view)?.label.toLowerCase()}
+                  {cashflowViews.find((item) => item.value === view)?.label}
                 </span>
                 <ChevronDownIcon data-icon="inline-end" />
               </Button>

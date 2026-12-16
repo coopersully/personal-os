@@ -342,3 +342,79 @@ it("includes timestamped purchases across the whole selected range in hourly pat
   ];
   expect(spendingHourlyBins(value).hours[10]).toMatchObject({ count: 2, netCents: 300 });
 });
+
+function todayHourly(
+  contributions: Array<{ id: string; transactionId: string; netCents: number }>,
+  transactions: Array<{ id: string; date: string }>,
+) {
+  const value = observedDashboard();
+  value.snapshot.asOf = "2026-03-04T10:30:00Z";
+  value.snapshot.coverage = "complete";
+  value.snapshot.scope = { ...value.snapshot.scope, from: "2026-03-04", through: "2026-03-04" };
+  value.snapshot.contributions = contributions.map((item) => ({
+    ...item,
+    date: "2026-03-04",
+  })) as FinanceSpendingDashboard["snapshot"]["contributions"];
+  value.transactions = transactions.map((item) => ({
+    ...item,
+    accountId: "a",
+    merchant: "Cafe",
+    pending: false,
+  }));
+  return value;
+}
+
+it("separates recorded, empty and future hours for today with complete coverage", async () => {
+  render(
+    <FinanceSpendingRhythm
+      dashboard={todayHourly(
+        [{ id: "c", transactionId: "t", netCents: 450 }],
+        [{ id: "t", date: "2026-03-04T09:15:00Z" }],
+      )}
+      onSelect={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "9 AM: $4.50; $4.50 recorded" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "8 AM: $0.00; No spending" })).toBeVisible();
+  const future = screen.getByRole("button", { name: "11 PM: $0.00; Future hour" });
+  expect(future).toHaveClass("opacity-35");
+  await userEvent.click(future);
+  expect((await screen.findAllByText("Future hour")).length).toBeGreaterThan(0);
+});
+
+it("marks recorded hours incomplete when several purchases lack times", () => {
+  render(
+    <FinanceSpendingRhythm
+      dashboard={todayHourly(
+        [
+          { id: "c", transactionId: "t", netCents: 450 },
+          { id: "d", transactionId: "u", netCents: 100 },
+          { id: "e", transactionId: "v", netCents: 200 },
+        ],
+        [
+          { id: "t", date: "2026-03-04T09:15:00Z" },
+          { id: "u", date: "2026-03-04" },
+          { id: "v", date: "2026-03-04" },
+        ],
+      )}
+      onSelect={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("button", {
+      name: "9 AM: $4.50; $4.50 recorded · Incomplete hourly coverage",
+    }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", {
+      name: "Time not provided: $3.00; 2 items · Purchase times not provided",
+    }),
+  ).toBeVisible();
+});
+
+it("treats every hour of a future day as future", () => {
+  const value = todayHourly([], []);
+  value.snapshot.scope = { ...value.snapshot.scope, from: "2026-03-05", through: "2026-03-05" };
+  render(<FinanceSpendingRhythm dashboard={value} onSelect={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "12 AM: $0.00; Future hour" })).toBeVisible();
+});

@@ -213,3 +213,54 @@ it("adapts tag index, merge, unmerge and tag search requests", async () => {
     tagMatch: "all",
   });
 });
+
+it("folds from/to query bounds into one time window and refuses a body-supplied path ID", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const app = new Hono<AppEnv>();
+  app.use("*", async (context, next) => {
+    context.set("principal", { actorId: id, actorType: "user", scopes: new Set(), userId: id });
+    context.set("requestId", "memory-window-test");
+    await next();
+  });
+  app.onError(errorResponse);
+  const search = vi.fn(async () => ({
+    schemaVersion: 1 as const,
+    items: [],
+    state: "available" as const,
+    epoch: 1,
+    nextCursor: null,
+  }));
+  const mutate = vi.fn();
+  type Routes = Parameters<typeof registerKnowledgeRoutes>[0];
+  registerKnowledgeRoutes({
+    app,
+    knowledge: {} as Routes["knowledge"],
+    lifecycle: { mutate } as unknown as Routes["lifecycle"],
+    search: { search, history: vi.fn() },
+    context: {} as Routes["context"],
+    export: {} as Routes["export"],
+    tags: {} as Routes["tags"],
+  });
+  const from = "2026-11-01T00:00:00.000Z";
+  const to = "2026-11-02T00:00:00.000Z";
+  const windowed = await app.request(
+    `/v1/knowledge?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  expect(windowed.status).toBe(200);
+  expect(search).toHaveBeenCalledWith(expect.anything(), { timeWindow: { from, to } });
+  const reversed = await app.request(
+    `/v1/knowledge?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}`,
+  );
+  expect(reversed.status).toBe(400);
+  expect(search).toHaveBeenCalledOnce();
+
+  const smuggled = await app.request(`/v1/knowledge/${id}/actions`, {
+    method: "POST",
+    body: JSON.stringify({ recordId: id, action: "archive" }),
+  });
+  expect(smuggled.status).toBe(400);
+  await expect(smuggled.json()).resolves.toMatchObject({
+    error: { code: "invalid_request", message: "The ID must come from the path." },
+  });
+  expect(mutate).not.toHaveBeenCalled();
+});

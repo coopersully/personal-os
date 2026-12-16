@@ -431,3 +431,16 @@ it("documents all workspace preference writes without supplying PATCH defaults",
   expect(variants[2]?.properties?.preferences?.properties).not.toHaveProperty("calendarView");
   expect(variants[3]?.properties?.preferences?.properties).toHaveProperty("spendAccountIds");
 });
+
+describe("stated Finance decisions in OpenAPI", () => {
+  it("offers only bearer credentials for recording, and owner sessions for undo", () => {
+    const paths = createOpenApiDocument("https://api.example.com").paths as unknown as Record<
+      string,
+      { post: { security: unknown[] } }
+    >;
+    expect(paths["/v1/finances/stated-decisions"]?.post.security).toEqual([{ bearerAuth: [] }]);
+    expect(paths["/v1/finances/stated-decisions/{id}/undo"]?.post.security).toContainEqual({
+      cookieAuth: [],
+    });
+  });
+});

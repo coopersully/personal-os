@@ -38,6 +38,8 @@ function testApp(
     getReview: vi.fn(),
     getStatus: vi.fn(async () => ({ domain: "mail", state: "needs_input" })),
     getThreadStewardship: vi.fn(),
+    listObligations: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 })),
+    listQuestions: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 })),
     previewResponseBrief: vi.fn(),
     setDisposition: vi.fn(),
     updateObligation: vi.fn(),
@@ -56,6 +58,31 @@ function testApp(
 }
 
 describe("Mail stewardship routes", () => {
+  it("lists questions and obligations for readers with parsed filters", async () => {
+    const { app, stewardship } = testApp(["mail:read"], "agent");
+    const questions = await app.request("/v1/mail/questions?status=answered&limit=5&cursor=next");
+    expect(questions.status).toBe(200);
+    await expect(questions.json()).resolves.toEqual({ items: [], nextCursor: null, total: 0 });
+    expect(stewardship.listQuestions).toHaveBeenCalledWith(id, {
+      cursor: "next",
+      limit: 5,
+      status: "answered",
+    });
+    expect((await app.request("/v1/mail/obligations?states=open,resolved")).status).toBe(200);
+    expect(stewardship.listObligations).toHaveBeenCalledWith(id, {
+      limit: 100,
+      states: ["open", "resolved"],
+    });
+    await app.request("/v1/mail/obligations");
+    expect(stewardship.listObligations).toHaveBeenLastCalledWith(id, {
+      limit: 100,
+      states: ["open", "waiting", "deferred"],
+    });
+    expect((await app.request("/v1/mail/obligations?states=unknown")).status).toBe(400);
+    expect((await app.request("/v1/mail/questions?status=unknown")).status).toBe(400);
+    expect((await testApp([]).app.request("/v1/mail/obligations")).status).toBe(403);
+  });
+
   it("loads an exact question for human and agent Mail readers", async () => {
     const { app, stewardship } = testApp(["mail:read"]);
     const response = await app.request(`/v1/mail/questions/${id}`);

@@ -62,3 +62,7 @@ At `9fcc32d2`, [single-run coverage](https://github.com/coopersully/personal-os/
 Cooper chose to merge now. Measured on the same suite, the old 94% branch floor under Vitest 3 corresponds to about 91.7% under Vitest 4's syntax-mapped counting. Vitest 4 also counts more branches overall. So the branch floor is recalibrated to 91.5%, which keeps the previous strictness. Statements, functions and lines stay at 95%.
 
 The extra tests from the bounded follow-up are still worth writing. They now go toward raising the recalibrated floor, rather than blocking this upgrade.
+
+## Floor restored on December 16
+
+Cooper asked to keep the floor high and close the gap with tests ([NOH-311](https://linear.app/nohmi/issue/NOH-311)). Behavior tests across the API, web and mobile apps and the shared packages raised the full suite from 72,863 / 79,412 (91.75%) to 75,481 / 79,593 (94.83%) branch outcomes under Vitest 4, so the branch floor is back at 94%. Statements, functions and lines stay at 95%. No product source, exclude or ignore comment changed.

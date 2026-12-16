@@ -192,3 +192,36 @@ it("does not carry event detail or search text into another authenticated owner"
   expect(screen.queryByText("request-id")).toBeNull();
   expect(screen.queryByText("Task updated")).toBeNull();
 });
+it("titles actions from either end of the action name and falls back to readable words", async () => {
+  const { activityTitle } = await import("./activity");
+  expect(activityTitle("archive.bulk", "mail_thread")).toBe("Email archived");
+  expect(activityTitle("sync.finished", "bank_feed.item")).toBe("Bank feed item activity");
+  expect(activityTitle("sync_finished")).toBe("Sync finished");
+});
+it("chooses a resource icon, names system actors and marks missing metadata", async () => {
+  h.list.mockResolvedValue([
+    { ...event, id: "mail", action: "mail_thread.archived", entityType: "mail_thread" },
+    {
+      ...event,
+      id: "money",
+      action: "finance_transaction.updated",
+      entityType: "finance_transaction",
+      actorType: "system",
+      requestId: null,
+    },
+    { ...event, id: "other", action: "connector.revoked", entityType: "connector" },
+  ]);
+  render(wrap());
+  await screen.findByText("Email archived");
+  expect(screen.getByRole("img", { name: "mail" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "finances" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "history" })).toBeVisible();
+  expect(screen.getByText("System · Transaction")).toBeVisible();
+  const row = screen.getByText("Transaction updated");
+  fireEvent.mouseDown(row);
+  fireEvent.click(row);
+  expect(screen.getByText("Not available")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "System" }));
+  expect(screen.queryByText("Email archived")).toBeNull();
+  expect(screen.getByText("Transaction updated")).toBeVisible();
+});

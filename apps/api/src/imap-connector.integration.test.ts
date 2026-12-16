@@ -162,6 +162,12 @@ describe.sequential("generic IMAP accounts", () => {
     await expect(service().testImap(input)).rejects.toMatchObject({
       code: "service_unavailable",
     });
+    const unexpected = new Error("socket closed");
+    imap.verifyMail.mockRejectedValueOnce(unexpected);
+    await expect(service().testImap({ ...input, username: "person" })).rejects.toBe(unexpected);
+    expect(imap.verifyMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ username: "person" }),
+    );
     expect(
       await database.db.select().from(calendarAccounts).where(eq(calendarAccounts.userId, userId)),
     ).toEqual([]);
@@ -251,5 +257,23 @@ describe.sequential("generic IMAP accounts", () => {
     expect(imap.listenForMailChanges).toHaveBeenCalledOnce();
     const [subscription] = await database.db.select().from(connectorSubscriptions);
     expect(subscription).toMatchObject({ kind: "imap_mail_idle", provider: "imap" });
+  });
+
+  it("labels a custom mail server by its IMAP host when no name is given", async () => {
+    const connected = await service().connectImap(userId, {
+      ...input,
+      preset: "custom",
+      email: "me@mail.example.org",
+      imap: { host: "imap.mail.example.org", port: 993, security: "tls" },
+      smtp: { host: "smtp.mail.example.org", port: 465, security: "tls" },
+    });
+    const [account] = await database.db
+      .select()
+      .from(calendarAccounts)
+      .where(eq(calendarAccounts.id, connected.accountId));
+    expect(account).toMatchObject({
+      label: "imap.mail.example.org",
+      providerAccountId: "me@mail.example.org@imap.mail.example.org",
+    });
   });
 });

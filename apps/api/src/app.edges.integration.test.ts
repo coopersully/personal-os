@@ -1,0 +1,216 @@
+import { resolve } from "node:path";
+import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { createApp, type PersonalOsApp } from "./app.js";
+import { createAuthService } from "./auth-service.js";
+import { loadConfig } from "./config.js";
+
+/**
+ * HTTP boundary edges that the main API suite does not reach: unsupported OAuth requests,
+ * cookie sessions, unverified accounts, owner-only routes, the mail server rate limit and
+ * connector callbacks without a usable query.
+ */
+describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
+  let container: StartedPostgreSqlContainer;
+  let database: DatabaseClient;
+  let app: PersonalOsApp;
+  let config: ReturnType<typeof loadConfig>;
+  let verifiedToken = "";
+  let unverifiedToken = "";
+  const textingResource = "http://localhost:8787/mcp/texting";
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve("packages/database/migrations"));
+    config = loadConfig({
+      NODE_ENV: "test",
+      APP_BASE_URL: "http://localhost:8081",
+      API_BASE_URL: "http://localhost:8787",
+      DATABASE_URL: container.getConnectionUri(),
+      APP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+      GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
+      X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
+      REGISTRATION_MODE: "open",
+      OWNER_EMAILS: "owner@example.com",
+      ICLOUD_MAIL_IDLE_ENABLED: "true",
+    });
+    const now = () => new Date("2026-12-10T15:00:00Z");
+    app = createApp({ config, db: database.db, now, log: () => {} });
+    const auth = createAuthService({
+      db: database.db,
+      now,
+      sessionTtlDays: 30,
+      registrationMode: "open",
+    });
+    const register = (email: string, displayName: string) =>
+      auth.register(
+        { email, displayName, password: "FixtureOnly123!", planningTimezone: "America/New_York" },
+        { ipAddress: null, userAgent: "test" },
+      );
+    const verified = await register("verified@example.com", "Verified");
+    await auth.verifyEmail(await auth.createEmailVerificationToken(verified.user.id));
+    verifiedToken = verified.token;
+    unverifiedToken = (await register("unverified@example.com", "Unverified")).token;
+  }, 120_000);
+
+  afterAll(async () => {
+    await database?.close();
+    await container?.stop();
+  });
+
+  const form = (values: Record<string, string>) =>
+    new Request("http://localhost:8787/oauth/token", {
+      body: new URLSearchParams(values),
+      method: "POST",
+    });
+  const json = (path: string, token: string, method: string, body?: unknown) =>
+    app.request(path, {
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { authorization: `Session ${token}`, "content-type": "application/json" },
+      method,
+    });
+
+  it("refuses an OAuth token for an unknown resource or an unsupported grant", async () => {
+    const foreign = await app.request(
+      form({ grant_type: "authorization_code", resource: "https://elsewhere.example.com/mcp" }),
+    );
+    expect(foreign.status).toBe(400);
+    expect(await foreign.json()).toMatchObject({
+      error: {
+        message: "This authorization server only issues tokens for the nohmi MCP resource.",
+      },
+    });
+    const unsupported = await app.request(form({ grant_type: "password" }));
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({
+      error: { message: "Unsupported OAuth grant type." },
+    });
+  });
+
+  it("requires a verified signed-in person before showing MCP consent", async () => {
+    const query = new URLSearchParams({
+      client_id: "client",
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+      redirect_uri: "https://client.example.com/callback",
+      resource: "http://localhost:8787/mcp",
+    });
+    const anonymous = await app.request(`/oauth/authorize?${query}`);
+    expect(anonymous.status).toBe(401);
+    const cookie = await app.request(`/oauth/authorize?${query}`, {
+      headers: { cookie: `${config.sessionCookieName}=${unverifiedToken}` },
+    });
+    expect(cookie.status).toBe(403);
+    expect(await cookie.json()).toMatchObject({
+      error: { message: "Verify your email before authorizing an MCP client." },
+    });
+  });
+
+  it("rejects texting-audience bearer tokens without the internal connector key", async () => {
+    const response = await app.request("/v1/me", {
+      headers: {
+        authorization: "Bearer pos_whatever",
+        "x-personal-os-mcp-resource": textingResource,
+      },
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { message: "The texting connector could not be authenticated." },
+    });
+  });
+
+  it("answers password recovery identically for an unknown email", async () => {
+    const response = await app.request("/v1/auth/recovery", {
+      body: JSON.stringify({ email: "nobody@example.com" }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(response.status).toBe(204);
+  });
+
+  it("redirects connector callbacks that lack a usable query back to settings", async () => {
+    const x = await app.request("/v1/x-bookmarks/callback");
+    expect(x.status).toBe(303);
+    expect(x.headers.get("location")).toContain("/settings?section=connections");
+    const google = await app.request(
+      "/v1/connectors/google/callback?state=unknown-state&error=access_denied",
+    );
+    expect(google.status).toBe(303);
+    expect(google.headers.get("location")).toContain("http://localhost:8081");
+    const withCode = await app.request(
+      "/v1/connectors/google/callback?state=unknown-state&code=provider-code&iss=https%3A%2F%2Faccounts.google.com",
+    );
+    expect(withCode.status).toBe(303);
+    expect(withCode.headers.get("location")).toContain("http://localhost:8081");
+  });
+
+  it("keeps account connections behind email verification", async () => {
+    const response = await json("/v1/connectors/icloud", unverifiedToken, "POST", {});
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { message: "Verify your email before connecting an account." },
+    });
+  });
+
+  it("starts Google authorization only for an account the person owns", async () => {
+    const response = await json(
+      `/v1/connectors/google/start?accountId=${crypto.randomUUID()}&returnTo=%2Fsetup&services=mail,calendar`,
+      verifiedToken,
+      "POST",
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      error: { message: "The connected account was not found." },
+    });
+  });
+
+  it("rate limits repeated mail server checks", async () => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 11; attempt++) {
+      statuses.push((await json("/v1/connectors/imap/test", verifiedToken, "POST", {})).status);
+    }
+    expect(statuses.slice(0, 10).every((status) => status === 400)).toBe(true);
+    const limited = await json("/v1/connectors/imap/test", verifiedToken, "POST", {});
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("updates the profile without resending verification when the email is unchanged", async () => {
+    const response = await json("/v1/me", verifiedToken, "PATCH", { displayName: "Renamed" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      user: { displayName: "Renamed", emailVerified: true },
+    });
+  });
+
+  it("limits invitations to workspace owners", async () => {
+    const response = await json("/v1/invitations", verifiedToken, "GET");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { message: "Only workspace owners can manage invitations." },
+    });
+  });
+
+  it("revokes an MCP client by its id", async () => {
+    const response = await json(
+      `/v1/oauth/clients/${crypto.randomUUID()}`,
+      verifiedToken,
+      "DELETE",
+    );
+    expect(response.status).toBe(204);
+  });
+
+  it("revokes a texting connector client by its dedicated id", async () => {
+    const response = await json(
+      `/v1/oauth/clients/texting:${crypto.randomUUID()}`,
+      verifiedToken,
+      "DELETE",
+    );
+    expect(response.status).toBe(204);
+  });
+
+  it("runs one iCloud IDLE pass when no runtime lifecycle supervises it", async () => {
+    await expect(app.superviseICloudMail()).resolves.toBeUndefined();
+  });
+});

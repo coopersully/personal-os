@@ -158,7 +158,7 @@ describe("Mail maintenance orchestration edges", () => {
         ],
       }),
       "completed_with_questions",
-      "Mail maintenance completed with 1 question for the user.",
+      "Mail maintenance completed with 1 question for the user. Open questions are listed in get_mail_status details.openQuestions (the first 100, then list_mail_questions from openQuestionsNextCursor) and details.pendingQuestions.",
       "questions",
     ],
     [
@@ -191,8 +191,14 @@ describe("Mail maintenance orchestration edges", () => {
         ],
       }),
       "completed_with_questions",
-      "Mail maintenance completed with 2 questions for the user.",
+      "Mail maintenance completed with 2 questions for the user. Open questions are listed in get_mail_status details.openQuestions (the first 100, then list_mail_questions from openQuestionsNextCursor) and details.pendingQuestions.",
       "questions",
+    ],
+    [
+      snapshot({ evidenceLimited: true }),
+      "completed",
+      "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained.",
+      "passed",
     ],
     [
       snapshot({ sourceFreshness: "stale" }),
@@ -208,6 +214,16 @@ describe("Mail maintenance orchestration edges", () => {
       run: { status: expectedStatus },
       summary: expectedSummary,
       verification: { status: verificationStatus },
+    });
+  });
+
+  it("describes a partial window pass without promising the status flag", async () => {
+    const scope = { end: "2026-08-31", start: "2026-08-01", type: "window" } as const;
+    const { activeRun, service } = harness([snapshot({ evidenceLimited: true })]);
+    Object.assign(activeRun, { scope });
+    await expect(service.maintain(userId, { scope })).resolves.toMatchObject({
+      summary:
+        "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the first 500 threads in its scope; the rest were not maintained.",
     });
   });
 
@@ -234,6 +250,16 @@ describe("Mail maintenance orchestration edges", () => {
       service.maintain(userId, { scope: { type: "all_outstanding" } }),
     ).resolves.toMatchObject({ summary: "Already settled safely.", verification: null });
     await expect(service.getRun(userId, runId)).resolves.toBe(activeRun);
+  });
+
+  it("refuses a host-bound run without the host connection that started it", async () => {
+    const { service, workspace } = harness([snapshot()]);
+    const host = { scheduleId: "40000000-0000-4000-8000-000000000001", expectedVersion: 1 };
+    await expect(
+      service.maintain(userId, { scope: { type: "all_outstanding" }, host }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(workspace.createOrResume).not.toHaveBeenCalled();
+    expect(workspace.claim).not.toHaveBeenCalled();
   });
 
   it("keeps maintenance readback inside the Mail workspace", async () => {

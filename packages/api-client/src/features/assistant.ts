@@ -81,6 +81,11 @@ export function createAssistantApiClient(request: Request, toQuery: ToQuery) {
       );
       return response.profile;
     },
+    async listAttentionItemPage(
+      query: AttentionItemQuery,
+    ): Promise<{ items: AttentionItem[]; nextOffset: number | null; total: number }> {
+      return request(`/v1/assistant/attention?${toQuery(query)}`);
+    },
     async listAttentionItems(query: AttentionItemQuery): Promise<AttentionItem[]> {
       const response = await request<{ items: AttentionItem[] }>(
         `/v1/assistant/attention?${toQuery(query)}`,

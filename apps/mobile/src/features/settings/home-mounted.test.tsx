@@ -116,6 +116,29 @@ it("opens every registered destination from the grouped root without a Settings 
   expect(screen.getByText("nohmi 2.4.1 · Build 81")).toBeTruthy();
 });
 
+it("labels the build from the bundle's config, or as a development build", async () => {
+  const { default: constants } = (await import("expo-constants")) as unknown as {
+    default: Record<string, unknown>;
+  };
+  const installed = { ...constants };
+  try {
+    Object.assign(constants, {
+      nativeAppVersion: null,
+      nativeBuildVersion: null,
+      expoConfig: { version: "2.5.0", ios: { buildNumber: "90" } },
+    });
+    const view = render(<SettingsHome />);
+    expect(screen.getByText("nohmi 2.5.0 · Build 90")).toBeTruthy();
+    view.unmount();
+    constants.expoConfig = undefined;
+    render(<SettingsHome />);
+    expect(screen.getByText("nohmi Development · Build Development")).toBeTruthy();
+  } finally {
+    for (const key of Object.keys(constants)) delete constants[key];
+    Object.assign(constants, installed);
+  }
+});
+
 it("filters mounted rows by field keywords, reports no results, and restores the root without navigation", () => {
   render(<SettingsHome />);
   const search = screen.getByRole("textbox", { name: "Search settings" });

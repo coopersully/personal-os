@@ -416,3 +416,40 @@ it("retains command buttons in mobile records even when old layouts hid them", a
     screen.getByRole("group", { name: "Actions for First record" }).closest("dl")?.lastElementChild,
   ).toHaveTextContent("Edit First record");
 });
+
+it("reports a multi-row export and keeps the column order at its bounds", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:csv"), revokeObjectURL: vi.fn() });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  render(<DataTable {...props} rows={rows} />);
+  await user.click(screen.getByRole("button", { name: "Table actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Export Page" }));
+  expect(toast.success).toHaveBeenCalledWith("CSV download started for 2 rows.");
+  await user.click(screen.getByRole("button", { name: "Table actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Table Options" }));
+  await user.click(screen.getByRole("checkbox", { name: "Notes" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Notes" }), { key: "ArrowDown" });
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+  expect(headers.indexOf("Notes")).toBeGreaterThan(headers.indexOf("Name"));
+});
+
+it("switches mobile records between comfortable and compact spacing", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("innerWidth", 375);
+  render(<DataTable {...props} rows={rows} />);
+  await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+  const record = () =>
+    screen
+      .getByRole("button", { name: "Open First record", hidden: true })
+      .closest(".settings-navigation-row");
+  expect(record()).toHaveClass("px-3", "py-2");
+  await user.click(screen.getByRole("button", { name: "Table actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Table Options" }));
+  fireEvent.change(screen.getByLabelText("Row spacing"), { target: { value: "comfortable" } });
+  expect(screen.getByLabelText("Row spacing")).toHaveValue("comfortable");
+  expect(record()).toHaveClass("p-3");
+  fireEvent.change(screen.getByLabelText("Row spacing"), { target: { value: "compact" } });
+  expect(screen.getByLabelText("Row spacing")).toHaveValue("compact");
+  expect(record()).toHaveClass("px-3", "py-2");
+});

@@ -32,7 +32,7 @@ def compressed_retention(request, historical=False):
         return False
     if "retentionEncodingVersion" not in request:
         return False
-    if (type(policy) is not int or policy != 9
+    if (type(policy) is not int or policy not in (9, 10, 11)
             or type(request["retentionEncodingVersion"]) is not int
             or request["retentionEncodingVersion"] != 1):
         raise ValueError("Recovery retention encoding or writer policy is unsupported")

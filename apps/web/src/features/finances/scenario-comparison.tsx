@@ -317,7 +317,7 @@ function ScenarioResult({
         <TableHeader>
           <TableRow>
             <TableHead>Scenario</TableHead>
-            <TableHead className="text-right">Monthly cash flow</TableHead>
+            <TableHead className="text-right">First-month cash flow</TableHead>
             <TableHead className="text-right">Lowest cash balance</TableHead>
             <TableHead className="text-right">Reserve runway</TableHead>
             <TableHead className="text-right">Debt payoff</TableHead>
@@ -337,6 +337,11 @@ function ScenarioResult({
                 {projection.reserveRunwayMonths === null
                   ? "Unavailable"
                   : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(projection.reserveRunwayMonths)} months`}
+                {projection.runwayMonthlyOutflow !== undefined && (
+                  <div className="text-xs text-muted-foreground">
+                    {formatMoney(projection.runwayMonthlyOutflow)} in month one
+                  </div>
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {projection.debtPayoffMonths === null

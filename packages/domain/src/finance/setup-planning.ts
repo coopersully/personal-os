@@ -33,7 +33,7 @@ export const financeSetupPlanningSchema = z
     exceptionalResources: z.array(statedResourceSchema).max(100).nullable().default(null),
     obligations: z
       .array(statedNeedSchema.extend({ debtAccountId: idSchema.nullable() }))
-      .max(100)
+      .max(1100)
       .nullable()
       .default(null),
     contributions: z

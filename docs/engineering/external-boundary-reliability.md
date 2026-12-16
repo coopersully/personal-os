@@ -149,6 +149,47 @@ idempotent replay. Production-equivalent evidence must separately prove runtime 
 outbound HTTPS reachability, Link configuration, callback correctness, and successful transition
 from a handoff to connected accounts. Green mock tests do not prove any of those runtime facts.
 
+### Direct bank sign-in on web and iPhone
+
+Hosted consent above and direct Link have separate entry points. For a new direct connection the
+API returns the Link token with an opaque intent ID bound to the current owner and login session
+for 30 minutes. Update mode instead uses the existing account's reconnect route. Both apps drop
+callbacks when the initiating session changes. Old clients missing the intent must update and
+restart. Deploy the additive migration before the API and coordinate both app updates.
+
+Before enabling new direct connections, confirm that Plaid has enabled full non-hosted Link session
+results for the client in that environment. Complete a controlled web and iPhone sign-in and verify
+that `/link/token/get` on the exact issued Link returns the one callback public token in
+`link_sessions[].results.item_add_results[]`. Hosted Link success alone does not establish this.
+Inspect only redacted outcomes. Repeated empty results require checking this entitlement and
+delivery latency with Plaid. A denied or unavailable capability blocks new direct connections.
+
+The API encrypts the original Link token with its intent, owner and session, indexing a unique
+hash. The exchange endpoint rechecks live session ownership and Finance execution access before
+looking up that Link at Plaid. Missing, ambiguous, or mismatched results never claim or exchange a
+public token. A delayed lookup leaves the intent available for an identical callback until expiry.
+The app directs the person to check Accounts and try again later. A verified response must still
+pass a second locked session and expiry check. The one-use claim erases the encrypted Link and
+stores a SHA-256 digest of the public token with a unique index across attempts before exchange. A
+competing callback during processing is told to check Accounts. A different token, expired link, or
+uncertain exchange after two minutes requires fresh consent. The API never automatically resends a
+consumed token. A late worker cannot overwrite an abandoned claim. The existing Plaid HTTPS/443
+transport has a 15-second deadline per request. The interactive path does not wait for transaction
+synchronization.
+
+After consent, at most three local persistence attempts store the encrypted credential receipt and
+mark its intent retained in one transaction. The receipt ID is the intent ID. Identical deliveries
+resume from this receipt without looking up Link again. Accounts can finish a retained connection
+after a browser restart or transient account-read error. A reconnect-only provider failure clears
+the credential and requires a new sign-in. A terminal duplicate directs the person to existing
+accounts even after a lost response. An interrupted exchange before retention can leave a provider
+grant without a local credential. Check Accounts and restart consent if necessary. A storage outage
+after exchange emits the redacted `exchange_persistence_failed` event. The Finance sweep prunes up
+to 100 expired intent records at a time, retaining claimed fingerprints for 24 hours. Never log
+Link, public or access tokens. Local concurrent and failure tests use a simulated provider. Real
+Link consent, native return handling, provider configuration and runtime connectivity require
+separate evidence.
+
 ### iPhone Plaid Link
 
 The iPhone app presents Plaid's native Link (`react-native-plaid-link-sdk`, which vendors
@@ -371,6 +412,56 @@ Behavior tests prove application and persistence semantics only. The deployment 
 verify APNs key authority, host HTTP/2 reachability, signed entitlement/environment, and a TestFlight
 phone's token registration and visible notification. Missing permission, Focus, device offline state,
 revoked credentials or wrong entitlements can still prevent presentation despite green tests.
+
+## Today morning briefing push
+
+The daily morning briefing reuses the iOS push path above: the same APNs transport, device
+registrations, outbox states, lease recovery and `NATIVE_PUSH_ENABLED` switch. It adds no provider,
+port, credential or agent schedule. The API's existing 30-second native-push pass notices when an
+account's morning time (`today_dashboard_settings.morning_minute`, default 7:30; independent of
+the `morning_hour` that times the dashboard and Mail digest) has arrived in its
+planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
+revision is the local date. Discovery excludes existing dates and unknown PostgreSQL zones.
+Near clock changes it admits additional candidates for the shared scheduling rule. A skipped time
+starts at the first valid minute after the gap on that date. If the gap lasts until midnight,
+there is no briefing for that date and pending retries are suppressed. A repeated time starts
+at the earlier occurrence.
+Both discovery and submission require the same local date and fewer than three elapsed hours
+since that instant. The unique event key prevents another event on retries or restarts.
+Finance and Mail deliveries get their own page of up to 25 before up to 25 briefing deliveries.
+After 20 seconds in the briefing page, no new event read starts in that pass. In-flight work may
+finish later and unclaimed rows stay pending. A failed discovery pass
+is logged as `native_push_morning_discovery_failed` and never blocks Finance discovery or
+dispatch; one account's failure is logged and passed over, then retried on a later pass.
+
+The briefing goes to every live device registered for Finance or Mail notifications; there is no
+separate device opt-in. The body is computed from the Today glance at submission, never stored:
+the verdict line plus at most three counts ("Tasks 2 · Mail 1"), with no titles, senders, amounts
+or event names, because the lock screen shows it. A stale glance says "Last checked 6:10"; a glance
+that cannot be read says nohmi couldn't check the day. An account with no workspace set up is
+suppressed (`not_set_up`): set up means Mail, a provider calendar or a Finances account is
+connected, or Tasks/Reminders holds at least one record. The glance verdict cannot be that signal,
+because Tasks is always readable. A set-up check that fails or times out sends nothing: the
+delivery retries as `pending` (`setup_unknown`) for at most three attempts, then is suppressed;
+"couldn't check" is only for a set-up account whose glance failed. Both reads share a 20-second
+deadline inside the 60-second submission lease, and the result is read once per event per pass.
+The glance is read before the transaction that locks the session, device and then delivery rows;
+every eligibility check runs again inside it, and nothing is sent unless the delivery is still
+`submitting` with an unexpired lease (`lease_expired` retries otherwise). Reads already in flight
+at the deadline keep their pool connections until they finish. A source the background read
+could not reach is logged as `today_briefing_source_failed`, separate from a person's
+`today_glance_source_failed`. Switching the briefing off, or account notifications off, suppresses a
+queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is
+the single `MORNING_BRIEFING_QUIET_HOURS` rule in `native-push-service.ts`: `exempt` (current) sends
+at the chosen time like an alarm; `wait` holds it until quiet hours end, within the three-hour
+cutoff. Yesterday's queued briefing is suppressed once the local date changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
+shown), `uncertain` (no replay), `failed` and `suppressed`, with redacted outcome codes.
+
+Database integration tests prove scheduling, idempotency, DST, suppression and honest failure
+recording with a stubbed transport. They do not prove APNs authority or reachability, that iOS
+presents the banner (permission, Focus, a sleeping or offline phone, the one-hour APNs expiry) or
+that a TestFlight build routes the tap to Today. Those need the deployment owner's APNs evidence
+and a device smoke at the briefing time.
 
 ## Finance setup Mail look
 

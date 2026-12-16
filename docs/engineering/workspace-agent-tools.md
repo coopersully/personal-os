@@ -198,18 +198,19 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
     "accountId": {
       "type": "string",
       "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      "description": "nohmi object identifier"
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
     "amount": {
       "type": "number",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "maximum": 21474836.47
     },
     "category": {
       "default": null,
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 80
         },
         {
@@ -255,7 +256,8 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
     "direction",
     "merchant"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -456,7 +458,7 @@ Answer an exact contextual question with provenance and an idempotency key. Do n
 
 ## answer_finance_question
 
-Answer a bounded Finance question with evidence from the person. This never changes Finance review bypass and never approves or dismisses a queued action.
+Use the current question revision from list_finance_questions as expectedQuestionRevision. Send a JSON string matching expectedAnswer fields or a typed reimbursement. needs_input still requires more evidence. This never changes Finance review bypass and never approves or dismisses a queued action.
 
 - Domain: finances; stage: commit; policy: approve_each.
 - Grants (all): finances:write.
@@ -467,6 +469,10 @@ Answer a bounded Finance question with evidence from the person. This never chan
 {
   "type": "object",
   "properties": {
+    "expectedQuestionRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "answer": {
       "anyOf": [
         {
@@ -623,6 +629,7 @@ Answer a bounded Finance question with evidence from the person. This never chan
     }
   },
   "required": [
+    "expectedQuestionRevision",
     "answer",
     "id"
   ],
@@ -633,7 +640,7 @@ Answer a bounded Finance question with evidence from the person. This never chan
 
 ## answer_finance_review
 
-Record the user's answer against its exact case. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.
+Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. For a link, include expectedEdits for both IDs, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt for each transactionId. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -649,6 +656,43 @@ Record the user's answer against its exact case. A classify or link resolution a
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
+    },
+    "expectedEdits": {
+      "minItems": 2,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            ]
+          }
+        },
+        "required": [
+          "transactionId",
+          "expectedEditRevision",
+          "expectedTransactionUpdatedAt"
+        ]
+      }
     },
     "expectedTransactionRevision": {
       "type": "string",
@@ -967,6 +1011,10 @@ Apply revision-guarded categorization decisions. nohmi requires evidence first, 
             "minimum": 0,
             "maximum": 1
           },
+          "expectedEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "expectedTransactionUpdatedAt": {
             "anyOf": [
               {
@@ -979,6 +1027,10 @@ Apply revision-guarded categorization decisions. nohmi requires evidence first, 
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
               }
             ]
+          },
+          "rulePreviewRevision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           },
           "learnMerchant": {
             "default": "suggest",
@@ -1019,7 +1071,7 @@ Apply revision-guarded categorization decisions. nohmi requires evidence first, 
 
 ## approve_finance_action_review
 
-Execute the exact pending action after inspecting its evidence. The API revalidates the proposal and records the agent identity. Requires finances:write. Agents also require finances:execute and enabled review bypass.
+Execute the exact pending action after inspecting its evidence. Supply the final approvalProof from list_finance_action_reviews as manifestProof for a paged review. The API revalidates the proposal and records the agent identity. Requires finances:write. Agents also require finances:execute and enabled review bypass.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -1034,6 +1086,11 @@ Execute the exact pending action after inspecting its evidence. The API revalida
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "manifestProof": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
     }
   },
   "required": [
@@ -1412,7 +1469,7 @@ Bind an existing external automation ID to this connection's pending schedule. C
 
 ## bind_finance_answer_continuation
 
-Rebind an already assigned pending answer within its original connection. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass. Cannot claim an unbound or other-connection answer.
+Rebind an already assigned pending answer within its original connection. Supply the automationScheduleId, updatedAt and fireState observed in list_finance_answer_continuations as expected values. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass. Cannot claim an unbound or other-connection answer.
 
 - Domain: finances; stage: recover; policy: approved_rule.
 - Grants (all): finances:read, finances:maintain, finances:write, finances:execute.
@@ -1432,11 +1489,46 @@ Rebind an already assigned pending answer within its original connection. Requir
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedScheduleId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expectedUpdatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "expectedFireState": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "unavailable"
+      ]
     }
   },
   "required": [
     "continuationId",
-    "scheduleId"
+    "scheduleId",
+    "expectedScheduleId",
+    "expectedUpdatedAt",
+    "expectedFireState"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -1890,7 +1982,7 @@ Claim the exact run ID supplied by a nohmi_texting_ready routine trigger using a
 
 ## classify_finance_transactions
 
-Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Low-confidence uncertainty belongs in the Inbox.
+Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Include expectedEditRevision and expectedTransactionUpdatedAt for every entry. Low-confidence uncertainty belongs in the Inbox.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -1913,6 +2005,12 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "description": "nohmi object identifier"
+          },
+          "expectedEditRevision": {
+            "type": "string"
+          },
+          "expectedTransactionUpdatedAt": {
+            "type": "string"
           },
           "confidence": {
             "type": "number",
@@ -2493,7 +2591,7 @@ Record an intentionally unlinked generic note in one domain. For Mail conversati
 
 ## create_automation_host_schedule
 
-Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.
+Choose a fresh UUID registrationId per intent and reuse it only for identical retries. Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:read, finances:maintain, finances:write, finances:execute.
@@ -2508,6 +2606,11 @@ Register metadata for an externally managed schedule using this caller's existin
     {
       "type": "object",
       "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
         "tenantAuthorizationConnectionId": {
           "type": "string",
           "format": "uuid",
@@ -2615,6 +2718,11 @@ Register metadata for an externally managed schedule using this caller's existin
     {
       "type": "object",
       "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
         "tenantAuthorizationConnectionId": {
           "type": "string",
           "format": "uuid",
@@ -3131,9 +3239,15 @@ Create a manually maintained financial account. Balance is a decimal currency am
     },
     "balance": {
       "default": null,
-      "type": [
-        "number",
-        "null"
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -21474836.48,
+          "maximum": 21474836.47
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "institution": {
@@ -3171,7 +3285,8 @@ Create a manually maintained financial account. Balance is a decimal currency am
     "institution",
     "name"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -8112,7 +8227,7 @@ Preferred complete-workspace Finance status operation. Read readiness, freshness
 
 ## get_finance_transaction
 
-Read one ledger transaction with its classification and reconciliation evidence before changing or explaining it. Copy version into split_finance_transaction expectedVersion and updatedAt into category-review expectedTransactionUpdatedAt.
+Read one ledger transaction with its classification and reconciliation evidence before changing or explaining it. Copy editRevision to expectedEditRevision and updatedAt to expectedTransactionUpdatedAt for edits, including breakdowns and category reviews. Copy version into split_finance_transaction expectedVersion and updatedAt into category-review expectedTransactionUpdatedAt.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -8874,12 +8989,12 @@ Review the previous complete Sunday through Saturday in the planning timezone, o
 
 ## import_finance_transactions
 
-Import a PayPal, Venmo, or Zelle CSV into its matching account. Stable source identifiers deduplicate retries and preserve imported evidence.
+Import a PayPal, Venmo, or Zelle CSV into its matching account. Use previewOnly first to see unsupported, overlapping and duplicate rows. Send its revision as previewRevision to commit.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `importFinanceTransactions`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `previewFinanceImport`, `importFinanceTransactions`.
 
 ```json
 {
@@ -8895,6 +9010,13 @@ Import a PayPal, Venmo, or Zelle CSV into its matching account. Stable source id
       "type": "string",
       "minLength": 1,
       "maxLength": 1000000
+    },
+    "previewOnly": {
+      "type": "boolean"
+    },
+    "previewRevision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     },
     "idempotencyKey": {
       "type": "string",
@@ -8994,7 +9116,7 @@ Keep a conversation the plain rules filed in the sorted inbox (kept: true), or l
 
 ## link_finance_transactions
 
-Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted.
+Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted. Include expectedEdits for every transactionId, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt. If any leg changes, review it again.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -9005,6 +9127,43 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
 {
   "type": "object",
   "properties": {
+    "expectedEdits": {
+      "minItems": 2,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            ]
+          }
+        },
+        "required": [
+          "transactionId",
+          "expectedEditRevision",
+          "expectedTransactionUpdatedAt"
+        ]
+      }
+    },
     "idempotencyKey": {
       "type": "string",
       "minLength": 1,
@@ -9039,6 +9198,7 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
     }
   },
   "required": [
+    "expectedEdits",
     "idempotencyKey",
     "rationale",
     "relationship",
@@ -9279,12 +9439,12 @@ Search connected or manual Finance accounts with planning totals, ownership gaps
 
 ## list_finance_action_reviews
 
-Inspect pending Finance action approvals and their exact proposed effects. Requires finances:read.
+Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `listFinanceActionReviews`.
+- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getFinanceReviewManifest`, `listFinanceActionReviews`.
 
 ```json
 {
@@ -9300,6 +9460,19 @@ Inspect pending Finance action approvals and their exact proposed effects. Requi
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "after": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "manifest": {
+      "type": "boolean"
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -9443,7 +9616,7 @@ List canonical merchants and provider aliases before renaming or merging.
 
 ## list_finance_questions
 
-Read bounded outstanding Finance questions, including the evidence required to answer each. Requires finances:read.
+Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -9461,6 +9634,11 @@ Read bounded outstanding Finance questions, including the evidence required to a
       "maximum": 200
     },
     "questionId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "after": {
       "type": "string",
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -9601,17 +9779,92 @@ Read a bounded cursor page of resolved Finance reviews and retained evidence. Ke
 
 ## list_finance_rules
 
-List deterministic merchant categorization rules. Maintenance always applies these before agent reasoning.
+List deterministic merchant categorization rules. Supply preview with a proposed create, update or remove to inspect scope, conflicts and undo before confirming.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `listFinanceRules`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `previewFinanceRule`, `listFinanceRules`.
 
 ```json
 {
   "type": "object",
-  "properties": {},
+  "properties": {
+    "preview": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "merchant": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "operation": {
+              "type": "string",
+              "const": "create"
+            }
+          },
+          "required": [
+            "category",
+            "merchant",
+            "operation"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "merchant": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "operation": {
+              "type": "string",
+              "const": "update"
+            },
+            "ruleId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": [
+            "operation",
+            "ruleId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "remove"
+            },
+            "ruleId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": [
+            "operation",
+            "ruleId"
+          ]
+        }
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -11332,7 +11585,7 @@ Create, revise, pause, resume, complete, or remove a financial goal. These are s
 
 ## manage_finance_recurring_item
 
-Pause, resume, cancel, or correct a detected recurring income or obligation used by forecasts.
+Pause, resume, cancel, or correct recurring income or an obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -11347,6 +11600,11 @@ Pause, resume, cancel, or correct a detected recurring income or obligation used
     {
       "type": "object",
       "properties": {
+        "expectedRevision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "idempotencyKey": {
           "type": "string",
           "minLength": 1,
@@ -11374,6 +11632,7 @@ Pause, resume, cancel, or correct a detected recurring income or obligation used
         }
       },
       "required": [
+        "expectedRevision",
         "idempotencyKey",
         "itemId",
         "itemType",
@@ -11472,7 +11731,7 @@ Pause, resume, cancel, or correct a detected recurring income or obligation used
 
 ## manage_finance_rule
 
-Create, update, or remove an exact merchant categorization rule when repeated evidence supports deterministic handling.
+Confirm an exact merchant categorization rule. Preview with list_finance_rules first, review the consequences, and pass its revision as rulePreviewRevision.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -11487,11 +11746,6 @@ Create, update, or remove an exact merchant categorization rule when repeated ev
     {
       "type": "object",
       "properties": {
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
         "category": {
           "type": "string",
           "minLength": 1,
@@ -11505,23 +11759,28 @@ Create, update, or remove an exact merchant categorization rule when repeated ev
         "operation": {
           "type": "string",
           "const": "create"
-        }
-      },
-      "required": [
-        "idempotencyKey",
-        "category",
-        "merchant",
-        "operation"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
+        },
         "idempotencyKey": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
         },
+        "rulePreviewRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "category",
+        "merchant",
+        "operation",
+        "idempotencyKey",
+        "rulePreviewRevision"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "category": {
           "type": "string",
           "minLength": 1,
@@ -11540,22 +11799,27 @@ Create, update, or remove an exact merchant categorization rule when repeated ev
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-        }
-      },
-      "required": [
-        "idempotencyKey",
-        "operation",
-        "ruleId"
-      ]
-    },
-    {
-      "type": "object",
-      "properties": {
+        },
         "idempotencyKey": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
         },
+        "rulePreviewRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "operation",
+        "ruleId",
+        "idempotencyKey",
+        "rulePreviewRevision"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "operation": {
           "type": "string",
           "const": "remove"
@@ -11564,12 +11828,22 @@ Create, update, or remove an exact merchant categorization rule when repeated ev
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "rulePreviewRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "required": [
-        "idempotencyKey",
         "operation",
-        "ruleId"
+        "ruleId",
+        "idempotencyKey",
+        "rulePreviewRevision"
       ]
     }
   ]
@@ -15778,7 +16052,7 @@ Register an existing Mail automation on the calling connection. Pass workspace m
 
 ## remove_finance_transaction
 
-Remove an erroneous manual ledger transaction with an audit record. Provider evidence should normally be linked as a duplicate or reversal instead of removed.
+Remove an erroneous manual ledger transaction with an audit record. Copy editRevision and updatedAt from the transaction the user reviewed into expectedEditRevision and expectedTransactionUpdatedAt. If it changed, get fresh confirmation before removing it. Provider evidence must be preserved.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -15795,6 +16069,23 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
       "maxLength": 200,
       "description": "Reuse only to retry the exact same mutation."
     },
+    "expectedEditRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "expectedTransactionUpdatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
     "transactionId": {
       "type": "string",
       "format": "uuid",
@@ -15804,6 +16095,8 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
   },
   "required": [
     "idempotencyKey",
+    "expectedEditRevision",
+    "expectedTransactionUpdatedAt",
     "transactionId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -16330,6 +16623,10 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
     {
       "type": "object",
       "properties": {
+        "expectedQuestionRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
         "answer": {
           "anyOf": [
             {
@@ -16486,6 +16783,7 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
         }
       },
       "required": [
+        "expectedQuestionRevision",
         "answer",
         "id"
       ],
@@ -16494,6 +16792,10 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
     {
       "type": "object",
       "properties": {
+        "expectedQuestionRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
         "categoryId": {
           "type": "string",
           "format": "uuid",
@@ -16547,6 +16849,7 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
         }
       },
       "required": [
+        "expectedQuestionRevision",
         "categoryId",
         "expectedTransactionUpdatedAt",
         "id",
@@ -16561,7 +16864,7 @@ Deprecated compatibility alias for answer_finance_question. It translates legacy
 
 ## resolve_finance_transaction_review
 
-Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.
+Resolve an owned transaction review: approve, recategorize, explicitly confirm a transfer, or defer. Read list_finance_reviews for reviewId, then get_finance_transaction for the exact expectedTransactionUpdatedAt and expectedEditRevision. Non-deferred agent decisions must match the current server proposal from propose_finance_categorizations, including its confidence and evidence threshold. Bypass does not let an agent confirm an unresolved ambiguous transfer; defer it for owner evidence. learnMerchant always creates a reusable rule and requires explicit intent. Requires finances:write, finances:execute and enabled review bypass. This does not answer contextual questions or approve queued action reviews.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:read, finances:write, finances:execute.
@@ -16591,6 +16894,10 @@ Resolve an owned transaction review: approve, recategorize, explicitly confirm a
       "minimum": 0,
       "maximum": 1
     },
+    "expectedEditRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "expectedTransactionUpdatedAt": {
       "anyOf": [
         {
@@ -16603,6 +16910,10 @@ Resolve an owned transaction review: approve, recategorize, explicitly confirm a
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
         }
       ]
+    },
+    "rulePreviewRevision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     },
     "learnMerchant": {
       "default": "suggest",
@@ -16789,7 +17100,7 @@ Restore one Task from recoverable Trash using its current deleted revision. Conc
 
 ## review_finance_receipt
 
-Review one ambiguous transaction with an explicit, bounded Mail receipt lookup. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.
+Read one ambiguous transaction. Only set searchMail=true with mail:read and explicit mailAccountIds selected by the person. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -16809,6 +17120,16 @@ Review one ambiguous transaction with an explicit, bounded Mail receipt lookup. 
     "searchMail": {
       "default": false,
       "type": "boolean"
+    },
+    "mailAccountIds": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
     },
     "windowDays": {
       "default": 7,
@@ -19628,6 +19949,10 @@ Set exact category allocations for one posted transaction. Allocations are one-o
         "additionalProperties": false
       }
     },
+    "expectedEditRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "expectedTransactionUpdatedAt": {
       "anyOf": [
         {
@@ -19647,6 +19972,10 @@ Set exact category allocations for one posted transaction. Allocations are one-o
         {
           "type": "object",
           "properties": {
+            "rulePreviewRevision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
             "categoryId": {
               "type": "string",
               "format": "uuid",
@@ -19981,7 +20310,7 @@ Temporarily hide a cached conversation until a specified time. This changes nohm
 
 ## split_finance_transaction
 
-Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount.
+Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount. Include expectedEditRevision and expectedTransactionUpdatedAt from get_finance_transaction.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -19992,6 +20321,12 @@ Split one posted transaction across multiple budget categories while preserving 
 {
   "type": "object",
   "properties": {
+    "expectedEditRevision": {
+      "type": "string"
+    },
+    "expectedTransactionUpdatedAt": {
+      "type": "string"
+    },
     "expectedVersion": {
       "type": "integer",
       "exclusiveMinimum": 0,
@@ -21273,7 +21608,7 @@ Correct an account's name, kind, institution, manual balance, ownership, or plan
 
 ## update_finance_income_stream
 
-Accept or pause an inferred income stream; nohmi returns its apply-or-review disposition.
+Accept or pause an inferred income stream using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -21290,6 +21625,11 @@ Accept or pause an inferred income stream; nohmi returns its apply-or-review dis
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -21300,6 +21640,7 @@ Accept or pause an inferred income stream; nohmi returns its apply-or-review dis
   },
   "required": [
     "id",
+    "expectedRevision",
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -21598,7 +21939,7 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
 
 ## update_finance_recurring_obligation
 
-Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-or-review disposition.
+Accept, pause, or cancel a recurring ledger obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -21615,6 +21956,11 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -21626,6 +21972,7 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
   },
   "required": [
     "id",
+    "expectedRevision",
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -21862,7 +22209,7 @@ Patch only supplied finances preferences using the observed expectedRevision. Om
 
 ## update_finance_transaction
 
-Correct a transaction category, note, or the date of a manually entered transaction with provenance. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. A date change also requires expectedTransactionUpdatedAt, is sent separately from an agent category change, and is rejected for a synced transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.
+Correct a transaction category, note, or the date of a manually entered transaction with provenance. Copy both editRevision and updatedAt into expectedEditRevision and expectedTransactionUpdatedAt from get_finance_transaction. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. A date change also requires expectedTransactionUpdatedAt, is sent separately from an agent category change, and is rejected for a synced transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -21895,6 +22242,10 @@ Correct a transaction category, note, or the date of a manually entered transact
       "format": "date",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
     },
+    "expectedEditRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "expectedTransactionUpdatedAt": {
       "anyOf": [
         {
@@ -21907,6 +22258,10 @@ Correct a transaction category, note, or the date of a manually entered transact
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
         }
       ]
+    },
+    "rulePreviewRevision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     },
     "learnMerchant": {
       "type": "boolean"

@@ -47,7 +47,12 @@ import { formatMaterialDateTime } from "../../lib/date-format";
 import { dateTimeLocalToIso, toDateTimeLocal } from "./page";
 import { useSaveTaskPresentation } from "./presentation-preferences";
 import { type DatePreset, datePresets, identifyPreset, presetBounds } from "./task-filter-presets";
-import { withWorkspaceOption, workspaceFilterKeys, workspacePath } from "./workspace-query";
+import {
+  isTaskResultView,
+  withWorkspaceOption,
+  workspaceFilterKeys,
+  workspacePath,
+} from "./workspace-query";
 
 export const sortOptions = [
   ["default", "Recommended"],
@@ -118,10 +123,58 @@ export function WorkspaceSort({
   );
 }
 
+type GroupProps = { params: URLSearchParams; routeParams: URLSearchParams };
+function GroupOptions({ params, routeParams }: GroupProps) {
+  const save = useSaveTaskPresentation();
+  const navigate = useNavigate();
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Group by</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={params.get("group") ?? "none"}
+        onValueChange={(next) => {
+          navigate(withWorkspaceOption(routeParams, "group", next));
+          save.mutate({ taskGroup: next as TasksWorkspacePreferences["taskGroup"] });
+        }}
+      >
+        {groupOptions.map(([key, label]) => (
+          <DropdownMenuRadioItem key={key} value={key}>
+            {key === "project" ? (
+              <ProjectIcon />
+            ) : key === "list" ? (
+              <ListTodoIcon />
+            ) : key === "date" ? (
+              <CalendarIcon />
+            ) : (
+              <LayersIcon />
+            )}
+            {label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuGroup>
+  );
+}
+export function WorkspaceGrouping(props: GroupProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" variant="ghost" aria-label="Group by" title="Group by">
+          <LayersIcon aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <GroupOptions {...props} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 export function WorkspaceDisplay({
+  hideGrouping = false,
   params,
   routeParams = params,
 }: {
+  hideGrouping?: boolean;
   params: URLSearchParams;
   routeParams?: URLSearchParams;
 }) {
@@ -136,32 +189,13 @@ export function WorkspaceDisplay({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Group by</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={params.get("group") ?? "none"}
-            onValueChange={(next) => {
-              navigate(withWorkspaceOption(routeParams, "group", next));
-              save.mutate({ taskGroup: next as TasksWorkspacePreferences["taskGroup"] });
-            }}
-          >
-            {groupOptions.map(([key, label]) => (
-              <DropdownMenuRadioItem key={key} value={key}>
-                {key === "project" ? (
-                  <ProjectIcon />
-                ) : key === "list" ? (
-                  <ListTodoIcon />
-                ) : key === "date" ? (
-                  <CalendarIcon />
-                ) : (
-                  <LayersIcon />
-                )}
-                {label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
+        {!hideGrouping && (
+          <>
+            <GroupOptions params={params} routeParams={routeParams} />
+            <DropdownMenuSeparator />
+          </>
+        )}
+
         <DropdownMenuGroup>
           <DropdownMenuLabel>Row details</DropdownMenuLabel>
           {detailOptions.map(([key, label]) => (
@@ -256,7 +290,7 @@ export function WorkspaceFilters({
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const count = workspaceFilterKeys.filter((key) => routeParams.has(key)).length;
-  const global = Boolean(params.get("view"));
+  const global = isTaskResultView(params.get("view"));
   const history = params.get("view") === "history";
   const set = (key: string, value: string) =>
     setDraft((old) => {
@@ -623,7 +657,7 @@ export function WorkspaceFilterChips({
       label: `${label}: ${summary}`,
     });
   }
-  if (params.get("view"))
+  if (isTaskResultView(params.get("view")))
     for (const [key, records] of [
       ["list", lists],
       ["project", projects],

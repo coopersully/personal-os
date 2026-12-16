@@ -31,11 +31,16 @@ const field = "#007f3d";
 const deep = "#00552a";
 
 /** The one sentence the finished screen repeats from the draft, or nothing when unknown. */
-export function finishedVerdictLine(summary: FinishedSummary) {
-  const verdict = summary.verdict;
-  return verdict.state === "estimate"
-    ? `About ${formatMoney(Math.max(verdict.amountCents, 0) / 100, summary.currencyCode)} left until ${formatLocalDate(verdict.untilDate)}`
-    : null;
+export function setupVerdictLine({
+  verdict,
+  currencyCode,
+}: Pick<FinishedSummary, "verdict" | "currencyCode">) {
+  if (verdict.state !== "estimate") return null;
+  const amount = formatMoney(Math.abs(verdict.amountCents) / 100, currencyCode);
+  const date = formatLocalDate(verdict.untilDate);
+  return verdict.amountCents < 0
+    ? `${amount} short by ${date}`
+    : `About ${amount} left until ${date}`;
 }
 
 /**
@@ -72,7 +77,10 @@ export function FinanceSetupFinished({ summary }: { summary: FinishedSummary }) 
     opacity: 0.25 + aura.value * 0.35,
     transform: [{ scale: 0.85 + aura.value * 0.3 }],
   }));
-  const line = finishedVerdictLine(summary);
+  const line =
+    summary.verdict.state === "estimate" && summary.verdict.billReviewRequired
+      ? null
+      : setupVerdictLine(summary);
   const chips = [
     summary.payCount
       ? `${summary.payCount} ${summary.payCount === 1 ? "paycheck" : "paychecks"} confirmed`

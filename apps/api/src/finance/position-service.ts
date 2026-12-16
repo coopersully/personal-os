@@ -16,15 +16,18 @@ import {
   type FinancePositionReadScope,
   financePositionEvidenceSchema,
   financeProvenanceSchema,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
 import type { RecognitionInput } from "./recognition.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
-import { spendingDateCoverage } from "./spending-coverage.js";
+import { spendingPeriodVerification } from "./spending-coverage.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** Read-only producer. Authenticated composition supplies userId, never a request payload. */
 export function createFinancePositionService(input: { db: Database; now: () => Date }) {
@@ -33,8 +36,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
     requestedScope: FinancePositionReadScope,
     executor?: FinanceTransaction,
     ledger?: ScopedFinanceLedger,
+    capture?: (input: RecognitionInput) => void,
   ) {
-    const asOf = input.now().toISOString();
+    const at = input.now();
+    const asOf = at.toISOString();
     const scopeResult = financePositionEvidenceSchema.shape.scope.safeParse({
       ...requestedScope,
       accountIds: requestedScope.accountIds ?? [],
@@ -125,7 +130,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           .from(users)
           .where(eq(users.id, userId));
         if (!owner) throw new AppError("not_found", "The position owner was not found.");
-        const today = budgetPlanningDate(new Date(asOf), owner.timezone);
+        const today = budgetPlanningDate(at, owner.timezone);
         const observedThrough = scope.through < today ? scope.through : today;
         const coverageRows = await tx
           .select()
@@ -143,25 +148,15 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           const item = row.providerItemRecordId
             ? itemById.get(row.providerItemRecordId)
             : undefined;
-          const sync =
-            item?.syncState === "current" &&
-            (row.syncState === "blocked" || row.syncState === "retrying")
-              ? row
-              : (item ?? row);
+          const sync = effectiveFinanceAccountSync(row, item, at);
           const reasons: PositionAccount["reasons"] = [];
           if (
-            row.status === "needs_reauth" ||
-            sync.syncState === "blocked" ||
-            sync.syncState === "retrying"
+            sync.state === "blocked" ||
+            sync.state === "retrying" ||
+            (row.provider === "manual" && row.status === "needs_reauth")
           )
             reasons.push("source_unavailable");
-          if (
-            row.provider === "plaid" &&
-            (!sync.lastSyncedAt ||
-              sync.lastSyncedAt.getTime() < new Date(asOf).getTime() - 86_400_000 ||
-              sync.syncState !== "current")
-          )
-            reasons.push("stale_evidence");
+          if (row.provider === "plaid" && sync.state !== "current") reasons.push("stale_evidence");
           const projection = {
             balance: row.balance,
             connectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
@@ -172,6 +167,9 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             name: row.name,
             provider: row.provider,
             providerSubtype: row.providerSubtype,
+            confirmedRole: row.confirmedRole,
+            providerType: row.providerType,
+            status: isFinanceExportProvider(row.provider) ? "manual" : row.status,
             ownershipShareBps: row.ownershipShareBps,
             ownershipType: row.ownershipType,
             reasons,
@@ -184,7 +182,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
                 ...projection,
                 updatedAt: row.updatedAt,
                 itemUpdatedAt: item?.updatedAt,
-                lastSyncedAt: sync.lastSyncedAt,
+                lastSyncedAt: sync.lastSuccessAt,
               }),
             },
           };
@@ -205,37 +203,20 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           group.push(row);
           coverageByAccount.set(row.accountId, group);
         }
-        // Merge explicit intervals, without scanning every requested calendar day
-        // or repeatedly comparing every account against every coverage row.
-        const from = Date.parse(`${scope.from}T00:00:00Z`);
-        const through = Date.parse(`${observedThrough}T00:00:00Z`);
         const completeCoverage =
-          scope.from <= observedThrough &&
           planningAccounts.length > 0 &&
-          planningAccounts.every((account) => {
-            let coveredThrough = from - 86_400_000;
-            const intervals = (coverageByAccount.get(account.id) ?? []).toSorted((a, b) =>
-              a.fromDate.localeCompare(b.fromDate),
-            );
-            for (const row of intervals) {
-              if (
-                spendingDateCoverage({
-                  userId,
-                  accounts: [account],
-                  date: row.fromDate,
-                  timezone: owner.timezone,
-                  asOf,
-                  intervals: [row],
-                }) !== "complete"
-              )
-                continue;
-              const start = Date.parse(`${row.fromDate}T00:00:00Z`);
-              if (start > coveredThrough + 86_400_000) return false;
-              coveredThrough = Math.max(coveredThrough, Date.parse(`${row.throughDate}T00:00:00Z`));
-              if (coveredThrough >= through) return true;
-            }
-            return false;
-          });
+          planningAccounts.every(
+            (account) =>
+              spendingPeriodVerification({
+                account,
+                userId,
+                from: scope.from,
+                through: observedThrough,
+                timezone: owner.timezone,
+                asOf,
+                intervals: coverageByAccount.get(account.id) ?? [],
+              }) !== null,
+          );
         const eventById = new Map(events.map((event) => [event.id, event]));
         const relationships: RecognitionInput["relationships"] = rows.flatMap((row) => {
           const event = eventById.get(row.economicEventId);
@@ -288,6 +269,8 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               accountId,
               amount,
               category,
+              categorySource,
+              providerCategoryDetailed,
               currencyCode,
               direction,
               id,
@@ -303,6 +286,8 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               accountId,
               amount,
               category,
+              categorySource,
+              providerCategoryDetailed,
               currencyCode,
               direction,
               id,
@@ -311,7 +296,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               providerDirection,
               providerTransactionId,
               reconciliationStatus,
-              transactionDate,
+              transactionDate: financeSpendingLocalDate(transactionDate, owner.timezone),
+              // Preserve the exact imported timestamp in the evidence hash,
+              // even when a changed posting stays on the same local day.
+              ...(transactionDate.length > 10 ? { postedAt: transactionDate } : {}),
               transferGroupId,
               userId,
             }),
@@ -335,15 +323,18 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               a.creditTransactionId.localeCompare(b.creditTransactionId),
           ),
         });
-        return buildFinancePosition({
-          ...activityInput,
-          accounts,
-          asOf,
-          scope,
-          period: { from: scope.from, through: observedThrough },
-          activitySource: { id: userId, revision: activityRevision },
-          activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
-        });
+        return buildFinancePosition(
+          {
+            ...activityInput,
+            accounts,
+            asOf,
+            scope,
+            period: { from: scope.from, through: observedThrough },
+            activitySource: { id: userId, revision: activityRevision },
+            activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
+          },
+          capture,
+        );
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );

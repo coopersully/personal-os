@@ -12,6 +12,7 @@ import {
   reviseFinanceBudgetPolicySchema,
   saveFinanceBudgetPolicyPreviewSchema,
 } from "@personal-os/domain";
+import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
 export function registerFinancePolicyManagementTools(server: McpServer, api: PersonalOsApiClient) {
@@ -168,10 +169,15 @@ export function registerFinancePolicyManagementTools(server: McpServer, api: Per
     {
       title: "Approve finance action review",
       description:
-        "Execute the exact pending action after inspecting its evidence. The API revalidates the proposal and records the agent identity. Requires finances:write. Agents also require finances:execute and enabled review bypass.",
-      inputSchema: { reviewId: idSchema },
+        "Execute the exact pending action after inspecting its evidence. Supply the final approvalProof from list_finance_action_reviews as manifestProof for a paged review. The API revalidates the proposal and records the agent identity. Requires finances:write. Agents also require finances:execute and enabled review bypass.",
+      inputSchema: { reviewId: idSchema, manifestProof: z.string().min(1).max(256).optional() },
     },
-    async ({ reviewId }) => apiResult(() => api.approveFinanceActionReview(reviewId)),
+    async ({ reviewId, manifestProof }) =>
+      apiResult(() =>
+        manifestProof
+          ? api.approveFinanceActionReview(reviewId, manifestProof)
+          : api.approveFinanceActionReview(reviewId),
+      ),
   );
   server.registerTool(
     "dismiss_finance_action_review",

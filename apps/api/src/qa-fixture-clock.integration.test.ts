@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import {
   createDatabaseClient,
+  financeIncomeStreams,
   financeTransactions,
   migrateDatabase,
   sessions,
@@ -116,6 +117,17 @@ it("catches up through DST/month rollover without duplicates, lost edits, sessio
       days: 2,
       caughtUp: true,
     });
+    const payroll = () =>
+      database.db.query.financeIncomeStreams.findFirst({
+        where: eq(financeIncomeStreams.userId, owner),
+      });
+    expect(await payroll()).toMatchObject({
+      nextExpectedDate: "2026-11-15",
+      lastObservedDate: "2026-11-01",
+    });
+    expect(
+      (await createFinanceService({ db, now: () => now }).getForecast(owner)).safeToSpend,
+    ).not.toBeNull();
     const rows = await database.db.query.financeTransactions.findMany({
       where: (row, { like }) => like(row.providerTransactionId, "fixture-live-%"),
     });
@@ -204,6 +216,31 @@ it("catches up through DST/month rollover without duplicates, lost edits, sessio
         (row) => row.throughDate <= "2027-01-09",
       ),
     ).toBe(true);
+    expect(await payroll()).toMatchObject({
+      nextExpectedDate: "2027-01-15",
+      lastObservedDate: "2027-01-01",
+    });
+    const deposits = await db.query.financeTransactions.findMany({
+      where: (row, { like }) => like(row.providerTransactionId, "fixture-pay-%"),
+    });
+    expect(deposits.map((row) => row.transactionDate).sort()).toEqual([
+      "2026-11-01",
+      "2026-11-15",
+      "2026-12-01",
+      "2026-12-15",
+      "2027-01-01",
+    ]);
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "paused" })
+      .where(eq(financeIncomeStreams.userId, owner));
+    await refreshQaFinanceFixtures(db, new Date("2027-01-16T17:00:00Z"));
+    expect(await payroll()).toMatchObject({ nextExpectedDate: "2027-01-15", status: "paused" });
+    expect(
+      await db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.providerTransactionId, "fixture-pay-2027-01-15"),
+      }),
+    ).toBeUndefined();
   } finally {
     await database.close();
     await container.stop();

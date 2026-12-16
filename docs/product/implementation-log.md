@@ -15,6 +15,24 @@
 - Activity pages to the oldest event. Task, project, reminder and activity cursors no longer skip a
   row written in the same millisecond as a page boundary.
 
+## 2026-12-15 — Repair account and Finance diagnosis tools (NOH-309, NOH-310)
+
+- **Repair account** re-reads one connected account's bank history in small windows in the
+  background, previews what is missing or different, and applies only additions and fill-ins.
+  Conflicts and rows the bank no longer returns go to Review. It is on the iPhone account's actions
+  and in Ledger checks, which now suggests repairs and shows any repair that is reading or ready;
+  the web accounts page offers it on every connected bank account with a current Plaid Item and
+  shows reading, ready or stopped repairs under Account repairs, with Apply. A preview can be applied for one day. Bank reads are
+  paced per Plaid Item (one `/item/get` and at most 24 listing calls a minute), a rate limit backs
+  off instead of splitting the window, and a sign-in the bank needs fails as a reconnect. Apply
+  never brings back a transaction the bank removed after the preview, and never reopens a
+  question the person already resolved. API, typed client and MCP tools ship together.
+- Six read-only diagnosis tools: why upkeep is blocked, leftover accounts after a reconnect,
+  transactions missing bank facts, stale balances in planning, connection health and activity
+  volume. Each names one next step.
+- Not yet: storing derived mail questions (NOH-310 item 3) and a recorded
+  production repair run.
+
 ## 2026-12-15 — Agent tools show everything the app shows (NOH-312)
 
 - `get_finance_status` lists every unverified historical change blocking upkeep in

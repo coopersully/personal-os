@@ -710,6 +710,21 @@ export function createFinanceProviderItemSyncService(options: Options) {
               .where(eq(financeTransactions.id, existing.id));
           }
         }
+        if (!existing && remote.pending) {
+          // Account repair can save the posted row before this cursor reaches its pending
+          // predecessor; that row names the pending id, so a second row would count it twice.
+          const [successor] = await tx
+            .select({ id: financeTransactions.id })
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.accountId, localAccount.id),
+                eq(financeTransactions.pendingTransactionId, remote.transactionId),
+              ),
+            )
+            .limit(1);
+          if (successor) continue;
+        }
         const projectedAmount = Math.round(Math.abs(remote.amount) * 100);
         const activeAllocations = existing
           ? await tx

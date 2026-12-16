@@ -7445,6 +7445,12 @@ describe.sequential("Personal OS API", () => {
       ]),
     );
     expect(JSON.stringify(auditOnlyFinanceEvents)).not.toContain("Private medical category");
+    const volume = (await payload(await request("/v1/audit/volume?days=2", { auth: "agent" })))
+      .volume;
+    expect(volume.total).toBeGreaterThan(0);
+    expect(JSON.stringify(volume)).not.toContain("knowledge.");
+    expect((await request("/v1/audit/volume?days=99", { auth: "agent" })).status).toBe(400);
+    expect(await app.runFinanceAccountRepairs()).toEqual({ processed: 0 });
 
     expect(
       JSON.stringify(
@@ -7491,6 +7497,7 @@ describe.sequential("Personal OS API", () => {
     expect((await request("/v1/tasks", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/goals", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/audit", { auth: "agent" })).status).toBe(403);
+    expect((await request("/v1/audit/volume", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/mailboxes", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/daily-brief", { auth: "agent" })).status).toBe(403);
     agentToken = fullAgentToken;

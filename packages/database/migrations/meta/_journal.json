@@ -211,6 +211,13 @@
       "when": 1797071739489,
       "tag": "0197_finance_plaid_link_intents",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797387284437,
+      "tag": "0198_finance_account_repairs",
+      "breakpoints": true
     }
   ]
 }

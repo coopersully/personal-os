@@ -55,6 +55,8 @@ const h = vi.hoisted(() => ({
     disconnectFinanceAccount: vi.fn(),
     getFinanceAccountDuplicatePreview: vi.fn(),
     resolveFinanceAccountDuplicate: vi.fn(),
+    requestFinanceAccountRepair: vi.fn(),
+    applyFinanceAccountRepair: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -600,6 +602,26 @@ it("offers only the actions that apply to a manual account", async () => {
   expect(screen.queryByRole("button", { name: "Review duplicate" })).toBeNull();
 });
 
+it("offers no repair for a bank account that has no current Plaid Item", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      {
+        ...linked,
+        synchronization: {
+          ...synchronization,
+          failureCode: "finance_provider_item_migration_required",
+          state: "blocked",
+          message: "This Plaid account must be linked to an authoritative Provider Item.",
+        },
+      },
+    ]),
+  );
+  mount(<FinanceAccountScreen />);
+  expect(await screen.findByRole("button", { name: "Sync account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Repair account" })).toBeNull();
+});
+
 it("shows the history gap and opens Spending for statement checks", async () => {
   h.params = { id: linked.id };
   const message = "Some transactions may be missing from August.";
@@ -647,6 +669,42 @@ it("syncs a connected account with one toast and refreshes its freshness", async
     }),
   );
   expect(h.loading).toHaveBeenCalledTimes(2);
+  expectNoInlineResult();
+});
+
+it("starts a repair as background work with one toast and no inline result", async () => {
+  h.params = { id: linked.id };
+  h.api.requestFinanceAccountRepair
+    .mockResolvedValueOnce({ id: "r-1", status: "queued" })
+    .mockRejectedValueOnce(rejection(400))
+    .mockRejectedValueOnce(new Error("timeout"));
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Repair account" }));
+  expect(h.loading).toHaveBeenCalledWith("Starting repair…");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.api.requestFinanceAccountRepair).toHaveBeenCalledWith(linked.id);
+  for (const expected of [
+    "This account can’t be repaired now. Reconnect it if the bank asks you to sign in.",
+    "Couldn’t confirm the repair started. Check Ledger checks before trying again.",
+  ]) {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Repair account" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    press("Repair account");
+    await waitFor(() =>
+      expect(
+        [...h.success.mock.calls, ...h.error.mock.calls].map(([message]) => message),
+      ).toContain(expected),
+    );
+  }
   expectNoInlineResult();
 });
 

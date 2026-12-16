@@ -4,7 +4,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { useTheme } from "../../theme";
 
 function safeLink(value: string) {
@@ -95,7 +95,9 @@ export function MessageBody({ text, mine, color }: { text: string; mine: boolean
             accessibilityRole="link"
             style={{ color: theme.information, textDecorationLine: "underline" }}
             onPress={() => {
-              void Linking.openURL(url).catch(() => toast.error("Couldn’t open this link."));
+              void Linking.openURL(url).catch(() =>
+                actionToast("Couldn’t open this link.").error(),
+              );
             }}
           >
             {children()}

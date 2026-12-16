@@ -1,3 +1,4 @@
+import { financeActionTarget } from "@personal-os/client-features/navigation";
 import type { AgentAccessDomain, AgentAccessWorkItem } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import {
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
 import { workspaceIdentities } from "@/components/workspace-identity";
@@ -22,7 +23,13 @@ import { api } from "../../api.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
 import { FinanceReviewBacklog } from "../finances/review-backlog.js";
 import { FinanceReviewHistory } from "../finances/review-page.js";
-import { DecisionMutationScope, decisionMutationKey } from "./decision-mutation";
+import { FinanceAgentReviewQueue } from "../finances/review-queue.js";
+import { DecisionHeader } from "./decision-header";
+import {
+  DecisionMutationScope,
+  decisionMutationKey,
+  invalidateDecision,
+} from "./decision-mutation";
 import { ReviewActions } from "./review-actions.js";
 
 function FinanceHistoryDisclosure() {
@@ -104,7 +111,7 @@ export function ReviewFlowHost({
   );
 }
 
-function ReviewFlow({
+export function ReviewFlow({
   userId,
   workspace,
   initialId,
@@ -116,15 +123,70 @@ function ReviewFlow({
   onClose: () => void;
 }) {
   const [displayedId, setDisplayedId] = useState(initialId);
+  const targeted = workspace === "finances" ? financeActionTarget(initialId) : undefined;
   const mutationKey = decisionMutationKey(userId, workspace, displayedId);
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const query = useQuery({
     queryKey: ["review-session", userId, workspace, initialId],
     queryFn: ({ signal }) => loadReviewSession(workspace, signal),
+    enabled: !targeted,
     refetchOnWindowFocus: false,
     gcTime: 0,
     staleTime: 0,
   });
+  const content = (
+    <>
+      {targeted ? (
+        <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
+          <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+            {(pending) => (
+              <fieldset disabled={pending}>
+                <FinanceAgentReviewQueue {...targeted} />
+              </fieldset>
+            )}
+          </DecisionMutationScope>
+        </ResponsiveDialogBody>
+      ) : query.isPending ? (
+        <ContentSkeleton label="Loading your decisions…" rows={3} />
+      ) : null}
+      <QueryFeedback query={query} title="Couldn’t load your review session." />
+      {workspace === "finances" && query.isError && !query.data ? (
+        <ResponsiveDialogBody className="flex-1">
+          <FinanceHistoryDisclosure />
+        </ResponsiveDialogBody>
+      ) : null}
+      {query.data &&
+      initialId !== "open" &&
+      !query.data.items.some((item) => item.id === initialId) ? (
+        <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
+          {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
+            <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+              {(pending) => (
+                <fieldset disabled={pending}>
+                  <FinanceContextualQuestionPage
+                    id={initialId.slice("finance-contextual:".length)}
+                  />
+                </fieldset>
+              )}
+            </DecisionMutationScope>
+          ) : (
+            <p role="status">This review is no longer available. It may already be resolved.</p>
+          )}
+          {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
+        </ResponsiveDialogBody>
+      ) : query.data ? (
+        <ReviewSession
+          userId={userId}
+          onDisplay={setDisplayedId}
+          mutating={busy}
+          initialItems={query.data.items}
+          initialId={initialId}
+          unavailable={query.data.unavailable}
+          workspace={workspace}
+        />
+      ) : null}
+    </>
+  );
   return (
     <ResponsiveDialog
       open
@@ -145,43 +207,7 @@ function ReviewFlow({
             One decision at a time. Leave anything you’re unsure about for later.
           </ResponsiveDialogDescription>
         </ResponsiveDialogHeader>
-        {query.isPending ? <ContentSkeleton label="Loading your decisions…" rows={3} /> : null}
-        <QueryFeedback query={query} title="Couldn’t load your review session." />
-        {workspace === "finances" && query.isError && !query.data ? (
-          <ResponsiveDialogBody className="flex-1">
-            <FinanceHistoryDisclosure />
-          </ResponsiveDialogBody>
-        ) : null}
-        {query.data &&
-        initialId !== "open" &&
-        !query.data.items.some((item) => item.id === initialId) ? (
-          <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
-            {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
-              <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
-                {(pending) => (
-                  <fieldset disabled={pending}>
-                    <FinanceContextualQuestionPage
-                      id={initialId.slice("finance-contextual:".length)}
-                    />
-                  </fieldset>
-                )}
-              </DecisionMutationScope>
-            ) : (
-              <p role="status">This review is no longer available. It may already be resolved.</p>
-            )}
-            {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
-          </ResponsiveDialogBody>
-        ) : query.data ? (
-          <ReviewSession
-            userId={userId}
-            onDisplay={setDisplayedId}
-            mutating={busy}
-            initialItems={query.data.items}
-            initialId={initialId}
-            unavailable={query.data.unavailable}
-            workspace={workspace}
-          />
-        ) : null}
+        {content}
       </ResponsiveDialogContent>
     </ResponsiveDialog>
   );
@@ -243,30 +269,7 @@ function ReviewSession({
         );
         setMessage("Your update was checked. This item still needs review.");
       }
-      await client.invalidateQueries({
-        predicate: (query) => {
-          const key = query.queryKey[0];
-          return (
-            typeof key === "string" &&
-            (key === "agent-access-work-items" ||
-              key === "assistant-setup-status" ||
-              key === "domain-profile" ||
-              key === "review-attention" ||
-              key === "review-mail-question" ||
-              key === "review-finance-legacy" ||
-              key.startsWith(
-                workspace === "finances"
-                  ? "finance-"
-                  : workspace === "tasks"
-                    ? "task"
-                    : workspace === "calendar"
-                      ? "calendar"
-                      : "mail",
-              ) ||
-              (workspace === "calendar" && key === "events"))
-          );
-        },
-      });
+      await invalidateDecision(client, workspace);
     } catch {
       setMessage(
         "Couldn’t confirm the result. Check again; this item hasn’t been counted as completed.",
@@ -301,20 +304,13 @@ function ReviewSession({
             key={current.id}
             className="animate-in fade-in slide-in-from-right-2 duration-150 motion-reduce:animate-none"
           >
-            <CardHeader
-              className={
-                /^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)
-                  ? "sr-only"
-                  : undefined
-              }
-            >
-              <CardTitle>
-                <h3 ref={title} tabIndex={-1} className="outline-none">
-                  {current.title}
-                </h3>
-              </CardTitle>
-              <CardDescription>{current.summary}</CardDescription>
-            </CardHeader>
+            <DecisionHeader
+              domain={workspace}
+              heading={title}
+              title={current.title}
+              summary={current.summary}
+              hidden={/^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)}
+            />
             <CardContent className="grid gap-4">
               {current.preview?.length &&
               !/^(finance-|mail-question:|mail-rule:)/.test(current.id) ? (
@@ -343,7 +339,7 @@ function ReviewSession({
                 ? "That’s everything for this pass"
                 : unavailable
                   ? "Available reviews complete"
-                  : "You’re caught up"}
+                  : "Nothing needs you"}
             </h3>
             <p className="text-sm text-muted-foreground">
               {remaining

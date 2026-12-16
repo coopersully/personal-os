@@ -14,16 +14,19 @@ import {
   financeProfileVersions,
   financeReviewArchives,
   financeReviewCases,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { financeProvenanceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createInboxService } from "./inbox-service.js";
+import { reviewedLegs } from "./link-evidence.test-support.js";
 
 describe.sequential("transaction-backed Finance Inbox", () => {
   let container: StartedPostgreSqlContainer;
@@ -739,8 +742,23 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       service.answerFinanceReview(
         reviewId,
         {
+          answer: "Old answer",
+          expectedRevision: saved.revision,
+          expectedTransactionRevision: saved.context.revision,
+          idempotencyKey: "stale-review",
+          resolution: { categoryId: category.id, meaning: "Lunch", type: "classify_transaction" },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.answerFinanceReview(
+        reviewId,
+        {
           answer: "It was lunch.",
           idempotencyKey: "classify-1",
+          expectedRevision: refreshed?.revision,
+          expectedTransactionRevision: refreshed?.context?.revision,
           resolution: {
             categoryId: category.id,
             meaning: "Lunch",
@@ -845,7 +863,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       await vi.waitFor(
         async () => {
           const blocked = await database.pool.query(
-            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
+            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%finance_review_cases%' AND query ILIKE '%for update%') OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
           );
           expect(blocked.rows[0]?.count).toBe(2);
         },
@@ -946,6 +964,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "expense",
           merchant: "Expense",
           transactionDate: "2026-08-26",
@@ -954,6 +973,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "income",
           merchant: "Reimbursement",
           transactionDate: "2026-08-26",
@@ -1033,10 +1053,33 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         context,
       ),
     ).rejects.toThrow("not found");
+    const pair = [reviewed.id, related.id];
+    const before = await reviewedLegs(database.db, userId, pair);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Revised credit" })
+      .where(eq(financeTransactions.id, related.id));
     await expect(
       service.answerFinanceReview(
         linkReview.id,
         {
+          answer: "It reimbursed the expense.",
+          idempotencyKey: "stale-credit",
+          expectedEdits: before,
+          resolution: {
+            relatedTransactionId: related.id,
+            relationship: "reimbursement",
+            type: "link_transactions",
+          },
+        },
+        context,
+      ),
+    ).rejects.toThrow("A transaction changed");
+    await expect(
+      service.answerFinanceReview(
+        linkReview.id,
+        {
+          expectedEdits: await reviewedLegs(database.db, userId, pair),
           answer: "It reimbursed the expense.",
           idempotencyKey: "link-answer",
           resolution: {
@@ -1050,6 +1093,11 @@ describe.sequential("transaction-backed Finance Inbox", () => {
     ).resolves.toMatchObject({
       changes: [expect.objectContaining({ type: "finance_review_resolved" })],
     });
+    const [relationship] = await database.db
+      .select()
+      .from(financeTransactionRelationships)
+      .where(eq(financeTransactionRelationships.economicEventId, linkEvent.id));
+    expect(financeProvenanceSchema.safeParse(relationship?.provenance).success).toBe(true);
     await expect(
       service.answerFinanceReview(
         linkReview.id,

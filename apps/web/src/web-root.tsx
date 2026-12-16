@@ -5,7 +5,6 @@ import { currentApiOrigin } from "./api-origin.js";
 import { App } from "./app.js";
 import { lazyPage } from "./components/lazy-page.js";
 import { MotionProvider } from "./components/motion-provider.js";
-import { PortfolioCursor } from "./components/portfolio-cursor/portfolio-cursor.js";
 import { queryWindowFocusPolicy } from "./features/desktop/query-policy.js";
 import { DesktopStartupGate } from "./features/desktop/updates.js";
 import { RitualOverlay } from "./features/tracking/ritual-overlay.js";
@@ -63,7 +62,6 @@ export function WebRoot({
     );
   return (
     <MotionProvider>
-      <PortfolioCursor />
       <QueryClientProvider client={queryClient}>
         {router ? (
           <ControlledRouter location={router.location} navigate={router.navigate}>

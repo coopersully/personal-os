@@ -42,12 +42,19 @@ export const notificationWorkSchema = z
       z.literal("/finances?review=open"),
       z.templateLiteral(["/finances/review?contextualQuestion=", z.uuid()]),
       z.templateLiteral(["/finances/review?case=", z.uuid()]),
+      z.templateLiteral(["/finances/review?question=", z.uuid()]),
+      z.templateLiteral(["/finances/review?approval=", z.uuid()]),
     ]),
   })
   .strict()
   .refine(
     (value) =>
       value.destination === "/finances?review=open" ||
+      (value.work.kind === "question" &&
+        !value.questionPrompt &&
+        value.destination === `/finances/review?question=${value.work.id}`) ||
+      (value.work.kind === "approval" &&
+        value.destination === `/finances/review?approval=${value.work.id}`) ||
       (value.work.kind === "question" &&
         value.destination ===
           `/finances/review?contextualQuestion=${encodeURIComponent(value.work.id)}`) ||
@@ -197,6 +204,17 @@ export function composeNotification(input: {
   origin: string;
   replyable?: boolean;
 }) {
+  const only = input.works.length === 1 ? input.works[0] : null;
+  const actionPath =
+    only &&
+    (only.work.kind === "question" || only.work.kind === "approval") &&
+    only.destination === `/finances/review?${only.work.kind}=${encodeURIComponent(only.work.id)}`
+      ? only.destination
+      : "/finances?review=open";
+  const actionUrl = new URL(input.origin).origin + actionPath;
+  if (only?.work.kind === "question" && actionPath !== "/finances?review=open") {
+    return `nohmi: A Finance question needs your answer. Answer in the app: ${actionUrl}`;
+  }
   const labels = input.works.slice(0, 3).map((work) => {
     if (input.replyable && work.questionPrompt) return work.questionPrompt;
     const label = work.context;
@@ -223,12 +241,11 @@ export function composeNotification(input: {
     input.works[0].context &&
     labels[0] !== "Finance item"
   )
-    return `nohmi: 1. ${labels[0]} Reply 1 approve or 1 reject. Review: ${new URL(input.origin).origin}/finances?review=open`;
+    return `nohmi: 1. ${labels[0]} Reply 1 approve or 1 reject. Review: ${actionUrl}`;
   if (input.works.length > 0 && input.works.every((work) => work.work.kind === "repair"))
     return `nohmi: Finance maintenance needs attention. Review progress: ${new URL(input.origin).origin}/finances?review=open. For context, reply Finance: followed by your note.`;
   const overflow = input.works.length > 3 ? `; ${input.works.length - 3} more` : "";
-  const origin = new URL(input.origin).origin;
-  return `nohmi: Review needed: ${labels.join("; ")}${overflow}. Review: ${origin}/finances?review=open`;
+  return `nohmi: Review needed: ${labels.join("; ")}${overflow}. Review: ${actionUrl}`;
 }
 
 export const notificationResolutionSchema = z.discriminatedUnion("state", [

@@ -1,7 +1,7 @@
-import type { PlaidConnector } from "@personal-os/connectors";
+import { ConnectorError, type PlaidConnector } from "@personal-os/connectors";
 import { type Database, financeAccountConnections } from "@personal-os/database";
 import type { FinanceOutcome } from "@personal-os/domain";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { PlaidAccountIdentityMetadata } from "../finance-provider-item-service.js";
@@ -14,7 +14,57 @@ import {
   type FinanceTransaction,
   requireFinanceExecution,
 } from "./context.js";
+import { markDirectLinkRetained, pruneDirectLinks } from "./plaid-link-intent.js";
 
+// The same deadline column switches from hosted URL expiry to retained
+// credential expiry only after the hosted URL is cleared.
+const receiptTtl = 24 * 60 * 60 * 1000;
+const claimTtl = 2 * 60 * 1000;
+const connections = financeAccountConnections;
+const deadline = sql`coalesce(${connections.externalHandoffExpiresAt}, ${connections.createdAt} + interval '24 hours')`;
+const retained = and(
+  eq(connections.provider, "plaid"),
+  isNull(connections.externalHandoffUrl),
+  isNotNull(connections.encryptedHandoffState),
+);
+const expiredError = {
+  code: "handoff_expired",
+  message: "Bank authorization expired. Start a new connection.",
+  retryable: false,
+};
+const reconnectError = {
+  code: "plaid_authorization_failed",
+  message: "Bank authorization is no longer valid. Start a new bank sign-in.",
+  retryable: false,
+};
+function terminalError(row: typeof connections.$inferSelect, cause?: unknown) {
+  if (row.lastError?.code === "duplicate_bank_accounts")
+    return new AppError(
+      "conflict",
+      "These bank accounts are already connected. Review your existing accounts.",
+      {
+        ...(cause instanceof AppError &&
+        typeof cause.details === "object" &&
+        cause.details !== null &&
+        "accountIds" in cause.details
+          ? { accountIds: cause.details.accountIds }
+          : {}),
+        connectionId: row.id,
+        reason: "duplicate_bank_accounts",
+        recovery: "review_existing_accounts",
+      },
+    );
+  const message =
+    row.lastError?.code === reconnectError.code
+      ? reconnectError.message
+      : row.lastError?.code === expiredError.code
+        ? expiredError.message
+        : "This connection has ended. Check existing accounts or start a new authorization.";
+  return new AppError("conflict", message, {
+    connectionId: row.id,
+    recovery: "restart_connection",
+  });
+}
 const stateSchema = z.discriminatedUnion("phase", [
   z.object({ phase: z.literal("waiting"), linkToken: z.string() }),
   z.object({ phase: z.literal("exchanging") }),
@@ -107,7 +157,106 @@ export function createFinanceConnectionHandoffService(options: {
     };
   }
   return {
+    // Determine recovery from the receipt even after a lost response or a
+    // competing completion. A terminal record cannot be saved again.
+    async directRecoveryError(id: string, userId: string, error: unknown) {
+      const row = await owned(id, userId);
+      if (row.status !== "pending" && row.status !== "connected") return terminalError(row, error);
+      if (row.status === "connected" || row.lastError?.code === "completion_in_progress")
+        return new AppError("conflict", "Check Accounts for the latest bank connection status.", {
+          connectionId: id,
+          recovery: "check_connection",
+        });
+      if (
+        !row.encryptedHandoffState ||
+        (row.externalHandoffExpiresAt && row.externalHandoffExpiresAt <= now())
+      )
+        return terminalError(row);
+      return new AppError(
+        error instanceof AppError ? error.code : "service_unavailable",
+        error instanceof AppError
+          ? error.message
+          : "Bank authorization was retained securely. Retry completion to save its accounts.",
+        { connectionId: id, recovery: "complete_connection" },
+      );
+    },
+    async listRecoverable(userId: string) {
+      const at = now();
+      const rows = await db
+        .select({
+          id: connections.id,
+          createdAt: connections.createdAt,
+          updatedAt: connections.updatedAt,
+          expiresAt: connections.externalHandoffExpiresAt,
+          lastError: connections.lastError,
+        })
+        .from(connections)
+        .where(
+          and(
+            retained,
+            eq(connections.userId, userId),
+            eq(connections.status, "pending"),
+            sql`${deadline} > ${at.toISOString()}::timestamptz`,
+            sql`coalesce(${connections.lastError}->>'code', '') in ('','connection_persist_failed','completion_in_progress')`,
+          ),
+        )
+        .orderBy(asc(connections.createdAt), asc(connections.id))
+        .limit(20);
+      return rows.map((row) => ({
+        id: row.id,
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: (row.expiresAt ?? new Date(row.createdAt.getTime() + receiptTtl)).toISOString(),
+        busy:
+          row.lastError?.code === "completion_in_progress" &&
+          row.updatedAt.getTime() + claimTtl > at.getTime(),
+      }));
+    },
+    async expireAbandoned() {
+      const at = now();
+      await pruneDirectLinks(db, at);
+      // Bound each sweep. Recheck the predicate on update so another runtime's
+      // successful completion cannot be marked expired.
+      const due = and(
+        retained,
+        eq(connections.status, "pending"),
+        sql`${deadline} <= ${at.toISOString()}::timestamptz`,
+      );
+      const abandoned = db
+        .select({ id: connections.id })
+        .from(connections)
+        .where(due)
+        .orderBy(connections.createdAt, connections.id)
+        .limit(100);
+      await db
+        .update(connections)
+        .set({
+          status: "needs_reauth",
+          encryptedHandoffState: null,
+          lastError: expiredError,
+          version: sql`${connections.version}+1`,
+          updatedAt: at,
+        })
+        .where(and(due, inArray(connections.id, abandoned)));
+      const duplicate = and(
+        retained,
+        eq(connections.status, "failed"),
+        sql`${connections.lastError}->>'code' = 'duplicate_bank_accounts'`,
+      );
+      await db
+        .update(connections)
+        .set({ encryptedHandoffState: null, version: sql`${connections.version}+1`, updatedAt: at })
+        .where(
+          and(
+            duplicate,
+            inArray(
+              connections.id,
+              db.select({ id: connections.id }).from(connections).where(duplicate).limit(100),
+            ),
+          ),
+        );
+    },
     async retainExchange(
+      id: string,
       item: { accessToken: string; itemId: string; institution?: string | undefined },
       context: FinanceMutationContext,
     ) {
@@ -116,7 +265,6 @@ export function createFinanceConnectionHandoffService(options: {
       // reading the provider or committing any account projection.
       if (!options.encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
-      const id = crypto.randomUUID();
       const encryptedHandoffState = encryptJson(
         { phase: "exchanged", ...item },
         options.encryptionKey,
@@ -124,17 +272,21 @@ export function createFinanceConnectionHandoffService(options: {
       const startedAt = Date.now();
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-          await db
-            .insert(financeAccountConnections)
-            .values({
+          await db.transaction(async (tx) => {
+            if (!(await markDirectLinkRetained(tx, id, context.userId, now))) return;
+            await tx.insert(financeAccountConnections).values({
               id,
               userId: context.userId,
               provider: "plaid",
               encryptedHandoffState,
-            })
-            .onConflictDoNothing({ target: financeAccountConnections.id });
+              createdAt: now(),
+              updatedAt: now(),
+              externalHandoffExpiresAt: new Date(now().getTime() + receiptTtl),
+            });
+          });
           return id;
-        } catch {
+        } catch (error) {
+          if (error instanceof AppError) throw error;
           if (attempt < 2) continue;
           options.log?.({
             event: "connector_handoff_failed",
@@ -266,6 +418,7 @@ export function createFinanceConnectionHandoffService(options: {
       await requireFinanceExecution(db, context, now());
       let row = await owned(id, context.userId);
       if (row.status === "connected") return options.accounts.getConnection(context.userId, id);
+      if (row.status !== "pending") throw terminalError(row);
       const plaid = options.plaid;
       const key = options.encryptionKey;
       if (!plaid || !key)
@@ -427,7 +580,12 @@ export function createFinanceConnectionHandoffService(options: {
           try {
             const [persisted] = await db
               .update(financeAccountConnections)
-              .set({ encryptedHandoffState: encryptedState, lastError: null, updatedAt: now() })
+              .set({
+                encryptedHandoffState: encryptedState,
+                lastError: null,
+                externalHandoffExpiresAt: new Date(now().getTime() + receiptTtl),
+                updatedAt: now(),
+              })
               .where(
                 and(
                   eq(financeAccountConnections.id, id),
@@ -436,12 +594,13 @@ export function createFinanceConnectionHandoffService(options: {
                   eq(financeAccountConnections.status, "pending"),
                 ),
               )
-              .returning({ id: financeAccountConnections.id });
+              .returning();
             if (!persisted)
               throw new AppError(
                 "conflict",
                 "The bank connection changed while saving its exchange.",
               );
+            row = persisted;
             break;
           } catch {
             if (attempt < 2) continue;
@@ -490,6 +649,50 @@ export function createFinanceConnectionHandoffService(options: {
       // Reusing a durably stored exchange result never repeats the single-use provider exchange.
       await requireFinanceExecution(db, context, now());
 
+      const at = now();
+      const expiresAt =
+        row.externalHandoffExpiresAt ?? new Date(row.createdAt.getTime() + receiptTtl);
+      const ownedVersion = (version: number) =>
+        and(
+          eq(connections.id, id),
+          eq(connections.userId, context.userId),
+          eq(connections.status, "pending"),
+          eq(connections.version, version),
+        );
+      if (expiresAt <= at) {
+        await db
+          .update(connections)
+          .set({
+            status: "needs_reauth",
+            encryptedHandoffState: null,
+            lastError: expiredError,
+            updatedAt: at,
+            version: row.version + 1,
+          })
+          .where(ownedVersion(row.version));
+        throw new AppError("conflict", expiredError.message);
+      }
+      if (
+        row.lastError?.code === "completion_in_progress" &&
+        row.updatedAt.getTime() + claimTtl > at.getTime()
+      )
+        throw new AppError("conflict", "This bank connection is already being saved.");
+      // Version is the lease fence. No provider I/O occurs under a database lock.
+      const [claim] = await db
+        .update(connections)
+        .set({
+          version: row.version + 1,
+          updatedAt: at,
+          lastError: {
+            code: "completion_in_progress",
+            message: "Bank accounts are being saved.",
+            retryable: true,
+          },
+        })
+        .where(ownedVersion(row.version))
+        .returning();
+      if (!claim) throw new AppError("conflict", "This bank connection changed. Check its status.");
+      const claimVersion = claim.version;
       const exchanged = state;
       try {
         const persist = await options.preparePersistence(exchanged, context);
@@ -507,12 +710,20 @@ export function createFinanceConnectionHandoffService(options: {
           if (!current) throw new AppError("not_found", "The bank connection was not found.");
           if (current.status === "connected") return;
           if (
+            current.version !== claimVersion ||
+            expiresAt <= now() ||
+            now().getTime() >= at.getTime() + claimTtl ||
             !current.encryptedHandoffState ||
             stateSchema.parse(decryptJson(current.encryptedHandoffState, key)).phase !== "exchanged"
           )
             throw new AppError("conflict", "The bank connection changed. Reload its status.");
           await requireFinanceExecution(tx, context, now());
           const accounts = await persist(tx);
+          if (expiresAt <= now() || now().getTime() >= at.getTime() + claimTtl)
+            throw new AppError(
+              "conflict",
+              "The bank connection expired while saving. Check its status.",
+            );
           await tx
             .update(financeAccountConnections)
             .set({
@@ -535,25 +746,32 @@ export function createFinanceConnectionHandoffService(options: {
           error.details !== null &&
           "reason" in error.details &&
           error.details.reason === "duplicate_bank_accounts";
-        await db
+        const reconnect = error instanceof ConnectorError && error.disposition === "reconnect";
+        const [saved] = await db
           .update(financeAccountConnections)
           .set({
-            ...(duplicate ? { status: "failed" as const } : {}),
-            lastError: {
-              code: duplicate ? "duplicate_bank_accounts" : "connection_persist_failed",
-              message: duplicate
-                ? "These bank accounts are already connected. Provider authorization was retained securely for recovery; review existing accounts before reconnecting."
-                : "Authorized bank details were retained securely. Retry completion to save the accounts; provider consent will not be exchanged again.",
-              retryable: !duplicate,
-            },
+            ...(duplicate || reconnect
+              ? {
+                  status: reconnect ? ("needs_reauth" as const) : ("failed" as const),
+                  encryptedHandoffState: null,
+                  externalHandoffExpiresAt: null,
+                }
+              : {}),
+            version: claimVersion + 1,
+            lastError: reconnect
+              ? reconnectError
+              : {
+                  code: duplicate ? "duplicate_bank_accounts" : "connection_persist_failed",
+                  message: duplicate
+                    ? "These bank accounts are already connected. Review your existing accounts."
+                    : "Authorized bank details were retained securely. Retry completion to save the accounts; provider consent will not be exchanged again.",
+                  retryable: !duplicate,
+                },
             updatedAt: now(),
           })
-          .where(
-            and(
-              eq(financeAccountConnections.id, id),
-              eq(financeAccountConnections.status, "pending"),
-            ),
-          );
+          .where(ownedVersion(claimVersion))
+          .returning();
+        if (saved && (duplicate || reconnect)) throw terminalError(saved, error);
         throw error;
       }
       return options.accounts.getConnection(context.userId, id);

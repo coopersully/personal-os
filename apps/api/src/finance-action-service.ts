@@ -19,6 +19,7 @@ import {
   financeMaintenanceExecutionBindings,
   financeMerchants,
   financeProfiles,
+  financeProfileVersions,
   financeRecurringObligations,
   financeReimbursementMatches,
   financeReimbursements,
@@ -38,6 +39,7 @@ import {
   type FinanceMaintenanceCandidateItemDraft,
   type FinancePendingActionReview,
   type FinanceQuestion,
+  type FinanceRulePreview,
   type FinanceSafeChange,
   financeActionKindSchema,
   financeActionReviewSchema,
@@ -46,6 +48,7 @@ import {
   financeProviderSourceActionInputSchema,
   financeReimbursementQuestionAnswerSchema,
   idSchema,
+  isExpectedAnswerValue,
   type MaterialSourceReference,
   manageFinanceBudgetBucketInputSchema,
   mergeFinanceMerchantsInputSchema,
@@ -63,8 +66,12 @@ import {
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
-import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import {
+  financeQuestionRevision,
+  projectFinanceActionQuestion,
+} from "./finance/action-question-projection.js";
 import { isActiveBudgetAction } from "./finance/budget-authority.js";
+import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { commitFinanceCandidateEffects } from "./finance/candidate-effect-receipt.js";
 import { lockFinanceEffectOwner } from "./finance/conversation-causality.js";
 import {
@@ -76,15 +83,28 @@ import {
   requireFinanceExecutionGuard,
   withFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
+import { reservedLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
-import { financeQuestionLimit, pendingQuestions } from "./finance/question-limit.js";
+import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { financeQuestionLimit } from "./finance/question-limit.js";
+import { findClaimReplay } from "./finance/reimbursement-create-replay.js";
+import {
+  directReviewManifest,
+  reviewManifest,
+  reviewManifestDigest,
+} from "./finance/review-manifest.js";
+import { loadRulePreviews, previewRule } from "./finance/rule-preview.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
   stableFinanceActionInput,
 } from "./finance-action-identity.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
-import { reliableMonthlyCapacity } from "./finance-planning.js";
+import { profileMonthlyNet, reliableMonthlyCapacity } from "./finance-planning.js";
+import {
+  reimbursementTimezone,
+  requireReceiptEligibility,
+} from "./finance-reimbursement-eligibility.js";
 import {
   lockReimbursementCases,
   lockReimbursementMatches,
@@ -121,6 +141,22 @@ export type SupportedActionKind = Extract<
   | "transaction_breakdown"
 >;
 
+// The execution owner/token guard, when required, comes first. Ledger writers
+// then serialize on the owner's topology before policy rows, review rows,
+// semantic keys or any account/transaction locks. Maintenance can mix action
+// kinds, so it must take the same lock before it reads the first item.
+async function lockActionLedger(executor: FinanceExecutor, userId: string, kind: unknown) {
+  if (
+    kind === "transaction" ||
+    kind === "transaction_breakdown" ||
+    kind === "categorization" ||
+    kind === "reimbursement" ||
+    kind === "alert" ||
+    kind === "maintenance_turn"
+  )
+    await lockReimbursementTopology(executor, userId);
+}
+
 type PreparedAction = {
   actionKind: SupportedActionKind;
   expectedRevision: string | null;
@@ -141,6 +177,7 @@ type StoredPayload = {
 };
 
 type FinanceActionServiceOptions = {
+  reviewSigningKey?: string;
   db: Database;
   finances: ReturnType<typeof createFinanceService>;
   now: () => Date;
@@ -157,14 +194,7 @@ function localSource(id: string, revision: string | null): MaterialSourceReferen
   return { accountId: null, provider: "local", remoteId: id, revision, sourceType: "local" };
 }
 
-export function normalizedMerchantRuleKey(merchant: string) {
-  return merchant
-    .toLowerCase()
-    .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
+export { normalizedMerchantRuleKey };
 
 function transactionSource(
   transaction: typeof financeTransactions.$inferSelect,
@@ -406,39 +436,7 @@ function profileValidationAnswer(input: Record<string, unknown>): ExpectedAnswer
   return (typeof field === "string" ? profileValidationAnswers[field] : undefined) ?? fallback;
 }
 
-export function isExpectedAnswerValue(field: ExpectedAnswer, value: unknown): boolean {
-  if (value === null) return field.nullable;
-  const valid = (() => {
-    switch (field.type) {
-      case "boolean":
-        return typeof value === "boolean";
-      case "number":
-        return typeof value === "number" && Number.isFinite(value);
-      case "object":
-        return value !== null && typeof value === "object" && !Array.isArray(value);
-      case "object_array":
-        return (
-          Array.isArray(value) &&
-          value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item))
-        );
-      case "string":
-        return typeof value === "string" && value.trim().length > 0;
-      case "string_array":
-        return (
-          Array.isArray(value) &&
-          value.every((item) => typeof item === "string" && item.trim().length > 0)
-        );
-    }
-  })();
-  if (!valid) return false;
-  if (!field.choices) return true;
-  if (field.type === "string") return typeof value === "string" && field.choices.includes(value);
-  return (
-    field.type === "string_array" &&
-    Array.isArray(value) &&
-    value.every((item) => typeof item === "string" && field.choices?.includes(item))
-  );
-}
+export { isExpectedAnswerValue };
 
 function question(
   actionKind: SupportedActionKind,
@@ -456,12 +454,27 @@ function question(
   };
 }
 
+/** Both categorization entry points can replace the same persistent rule. */
+function futureCategoryRule(
+  merchant: string,
+  category: string,
+  scope: FinanceRulePreview,
+): FinanceSafeChange {
+  return {
+    entityId: scope.prior?.id ?? null,
+    entityType: "finance_category_rule",
+    summary: scope.prior
+      ? `Replace the rule for ${merchant} from ${scope.prior.category} to ${category} for future transactions. Clear prior rationale and evidence.`
+      : `Create a rule for future transactions at ${merchant} using ${category}.`,
+  };
+}
+
 function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): FinanceActionReview {
   const payload = row.privatePayload as StoredPayload;
   return financeActionReviewSchema.parse({
     actionKind: row.actionKind,
     assumptions: payload.assumptions ?? [],
-    changes: row.safeChanges,
+    changes: row.safeChanges.slice(0, 100),
     expectedRevision: row.expectedRevision,
     fingerprint: row.fingerprint,
     id: row.id,
@@ -469,7 +482,7 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
     requestedAt: row.createdAt.toISOString(),
     requestingAgentId: row.requestingAgentId,
     runId: row.maintenanceRunId,
-    sourceRefs: row.sourceRefs,
+    sourceRefs: row.sourceRefs.slice(0, 100),
     status: row.status,
   });
 }
@@ -478,7 +491,12 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
  * Separates Finance semantic preparation from its eventual disposition. The
  * only source of bypass authority is the persisted Finance settings row.
  */
-export function createFinanceActionService({ db, finances, now }: FinanceActionServiceOptions) {
+export function createFinanceActionService({
+  db,
+  finances,
+  now,
+  reviewSigningKey = randomUUID(),
+}: FinanceActionServiceOptions) {
   const controlRecovery = createFinanceMaintenanceControlRecovery({ db });
   type ActionTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
   function actionTransaction<T>(
@@ -505,7 +523,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     executor: Pick<Database, "execute" | "select"> = db,
     lockTargets = false,
     actorType: Principal["actorType"] = "agent",
-    staleBudget: "conflict" | "needs_input" = "conflict",
+    staleDisposition: "conflict" | "needs_input" = "conflict",
   ): Promise<PreparedAction | { status: "needs_input"; question: FinanceQuestion }> {
     const missing = (
       why: string,
@@ -564,9 +582,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         actionKind,
         actionKind === "budget_plan" ? { ...input, userId } : input,
       ),
-      // Public review projections are capped by the domain contract; the
-      // complete private input remains available for transactional revalidation.
-      sourceRefs: sourceRefs.slice(0, 100),
+      sourceRefs,
     });
 
     switch (actionKind) {
@@ -785,23 +801,31 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               )
               .orderBy(financeRecurringObligations.id),
           );
+          const [canonicalIncome] = await lockRead(
+            executor
+              .select()
+              .from(financeProfileVersions)
+              .where(eq(financeProfileVersions.userId, userId))
+              .orderBy(desc(financeProfileVersions.version))
+              .limit(1),
+          );
           const capacity = reliableMonthlyCapacity({
-            expectedNetPay:
-              effectiveProfile?.expectedNetPay == null
-                ? null
-                : effectiveProfile.expectedNetPay / 100,
-            expectedNetPayFrequency: effectiveProfile?.payFrequency ?? null,
-            grossAnnualIncome:
-              effectiveProfile?.grossAnnualIncome == null
-                ? null
-                : effectiveProfile.grossAnnualIncome / 100,
+            expectedNetPay: profileMonthlyNet(canonicalIncome, effectiveProfile),
+            expectedNetPayFrequency: "monthly",
+            grossAnnualIncome: null,
             observedMonthlyIncome: null,
             recurring: obligations.map((item) => ({
               amount: item.expectedAmount / 100,
               cadence: item.cadence,
             })),
           });
-          const total = allocations.reduce((sum, allocation) => sum + allocation.limit, 0);
+          const { changes, total } = monthlyBudgetImpact(
+            String(plan.month),
+            plan.replace === true,
+            allocations,
+            categories,
+            currentBudgets,
+          );
           if (capacity !== null && total > capacity && !plan.acknowledgeOverAllocation)
             return missing(
               "Budget allocations exceed reliable monthly income. Acknowledge the intentional over-allocation to continue.",
@@ -817,26 +841,13 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             ]),
             categories: categories.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
             goals: ownedGoals.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
+            canonicalIncome: canonicalIncome ? [canonicalIncome.id, canonicalIncome.version] : null,
             profile: effectiveProfile
               ? [effectiveProfile.id, effectiveProfile.updatedAt.toISOString()]
               : null,
             payAccount: payAccount ? [payAccount.id, payAccount.updatedAt.toISOString()] : null,
             obligations: obligations.map((item) => [item.id, item.updatedAt.toISOString()]),
           });
-          const incomingCategoryNames = new Set(categories.map((category) => category.name));
-          const existingDetails = currentBudgets.map((budget) => {
-            const disposition =
-              plan.replace === true
-                ? incomingCategoryNames.has(budget.category)
-                  ? "replaced"
-                  : "removed"
-                : "retained";
-            return `${budget.category} $${(budget.limit / 100).toFixed(2)} → ${disposition}`;
-          });
-          const boundedExistingDetails = existingDetails.slice(0, 3).join("; ").slice(0, 220);
-          const existingSummary = currentBudgets.length
-            ? ` Existing ${currentBudgets.length} allocation${currentBudgets.length === 1 ? "" : "s"}: ${boundedExistingDetails}${currentBudgets.length > 3 ? "; additional allocations omitted" : ""}.`
-            : " No existing allocations.";
           return prepared(
             {
               ...plan,
@@ -845,15 +856,14 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
                 : {}),
             },
             revision,
-            allocations.map((item, index) => ({
-              entityId: item.categoryId,
-              entityType: "finance_budget",
-              summary: `${index === 0 ? `Replace ${String(plan.replace)}.${existingSummary} ` : ""}Set ${String(plan.month)} ${categories.find((category) => category.id === item.categoryId)?.name ?? "selected category"} allocation to $${item.limit.toFixed(2)} (${allocations.length} allocations).`,
-            })),
+            changes,
             [
               ...categories.map((item) => localSource(item.id, item.updatedAt.toISOString())),
               ...ownedGoals.map((item) => localSource(item.id, item.updatedAt.toISOString())),
               ...currentBudgets.map((item) => localSource(item.id, item.updatedAt.toISOString())),
+              ...(canonicalIncome
+                ? [localSource(canonicalIncome.id, canonicalIncome.updatedAt.toISOString())]
+                : []),
               ...(effectiveProfile
                 ? [localSource(effectiveProfile.id, effectiveProfile.updatedAt.toISOString())]
                 : []),
@@ -903,7 +913,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           const message = "This budget changed. Reload it before editing the limit.";
           // Queued work must reach its normal supersede/rebuild path. A fresh
           // direct edit still reports a conflict rather than claiming submission.
-          if (staleBudget === "needs_input") return missing(message, []);
+          if (staleDisposition === "needs_input") return missing(message, []);
           throw new AppError("conflict", message);
         }
         // A complete replacement can remove this category and leave it absent.
@@ -941,6 +951,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         const decisions = input.decisions as Array<{
           transactionId: string;
           categoryId: string;
+          learnMerchant: "always" | "never" | "suggest";
+          rulePreviewRevision?: string;
           expectedTransactionUpdatedAt: string;
           rationale: string;
         }>;
@@ -1035,16 +1047,47 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             [expectedAnswer("decisions", "object_array", { example: "[...]" })],
             sourceRefs,
           );
+        const changes: FinanceSafeChange[] = [];
+        const futureRules: FinanceSafeChange[] = [];
+        const preview = decisions.some((decision) => decision.learnMerchant === "always")
+          ? await loadRulePreviews(executor, userId)
+          : null;
+        const merchants = new Set<string>();
+        for (const item of transactions) {
+          const decision = decisions.find((row) => row.transactionId === item.id);
+          const category = categories.find((row) => row.id === decision?.categoryId);
+          if (!decision || !category)
+            throw new AppError("conflict", "The category changed. Review these purchases again.");
+          changes.push({
+            entityId: item.id,
+            entityType: "finance_transaction",
+            summary: `Categorize ${item.merchant} as ${category.name}.`,
+          });
+          if (!preview || decision.learnMerchant !== "always") continue;
+          const scope = preview({
+            operation: "create",
+            merchant: item.merchant,
+            category: category.name,
+          });
+          if (
+            item.pending ||
+            scope.revision !== decision.rulePreviewRevision ||
+            merchants.has(scope.merchant)
+          )
+            return missing(
+              "Review the current merchant rule and matches. Choose one settled purchase per future rule.",
+              [expectedAnswer("decisions", "object_array", { example: "[...]" })],
+              sourceRefs,
+            );
+          merchants.add(scope.merchant);
+          futureRules.push(futureCategoryRule(item.merchant, category.name, scope));
+        }
         return prepared(
           input,
           snapshotRevision(
             transactions.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
           ),
-          transactions.map((item) => ({
-            entityId: item.id,
-            entityType: "finance_transaction",
-            summary: `Categorize ${item.merchant} as ${categories.find((category) => category.id === decisions.find((decision) => decision.transactionId === item.id)?.categoryId)?.name ?? "selected category"}.`,
-          })),
+          [...changes, ...futureRules],
           sourceRefs,
         );
       }
@@ -1116,10 +1159,14 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         const input = parse<Record<string, unknown>>(updateFinanceRecurringObligationInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
-          return missing("Provide a valid recurring-obligation ID and status.", [
-            expectedAnswer("id", "string"),
-            expectedAnswer("status", "string", { choices: ["active", "cancelled", "paused"] }),
-          ]);
+          return missing(
+            "Provide a valid recurring-obligation ID, displayed revision and status.",
+            [
+              expectedAnswer("expectedRevision", "number"),
+              expectedAnswer("id", "string"),
+              expectedAnswer("status", "string", { choices: ["active", "cancelled", "paused"] }),
+            ],
+          );
         const item = await row(
           lockRead(
             executor
@@ -1138,6 +1185,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           [expectedAnswer("id", "string")],
         );
         if ("question" in item) return item;
+        if (item.revision !== input.expectedRevision) {
+          const message = "The recurring source changed. Refresh and review it again.";
+          if (staleDisposition === "needs_input") return missing(message, []);
+          throw new AppError("conflict", message);
+        }
         return prepared(
           { ...input, id },
           item.updatedAt.toISOString(),
@@ -1290,7 +1342,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               {
                 entityId: null,
                 entityType: "finance_transaction",
-                summary: `Create ${String(create.direction)} transaction for $${Number(create.amount).toFixed(2)} at ${String(create.merchant)}.`,
+                summary: `Create ${String(create.direction)} transaction for ${account.currencyCode ?? "unspecified currency"} ${Number(create.amount).toFixed(2)} at ${String(create.merchant)} on ${String(create.date)}${create.category ? ` in ${create.category}` : ""}${create.notes ? " with a private note" : ""}.`,
               },
             ],
             [localSource(account.id, account.updatedAt.toISOString())],
@@ -1348,6 +1400,38 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           return missing("The transaction account is unavailable.", [
             expectedAnswer("id", "string"),
           ]);
+        const changes: FinanceSafeChange[] = [];
+        const describe = (summary: string) =>
+          changes.push({
+            entityId: item.id,
+            entityType: "finance_transaction",
+            summary,
+          });
+        if (input.category !== undefined) {
+          describe(
+            input.category === null
+              ? `Clear the category for ${item.merchant}.`
+              : `Set ${item.merchant} category to ${String(input.category)}.`,
+          );
+          if (input.learnMerchant && typeof input.category === "string") {
+            const scope = await previewRule(executor, userId, {
+              operation: "create",
+              merchant: item.merchant,
+              category: input.category,
+            });
+            if (item.pending || scope.revision !== input.rulePreviewRevision)
+              return missing(
+                "Preview the current rule using a settled purchase.",
+                [expectedAnswer("rulePreviewRevision", "string")],
+                [transactionSource(item, account)],
+              );
+            changes.push(futureCategoryRule(item.merchant, input.category, scope));
+          }
+        }
+        if (input.date !== undefined)
+          describe(`Change the date of ${item.merchant} to ${String(input.date)}.`);
+        if (input.notes !== undefined)
+          describe(`${input.notes ? "Set" : "Clear"} the private note for ${item.merchant}.`);
         if (actorType === "agent" && input.category !== undefined) {
           const categoryName = typeof input.category === "string" ? input.category : null;
           const confidence = typeof input.confidence === "number" ? input.confidence : null;
@@ -1415,33 +1499,13 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           return prepared(
             { ...input, id, suggestionBasis },
             item.updatedAt.toISOString(),
-            [
-              {
-                entityId: item.id,
-                entityType: "finance_transaction",
-                summary: `Set ${item.merchant} category to ${String(input.category)}.`,
-              },
-            ],
+            changes,
             [transactionSource(item, account)],
           );
         }
-        return prepared(
-          { ...input, id },
-          item.updatedAt.toISOString(),
-          [
-            {
-              entityId: item.id,
-              entityType: "finance_transaction",
-              summary:
-                input.category !== undefined
-                  ? `Set ${item.merchant} category to ${String(input.category)}.`
-                  : input.date !== undefined
-                    ? `Change the date of ${item.merchant} to ${String(input.date)}.`
-                    : `Update note for ${item.merchant}.`,
-            },
-          ],
-          [transactionSource(item, account)],
-        );
+        return prepared({ ...input, id }, item.updatedAt.toISOString(), changes, [
+          transactionSource(item, account),
+        ]);
       }
       case "transaction_breakdown": {
         const { id: rawId, ...body } = rawInput;
@@ -1532,6 +1596,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           ]);
         }
         const categoryById = new Map(categories.map((category) => [category.id, category]));
+        const splits = input.data.allocations.map((allocation, index) => ({
+          entityId: item.id,
+          entityType: "finance_transaction",
+          summary: `${item.merchant} · allocation ${index + 1} of ${input.data.allocations.length} · ${item.currencyCode ?? account.currencyCode ?? "currency unknown"} ${allocation.amount.toFixed(2)} · ${categoryById.get(allocation.categoryId)?.name} · ${allocation.treatment}.`,
+        }));
         const futureRule = input.data.futureRule;
         if (futureRule) {
           const proposedCategoryIds = new Set(
@@ -1626,11 +1695,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               transaction: item.updatedAt.toISOString(),
             }),
             [
-              {
-                entityId: item.id,
-                entityType: "finance_transaction",
-                summary: `Set ${item.merchant} transaction breakdown with ${input.data.allocations.length} allocations.`,
-              },
+              ...splits,
               {
                 entityId: existingRule?.id ?? null,
                 entityType: "finance_category_rule",
@@ -1650,18 +1715,9 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             semanticTargetKeys: [...base.semanticTargetKeys, `merchant-rule:${merchantRuleKey}`],
           };
         }
-        return prepared(
-          { ...input.data, id: id.data },
-          item.updatedAt.toISOString(),
-          [
-            {
-              entityId: item.id,
-              entityType: "finance_transaction",
-              summary: `Set ${item.merchant} transaction breakdown with ${input.data.allocations.length} allocations.`,
-            },
-          ],
-          [transactionSource(item, account)],
-        );
+        return prepared({ ...input.data, id: id.data }, item.updatedAt.toISOString(), splits, [
+          transactionSource(item, account),
+        ]);
       }
       case "reimbursement": {
         if (lockTargets) await lockReimbursementTopology(executor, userId);
@@ -1785,27 +1841,14 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
                   financeTransactionAllocations.id,
                 ),
             );
-            const existingCases = await lockRead(
-              executor
-                .select({ allocationId: financeReimbursements.allocationId })
-                .from(financeReimbursements)
-                .where(
-                  and(
-                    eq(financeReimbursements.userId, userId),
-                    inArray(financeReimbursements.allocationId, [...new Set(allocationIds)].sort()),
-                    inArray(financeReimbursements.status, [
-                      "expected",
-                      "partially_received",
-                      "overdue",
-                      "needs_input",
-                    ]),
-                  ),
-                )
-                .orderBy(financeReimbursements.id),
-            );
-            if (existingCases.length)
+            if (
+              transaction.pending ||
+              transaction.direction !== "expense" ||
+              transaction.transferGroupId ||
+              (await reservedLedgerTransactions(executor, userId, [transaction.id])).size
+            )
               return missing(
-                "This expense already has an active reimbursement case. Adjust or cancel that case through reimbursement reconciliation instead.",
+                "This expense is linked or already has a reimbursement. Review the existing records before answering.",
                 [expectedAnswer("answer", "object")],
                 [canonicalSource],
               );
@@ -1956,6 +1999,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
                   return (
                     !current ||
                     current.status === "cancelled" ||
+                    creditMatches.some((match) => match.reimbursementId === current.id) ||
                     toCents(item.amount) >
                       current.expectedAmount - (receivedByCase.get(current.id) ?? 0)
                   );
@@ -2209,15 +2253,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         if (input.data.operation === "create") {
           const createInput = input.data;
           const expected = toCents(input.data.expectedAmount);
-          const replayedCreate = cases.some(
-            (item) =>
-              item.expectedAmount === expected &&
-              item.payer === createInput.payer &&
-              item.dueDate === createInput.dueDate &&
-              item.rationale === createInput.rationale &&
-              stableFinanceActionInput(item.evidence) ===
-                stableFinanceActionInput(canonicalEvidence),
-          );
+          const replayedCreate = await findClaimReplay(executor, userId, cases, {
+            ...createInput,
+            evidence: canonicalEvidence,
+          });
           if (
             !replayedCreate &&
             expected +
@@ -2321,7 +2360,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         const input = parse<Record<string, unknown>>(updateFinanceIncomeStreamInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
-          return missing("Provide a valid income-stream ID and status.", [
+          return missing("Provide a valid income-stream ID, displayed revision and status.", [
+            expectedAnswer("expectedRevision", "number"),
             expectedAnswer("id", "string"),
             expectedAnswer("status", "string", { choices: ["active", "paused"] }),
           ]);
@@ -2338,6 +2378,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           [expectedAnswer("id", "string")],
         );
         if ("question" in item) return item;
+        if (item.revision !== input.expectedRevision) {
+          const message = "The recurring source changed. Refresh and review it again.";
+          if (staleDisposition === "needs_input") return missing(message, []);
+          throw new AppError("conflict", message);
+        }
         return prepared(
           { ...input, id },
           item.updatedAt.toISOString(),
@@ -2387,6 +2432,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     const recordedAt = now();
     if (typeof plan.transactionId === "string") {
       const transactionId = plan.transactionId;
+      if ((await reservedLedgerTransactions(executor, userId, [transactionId])).size)
+        throw new AppError("conflict", "This expense is linked or already has a reimbursement.");
       if (answer.kind === "entirely_personal") {
         const [transaction] = await executor
           .update(financeTransactions)
@@ -2571,6 +2618,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         )
         .limit(1);
       if (!current) throw new AppError("conflict", "The reimbursement case no longer exists.");
+      await requireReceiptEligibility(executor, userId, current.allocationId, creditTransactionId);
       const amount = toCents(requested.amount);
       const receivedAmount = current.receivedAmount + amount;
       const [match] = await executor
@@ -2590,6 +2638,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           receivedAmount,
           revision: current.revision + 1,
           status: deriveReimbursementStatus({
+            timezone: await reimbursementTimezone(executor, userId),
             cancelledAt: current.cancelledAt,
             dueDate: current.dueDate,
             expectedCents: current.expectedAmount,
@@ -2809,9 +2858,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     userId: string,
     executor: FinanceExecutor,
     actorType: Principal["actorType"] = "agent",
-    staleBudget: "conflict" | "needs_input" = "needs_input",
+    staleDisposition: "conflict" | "needs_input" = "needs_input",
   ) {
-    if (prepared.actionKind === "reimbursement") await lockReimbursementTopology(executor, userId);
     // There is no row lock for an absent target. The target-key advisory lock
     // covers that case and gives queueing, approval, and bypass commits the
     // same deterministic serialization point.
@@ -2830,11 +2878,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       executor,
       true,
       actorType,
-      staleBudget,
+      staleDisposition,
     );
     if ("status" in current) return current;
     if (current.expectedRevision !== prepared.expectedRevision) {
-      if (prepared.actionKind === "budget_plan" && staleBudget === "conflict") {
+      if (prepared.actionKind === "budget_plan" && staleDisposition === "conflict") {
         throw new AppError(
           "conflict",
           "The Finance records changed after this action was prepared. Refresh the evidence and submit a new action.",
@@ -2857,8 +2905,6 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     context: MutationContext,
     executor: FinanceExecutor,
   ) {
-    if (prepared.actionKind === "reimbursement")
-      await lockReimbursementTopology(executor, context.principal.userId);
     for (const key of [...prepared.semanticTargetKeys].sort()) {
       await executor.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
     }
@@ -2873,7 +2919,15 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       )
       .orderBy(desc(financeAgentActionReviews.updatedAt));
     const existing = pending.find((row) => row.fingerprint === prepared.fingerprint);
-    if (existing) return reviewFromRow(existing);
+    if (
+      existing &&
+      existing.expectedRevision === prepared.expectedRevision &&
+      stableFinanceActionInput(existing.safeChanges) ===
+        stableFinanceActionInput(prepared.safeChanges) &&
+      stableFinanceActionInput(existing.sourceRefs) ===
+        stableFinanceActionInput(prepared.sourceRefs)
+    )
+      return reviewFromRow(existing);
     const keys = new Set(prepared.semanticTargetKeys);
     const stale = pending.filter(
       (row) =>
@@ -2945,6 +2999,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
   async function settleMaintenanceCandidateInTransaction(input: {
     candidateId: string;
     context: MutationContext;
+    manifest?: {
+      review: typeof financeAgentActionReviews.$inferSelect;
+      principal: Principal;
+      proof?: string | undefined;
+    };
     expectedItemFingerprints?: string[];
     expectedRevision: string;
     expectedRunId?: string;
@@ -3140,6 +3199,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             candidateId,
             expectedRevision,
             itemFingerprints: preparedFingerprints,
+            manifestDigest: reviewManifestDigest(preparedItems),
             rationale: "Review one prepared Finance maintenance turn.",
             runId: candidate.runId,
           },
@@ -3187,6 +3247,12 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         .where(eq(workspaceMaintenanceRuns.id, candidate.runId));
       return { review: reviewFromRow(review), status: "pending_review" as const };
     }
+    if (input.manifest) {
+      const { review, principal, proof } = input.manifest;
+      reviewManifest(review, preparedItems, principal, reviewSigningKey, now()).requireComplete(
+        proof,
+      );
+    }
     const currentItems: Array<{ item: (typeof items)[number]; prepared: PreparedAction }> = [];
     for (const item of preparedItems) {
       const payload = item.privatePayload as {
@@ -3218,7 +3284,15 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         executor,
         context.principal.actorType,
       );
-      if ("status" in current) return supersedeAndRebuild();
+      if (
+        "status" in current ||
+        (input.manifest &&
+          (stableFinanceActionInput(current.safeChanges) !==
+            stableFinanceActionInput(item.safeChanges) ||
+            stableFinanceActionInput(current.sourceRefs) !==
+              stableFinanceActionInput(item.sourceRefs)))
+      )
+        return supersedeAndRebuild();
       currentItems.push({ item, prepared: current });
     }
     const currentSnapshot = await finances.maintenanceCandidateSnapshot(
@@ -3319,6 +3393,50 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     return { candidateId, status: "committed" as const };
   }
 
+  // Keep the anchor even if another device resolved it. Compare both columns
+  // in PostgreSQL so microsecond timestamps never round-trip through JS.
+  function actionRows(
+    userId: string,
+    questions: boolean,
+    limit: number,
+    id?: string,
+    after?: string,
+  ) {
+    if (id && after)
+      throw new AppError("invalid_request", "Request an exact Finance item or a page.");
+    const rows = financeAgentActionReviews;
+    return db
+      .select()
+      .from(rows)
+      .where(
+        and(
+          eq(rows.userId, userId),
+          questions ? eq(rows.actionKind, "question") : ne(rows.actionKind, "question"),
+          id ? eq(rows.id, id) : eq(rows.status, "pending"),
+          // Questions read oldest first so the bounded queue keeps its order; reviews read newest first.
+          after && questions
+            ? sql`(${rows.createdAt}, ${rows.id}) > (
+        select anchor.created_at, anchor.id from finance_agent_action_reviews as anchor
+        where anchor.id = ${after} and anchor.user_id = ${userId}
+        and anchor.action_kind = 'question'
+      )`
+            : after
+              ? sql`(${rows.createdAt}, ${rows.id}) < (
+        select anchor.created_at, anchor.id from finance_agent_action_reviews as anchor
+        where anchor.id = ${after} and anchor.user_id = ${userId}
+        and anchor.action_kind <> 'question'
+      )`
+              : undefined,
+        ),
+      )
+      .orderBy(
+        ...(questions
+          ? [asc(rows.createdAt), asc(rows.id)]
+          : [desc(rows.createdAt), desc(rows.id)]),
+      )
+      .limit(questions ? Math.min(limit, financeQuestionLimit) : limit);
+  }
+
   return {
     prepare,
     async prepareMaintenanceCandidateDraft(
@@ -3328,6 +3446,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       executor?: FinanceExecutor,
       actorType: Principal["actorType"] = "agent",
     ): Promise<FinanceMaintenanceCandidateItemDraft> {
+      if (executor) await lockActionLedger(executor, userId, actionKind);
       const result = await prepare(
         actionKind,
         input,
@@ -3376,6 +3495,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`finance-maintenance:${userId}`}, 0))`,
         );
+        await lockReimbursementTopology(tx, userId);
         const bypass = await readBypass(tx, userId, true);
         const [run] = await tx
           .select()
@@ -3606,6 +3726,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           actorIds: context.principal.actorType === "agent" ? [context.principal.actorId] : [],
         });
         await lockFinanceEffectOwner(tx, context.principal.userId);
+        await lockReimbursementTopology(tx, context.principal.userId);
         const bypass = await readBypass(tx, context.principal.userId, true);
         const outcome = await settleMaintenanceCandidateInTransaction({
           candidateId,
@@ -3699,7 +3820,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           .onConflictDoNothing()
           .returning();
         if (stored)
-          return { question: { ...prepared.question, id: stored.id }, status: "needs_input" };
+          return {
+            question: await projectFinanceActionQuestion(db, stored),
+            status: "needs_input",
+          };
         const [existing] = await db
           .select()
           .from(financeAgentActionReviews)
@@ -3719,8 +3843,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           )
           .limit(1);
         if (!existing) throw new Error("The Finance question could not be saved.");
-        const payload = existing.privatePayload as { question: FinanceQuestion };
-        return { question: { ...payload.question, id: existing.id }, status: "needs_input" };
+        return {
+          question: await projectFinanceActionQuestion(db, existing),
+          status: "needs_input",
+        };
       }
       // Human legacy allocation submissions also need a durable review identity and
       // source revision; authentication alone cannot make a delayed PUT fresh.
@@ -3752,11 +3878,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         isActiveBudgetAction(prepared.actionKind, prepared.input)
       ) {
         return db.transaction(async (tx) => {
-          // Reimbursement terminal paths hold topology before every semantic
-          // lock, including the bypass-setting row. A new proposal must take
-          // the same order while it revalidates or queues beside them.
-          if (prepared.actionKind === "reimbursement")
-            await lockReimbursementTopology(tx, context.principal.userId);
+          await lockActionLedger(tx, context.principal.userId, prepared.actionKind);
           if (!(await readBypass(tx, context.principal.userId, true))) {
             const current = await revalidate(
               prepared,
@@ -3787,35 +3909,67 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       }
       return { result: (await applyPrepared(prepared, context)) as T, status: "applied" };
     },
-    async listReviews(userId: string, limit = 50, id?: string) {
-      const rows = await db
+    async readReviewManifest(id: string, principal: Principal, cursor?: string) {
+      const [review] = await db
         .select()
         .from(financeAgentActionReviews)
         .where(
           and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            ne(financeAgentActionReviews.actionKind, "question"),
+            eq(financeAgentActionReviews.userId, principal.userId),
+            eq(financeAgentActionReviews.id, id),
+          ),
+        );
+      if (review && review.actionKind !== "maintenance_turn")
+        return directReviewManifest(review, principal, reviewSigningKey, now()).page(cursor);
+      const candidateId = review?.privatePayload.candidateId;
+      if (!review || review.actionKind !== "maintenance_turn" || typeof candidateId !== "string")
+        throw new AppError("not_found", "Finance maintenance review not found.");
+      const items = await db
+        .select({
+          ordinal: financeMaintenanceCandidateItems.ordinal,
+          fingerprint: financeMaintenanceCandidateItems.fingerprint,
+          safeChanges: financeMaintenanceCandidateItems.safeChanges,
+          sourceRefs: financeMaintenanceCandidateItems.sourceRefs,
+        })
+        .from(financeMaintenanceCandidateItems)
+        .innerJoin(
+          financeMaintenanceCandidates,
+          eq(financeMaintenanceCandidates.id, financeMaintenanceCandidateItems.candidateId),
+        )
+        .where(
+          and(
+            eq(financeMaintenanceCandidates.id, candidateId),
+            eq(financeMaintenanceCandidates.userId, principal.userId),
+            eq(financeMaintenanceCandidates.state, "awaiting_approval"),
+            eq(financeMaintenanceCandidateItems.disposition, "prepared"),
           ),
         )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
-      return rows.map(reviewFromRow);
+        .orderBy(asc(financeMaintenanceCandidateItems.ordinal));
+      return reviewManifest(review, items, principal, reviewSigningKey, now()).page(cursor);
     },
-    async listQuestions(userId: string, limit = financeQuestionLimit, id?: string) {
-      const rows = await pendingQuestions(db, userId, limit, id);
-      return Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row)));
+    async listReviews(userId: string, limit = 50, id?: string, after?: string) {
+      return (await actionRows(userId, false, limit, id, after)).map(reviewFromRow);
+    },
+    async listQuestions(userId: string, limit = financeQuestionLimit, id?: string, after?: string) {
+      const rows = await actionRows(userId, true, limit, id, after);
+      return Promise.all(
+        rows.map(async (row): Promise<FinanceQuestion> => {
+          const question = await projectFinanceActionQuestion(db, row);
+          return row.status === "pending"
+            ? question
+            : { ...question, resolution: row.privatePayload.outcome ? "answered" : row.status };
+        }),
+      );
     },
     async approve<T>(
       id: string,
-      context: MutationContext,
+      context: MutationContext & { manifestProof?: string | undefined },
       executor?: ActionTransaction,
     ): Promise<FinanceActionOutcome<T>> {
       if (executor) requireFinanceExecutionGuard(executor, context.principal.userId);
       await requireWorkspaceExecution(executor ?? db, context.principal, "finances", now());
       const approval = await actionTransaction(executor, context, id, async (tx) => {
         await lockFinanceEffectOwner(tx, context.principal.userId);
-        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const [preview] = await tx
           .select()
           .from(financeAgentActionReviews)
@@ -3827,8 +3981,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           )
           .limit(1);
         if (!preview) throw new AppError("not_found", "The Finance action review was not found.");
-        if (preview.actionKind === "reimbursement")
-          await lockReimbursementTopology(tx, context.principal.userId);
+        await lockActionLedger(tx, context.principal.userId, preview.actionKind);
+        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const [review] = await tx
           .select()
           .from(financeAgentActionReviews)
@@ -3865,6 +4019,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             throw new AppError("conflict", "The Finance maintenance review payload is incomplete.");
           const settlement = await settleMaintenanceCandidateInTransaction({
             candidateId: payload.candidateId,
+            manifest: { review, principal: context.principal, proof: context.manifestProof },
             context: requestingAgentContext(context, review.requestingAgentId),
             ...(payload.itemFingerprints
               ? { expectedItemFingerprints: payload.itemFingerprints }
@@ -3940,6 +4095,24 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             .where(eq(financeAgentActionReviews.id, review.id));
           return current;
         }
+        if (
+          stableFinanceActionInput(current.safeChanges) !==
+            stableFinanceActionInput(review.safeChanges) ||
+          stableFinanceActionInput(current.sourceRefs) !==
+            stableFinanceActionInput(review.sourceRefs)
+        ) {
+          await tx
+            .update(financeAgentActionReviews)
+            .set({ status: "superseded", updatedAt: now() })
+            .where(eq(financeAgentActionReviews.id, review.id));
+          return {
+            candidateSuperseded: true as const,
+            message: "This preview has changed. Request a fresh review before approving.",
+          };
+        }
+        directReviewManifest(review, context.principal, reviewSigningKey, now()).requireComplete(
+          context.manifestProof,
+        );
         const result = await applyPrepared(
           current,
           actionContext,
@@ -4075,7 +4248,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         return reviewFromRow(review);
       });
     },
-    async answerQuestion(id: string, answer: string, context: MutationContext) {
+    async answerQuestion(
+      id: string,
+      answer: string,
+      context: MutationContext & { expectedQuestionRevision?: string },
+    ) {
       const answerValue = answer.trim();
       if (answerValue.length === 0 || answerValue.length > 4_000) {
         throw new AppError("invalid_request", "Provide a bounded Finance question answer.");
@@ -4105,8 +4282,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           .limit(1);
         if (!preview) throw new AppError("not_found", "The Finance question was not found.");
         const previewPayload = preview.privatePayload as { original?: { actionKind?: unknown } };
-        if (previewPayload.original?.actionKind === "reimbursement")
-          await lockReimbursementTopology(tx, context.principal.userId);
+        await lockActionLedger(tx, context.principal.userId, previewPayload.original?.actionKind);
         const [review] = await tx
           .select()
           .from(financeAgentActionReviews)
@@ -4127,6 +4303,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           throw new AppError("conflict", "The Finance question changed before it was answered.");
         const payload = review.privatePayload as {
           answer?: string;
+          answerRevision?: string;
           candidate?: Record<string, unknown>;
           maintenanceAnswerAuthority?: "same_user_finances_write";
           original: { actionKind: unknown; input: Record<string, unknown> };
@@ -4146,6 +4323,22 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             "Agents can answer only their own referenced Finance questions.",
           );
         }
+        // Match the exact case choices and balances the person saw, under the
+        // reimbursement topology lock. A completed retry uses its saved revision.
+        const projected =
+          review.status === "pending" && payload.original.actionKind === "reimbursement"
+            ? await projectFinanceActionQuestion(tx, review)
+            : undefined;
+        const revision = projected?.revision ?? financeQuestionRevision(review);
+        if (
+          context.expectedQuestionRevision &&
+          context.expectedQuestionRevision !==
+            (review.status === "pending" ? revision : payload.answerRevision)
+        )
+          throw new AppError(
+            "conflict",
+            "This Finance question changed. Check the current fields before answering.",
+          );
         if (review.status !== "pending") {
           if (payload.answer && payload.outcome) {
             try {
@@ -4160,7 +4353,12 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         const originalActionKind = supportedActionKind(payload.original.actionKind);
         const actionContext = requestingAgentContext(context, review.requestingAgentId);
         const expected = payload.question.expectedAnswer;
-        const retryQuestion = { ...payload.question, expectedAnswer: expected, id: review.id };
+        const retryQuestion = {
+          ...(projected ?? payload.question),
+          expectedAnswer: expected,
+          id: review.id,
+          revision,
+        };
         if (!suppliedAnswer) {
           return { question: retryQuestion, status: "needs_input" as const };
         }
@@ -4197,7 +4395,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         let outcome: FinanceActionOutcome<unknown>;
         if ("status" in prepared) {
           const nextQuestion = { ...prepared.question, id: review.id };
-          await tx
+          const [updated] = await tx
             .update(financeAgentActionReviews)
             .set({
               privatePayload: {
@@ -4208,9 +4406,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
                 },
                 question: nextQuestion,
               },
-              updatedAt: now(),
+              updatedAt: new Date(Math.max(now().getTime(), review.updatedAt.getTime() + 1)),
             })
-            .where(eq(financeAgentActionReviews.id, review.id));
+            .where(eq(financeAgentActionReviews.id, review.id))
+            .returning();
+          if (!updated) throw new AppError("conflict", "This Finance question changed.");
           await tx.insert(auditEvents).values(
             auditValues({
               action: "finance.question_answered",
@@ -4221,7 +4421,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               ...context,
             }),
           );
-          return { question: nextQuestion, status: "needs_input" };
+          return {
+            question: await projectFinanceActionQuestion(tx, updated),
+            status: "needs_input",
+          };
         } else if (!(await readBypass(tx, context.principal.userId, true))) {
           outcome = {
             review: (await queue(prepared, actionContext, tx)) as FinancePendingActionReview,
@@ -4237,7 +4440,12 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         await tx
           .update(financeAgentActionReviews)
           .set({
-            privatePayload: { ...payload, answer: canonicalAnswer, outcome },
+            privatePayload: {
+              ...payload,
+              answer: canonicalAnswer,
+              answerRevision: revision,
+              outcome,
+            },
             status: "superseded",
             updatedAt: now(),
           })

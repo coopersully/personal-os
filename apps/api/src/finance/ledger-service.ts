@@ -1,14 +1,11 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
   financeAccounts,
   financeCategories,
-  financeClassificationDecisions,
-  financeEconomicEvents,
-  financeEventTransactions,
+  financeMerchants,
   financeTransactionAllocations,
-  financeTransactionRelationships,
+  type financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
 } from "@personal-os/database";
@@ -16,6 +13,8 @@ import type {
   FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionRelationship,
+  LinkFinanceTransactionsInput,
+  RemoveFinanceTransactionInput,
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -26,11 +25,27 @@ import {
   type FinanceTransaction as SourceAdmissionTransaction,
 } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
-import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
+import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
+import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import { ownerTransactionColumns } from "./posting-day.js";
+import {
+  checkEditRevision,
+  hasManualEntryReceipt,
+  manualEntryReceipt,
+  requireEditRevision,
+  transaction,
+  transactionAllocation,
+} from "./transaction-edit.js";
+import {
+  lockFinanceTransactionRevision,
+  nextFinanceTransactionRevision,
+} from "./transaction-revision-lock.js";
 
 type FinanceExecutor = Pick<Database, "delete" | "insert" | "select" | "update">;
 
 type Classification = {
+  expectedEditRevision?: string | undefined;
+  expectedTransactionUpdatedAt?: string | undefined;
   categoryId: string;
   confidence: number;
   meaning: string;
@@ -50,34 +65,6 @@ function result<T>(
     outcome: "completed",
     remainingWork: { categories: [], count: 0 },
     schemaVersion: 1,
-  };
-}
-
-function transaction(row: typeof financeTransactions.$inferSelect): FinanceTransaction {
-  return {
-    accountId: row.accountId,
-    amount: row.amount / 100,
-    category: row.category,
-    categoryConfidence: row.categoryConfidence === null ? null : row.categoryConfidence / 10_000,
-    categoryId: row.categoryId,
-    categoryRationale: row.categoryRationale,
-    categorySource: row.categorySource,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    date: row.transactionDate,
-    direction: row.direction,
-    id: row.id,
-    merchant: row.merchant,
-    merchantId: row.merchantId,
-    needsReview: row.needsReview,
-    notes: row.notes,
-    pending: row.pending,
-    providerCategory: row.providerCategory,
-    providerCategoryConfidence:
-      row.providerCategoryConfidence as FinanceTransaction["providerCategoryConfidence"],
-    rawMerchant: row.merchant,
-    reconciliationStatus: row.reconciliationStatus,
-    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -106,19 +93,6 @@ function relationship(
     rationale: row.rationale,
     relationship: row.relationship,
     transactionIds: row.transactionIds,
-  };
-}
-
-function provenance(context: FinanceMutationContext, now: Date, confidence: number | null = null) {
-  return {
-    actorId: context.actorId,
-    actorType: context.actorType,
-    confidence,
-    evidence: {},
-    maintenanceRunId: null,
-    observedAt: now.toISOString(),
-    requestId: context.requestId,
-    sourceId: null,
   };
 }
 
@@ -274,8 +248,20 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
     async getTransaction(userId: string, id: string) {
       // One statement keeps the parent revision and its allocations in the same snapshot.
       const rows = await db
-        .select({ parent: financeTransactions, allocation: financeTransactionAllocations })
+        .select({
+          parent: ownerTransactionColumns(userId),
+          allocation: financeTransactionAllocations,
+          displayName: financeMerchants.displayName,
+          manualEntry: manualEntryReceipt,
+        })
         .from(financeTransactions)
+        .leftJoin(
+          financeMerchants,
+          and(
+            eq(financeMerchants.id, financeTransactions.merchantId),
+            eq(financeMerchants.userId, userId),
+          ),
+        )
         .leftJoin(
           financeTransactionAllocations,
           and(
@@ -290,49 +276,61 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       if (!row) throw new AppError("not_found", "The transaction was not found.");
       return result(
         {
-          ...transaction(row),
-          allocations: rows.flatMap(({ allocation }) =>
-            allocation
-              ? [
-                  {
-                    allocationOrder: allocation.allocationOrder,
-                    amount: allocation.amount / 100,
-                    categoryId: allocation.categoryId,
-                    id: allocation.id,
-                    invalidatedAt: allocation.invalidatedAt?.toISOString() ?? null,
-                    rationale: allocation.rationale,
-                    revision: allocation.revision,
-                    state: allocation.state,
-                    treatment: allocation.treatment,
-                  },
-                ]
-              : [],
+          ...transaction(
+            row,
+            rows[0]?.displayName ?? row.merchant,
+            rows.flatMap(({ allocation }) =>
+              allocation ? [transactionAllocation(allocation)] : [],
+            ),
           ),
+          manualEntry: rows[0]?.manualEntry === true,
           version: transactionVersion(row.contextualRevision),
         },
         "Transaction loaded.",
       );
     },
 
-    async removeTransaction(id: string, idempotencyKey: string, context: FinanceMutationContext) {
+    async removeTransaction(
+      id: string,
+      input: RemoveFinanceTransactionInput,
+      context: FinanceMutationContext,
+    ) {
+      const { idempotencyKey, ...revision } = input;
+      requireEditRevision(revision);
       return executeFinanceIdempotently(
         db,
         context,
-        { idempotencyKey, operation: "finance.transaction.remove", payload: { id } },
+        {
+          idempotencyKey,
+          lockLedgerTopology: true,
+          operation: "finance.transaction.remove",
+          payload: { id, ...revision },
+        },
         async (tx) => {
-          const before = await ownedTransaction(context.userId, id, tx);
+          await lockFinanceTransactionRevision(tx, id);
+          const before = await ownedTransaction(context.userId, id, tx, true);
+          await checkEditRevision(tx, before, revision);
           const [source] = await tx
             .select({ provider: financeAccounts.provider })
             .from(financeAccounts)
             .where(eq(financeAccounts.id, before.accountId))
             .limit(1);
-          if (source?.provider !== "manual") {
+          if (
+            source?.provider !== "manual" &&
+            !(await hasManualEntryReceipt(tx, before.id, before.userId))
+          ) {
             throw new AppError(
               "invalid_request",
               "Provider transactions must be linked as duplicates or reversals so imported evidence is preserved.",
             );
           }
-          await tx.delete(financeTransactions).where(eq(financeTransactions.id, id));
+          if (before.transferGroupId || (await activeLinks(tx, context.userId, [id])).length)
+            throw new AppError("conflict", "A linked transaction cannot be removed.");
+          await tx
+            .delete(financeTransactions)
+            .where(
+              and(eq(financeTransactions.id, id), eq(financeTransactions.userId, context.userId)),
+            );
           await tx.insert(auditEvents).values({
             action: "finance.transaction_removed",
             actorId: context.actorId,
@@ -364,44 +362,29 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       return executeFinanceIdempotently(
         db,
         context,
-        { idempotencyKey, operation: "finance.transaction.classify", payload: { classifications } },
+        {
+          idempotencyKey,
+          lockLedgerTopology: true,
+          operation: "finance.transaction.classify",
+          payload: { classifications },
+        },
         async (tx) => {
+          const ids = [...new Set(classifications.map((item) => item.transactionId))].sort();
+          if (ids.length !== classifications.length)
+            throw new AppError("invalid_request", "Classify each transaction once.");
+          for (const id of ids) await lockFinanceTransactionRevision(tx, id);
           const changed: FinanceTransaction[] = [];
           for (const classification of classifications) {
-            const [before, category] = await Promise.all([
-              ownedTransaction(context.userId, classification.transactionId, tx),
-              ownedCategory(context.userId, classification.categoryId, tx),
-            ]);
-            const decidedAt = now();
-            const [updated] = await tx
-              .update(financeTransactions)
-              .set({
-                category: category.name,
-                categoryConfidence: Math.round(classification.confidence * 10_000),
-                categoryDecidedAt: decidedAt,
-                categoryId: category.id,
-                categoryRationale: `${classification.meaning}: ${classification.rationale}`,
-                categorySource: context.actorType === "agent" ? "agent" : "user",
-                needsReview: classification.confidence < 0.8,
-                updatedAt: decidedAt,
-              })
-              .where(eq(financeTransactions.id, before.id))
-              .returning();
-            if (!updated)
-              throw new AppError("internal_error", "The transaction could not be classified.");
-            await tx.insert(financeClassificationDecisions).values({
-              categoryId: category.id,
-              categoryName: category.name,
-              confidence: Math.round(classification.confidence * 10_000),
-              merchantId: before.merchantId,
-              outcome:
-                before.categoryId && before.categoryId !== category.id ? "corrected" : "applied",
-              rationale: classification.rationale,
-              source: context.actorType === "agent" ? "agent" : "user",
-              transactionId: before.id,
-              userId: context.userId,
-            });
-            changed.push(transaction(updated));
+            const before = await ownedTransaction(
+              context.userId,
+              classification.transactionId,
+              tx,
+              true,
+            );
+            const category = await ownedCategory(context.userId, classification.categoryId, tx);
+            changed.push(
+              await classifyOwnedTransaction(tx, before, category, context, classification, now),
+            );
           }
           return result(
             changed,
@@ -417,73 +400,22 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       );
     },
 
-    async linkTransactions(
-      input: {
-        rationale: string;
-        relationship: "transfer" | "reimbursement" | "refund" | "reversal" | "duplicate";
-        transactionIds: string[];
-        idempotencyKey: string;
-      },
-      context: FinanceMutationContext,
-    ) {
+    async linkTransactions(input: LinkFinanceTransactionsInput, context: FinanceMutationContext) {
       return executeFinanceIdempotently(
         db,
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transaction.link",
           payload: input,
         },
         async (tx) => {
-          const ids = [...new Set(input.transactionIds)].toSorted();
-          if (ids.length < 2)
-            throw new AppError(
-              "invalid_request",
-              "Choose at least two different transactions to link.",
-            );
-          await Promise.all(ids.map((id) => ownedTransaction(context.userId, id, tx)));
-          const stableKey = `${input.relationship}:${createHash("sha256").update(ids.join(":")).digest("hex")}`;
-          const timestamp = now();
-          const [event] = await tx
-            .insert(financeEconomicEvents)
-            .values({ kind: input.relationship, stableKey, userId: context.userId })
-            .onConflictDoUpdate({
-              set: { updatedAt: timestamp },
-              target: [financeEconomicEvents.userId, financeEconomicEvents.stableKey],
-            })
-            .returning();
-          if (!event)
-            throw new AppError("internal_error", "The economic event could not be created.");
-          await tx
-            .insert(financeEventTransactions)
-            .values(
-              ids.map((transactionId) => ({
-                economicEventId: event.id,
-                transactionId,
-                userId: context.userId,
-              })),
-            )
-            .onConflictDoNothing();
-          const [linked] = await tx
-            .insert(financeTransactionRelationships)
-            .values({
-              economicEventId: event.id,
-              provenance: provenance(context, timestamp),
-              rationale: input.rationale,
-              relationship: input.relationship,
-              transactionIds: ids,
-              userId: context.userId,
-            })
-            .returning();
-          if (!linked)
-            throw new AppError(
-              "internal_error",
-              "The transaction relationship could not be created.",
-            );
-          await tx
-            .update(financeTransactions)
-            .set({ reconciliationStatus: "matched", updatedAt: timestamp })
-            .where(inArray(financeTransactions.id, ids));
+          const linked = await linkLedgerTransactions(tx, context, input, now(), {
+            source: "reviewed",
+            expectedEdits: input.expectedEdits,
+          });
+          const ids = linked.transactionIds;
           return result(
             relationship(linked),
             `Linked ${ids.length} transactions as ${input.relationship}.`,
@@ -500,6 +432,8 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
 
     async splitTransaction(
       input: {
+        expectedEditRevision?: string | undefined;
+        expectedTransactionUpdatedAt?: string | undefined;
         expectedVersion: number;
         idempotencyKey: string;
         parts: Array<{ amount: number; categoryId: string; meaning: string; notes: string | null }>;
@@ -512,6 +446,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transaction.split",
           payload: input,
         },
@@ -530,88 +465,58 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
               "invalid_request",
               "Split part amounts must exactly equal the original transaction amount.",
             );
-          const categories = await Promise.all(
-            input.parts.map((part) => ownedCategory(context.userId, part.categoryId, tx)),
-          );
-          const timestamp = now();
-          const splitValues: Array<typeof financeTransactions.$inferInsert> = input.parts.map(
-            (part, index) => {
-              const amount = cents[index];
-              const category = categories[index];
-              if (amount === undefined || !category) {
-                throw new AppError("internal_error", "The split parts could not be prepared.");
-              }
-              return {
-                accountId: original.accountId,
-                amount,
-                category: category.name,
-                categoryConfidence: 10_000,
-                categoryDecidedAt: timestamp,
-                categoryId: category.id,
-                categoryRationale: part.meaning,
-                categorySource: context.actorType === "agent" ? "agent" : "user",
-                direction: original.direction,
-                merchant: original.merchant,
-                merchantId: original.merchantId,
-                needsReview: false,
-                notes: part.notes,
-                reconciliationStatus: "matched",
-                transactionDate: original.transactionDate,
-                userId: context.userId,
-              };
-            },
-          );
-          const created = await tx.insert(financeTransactions).values(splitValues).returning();
-          const stableKey = `split:${original.id}`;
-          const [event] = await tx
-            .insert(financeEconomicEvents)
-            .values({ kind: "split", stableKey, userId: context.userId })
-            .onConflictDoUpdate({
-              set: { updatedAt: timestamp },
-              target: [financeEconomicEvents.userId, financeEconomicEvents.stableKey],
-            })
-            .returning();
-          if (!event) throw new AppError("internal_error", "The split event could not be created.");
-          const ids = [original.id, ...created.map((item) => item.id)];
-          await tx
-            .insert(financeEventTransactions)
-            .values(
-              ids.map((transactionId) => ({
-                economicEventId: event.id,
-                transactionId,
-                userId: context.userId,
+          await checkEditRevision(tx, original, input);
+          const { save, categoryById } = await prepareBreakdown(
+            tx,
+            original,
+            {
+              allocations: input.parts.map((part) => ({
+                amount: part.amount,
+                categoryId: part.categoryId,
+                rationale: part.meaning,
+                treatment: "personal",
               })),
-            )
-            .onConflictDoNothing();
-          await tx.insert(financeTransactionRelationships).values({
-            economicEventId: event.id,
-            provenance: provenance(context, timestamp),
-            rationale: "Transaction split across budget categories.",
-            relationship: "split",
-            transactionIds: ids,
-            userId: context.userId,
-          });
-          await tx
-            .update(financeTransactions)
-            .set({
-              category: "Split",
-              categoryId: null,
-              categoryRationale: "Replaced by linked split parts.",
-              categorySource: context.actorType === "agent" ? "agent" : "user",
-              direction: "transfer",
-              needsReview: false,
-              reconciliationStatus: "matched",
-              updatedAt: timestamp,
-            })
-            .where(eq(financeTransactions.id, original.id));
+              rationale: "Split across budget categories.",
+            },
+            context.actorType === "agent" ? "agent" : "user",
+            now,
+          );
+          const { saved, allocations } = await save();
+          const timestamp = now();
           await tx.insert(financeTransactionRevisions).values({
-            changes: { splitPartIds: created.map((item) => item.id) },
+            changes: {
+              allocationIds: allocations.map((row) => row.id),
+              partNotes: input.parts.map((part) => part.notes),
+            },
             provenance: provenance(context, timestamp),
             transactionId: original.id,
             userId: context.userId,
             version: Math.max(2, nextRevision),
           });
-          const parts = created.map(transaction);
+          // Compatibility projection only. The source ID always opens the real
+          // transaction, never a synthetic posted child.
+          const local = saved.transactionDate.includes("T")
+            ? (
+                await tx
+                  .select(ownerTransactionColumns(context.userId))
+                  .from(financeTransactions)
+                  .where(
+                    and(
+                      eq(financeTransactions.userId, context.userId),
+                      eq(financeTransactions.id, saved.id),
+                    ),
+                  )
+              )[0]
+            : saved;
+          if (!local) throw new AppError("not_found", "The transaction was not found.");
+          const parent = transaction(local, saved.merchant, allocations.map(transactionAllocation));
+          const parts = allocations.map((portion) => ({
+            ...parent,
+            amount: portion.amount / 100,
+            category: categoryById.get(portion.categoryId)?.name ?? null,
+            categoryId: portion.categoryId,
+            notes: input.parts[portion.allocationOrder]?.notes ?? null,
+          }));
           return result(parts, `Split the transaction into ${parts.length} balanced parts.`, [
             {
               affectedEntityId: original.id,

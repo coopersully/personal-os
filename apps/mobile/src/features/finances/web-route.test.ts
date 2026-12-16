@@ -1,7 +1,49 @@
 import { expect, it } from "vitest";
-import { expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
+import { expandedFinanceRoute, expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
 
 const id = "10000000-0000-4000-8000-000000000001";
+
+it.each([
+  ["/finances/plan", "?view=Cash+flow", "/finances/cashflow?layout=expanded"],
+  ["/finances/plan/", "?view=Wealth", "/finances/wealth?layout=expanded"],
+  ["/finances/plan", "?view=Budget", "/finances/plan?layout=expanded"],
+  [
+    "/finances/transactions",
+    `?transactionId=${id}`,
+    `/finances/transactions?transactionId=${id}&layout=expanded`,
+  ],
+  [
+    "/finances/accounts",
+    "?accountSearch=Chase",
+    "/finances/accounts?accountSearch=Chase&layout=expanded",
+  ],
+  ["/finances/assistant", "?view=Activity", null],
+])("opens the matching detailed view for %s%s", (path, search, target) => {
+  expect(expandedFinanceRoute(path, search)).toBe(target);
+});
+
+it("reopens only valid scopes from a spending drilldown", () => {
+  const origin = JSON.stringify({
+    scope: {
+      from: "2026-11-01",
+      through: "2026-11-30",
+      timezone: "America/New_York",
+      accountIds: [id],
+      categoryIds: null,
+      basis: "personal_cost",
+      includePending: false,
+      subtractRefunds: true,
+    },
+  });
+  expect(
+    isExpoFinanceRoute(
+      "/finances/spending",
+      new URLSearchParams({ origin, period: "month", mode: "Summary" }).toString(),
+    ),
+  ).toBe(true);
+  expect(isExpoFinanceRoute("/finances/spending", "?origin=invalid")).toBe(false);
+  expect(isExpoFinanceRoute("/finances/spending", "?origin={}")).toBe(false);
+});
 
 it("keeps Finance's specialist and supported detail views on Expo", () => {
   for (const [path, query] of [
@@ -55,7 +97,11 @@ it("opens Finance review and notification links on their Expo screens (NOH-163)"
       `?review=finance-review:${id}`,
       `/finance-chat-reference?id=${id}&kind=review_case`,
     ],
-    ["/finances", `?review=finance-action:${id}`, "/finances/assistant?view=For+you"],
+    [
+      "/finances",
+      `?review=finance-action:${id}`,
+      `/finances/assistant?view=For+you&review=finance-action%3A${id}`,
+    ],
     ["/finances", "?review=open", "/finances/assistant?view=For+you"],
     ["/finances/activity", "", "/finances/assistant?view=Activity"],
     ["/finances/reviews", "", "/finances"],

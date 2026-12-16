@@ -75,7 +75,12 @@ it("reads the authenticated owner's draft without caching or owner overrides", a
 
 it("confirms answers with the authorized mutation context", async () => {
   const f = fixture();
-  const input = { idempotencyKey: "setup-key-1", pay: [], bills: [] };
+  const input = {
+    reviewRevision: "a".repeat(64),
+    idempotencyKey: "setup-key-1",
+    pay: [],
+    bills: [],
+  };
   const response = await f.app.request("/v1/finances/setup/draft/confirm", post(input));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ draft, profileVersion: 3 });

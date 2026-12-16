@@ -32,7 +32,9 @@ describe("account product type", () => {
     expect(financeAccountBalance({ balance: null, currencyCode: "USD" })).toBe(
       "Balance unavailable",
     );
-    expect(financeAccountBalance({ balance: 42, currencyCode: null })).toBe("42.00");
+    expect(financeAccountBalance({ balance: 42, currencyCode: null })).toBe(
+      "42.00 · Currency unknown",
+    );
     expect(financeAccountBalance({ balance: 42, currencyCode: "USD" })).toBe("$42.00");
   });
 });

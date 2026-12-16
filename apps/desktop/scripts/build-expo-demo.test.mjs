@@ -51,6 +51,7 @@ test("the candidate build is an unsigned debug app with a webview-only export", 
   ]);
   const env = candidateEnvironment("http://127.0.0.1:5555", { PATH: "/bin" });
   assert.equal(env.PERSONAL_OS_EXPO_DESKTOP, "1");
+  assert.equal(env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
   assert.equal(env.VITE_API_BASE_URL, "http://127.0.0.1:5555");
   assert.equal(env.EXPO_PUBLIC_API_BASE_URL, "");
   assert.equal(env.PATH, "/bin");

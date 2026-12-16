@@ -2,11 +2,13 @@ import { financeMonthSpendingBasis } from "@personal-os/api-client";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { OverviewMetric } from "./overview-metric";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
+import { monthNavigation } from "./spending-data";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 import { upcomingCategory, useUpcomingCategories } from "./upcoming-category";
 
@@ -36,7 +38,7 @@ export function FinanceOverviewScreen() {
       )}
       <Section title="Included accounts">
         <Card rows>
-          {accounts.data?.accounts
+          {byDisplayName(accounts.data?.accounts, (account) => account.name)
             .filter(
               (account) =>
                 account.includeInPlanning && (kind === "netWorth" || account.kind === "cash"),
@@ -113,7 +115,7 @@ export function FinanceOverviewScreen() {
             onPress={() =>
               router.navigate({
                 pathname: "/finances/spending",
-                params: { period: "month", mode: "Summary" },
+                params: monthNavigation(spending.request),
               })
             }
           />

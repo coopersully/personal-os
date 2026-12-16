@@ -2,10 +2,11 @@
 import "@testing-library/jest-dom/vitest";
 import type { TaskList, TaskProject } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
+import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceNavigationPage } from "@/components/workspace-navigation-page";
@@ -21,7 +22,7 @@ import {
 vi.mock("../workspace-settings/preferences", () => ({
   useWorkspacePreferences: () => ({
     isSuccess: true,
-    data: { preferences: { pinnedListIds: ["work"], pinnedProjectIds: ["launch"] } },
+    data: { preferences: { pinnedListIds: ["work", "inbox"], pinnedProjectIds: ["launch"] } },
   }),
 }));
 
@@ -91,6 +92,38 @@ it("parses bounded destinations and preserves presentation filters", () => {
   expect(getTaskListIcon("unknown" as never)).toBe(getTaskListIcon(null));
 });
 
+it("preserves repeated global filters across scopes without converting a container into a filter", () => {
+  const filters = new URLSearchParams(
+    "view=all&priority=high&priority=low&list=a&list=b&project=x&project=y",
+  );
+  expect(taskPath(filters, { view: "today" })).toBe(
+    "/tasks?priority=high&priority=low&list=a&list=b&project=x&project=y&view=today",
+  );
+  for (const view of ["trash", "history"] as const) {
+    const url = new URL(taskPath(filters, { view }), "https://example.test");
+    expect(url.searchParams.getAll("list")).toEqual(["a", "b"]);
+    expect(url.searchParams.getAll("project")).toEqual(["x", "y"]);
+    expect(taskPath(url.searchParams, { view: "today" })).toBe(
+      taskPath(filters, { view: "today" }),
+    );
+  }
+  for (const view of ["scheduled", "completed", "cancelled"] as const) {
+    const legacy = new URLSearchParams(filters);
+    legacy.set("view", view);
+    expect(taskPath(legacy, { view: "today" })).toBe(taskPath(filters, { view: "today" }));
+    expect(taskPath(filters, { view })).toContain("list=a&list=b&project=x&project=y");
+  }
+  for (const view of ["unknown", "inbox", "lists", "projects"]) {
+    const stale = new URLSearchParams({ view, list: "a", project: "x" });
+    expect(taskPath(stale, { view: "today" })).toBe("/tasks?view=today");
+  }
+  expect(taskPath(filters, { list: "c" })).toBe("/tasks?priority=high&priority=low&list=c");
+  expect(taskPath(filters, { view: "projects" })).toBe("/tasks?view=projects");
+  expect(taskPath(new URLSearchParams("list=a&project=x"), { view: "upcoming" })).toBe(
+    "/tasks?view=upcoming",
+  );
+});
+
 it("opens the contextual list and project management surfaces", async () => {
   const user = userEvent.setup();
   const list = {
@@ -145,11 +178,12 @@ it("normalizes reminder, history, scheduled, archive, and project destinations",
   ] as TaskList[];
   const projects = [{ id: "launch", listId: "work", name: "Launch" }] as TaskProject[];
   const cases = [
-    ["/reminders?view=completed", "History"],
-    ["/reminders", "All"],
+    ["/reminders?view=completed", "Reminders"],
+    ["/reminders", "Reminders"],
     ["/tasks?view=scheduled", "All"],
     ["/tasks?view=cancelled", "History"],
     ["/tasks?archive=all", "Archive"],
+    ["/tasks", "Inbox"],
     ["/tasks?list=work&project=launch", "Launch"],
   ] as const;
 
@@ -164,6 +198,7 @@ it("normalizes reminder, history, scheduled, archive, and project destinations",
       </MemoryRouter>,
     );
     expect(screen.getByRole("link", { name: selected })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { current: "page" })).toHaveLength(1);
     unmount();
   }
 });
@@ -243,4 +278,102 @@ it("omits direct app-bar shortcuts only inside the mobile category page", () => 
     </MemoryRouter>,
   );
   expect(screen.getByRole("link", { name: "Today" })).toBeInTheDocument();
+});
+
+it("keeps shortcuts above the lists without losing task search, counts or current view", async () => {
+  const user = userEvent.setup();
+  const navigate = vi.fn();
+  const frame = (enabled: boolean) => (
+    <MemoryRouter initialEntries={["/tasks?view=today&q=notes&group=list&priority=high"]}>
+      <TooltipProvider>
+        <SidebarProvider>
+          <SidebarCards enabled={enabled}>
+            <TaskNavigation
+              lists={[]}
+              projects={[]}
+              counts={{ today: 142, all: 218, upcoming: 11 }}
+              onNavigate={navigate}
+            />
+          </SidebarCards>
+        </SidebarProvider>
+      </TooltipProvider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(frame(true));
+  const pinned = within(screen.getByRole("navigation", { name: "Pinned views" }));
+  const names = ["Today", "All", "Upcoming"];
+  const links = pinned.getAllByRole("link");
+  expect(links).toHaveLength(names.length);
+  for (const [index, name] of names.entries()) expect(links[index]).toHaveAccessibleName(name);
+  expect(pinned.getByRole("group", { name: "Today items: 142" })).toHaveAttribute(
+    "data-compact-count",
+    "99+",
+  );
+  const upcoming = screen.getByRole("link", { name: "Upcoming" });
+  expect(upcoming).toHaveAttribute("href", "/tasks?q=notes&group=list&view=upcoming");
+  await user.click(upcoming);
+  expect(navigate).toHaveBeenCalledOnce();
+  expect(upcoming).toHaveAttribute("aria-current", "page");
+  expect(pinned.getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
+  rerender(frame(false));
+  expect(screen.queryByRole("navigation", { name: "Pinned views" })).toBeNull();
+  expect(
+    within(screen.getByRole("navigation", { name: "Task views" })).getByRole("link", {
+      name: "Upcoming",
+    }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+it("shows each pinned task destination once and separates the project from its parent", async () => {
+  const user = userEvent.setup();
+  const lists = [
+    { id: "work", name: "Work", kind: "standard", icon: "star" },
+    { id: "inbox", name: "Inbox", kind: "inbox", icon: "list" },
+  ] as TaskList[];
+  const projects = [
+    { id: "launch", name: "Launch", listId: "work" },
+    { id: "design", name: "Design", listId: "work" },
+  ] as TaskProject[];
+  render(
+    <MemoryRouter initialEntries={["/tasks?list=work&project=design"]}>
+      <TooltipProvider>
+        <SidebarProvider>
+          <SidebarCards ownerId="task-test" enabled>
+            <TaskNavigation lists={lists} projects={projects} onNavigate={() => {}} />
+          </SidebarCards>
+        </SidebarProvider>
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("link", { current: "page" })).toHaveAccessibleName("Design");
+  expect(screen.getByRole("link", { name: "Design" })).toHaveAttribute(
+    "aria-description",
+    "Recently opened",
+  );
+  for (const name of ["Work", "Launch"])
+    expect(screen.getByRole("link", { name })).toHaveAttribute("aria-description", "Pinned");
+  for (const name of ["Inbox", "Reminders"])
+    expect(screen.queryByRole("link", { name })).toBeNull();
+  expect(screen.getByRole("link", { name: "All Projects" })).toHaveAttribute(
+    "href",
+    "/tasks?view=projects",
+  );
+  expect(screen.getByRole("link", { name: "All Lists" })).toHaveAttribute(
+    "href",
+    "/tasks?view=lists",
+  );
+  const filter = screen.getByRole("button", { name: "Pinned projects only" });
+  await user.click(filter);
+  expect(screen.queryByRole("link", { name: "Design" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Launch" })).toBeInTheDocument();
+  await user.click(filter);
+  await user.click(screen.getByRole("button", { name: "Choose icon for Launch" }));
+  const home = screen.getByRole("button", { name: "Home" });
+  await user.click(home);
+  expect(home).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Projects" }));
+  expect(screen.queryByRole("link", { name: "Launch" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();
+  localStorage.clear();
 });

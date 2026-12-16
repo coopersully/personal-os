@@ -3,7 +3,7 @@
 import type { User } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { ExpoBrowserShell } from "./browser-shell";
 
 vi.mock("react", async () => {
@@ -55,11 +55,17 @@ vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
 vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
-vi.mock("../../components/action-toast", () => ({
-  actionToast: (title: string) => ({
-    error: (description: string) => h.noticeError(title, description),
-  }),
-}));
+vi.mock("../../components/action-toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../components/action-toast")>();
+  return {
+    ...actual,
+    // The shell's own entry notice is observed directly; session screens reach the Sonner mock.
+    actionToast: (title: string) =>
+      title === "Open link"
+        ? { error: (description: string) => h.noticeError(title, description) }
+        : actual.actionToast(title),
+  };
+});
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => <p>toaster</p> }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name, filled }: { name: string; filled?: boolean }) => (
@@ -430,8 +436,17 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
 });
 
-it("applies the account theme to the document and resets on sign-out", async () => {
-  h.me = () => json(200, { user: account({ theme: "dark" }) });
+it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === "(prefers-color-scheme: dark)",
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  })) as unknown as typeof window.matchMedia;
+  onTestFinished(() => {
+    window.matchMedia = matchMedia;
+  });
+  h.me = () => json(200, { user: account({ theme: "light" }) });
   shell();
   await screen.findByText("routed screen");
   expect(document.documentElement).toHaveClass("dark");
@@ -473,6 +488,8 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
+  // One page title above the content, named plainly outside the Mac app.
+  expect(screen.getByRole("heading", { name: "To-do" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "mail" }));
   expect(h.push).toHaveBeenCalledWith("/mail");
   fireEvent.click(screen.getByRole("link", { name: "today" }));
@@ -595,4 +612,112 @@ it("clears the web cache when another account signs in", async () => {
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(h.webClear).toHaveBeenCalled());
+});
+
+it("drives the Mac title bar and menus, and reports which panes are open", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  const posted: { controls: Record<string, boolean> }[] = [];
+  Object.assign(window, {
+    webkit: {
+      messageHandlers: {
+        nohmiGlass: {
+          postMessage: async (message: { controls: Record<string, boolean> }) => {
+            posted.push(message);
+            return true;
+          },
+        },
+      },
+    },
+  });
+  const send = (command: string) => {
+    const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  try {
+    h.me = () => json(200, { user: account() });
+    shell();
+    await screen.findByRole("navigation", { name: "tasks pages" });
+    // The Mac app qualifies the shared page name.
+    expect(screen.getByRole("heading", { name: "To Do List" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(posted.at(-1)?.controls).toMatchObject({
+        ready: true,
+        railOpen: true,
+        sidebarOpen: true,
+        chatOpen: true,
+      }),
+    );
+    // AppKit's chat button replaces the page's own toggle once it accepts the controls.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull(),
+    );
+    expect(send("sidebar")).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "tasks pages" })).toBeNull();
+    expect(send("rail")).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+    expect(window.localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
+    expect(send("chat")).toBe(true);
+    expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+    await waitFor(() =>
+      expect(posted.at(-1)?.controls).toMatchObject({
+        railOpen: false,
+        sidebarOpen: false,
+        chatOpen: false,
+      }),
+    );
+    expect(send("mail")).toBe(true);
+    expect(h.push).toHaveBeenLastCalledWith("/mail");
+    expect(send("reminder")).toBe(true);
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/task-editor",
+      params: { kind: "reminder" },
+    });
+    // Without the app bar's field, Find has no owner.
+    expect(send("find")).toBe(false);
+    const field = document.createElement("input");
+    field.id = "nohmi-search";
+    field.value = "draft";
+    document.body.append(field);
+    expect(send("find")).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(5);
+    field.remove();
+    // Compose stays with AppKit's fallback until Mail owns it in the frame.
+    expect(send("compose")).toBe(false);
+    expect(send("unknown")).toBe(false);
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});
+
+it("withholds pane commands on a narrow window", async () => {
+  Object.assign(window, {
+    webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => true } } },
+  });
+  try {
+    h.me = () => json(200, { user: account() });
+    h.width = 390;
+    shell();
+    await screen.findByText("routed screen");
+    for (const command of ["rail", "sidebar", "chat"]) {
+      const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});
+
+it("keeps the rail and sidebar in a browser even when a collapsed preference is stored", async () => {
+  window.localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+  window.localStorage.setItem("nohmi.expo-sidebar-collapsed.v1", "true");
+  h.me = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeVisible();
 });

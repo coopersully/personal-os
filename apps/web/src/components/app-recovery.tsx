@@ -1,3 +1,4 @@
+import { byDisplayName } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -12,7 +13,12 @@ import {
   readConnectionSnoozes,
 } from "../features/connections/recovery-policy";
 import { BankAccount } from "../features/finances/bank-account";
-import { canRetryRead, ReadRecoveryContext, useReadRecovery } from "../lib/read-recovery";
+import {
+  blocksReadRecovery,
+  canRetryRead,
+  ReadRecoveryContext,
+  useReadRecovery,
+} from "../lib/read-recovery";
 import { ConnectedAccount } from "./connected-account";
 import { ArrowRightIcon } from "./icons";
 import { ModalRecoveryPriority } from "./modal-recovery-priority";
@@ -89,7 +95,10 @@ function SessionRecovery({
     ...connectionProblems(accounts.data ?? []),
     ...financeConnectionProblems(finance.data?.accounts ?? []),
   ];
-  const due = problems.filter((problem) => (snoozes[problemKey(problem)] ?? 0) <= now);
+  const due = byDisplayName(
+    problems.filter((problem) => (snoozes[problemKey(problem)] ?? 0) <= now),
+    (problem) => problem.label,
+  );
   useEffect(() => {
     const tick = () => setNow(Date.now());
     const expiry = Math.min(...Object.values(snoozes).filter((until) => until > now));
@@ -275,7 +284,7 @@ function SessionRecovery({
         .some(
           (query) =>
             query.queryKey[0] !== "me" &&
-            query.meta?.sessionIndependent !== true &&
+            blocksReadRecovery(query) &&
             typeof query.options.queryFn === "function" &&
             query.isActive() &&
             query.state.error === error,

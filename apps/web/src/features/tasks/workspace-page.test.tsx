@@ -774,7 +774,10 @@ it("switches the header between Inbox, Today, Upcoming, and All", async () => {
   }
 });
 
-it("names the selected list in the header and clears its scope when switching views", async () => {
+it.each([
+  "/tasks?list=work",
+  "/tasks?view=retired&list=work&list=inbox",
+])("names the selected list in the header and clears its scope when switching views from %s", async (path) => {
   mocks.listTaskLists.mockResolvedValue({
     items: [
       { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
@@ -782,7 +785,7 @@ it("names the selected list in the header and clears its scope when switching vi
     ],
     nextCursor: null,
   });
-  const { browser } = setup("/tasks?list=work");
+  const { browser } = setup(path);
   await waitFor(() =>
     expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
       expect.objectContaining({ listId: "work" }),
@@ -965,4 +968,64 @@ it("names a task deleted elsewhere in the completion toast, not inline", async (
   );
   expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
   error.mockRestore();
+});
+
+it.each([
+  ["/tasks", "To Do List"],
+  ["/tasks?view=history", "Task History"],
+  ["/tasks?view=upcoming", "Upcoming Tasks"],
+  ["/tasks?archive=all", "Task Archive"],
+  ["/tasks?list=work", "Today"],
+  ["/tasks?list=work&project=launch", "History"],
+])("distinguishes built-in desktop task pages and preserves custom names at %s", async (path, title) => {
+  vi.stubGlobal("isTauri", true);
+  try {
+    const client = authenticatedClient();
+    client.setQueryData(["task-lists"], {
+      items: [
+        { id: "inbox", kind: "inbox", name: "Inbox", availability: "active" },
+        { id: "work", kind: "standard", name: "Today", availability: "active" },
+      ],
+    });
+    client.setQueryData(["task-projects"], {
+      items: [
+        {
+          id: "launch",
+          listId: "work",
+          name: "History",
+          availability: "active",
+          lifecycle: "open",
+        },
+      ],
+    });
+    client.setDefaultOptions({ queries: { staleTime: Infinity } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <TasksAppBarControls search={null} timeZone="America/New_York" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTitle(title)).toHaveTextContent(title);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("matches all selected task dimensions across server pages without displaying other rows", async () => {
+  const filtered = {
+    ...task,
+    record: { ...task.record, projectId: "trip", listId: "work", priority: "low" },
+  };
+  mocks.listTaskWorkspace
+    .mockResolvedValueOnce({ items: [task, reminder], nextCursor: "later", total: 9 })
+    .mockResolvedValueOnce({ items: [filtered], nextCursor: null, total: 9 });
+  setup(
+    "/tasks?view=all&list=inbox&list=work&project=other&project=trip&priority=medium&priority=low",
+  );
+  expect(await screen.findByRole("button", { name: "Open Plan trip" })).toBeInTheDocument();
+  expect(screen.queryByText("Call Sam")).toBeNull();
+  const query = mocks.listTaskWorkspace.mock.lastCall?.[0];
+  expect(query.cursor).toBe("later");
+  for (const key of ["listId", "projectId", "priority"]) expect(query[key]).toBeUndefined();
 });

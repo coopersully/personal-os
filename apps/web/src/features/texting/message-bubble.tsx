@@ -1,5 +1,5 @@
+import { ChatBubble } from "@personal-os/client-features/navigation";
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
 
 export function MessageBubble({
   human,
@@ -10,21 +10,36 @@ export function MessageBubble({
   system?: boolean;
   children: ReactNode;
 }) {
+  if (system)
+    return (
+      <div
+        data-slot="message-bubble"
+        className="max-w-full whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground"
+      >
+        {children}
+      </div>
+    );
   return (
-    <div
-      data-slot="message-bubble"
-      className={cn(
-        system
-          ? "max-w-full whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground"
-          : "min-w-0 max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed text-foreground normal-case",
-        human
-          ? "whitespace-pre-wrap rounded-br-sm bg-muted"
-          : system
-            ? ""
-            : "rounded-bl-sm bg-secondary/65",
+    <ChatBubble
+      mine={human}
+      ink="var(--foreground)"
+      canvas="var(--background)"
+      subtle="color-mix(in srgb, var(--foreground) 9%, var(--background))"
+      render={({ paddingHorizontal, paddingVertical, ...style }, color) => (
+        <div
+          data-slot="message-bubble"
+          data-mine={human}
+          className="chat-bubble min-w-0 max-w-[90%] text-sm normal-case"
+          style={{
+            ...style,
+            color,
+            paddingInline: paddingHorizontal,
+            paddingBlock: paddingVertical,
+          }}
+        >
+          {children}
+        </div>
       )}
-    >
-      {children}
-    </div>
+    />
   );
 }

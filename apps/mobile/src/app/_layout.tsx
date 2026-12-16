@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { toast } from "sonner-native";
+import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
 import { AuthProvider, useAuth } from "../features/auth/context";
@@ -46,7 +46,7 @@ function AuthenticatedLayout() {
             onPress={() =>
               void session
                 .restore()
-                .catch(() => toast.error("Couldn’t check your session. Please try again."))
+                .catch(() => actionToast("Couldn’t check your session. Please try again.").error())
             }
             style={{ padding: 20 }}
           >
@@ -74,6 +74,8 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finance-reviews" options={{ title: "Finance reviews" }} />
             <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
             <Stack.Screen name="today" options={{ title: "Today" }} />
+            <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
+            <Stack.Screen name="today-widgets" options={{ title: "Widgets" }} />
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />

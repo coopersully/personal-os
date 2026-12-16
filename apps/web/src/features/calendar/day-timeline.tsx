@@ -143,7 +143,9 @@ export function todayTimelineDensity(durationMinutes: number): TodayTimelineDens
 export function TimelineAxis({
   startMinute = 0,
   endMinute = 1440,
+  currentMinute,
 }: {
+  currentMinute?: number;
   startMinute?: number;
   endMinute?: number;
 }) {
@@ -163,6 +165,10 @@ export function TimelineAxis({
         <li
           key={minute}
           data-major={minute % 60 === 0}
+          data-near-now={
+            currentMinute !== undefined &&
+            Math.abs(minuteToTimelinePixels(minute - currentMinute)) < 14
+          }
           style={{ top: minuteToTimelinePixels(minute - startMinute) }}
         >
           {minute % 60
@@ -174,10 +180,21 @@ export function TimelineAxis({
   );
 }
 
-export function timelineLaneStyle(column: number, columns: number) {
+// Keep the header, all-day rows and now line on equal day tracks. A dense
+// Mac week needs 24px plus two insets per lane and one grid rule per day.
+export function minimumWeekDayWidth(days: Iterable<TimelineEventLayout[]>) {
+  let width = 80;
+  for (const day of days) {
+    for (const layout of day) width = Math.max(width, layout.columns * 26 + 1);
+  }
+  return width;
+}
+
+export function timelineLaneStyle(column: number, columns: number, dense = false) {
+  const inset = dense ? 1 : 3;
   return {
-    left: `calc(${(column / columns) * 100}% + 3px)`,
-    width: `calc(${100 / columns}% - 6px)`,
+    left: `calc(${(column / columns) * 100}% + ${inset}px)`,
+    width: `calc(${100 / columns}% - ${2 * inset}px)`,
   };
 }
 
@@ -217,7 +234,7 @@ export function DayTimeline<T extends TimelinePositionable>({
       role="list"
       style={{ height }}
     >
-      <TimelineAxis startMinute={startMinute} endMinute={endMinute} />
+      <TimelineAxis startMinute={startMinute} endMinute={endMinute} currentMinute={currentMinute} />
       <div
         className="calendar-timeline"
         style={{ height, backgroundPositionY: `${-minuteToTimelinePixels(startMinute)}px` }}

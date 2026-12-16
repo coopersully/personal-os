@@ -15,11 +15,16 @@ const account = (id: string, values: Partial<FinanceAccount> = {}) =>
     ...values,
   }) as FinanceAccount;
 
-it("orders each account before the vaults inside it", () => {
+it("alphabetizes accounts and keeps their alphabetized vaults beneath them", () => {
   const accounts = [
     account("vault", { providerSubtype: "cash management" }),
-    account("card", { kind: "debt", providerType: "credit", providerConnectionId: "cards" }),
-    account("checking"),
+    account("card", {
+      name: "card",
+      kind: "debt",
+      providerType: "credit",
+      providerConnectionId: "cards",
+    }),
+    account("checking", { name: "Checking" }),
     account("kept", { confirmedRole: "vault", parentAccountId: "checking" }),
   ];
   const structure = accountStructure(accounts);
@@ -28,8 +33,8 @@ it("orders each account before the vaults inside it", () => {
   ).toEqual([
     ["card", undefined],
     ["checking", undefined],
-    ["vault", "checking"],
     ["kept", "checking"],
+    ["vault", "checking"],
   ]);
 });
 

@@ -340,6 +340,19 @@ describe("Personal OS web app", () => {
     view.unmount();
   }, 10_000);
 
+  it("keeps the Accounts page usable when a repair status cannot load", async () => {
+    configureFinanceWorkspace();
+    mocks.getLatestFinanceAccountRepair.mockRejectedValue(new Error("offline"));
+    const view = setup("/finances/accounts");
+    expect(
+      await screen.findByRole("table", { name: "Accounts" }, { timeout: 5_000 }),
+    ).toHaveTextContent("Checking");
+    await waitFor(() => expect(mocks.getLatestFinanceAccountRepair).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Add account" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Account repairs" })).toBeNull();
+    view.unmount();
+  });
+
   it("retains manual Finance transaction entry from the ledger", async () => {
     configureFinanceWorkspace();
     const overview = await mocks.getFinanceOverview();

@@ -250,6 +250,54 @@ describe.sequential("Finance Provider Item synchronization", () => {
     });
   });
 
+  it("keeps a pending event out once repair saved the posted row that names it", async () => {
+    const { accounts, userId } = await fixture({ accountCount: 1, cursor: "cursor-before" });
+    const target = accounts[0];
+    if (!target?.providerAccountId)
+      throw new Error("The pending-successor target was not created.");
+    const providerAccountId = target.providerAccountId;
+    await database.db.insert(financeTransactions).values({
+      accountId: target.id,
+      amount: 825,
+      direction: "expense",
+      merchant: "Posted by repair",
+      pending: false,
+      pendingTransactionId: `pending-${userId}`,
+      providerTransactionId: `posted-${userId}`,
+      transactionDate: "2026-08-15",
+      userId,
+    });
+    await expect(
+      service(
+        plaid({
+          getAccounts: async () => [remoteAccount(providerAccountId)],
+          syncTransactions: async () => ({
+            ...emptyPage("cursor-after"),
+            added: [
+              {
+                accountId: providerAccountId,
+                amount: 8.25,
+                currencyCode: "USD",
+                date: "2026-08-14",
+                merchantName: "Posted by repair",
+                name: "POSTED BY REPAIR",
+                pending: true,
+                pendingTransactionId: null,
+                personalFinanceCategory: null,
+                transactionId: `pending-${userId}`,
+              },
+            ],
+          }),
+        }),
+      ).syncAccount(target.id, { principal: principal(userId), requestId: "pending-successor" }),
+    ).resolves.toEqual({ changed: 0 });
+    const rows = await database.db
+      .select({ id: financeTransactions.providerTransactionId })
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, target.id));
+    expect(rows).toEqual([{ id: `posted-${userId}` }]);
+  });
+
   it("commits legacy identity before paging and ignores divergent account cursor shadows", async () => {
     const { accounts, item, userId } = await fixture({ itemId: null });
     const observed: Array<{ cursor: string | null; identity: string | null }> = [];

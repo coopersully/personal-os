@@ -3,6 +3,7 @@ import type {
   AddFinanceSetupBillResult,
   AnswerFinanceMailAccountInput,
   AnswerFinanceReviewInput,
+  ApplyFinanceAccountRepairInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
   AttentionItem,
@@ -29,6 +30,7 @@ import type {
   FinanceAccountDuplicatePreview,
   FinanceAccountList,
   FinanceAccountQuery,
+  FinanceAccountRepair,
   FinanceActionOutcome,
   FinanceActionReview,
   FinanceAlert,
@@ -62,6 +64,7 @@ import type {
   FinanceCategorizationProposalPage,
   FinanceCategory,
   FinanceConfiguration,
+  FinanceConnectionHealth,
   FinanceContextualQuestionResult,
   FinanceCreationIntent,
   FinanceCsvImportInput,
@@ -76,12 +79,14 @@ import type {
   FinanceLedgerChallenge,
   FinanceLedgerChallengePage,
   FinanceLedgerHealth,
+  FinanceLeftoverAccounts,
   FinanceMailAccountFind,
   FinanceMailAccounts,
   FinanceMaintenanceHistoryQuery,
   FinanceMaintenanceInput,
   FinanceMaintenancePayload,
   FinanceMerchant,
+  FinanceMissingSourceFacts,
   FinanceOccurrenceMatchEvent,
   FinanceOnboardingCompleteInput,
   FinanceOnboardingSaveInput,
@@ -120,6 +125,7 @@ import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
   FinanceSpendingReferencePage,
+  FinanceStaleBalances,
   FinanceStatementAction,
   FinanceStatementResult,
   FinanceStatus,
@@ -127,6 +133,7 @@ import type {
   FinanceTransaction,
   FinanceTransactionQuery,
   FinanceTransactionRelationship,
+  FinanceUpkeepExplanation,
   FinanceWealthSummary,
   LinkFinanceTransactionsInput,
   MaintenanceScope,
@@ -140,6 +147,7 @@ import type {
   PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   RemoveFinanceTransactionInput,
+  RequestFinanceAccountRepairInput,
   ResolveFinanceAccountDuplicateInput,
   ResolveFinanceAlertInput,
   ReviseFinanceBudgetInput,
@@ -968,6 +976,69 @@ export function createFinanceApi(request: FinanceRequest) {
     async getFinanceLedgerHealth(): Promise<FinanceLedgerHealth> {
       const response = await request<{ health: FinanceLedgerHealth }>("/v1/finances/health");
       return response.health;
+    },
+    /** Start a background bank re-read for one account; poll the returned repair for its preview. */
+    async requestFinanceAccountRepair(
+      accountId: string,
+      input: Partial<RequestFinanceAccountRepairInput> = {},
+    ): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/accounts/${encodeURIComponent(accountId)}/repair`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.repair;
+    },
+    async getLatestFinanceAccountRepair(accountId: string): Promise<FinanceAccountRepair | null> {
+      const response = await request<{ repair: FinanceAccountRepair | null }>(
+        `/v1/finances/accounts/${encodeURIComponent(accountId)}/repair`,
+      );
+      return response.repair;
+    },
+    async getFinanceAccountRepair(id: string): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/repairs/${encodeURIComponent(id)}`,
+      );
+      return response.repair;
+    },
+    async applyFinanceAccountRepair(
+      id: string,
+      input: ApplyFinanceAccountRepairInput,
+    ): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/repairs/${encodeURIComponent(id)}/apply`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.repair;
+    },
+    async explainFinanceUpkeep(): Promise<FinanceUpkeepExplanation> {
+      const response = await request<{ diagnosis: FinanceUpkeepExplanation }>(
+        "/v1/finances/diagnostics/upkeep",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceLeftoverAccounts(): Promise<FinanceLeftoverAccounts> {
+      const response = await request<{ diagnosis: FinanceLeftoverAccounts }>(
+        "/v1/finances/diagnostics/leftover-accounts",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceMissingSourceFacts(): Promise<FinanceMissingSourceFacts> {
+      const response = await request<{ diagnosis: FinanceMissingSourceFacts }>(
+        "/v1/finances/diagnostics/missing-source-facts",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceStaleBalances(thresholdDays = 3): Promise<FinanceStaleBalances> {
+      const response = await request<{ diagnosis: FinanceStaleBalances }>(
+        `/v1/finances/diagnostics/stale-balances?thresholdDays=${thresholdDays}`,
+      );
+      return response.diagnosis;
+    },
+    async getFinanceConnectionHealth(): Promise<FinanceConnectionHealth> {
+      const response = await request<{ diagnosis: FinanceConnectionHealth }>(
+        "/v1/finances/diagnostics/connections",
+      );
+      return response.diagnosis;
     },
     async exportFinanceData(): Promise<FinanceExport> {
       const response = await request<{ export: FinanceExport }>("/v1/finances/export");

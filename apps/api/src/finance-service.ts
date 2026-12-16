@@ -139,6 +139,7 @@ import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
+import { createFinanceAccountRepairService } from "./finance/account-repair-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import {
   createFinanceAccountService,
@@ -183,6 +184,7 @@ import {
   lockContextualTransaction,
 } from "./finance/contextual-question-store.js";
 import { mirrorNewMaintenanceReviewQuestion } from "./finance/conversation-review-mirror.js";
+import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
@@ -289,6 +291,7 @@ import { createFinanceProviderItemService } from "./finance-provider-item-servic
 import {
   createFinanceProviderItemSyncService,
   type FinanceSyncBatchResult,
+  type PreparedFinanceProviderTransaction,
 } from "./finance-provider-item-sync-service.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { receiptEligibility } from "./finance-reimbursement-eligibility.js";
@@ -4547,6 +4550,48 @@ export function createFinanceService({
         );
     }
   }
+  async function prepareProviderTransaction(
+    remote: PlaidTransactionSnapshot,
+    userId: string,
+  ): Promise<PreparedFinanceProviderTransaction> {
+    const merchant = remote.merchantName ?? remote.name;
+    const learned = await learnedCategory(userId, merchant);
+    const automatic = learned ? categorization(merchant, learned) : null;
+    const providerCategory = remote.personalFinanceCategory;
+    const inferred =
+      automatic ??
+      (providerCategory?.primary
+        ? {
+            category: providerCategory.primary,
+            confidence: (() => {
+              const confidence = providerConfidence(providerCategory.confidenceLevel);
+              return confidence === null ? null : Math.round(confidence * 10_000);
+            })(),
+            needsReview: providerNeedsReview(providerCategory.confidenceLevel),
+          }
+        : categorization(merchant));
+    const isTransfer = isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category);
+    return {
+      category: isTransfer ? transferCategory : inferred.category,
+      categoryConfidence: inferred.confidence,
+      categorySource: automatic ? "rule" : providerCategory?.primary ? "provider" : null,
+      isTransfer,
+      merchant,
+      needsReview: inferred.needsReview,
+      remote,
+    };
+  }
+  async function resolveProviderProjectionLookups(
+    executor: Parameters<typeof merchantFor>[3],
+    userId: string,
+    prepared: PreparedFinanceProviderTransaction,
+  ) {
+    const merchant = await merchantFor(userId, prepared.merchant, "provider", executor);
+    const category = prepared.category
+      ? await categoryForName(userId, prepared.category, executor)
+      : null;
+    return { categoryId: category?.id ?? null, merchantId: merchant.id };
+  }
   const providerItemSync = createFinanceProviderItemSyncService({
     assertMaintenanceClaim,
     db,
@@ -4554,44 +4599,22 @@ export function createFinanceService({
     ...(log ? { log } : {}),
     now,
     ...(plaid ? { plaid } : {}),
-    async prepareTransaction(remote, userId) {
-      const merchant = remote.merchantName ?? remote.name;
-      const learned = await learnedCategory(userId, merchant);
-      const automatic = learned ? categorization(merchant, learned) : null;
-      const providerCategory = remote.personalFinanceCategory;
-      const inferred =
-        automatic ??
-        (providerCategory?.primary
-          ? {
-              category: providerCategory.primary,
-              confidence: (() => {
-                const confidence = providerConfidence(providerCategory.confidenceLevel);
-                return confidence === null ? null : Math.round(confidence * 10_000);
-              })(),
-              needsReview: providerNeedsReview(providerCategory.confidenceLevel),
-            }
-          : categorization(merchant));
-      const isTransfer = isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category);
-      return {
-        category: isTransfer ? transferCategory : inferred.category,
-        categoryConfidence: inferred.confidence,
-        categorySource: automatic ? "rule" : providerCategory?.primary ? "provider" : null,
-        isTransfer,
-        merchant,
-        needsReview: inferred.needsReview,
-        remote,
-      };
-    },
-    async resolveProjectionLookups(executor, userId, prepared) {
-      const merchant = await merchantFor(userId, prepared.merchant, "provider", executor);
-      const category = prepared.category
-        ? await categoryForName(userId, prepared.category, executor)
-        : null;
-      return { categoryId: category?.id ?? null, merchantId: merchant.id };
-    },
+    prepareTransaction: prepareProviderTransaction,
+    resolveProjectionLookups: resolveProviderProjectionLookups,
     resolveScopeAccountId: maintenanceScopeAccountId,
   });
+  const accountRepairs = createFinanceAccountRepairService({
+    db,
+    now,
+    readWindow: (input) => providerItems.readTransactionWindow(input, plaid),
+    prepareTransaction: prepareProviderTransaction,
+    resolveProjectionLookups: resolveProviderProjectionLookups,
+    admitSourceFacts: (facts, sourceHash, context, tx) =>
+      canonicalLedger.admitProviderSourceFacts(facts, sourceHash, context, tx),
+  });
+  const ledgerDiagnostics = createFinanceDiagnosticsService({ db, now });
   return {
+    accountRepairs,
     /** Transaction-action orchestration: replay first; provider read outside locks; one guarded commit. */
     async runProviderSourceAdmission(
       rawInput: SourceInput,
@@ -10170,7 +10193,7 @@ export function createFinanceService({
       );
     },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
-      return db.transaction(
+      const health = await db.transaction(
         async (tx) => {
           // A repeatable-read transaction owns one PostgreSQL connection.
           const accounts = await tx
@@ -10217,6 +10240,10 @@ export function createFinanceService({
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
+      return {
+        ...health,
+        repairSuggestions: await ledgerDiagnostics.repairSuggestions(userId),
+      };
     },
     async setTransactionBreakdown(
       id: string,

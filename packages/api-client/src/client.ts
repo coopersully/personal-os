@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  ActivityVolume,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
@@ -402,6 +403,12 @@ export function createApiClient(options: ClientOptions) {
     async listOAuthClients(): Promise<OAuthClient[]> {
       const response = await request<{ clients: OAuthClient[] }>("/v1/oauth/clients");
       return response.clients;
+    },
+
+    /** Activity counts by action over recent days, to catch routine noise early. */
+    async getActivityVolume(days = 7): Promise<ActivityVolume> {
+      const response = await request<{ volume: ActivityVolume }>(`/v1/audit/volume?days=${days}`);
+      return response.volume;
     },
 
     async listActivity(limit = 50): Promise<AuditEvent[]> {

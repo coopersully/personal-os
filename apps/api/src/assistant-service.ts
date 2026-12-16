@@ -317,18 +317,24 @@ export function createAssistantService({
       query.id ? eq(attentionItems.id, query.id) : undefined,
     );
     const offset = query.offset ?? 0;
-    const records = await db
-      .select()
-      .from(attentionItems)
-      .where(where)
-      .orderBy(desc(attentionItems.createdAt), desc(attentionItems.id))
-      .limit(query.limit)
-      .offset(offset);
-    const [count] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(attentionItems)
-      .where(where);
-    const total = count?.total ?? 0;
+    // One snapshot, so the page and its total always agree.
+    const { records, total } = await db.transaction(
+      async (tx) => {
+        const records = await tx
+          .select()
+          .from(attentionItems)
+          .where(where)
+          .orderBy(desc(attentionItems.createdAt), desc(attentionItems.id))
+          .limit(query.limit)
+          .offset(offset);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(attentionItems)
+          .where(where);
+        return { records, total: count?.total ?? 0 };
+      },
+      { accessMode: "read only", isolationLevel: "repeatable read" },
+    );
     return {
       items: records.map(serializeAttentionItem),
       nextOffset: offset + records.length < total ? offset + records.length : null,

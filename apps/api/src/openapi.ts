@@ -581,13 +581,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         ),
       },
       "/v1/finances/stated-decisions": {
-        post: workspaceOperation(
-          "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
-          "FinanceStatedDecisions",
-          ["finances:read", "finances:write", "finances:execute"],
-          "RecordFinanceStatedDecisions",
-          201,
-        ),
+        post: {
+          ...workspaceOperation(
+            "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
+            "FinanceStatedDecisions",
+            ["finances:read", "finances:write", "finances:execute"],
+            "RecordFinanceStatedDecisions",
+            201,
+          ),
+          // Agent credentials only: a signed-in session confirms in Finances Review instead.
+          security: [{ bearerAuth: [] }],
+        },
       },
       "/v1/finances/stated-decisions/{id}/undo": {
         post: workspaceOperation(

@@ -109,9 +109,9 @@ export async function findUnverifiedLegacyFinanceEffects(
       .where(
         and(
           eq(financeTransactions.userId, userId),
-          searchLimit === undefined
-            ? undefined
-            : sql`(
+          // Only transactions carrying maintenance provenance can hold an effect. Filtering
+          // here keeps later reads bounded by evidence, not by the owner's whole history.
+          sql`(
             EXISTS (
               SELECT 1 FROM finance_transaction_revisions candidate_revision
               WHERE candidate_revision.user_id = ${userId}
@@ -146,8 +146,23 @@ export async function findUnverifiedLegacyFinanceEffects(
       ),
     searchLimit,
   );
-  if (targetTransactionId && transactions.length === 0)
-    throw new AppError("not_found", "The Finance target was not found.");
+  if (targetTransactionId && transactions.length === 0) {
+    const [target] =
+      searchLimit === undefined
+        ? await executor
+            .select({ id: financeTransactions.id })
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                eq(financeTransactions.id, targetTransactionId),
+              ),
+            )
+            .limit(1)
+        : [];
+    if (!target) throw new AppError("not_found", "The Finance target was not found.");
+    return [];
+  }
   if (transactions.length === 0) return [];
   const transactionIds = transactions.map((transaction) => transaction.id);
   const revisions = await readProjectionRows(

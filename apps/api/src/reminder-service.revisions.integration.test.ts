@@ -3,6 +3,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
+  reminders,
   users,
 } from "@personal-os/database";
 import {
@@ -11,6 +12,7 @@ import {
   upsertReminderAttentionItemInputSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq, sql } from "drizzle-orm";
 import { createReminderService } from "./reminder-service.js";
 import type { Principal } from "./types.js";
 
@@ -81,5 +83,33 @@ describe.sequential("reminder revisions", { timeout: 30_000 }, () => {
         context(),
       ),
     ).rejects.toMatchObject({ code: "not_found", message: "The reminder was not found." });
+  });
+
+  it("never skips a reminder created in the same millisecond as the page boundary", async () => {
+    clock = new Date("2026-12-11T15:00:00.000Z");
+    const [newer, older] = [
+      await service.create(createReminderInputSchema.parse({ title: "Newer" }), context()),
+      await service.create(createReminderInputSchema.parse({ title: "Older" }), context()),
+    ];
+    if (!newer || !older) throw new Error("Fixture reminders missing.");
+    // Same millisecond, different microseconds: the newer one sorts first.
+    await database.db
+      .update(reminders)
+      .set({ createdAt: sql`'2026-12-11T15:00:00.123456Z'::timestamptz` })
+      .where(eq(reminders.id, newer.id));
+    await database.db
+      .update(reminders)
+      .set({ createdAt: sql`'2026-12-11T15:00:00.123455Z'::timestamptz` })
+      .where(eq(reminders.id, older.id));
+    const first = await service.list(userId, { completed: false, limit: 1 } as never);
+    const ids = first.items.map((item) => item.id);
+    let cursor = first.nextCursor;
+    while (cursor) {
+      const page = await service.list(userId, { completed: false, cursor, limit: 1 } as never);
+      ids.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor;
+    }
+    expect(ids.indexOf(newer.id)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(older.id)).toBe(ids.indexOf(newer.id) + 1);
   });
 });

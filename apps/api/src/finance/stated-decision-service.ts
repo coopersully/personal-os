@@ -222,6 +222,21 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
         // grant with finances:execute and the owner's review bypass. Owners pass.
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
         await lockReimbursementTopology(tx, userId);
+        // Lock every target in a stable order first, so concurrent batches naming the
+        // same transactions in different orders cannot deadlock.
+        await tx
+          .select({ id: financeTransactions.id })
+          .from(financeTransactions)
+          .where(
+            and(
+              eq(financeTransactions.userId, userId),
+              inArray(financeTransactions.id, [
+                ...new Set(input.decisions.map((item) => item.transactionId)),
+              ]),
+            ),
+          )
+          .orderBy(financeTransactions.id)
+          .for("update");
         const recorded: FinanceStatedDecisionRecord[] = [];
         for (const decision of input.decisions) {
           const before = await lockTransaction(tx, userId, decision.transactionId);
@@ -280,7 +295,10 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
             .returning();
           /* v8 ignore next -- the row is locked above; the update cannot miss it. */
           if (!after) throw new AppError("internal_error", "The transaction could not be updated.");
-          const allocationReplaced = corrected && !before.pending;
+          // Spending reads allocations: keep the single personal allocation on the
+          // decided category, including on a confirmation that finds it out of step.
+          const allocationReplaced =
+            !before.pending && (corrected || priorAllocation?.categoryId !== category.id);
           if (allocationReplaced)
             await replaceAllocation(tx, after, { categoryId: category.id, rationale });
           const [classification] = before.pending
@@ -471,7 +489,9 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
             "conflict",
             "The earlier category no longer exists; review the transaction instead.",
           );
-        if (restore.allocationReplaced) {
+        let restoredAllocation: { categoryId: string; rationale: string | null } | null = null;
+        let syncAllocation = false;
+        if (!current.pending) {
           const reviewReasons = await openReviewReasons(tx, userId, current.id);
           const active = await assertSimpleLedgerShape(tx, current, reviewReasons, now);
           if (active && active.categoryId !== stated.appliedCategoryId)
@@ -479,6 +499,14 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
               "conflict",
               "The breakdown changed after this decision; review the transaction instead.",
             );
+          // Restore the replaced allocation, or move one created since (for example by a
+          // backfill after a pending decision) back to the restored category.
+          syncAllocation = restore.allocationReplaced || active !== undefined;
+          restoredAllocation = restore.allocationReplaced
+            ? restore.allocation
+            : restore.categoryId
+              ? { categoryId: restore.categoryId, rationale: active?.rationale ?? null }
+              : null;
         }
         const undoneAt = now();
         const [after] = await tx
@@ -499,7 +527,7 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
           .returning();
         /* v8 ignore next -- the row is locked above; the update cannot miss it. */
         if (!after) throw new AppError("internal_error", "The transaction could not be updated.");
-        if (restore.allocationReplaced) await replaceAllocation(tx, after, restore.allocation);
+        if (syncAllocation) await replaceAllocation(tx, after, restoredAllocation);
         if (stated.classificationDecisionId)
           await tx
             .update(financeClassificationDecisions)

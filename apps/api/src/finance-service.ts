@@ -2558,18 +2558,24 @@ export function createFinanceService({
       id ? eq(financeReviewCases.id, id) : undefined,
       inArray(financeReviewCases.status, ["deferred", "open"]),
     );
-    const reviews = await db
-      .select()
-      .from(financeReviewCases)
-      .where(where)
-      .orderBy(desc(financeReviewCases.updatedAt), desc(financeReviewCases.id))
-      .limit(limit)
-      .offset(offset);
-    const [count] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(financeReviewCases)
-      .where(where);
-    const total = count?.total ?? 0;
+    // One snapshot, so the page and its total always agree.
+    const { reviews, total } = await db.transaction(
+      async (tx) => {
+        const reviews = await tx
+          .select()
+          .from(financeReviewCases)
+          .where(where)
+          .orderBy(desc(financeReviewCases.updatedAt), desc(financeReviewCases.id))
+          .limit(limit)
+          .offset(offset);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(financeReviewCases)
+          .where(where);
+        return { reviews, total: count?.total ?? 0 };
+      },
+      { accessMode: "read only", isolationLevel: "repeatable read" },
+    );
     return {
       nextOffset: offset + reviews.length < total ? offset + reviews.length : null,
       reviews: await Promise.all(

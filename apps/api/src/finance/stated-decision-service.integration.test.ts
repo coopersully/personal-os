@@ -760,4 +760,94 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
     expect(undo.category).toEqual({ before: "Dining", after: "Groceries" });
     expect(await readTransaction(first.id)).toMatchObject({ categoryId: setup.groceries.id });
   });
+
+  it("orders batch locks and keeps allocations on the decided category", async () => {
+    const setup = await fixture(4);
+    const service = createFinanceStatedDecisionService({ db: database.db, now: () => nowAt });
+    const [a, b, outOfStep, pending] = setup.transactions;
+    const [aEffect, bEffect, outOfStepEffect, pendingEffect] = setup.revisions;
+    if (!a || !b || !outOfStep || !pending) throw new Error("Fixture missing.");
+    if (!aEffect || !bEffect || !outOfStepEffect || !pendingEffect)
+      throw new Error("Fixture missing.");
+    // Opposite orders: one batch wins, the other sees settled effects; neither deadlocks.
+    const results = await Promise.allSettled([
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "ab" },
+        {
+          decisions: [
+            decision(aEffect.id, a, setup.dining.id),
+            decision(bEffect.id, b, setup.dining.id),
+          ],
+        },
+      ),
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "ba" },
+        {
+          decisions: [
+            decision(bEffect.id, b, setup.dining.id),
+            decision(aEffect.id, a, setup.dining.id),
+          ],
+        },
+      ),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((result) => result.status === "rejected");
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({ code: "conflict" });
+    const winner = results.find((result) => result.status === "fulfilled") as
+      | PromiseFulfilledResult<Awaited<ReturnType<typeof service.recordStatedDecisions>>>
+      | undefined;
+    // The response keeps the request order.
+    expect(winner?.value.recorded.map((item) => item.transactionId)).toHaveLength(2);
+
+    // A confirmation moves an out-of-step allocation onto the confirmed category.
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ categoryId: setup.dining.id })
+      .where(eq(financeTransactionAllocations.transactionId, outOfStep.id));
+    const confirmed = await service.recordStatedDecisions(
+      { principal: setup.agent, requestId: "confirm" },
+      { decisions: [decision(outOfStepEffect.id, outOfStep, setup.groceries.id, "Groceries.")] },
+    );
+    expect(confirmed.recorded[0]?.outcome).toBe("confirmed");
+    expect(await activeAllocations(outOfStep.id)).toEqual([
+      expect.objectContaining({ categoryId: setup.groceries.id }),
+    ]);
+
+    // A pending decision changes no allocation; one created after posting returns on undo.
+    await database.db
+      .delete(financeTransactionAllocations)
+      .where(eq(financeTransactionAllocations.transactionId, pending.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ pending: true })
+      .where(eq(financeTransactions.id, pending.id));
+    const pendingRecord = await service.recordStatedDecisions(
+      { principal: setup.agent, requestId: "pending" },
+      {
+        decisions: [decision(pendingEffect.id, await readTransaction(pending.id), setup.dining.id)],
+      },
+    );
+    expect(await activeAllocations(pending.id)).toEqual([]);
+    const posted = await database.db
+      .update(financeTransactions)
+      .set({ pending: false })
+      .where(eq(financeTransactions.id, pending.id))
+      .returning();
+    await database.db.insert(financeTransactionAllocations).values({
+      userId: setup.owner.id,
+      transactionId: pending.id,
+      categoryId: setup.dining.id,
+      amount: pending.amount,
+      allocationOrder: 0,
+      rationale: "Backfill",
+    });
+    await service.undoStatedDecision(
+      { principal: setup.ownerSession, requestId: "undo-pending" },
+      pendingRecord.recorded[0]?.decisionId as string,
+      { expectedTransactionUpdatedAt: posted[0]?.updatedAt.toISOString() as string },
+    );
+    expect(await activeAllocations(pending.id)).toEqual([
+      expect.objectContaining({ categoryId: setup.groceries.id, rationale: "Backfill" }),
+    ]);
+  });
 });

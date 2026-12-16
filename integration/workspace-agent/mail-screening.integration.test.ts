@@ -1,4 +1,11 @@
-import { calendarAccounts, mailboxes, mailMessages, mailThreads } from "@personal-os/database";
+import {
+  auditEvents,
+  calendarAccounts,
+  mailboxes,
+  mailMessages,
+  mailThreads,
+} from "@personal-os/database";
+import { and, eq, like } from "drizzle-orm";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 const own = "owner@example.test";
@@ -176,9 +183,36 @@ describe("new-sender screening through MCP", () => {
       ],
     });
     expect(await call("list_waiting_mail_senders")).toEqual({
+      nextCursor: null,
       senders: [expect.objectContaining({ address: "sam@intranet" })],
       total: 1,
     });
+    // Every answer, single or batch, is one Activity event with the answer it replaced.
+    const screeningEvents = await f.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.userId, f.owner.id), like(auditEvents.action, "mail.sender%")))
+      .orderBy(auditEvents.createdAt);
+    expect(screeningEvents.at(-1)).toMatchObject({
+      action: "mail.senders_screened",
+      actorType: "agent",
+      after: {
+        items: [
+          { address: "pat@new.example", decision: "allowed" },
+          { address: "robin@else.example", decision: "blocked" },
+          { address: "sam@intranet", decision: null },
+        ],
+      },
+      before: {
+        items: [
+          { address: "pat@new.example", decision: null },
+          { address: "robin@else.example", decision: null },
+          { address: "sam@intranet", decision: "blocked" },
+        ],
+      },
+      entityType: "mail_sender_screening",
+    });
+    expect(screeningEvents.filter((row) => row.action === "mail.sender_screened")).toHaveLength(4);
     expect(await call("list_screened_mail_senders")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ address: "pat@new.example", decision: "allowed" }),
@@ -239,6 +273,28 @@ describe("new-sender screening through MCP", () => {
       "quiet@new.example",
     ]);
     expect(crowded.senders.at(-1)?.threadId).toBe(quiet);
+    // Pages continue newest first from nextCursor; total always counts every sender.
+    const firstSenders = (await call("list_waiting_mail_senders", { limit: 2 })) as {
+      nextCursor: string | null;
+      senders: { address: string }[];
+      total: number;
+    };
+    expect(firstSenders.total).toBe(3);
+    expect(firstSenders.senders).toHaveLength(2);
+    expect(firstSenders.nextCursor).toEqual(expect.any(String));
+    const restSenders = (await call("list_waiting_mail_senders", {
+      cursor: firstSenders.nextCursor,
+      limit: 2,
+    })) as { nextCursor: string | null; senders: { address: string }[]; total: number };
+    expect(restSenders).toMatchObject({ nextCursor: null, total: 3 });
+    expect([...firstSenders.senders, ...restSenders.senders].map((s) => s.address)).toEqual(
+      crowded.senders.map((sender) => sender.address),
+    );
+    const badCursor = await client.callTool({
+      name: "list_waiting_mail_senders",
+      arguments: { cursor: "not-a-cursor" },
+    });
+    expect(badCursor.isError).toBe(true);
     expect(await call("get_mail_sender_screening")).toMatchObject({
       next: { address: "busy@new.example", subject: "Busy 500" },
       pending: 3,
@@ -254,6 +310,8 @@ describe("new-sender screening through MCP", () => {
       name: "list_waiting_mail_senders",
       arguments: {},
     });
-    expect(foreignWaiting.structuredContent).toMatchObject({ result: { senders: [], total: 0 } });
+    expect(foreignWaiting.structuredContent).toMatchObject({
+      result: { nextCursor: null, senders: [], total: 0 },
+    });
   });
 });

@@ -67,10 +67,17 @@ it("lists every waiting sender and answers several at once", async () => {
     total: 0,
   });
   await expect(client.listWaitingMailSenders()).resolves.toMatchObject({ total: 0 });
+  await client.listWaitingMailSenders({ cursor: "next", limit: 20 });
   const items = [{ address: "pat@new.example", decision: "allowed" as const }];
   await expect(client.screenMailSenders(items)).resolves.toEqual({ items });
   expect(calls()).toEqual([
     { body: undefined, method: "GET", path: "/v1/mail/senders/waiting", query: {} },
+    {
+      body: undefined,
+      method: "GET",
+      path: "/v1/mail/senders/waiting",
+      query: { cursor: "next", limit: "20" },
+    },
     { body: { items }, method: "PUT", path: "/v1/mail/senders/screen-batch", query: {} },
   ]);
 });

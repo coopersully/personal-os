@@ -444,3 +444,12 @@ describe("stated Finance decisions in OpenAPI", () => {
     });
   });
 });
+
+describe("new-sender screening in OpenAPI", () => {
+  it("documents the waiting-sender page and the batch answer", () => {
+    const waiting = taskOperation("/v1/mail/senders/waiting", "get");
+    expect(waiting.parameters?.map(({ name }) => name).sort()).toEqual(["cursor", "limit"]);
+    expect(waiting.responses?.[200]?.description).toContain("nextCursor");
+    expect(taskOperation("/v1/mail/senders/screen-batch", "put").responses?.[200]).toBeDefined();
+  });
+});

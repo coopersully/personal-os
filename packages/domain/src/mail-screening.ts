@@ -53,8 +53,17 @@ export type ScreenMailSenderInput = z.infer<typeof screenMailSenderInputSchema>;
 export const mailWaitingSendersSchema = z.object({
   senders: z.array(mailSenderScreenCandidateSchema),
   total: z.int().nonnegative(),
+  /** Pass as `cursor` for the next page; null on the last page. */
+  nextCursor: z.string().nullable(),
 });
 export type MailWaitingSenders = z.infer<typeof mailWaitingSendersSchema>;
+
+/** One page of waiting senders, continued by the previous page's `nextCursor`. */
+export const listMailWaitingSendersQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type ListMailWaitingSendersQuery = z.infer<typeof listMailWaitingSendersQuerySchema>;
 
 /** Several card answers at once, applied together or not at all. One answer per address. */
 export const screenMailSendersInputSchema = z

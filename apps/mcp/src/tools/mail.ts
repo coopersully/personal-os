@@ -301,11 +301,14 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. get_mail_sender_screening shows only the first.",
-      inputSchema: z.object({}),
+        "List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. Pass nextCursor as cursor until it is null. get_mail_sender_screening shows only the first.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(200).default(100),
+        cursor: z.string().min(1).max(512).optional(),
+      }),
       title: "List waiting mail senders",
     },
-    async () => apiResult(() => api.listWaitingMailSenders()),
+    async ({ cursor, limit }) => apiResult(() => api.listWaitingMailSenders({ cursor, limit })),
   );
   server.registerTool(
     "screen_mail_senders",

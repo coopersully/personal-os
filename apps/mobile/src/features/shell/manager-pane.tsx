@@ -33,6 +33,9 @@ export function managerPaneApplies(path: string) {
 
 const PaneState = createContext<{ hidden: boolean; toggle: () => void } | null>(null);
 
+/** The docked pane's state, for window commands outside the app bar toggle. */
+export const useManagerPane = () => useContext(PaneState);
+
 /**
  * The account's docked manager state. `ManagerPaneVisibility` tells Today the conversation is
  * open (Today then leaves its decision preview to the pane), as it did in the web shell.

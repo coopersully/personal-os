@@ -1132,6 +1132,17 @@ it("starts by connecting accounts, saying nohmi never sees the login or moves mo
   expect(h.back).toHaveBeenCalled();
 });
 
+it("returns to Finances when setup is opened directly and postponed", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, source: "none" });
+  mount();
+  await screen.findByText("Connect your accounts");
+  h.canGoBack.mockReturnValueOnce(false);
+  press("Later");
+  expect(h.replace).toHaveBeenCalledWith("/finances");
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
+});
+
 const synced = (n: number, values: Record<string, unknown>) => ({
   id: id(n),
   institution: "Synthetic Bank",

@@ -369,7 +369,7 @@ it("reports a failed answer with Sonner and stays on the question", async () => 
 });
 
 it("stays in setup and can retry when completion is not saved", async () => {
-  const record = h.api.recordTodaySetupStep;
+  const record = h.api.recordTodaySetupStep as (step: string) => Promise<unknown>;
   let failCompletion = true;
   h.api.recordTodaySetupStep = vi.fn(async (step: string) => {
     if (step === "completed" && failCompletion) throw new Error("Network unavailable");

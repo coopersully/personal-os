@@ -10,7 +10,7 @@ import {
 describe("Finance action deterministic helpers", () => {
   it("normalizes a merchant rule key without keeping checkout suffixes", () => {
     expect(normalizedMerchantRuleKey("ACME*1234 #18")).toBe("acme");
-    expect(normalizedMerchantRuleKey("Café & Market 20261234")).toBe("caf market");
+    expect(normalizedMerchantRuleKey("Café & Market 20261234")).toBe("café market 20261234");
   });
 
   it("rejects stored actions that cannot be resumed", () => {

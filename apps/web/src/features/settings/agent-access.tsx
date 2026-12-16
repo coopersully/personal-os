@@ -171,6 +171,42 @@ const tokenPresets: Array<{ description: string; name: string; scopes: AccessSco
   },
 ];
 
+export function AgentSettings() {
+  const guide = useQuery({
+    queryFn: api.getAgentConnectionGuide,
+    queryKey: ["agent-connection-guide"],
+  });
+  return (
+    <div className="settings-stack">
+      <RelatedSettings
+        title="Agents"
+        items={[
+          {
+            label: "Connected Agents",
+            section: "agent-connections",
+            description: "Manage connected agents and credentials.",
+          },
+          {
+            label: "Reviews",
+            section: "reviews",
+            description: "Review decisions awaiting your input.",
+          },
+          {
+            label: "Workspace Access",
+            section: "workspace-access",
+            description: "Manage workspace permissions.",
+          },
+        ]}
+      />
+      <SettingsSection title="Setup">
+        <QueryFeedback query={guide} title="Couldn’t load the connection guide." toastOnly />
+        <SetupProtocolDetails guide={guide.data} guideLoading={guide.isPending} plan={undefined} />
+      </SettingsSection>
+      <ExecutionPolicySettingsCard />
+    </div>
+  );
+}
+
 export function ConnectedAgentsSettings() {
   return (
     <div className="settings-stack">

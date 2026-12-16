@@ -97,6 +97,7 @@ export async function createFinanceSetupHost(human: FinanceSetupHuman, baseURL: 
       throw new Error("Expected exactly the new token's original authorization connection");
     const connection = connections[0];
     const created = await agent.createAutomationHostSchedule({
+      registrationId: crypto.randomUUID(),
       tenantAuthorizationConnectionId: connection.id,
       label: "Disposable local Finance setup host",
       requestedScopes: ["finances:maintain"],

@@ -16,8 +16,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "../../api.js";
 import { QueryFeedback } from "../../components/async-state.js";
-
 import { sameSession, usePreferenceSession } from "../workspace-settings/account-save-session";
+import { register } from "./register-host.js";
 
 export type AutomationAction = (
   action: () => Promise<unknown>,
@@ -77,7 +77,7 @@ export function AutomationRegistration({
               event.preventDefault();
               void perform(
                 () =>
-                  api.createAutomationHostSchedule({
+                  register(cache, session, {
                     label,
                     tenantAuthorizationConnectionId: connection,
                     requestedScopes: ["finances:maintain"],

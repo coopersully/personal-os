@@ -1,25 +1,32 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
-  deriveFinanceOnboardingReadiness,
+  type ConfirmFinanceSetupDraftInput,
   type FinanceBudgetVersion,
-  type FinanceOnboardingBlocker,
   type FinanceProfile,
   type FinanceProfileVersion,
   type FinanceSetupBill,
+  type FinanceSetupBudgetIntent,
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
+  needsCurrentPayReview,
+  setupBudgetResources,
+  setupGoalReview,
+  setupPaySources,
+  splitPayComponents,
 } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
+import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
-import { amountCents, useCurrentSession } from "./budget-write";
+import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -34,18 +41,35 @@ import {
   ClaudeBudgetStep,
   ContinueWithClaude,
   DoesStep,
+  goalExclusions,
   planNumbers,
   TrackStep,
   versionLines,
 } from "./setup-budget";
-import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
+import {
+  beginSetupBudgetIntent,
+  finishSetupBudgetIntent,
+  readSetupBudgetIntent,
+} from "./setup-budget-intent";
+import { FinanceSetupFinished, type FinishedSummary, setupVerdictLine } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
+import { leaveFinanceSetup as leave } from "./setup-navigation";
+import {
+  invalidCorrection,
+  type PayDecision,
+  reviewedTakeHome,
+  SetupPayReview,
+  SetupPaySummary,
+  setupAmount,
+  validSetupDate,
+} from "./setup-pay";
 import {
   Chips,
   Choice,
   card,
-  financeSetupAccent,
+  financeSetupInk,
   financeSetupPrimary,
+  financeSetupTint,
   Hint,
   Lead,
   Line,
@@ -54,8 +78,9 @@ import {
   Question,
   Stack,
   TextButton,
-  YesNo,
 } from "./setup-pieces";
+
+import { SetupReview } from "./setup-review";
 
 export { budgetLines, goalMonthlyCents, planNumbers } from "./setup-budget";
 export { financeSetupAccent, financeSetupPrimary } from "./setup-pieces";
@@ -77,14 +102,17 @@ type Step =
   | "track"
   | "does"
   | "notify";
-type Decision = { keep: boolean; amountCents?: number; nextDate?: string };
+type Decision = PayDecision;
 type Decisions = Record<string, Decision>;
+type BillEdits = Record<string, { revision: number; decision: Decision }>;
+const billPageSize = 50;
 
-const blockerCopy: Partial<Record<FinanceOnboardingBlocker, string>> = {
-  source_required: "Link a bank in Accounts to finish setup.",
-  ownership_required: "Confirm which accounts are yours to finish setup.",
-  source_unavailable: "Your bank connection needs attention before setup can finish.",
-};
+/** Only include complete, visible edits in the wire format. */
+function corrected(decision: Decision) {
+  const { amountText, ...fields } = decision;
+  const cents = amountText !== undefined ? setupAmount(amountText) : null;
+  return { ...fields, ...(cents !== null ? { amountCents: cents } : {}) };
+}
 
 /** One line for money moves left out of spending, or nothing when none were found. */
 function notSpendingLine(moves: FinanceSetupDraft["notSpending"]) {
@@ -103,11 +131,6 @@ const cadenceCopy: Record<string, string> = {
   irregular: "on no fixed schedule",
 };
 
-function leave() {
-  if (router.canGoBack()) router.back();
-  else router.replace("/finances");
-}
-
 const money = (cents: number | null, currency: string | null) =>
   cents === null ? "Can’t tell yet" : formatMoney(cents / 100, currency);
 
@@ -115,12 +138,45 @@ const money = (cents: number | null, currency: string | null) =>
  * Guided Finances setup: nohmi shows what it found in synced accounts and the person confirms it.
  * Every ask is yes/no with nohmi's answer filled in; a fix edits a found value, never a blank one.
  */
-export function FinanceSetupFlow() {
+export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
-  const draftQuery = useFinanceRead(["setup-draft"], (api) => api.getFinanceSetupDraft());
+  const [resolvedAttempt, setResolvedAttempt] = useState<string | null>(null);
+  const [staleVersion, setStaleVersion] = useState<string | null>(null);
+  // Read once on entry, before any setup edits. Ordinary Finance cache
+  // invalidations must not interrupt an approval that is still being sent.
+  const recovery = useQuery({
+    queryKey: ["setup-budget-recovery", owner],
+    enabled: !!owner && !payOnly,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      if (!owner) return null;
+      const intent = await readSetupBudgetIntent(owner);
+      if (!intent) return null;
+      const result = await api.recoverFinanceSetupBudget(intent);
+      if (result.state === "missing") {
+        await finishSetupBudgetIntent(owner, intent);
+        return null;
+      }
+      return { intent, result };
+    },
+  });
+  const draftQuery = useFinanceRead(["setup-draft"], async (api) => {
+    try {
+      return await api.getFinanceSetupDraft();
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 404 && error.code === "not_found") {
+        return null;
+      }
+      throw error;
+    }
+  });
   const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
@@ -129,14 +185,18 @@ export function FinanceSetupFlow() {
   const payroll = useFinanceRead(["payroll-profile"], (api) => api.getFinanceProfile());
   const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
   // Only whether Mail is connected; the page itself searches Mail when it opens.
-  const mail = useFinanceRead(["setup-mail-accounts"], (api) => api.getFinanceMailAccounts());
-  const [step, setStep] = useState<Step | null>(null);
+  const mail = useFinanceRead(
+    ["setup-mail-accounts"],
+    (api) => api.getFinanceMailAccounts(),
+    !!draftQuery.data,
+  );
+  const [step, setStep] = useState<Step | null>(payOnly ? "pay" : null);
   /**
    * The accounts this visit walks through, fixed once they first load so confirming one doesn't
    * pull it out from under the person. Accounts linked later in the visit are added at the end.
    */
   const [walk, setWalk] = useState<string[]>([]);
-  const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider !== "manual");
+  const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider === "plaid");
   // Same order as the found list: each account, then the vaults inside it.
   const unwalked = accountsInOrder(synced, accountStructure(synced))
     .map((row) => row.account)
@@ -182,10 +242,22 @@ export function FinanceSetupFlow() {
     });
   }
   const [pay, setPay] = useState<Decisions>({});
-  const [bills, setBills] = useState<Decisions>({});
+  const [billLimit, setBillLimit] = useState(billPageSize);
+  const [bills, setBills] = useState<BillEdits>({});
+  // Adding or undoing a bill returns a new snapshot. Keep independent corrections
+  // only for the revisions the person saw, including edits on later pages.
+  const billChanged = (row: FinanceSetupBill) =>
+    bills[row.id] !== undefined && bills[row.id].revision !== row.revision;
+  const billDecision = (row: FinanceSetupBill): Decision =>
+    (!billChanged(row) && bills[row.id]?.decision) || { keep: true };
+  const billNeedsReview = (row: FinanceSetupBill) =>
+    billChanged(row) || invalidCorrection(bills[row.id]?.decision);
   const [addingBill, setAddingBill] = useState(false);
-  const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
+  const [flexibleText, setFlexibleText] = useState<string>();
   /** The month the budget starts; unset means setup's suggestion. */
+  const [selectedPayday, choosePayday] = useState<string | null>(null);
+  const [confirmedOmission, setConfirmedOmission] = useState<string | null>(null);
+  const [reviewedGoals, setReviewedGoals] = useState<string | null>(null);
   const [startChoice, setStartChoice] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
@@ -199,16 +271,45 @@ export function FinanceSetupFlow() {
     });
     return () => listener.remove();
   }, [refetchBudget]);
+  const [review, setReview] = useState(false);
   const [finished, setFinished] = useState<FinishedSummary | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const keys = useRef(new Map<string, string>());
-  const draft = confirmed ?? draftQuery.data;
+  // Keep edits on the exact snapshot the person reviewed. A background refetch
+  // must never attach an old answer to a newer account or bill revision.
+  const [editing, setEditing] = useState<FinanceSetupDraft | null>(null);
+  const loadedDraft = editing ?? confirmed ?? draftQuery.data;
+  // Older API releases can return a draft built from inferred or bulk-approved pay.
+  const draft: typeof loadedDraft =
+    loadedDraft && !loadedDraft.pay.some((row) => row.reviewed && row.status === "active")
+      ? {
+          ...loadedDraft,
+          verdict:
+            loadedDraft.verdict.state === "estimate"
+              ? { state: "unknown", reason: "no_payday" }
+              : loadedDraft.verdict,
+          plan: { ...loadedDraft.plan, incomeMonthlyCents: null },
+        }
+      : loadedDraft?.verdict.state === "estimate" &&
+          loadedDraft.pay.some((row) => needsCurrentPayReview(row, loadedDraft.asOf))
+        ? { ...loadedDraft, verdict: { state: "unknown", reason: "unconfirmed_schedule" } }
+        : loadedDraft;
+  const [showPay, setShowPay] = useState(payOnly);
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
+  const checking =
+    !!owner && !payOnly && (recovery.isFetching || recovery.isError || recovery.isPending);
+  if (!checking && draftQuery.data === null && onboarding.data) {
+    return <SetupReview key={owner} initial={onboarding.data} refetch={onboarding.refetch} />;
+  }
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
-  if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
-    const failed = draftQuery.isError || onboarding.isError || accounts.isError;
+  if (checking || !draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
+    const failed =
+      draftQuery.isError ||
+      onboarding.isError ||
+      accounts.isError ||
+      (checking && recovery.isError);
     return (
       <Page
         step={0}
@@ -218,6 +319,7 @@ export function FinanceSetupFlow() {
         secondary={leave}
         secondaryLabel="Finish later"
         next={() => {
+          if (checking) void recovery.refetch();
           void draftQuery.refetch();
           void onboarding.refetch();
           void accounts.refetch();
@@ -245,8 +347,8 @@ export function FinanceSetupFlow() {
     ...(asks.about ? (["about"] as const) : []),
     ...(asks.goals ? (["goals"] as const) : []),
     ...(asks.keep ? (["keep"] as const) : []),
+    ...(showPay || draft.pay.some((row) => !row.reviewed) ? (["pay"] as const) : []),
     "draft",
-    ...(draft.pay.length ? (["pay"] as const) : []),
     // Shown with no bills found too, so a missed one can be added from a charge.
     ...(draft.bills.length || draft.source !== "none" ? (["bills"] as const) : []),
     ...(draft.notSpending.items.length ? (["moves"] as const) : []),
@@ -259,7 +361,7 @@ export function FinanceSetupFlow() {
   const active = step && steps.includes(step) ? step : (steps[0] as Step);
   const index = steps.indexOf(active);
   const go = (offset: number) => setStep(steps[index + offset] ?? active);
-  const back = index === 0 ? leave : () => go(-1);
+  const back = payOnly || index === 0 ? leave : () => go(-1);
   const backLabel = index === 0 ? "Later" : "Back";
 
   const keyFor = (slot: string) => {
@@ -268,22 +370,71 @@ export function FinanceSetupFlow() {
     return key;
   };
 
-  /** Saves every pay and bill answer at once; resolves the saved draft only when confirmed. */
-  async function confirm(source: FinanceSetupDraft): Promise<FinanceSetupDraft | null> {
+  async function confirm(
+    source: FinanceSetupDraft,
+    payReview?: ConfirmFinanceSetupDraftInput["payReview"],
+  ): Promise<FinanceSetupDraft | null> {
+    if (!payReview && (source.bills.length > billLimit || source.bills.some(billNeedsReview))) {
+      setStep("bills");
+      return null;
+    }
+    const transition = payReview?.transition;
+    const ending =
+      transition && (transition.kind === "payroll_switch" || transition.kind === "job_change")
+        ? splitPayComponents([...source.pay, ...(source.pastPay ?? [])], transition.previousId)
+        : new Set<string>();
+    const payRows = [
+      ...source.pay,
+      ...(source.pastPay ?? []).filter(
+        (row) =>
+          row.id === payReview?.unlinkId ||
+          pay[row.id]?.keep ||
+          row.id === transition?.previousId ||
+          row.id === transition?.currentId,
+      ),
+    ];
     const input = {
-      pay: source.pay.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        ...(pay[row.id] ?? { keep: true }),
-      })),
-      bills: source.bills.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        ...(bills[row.id] ?? { keep: true }),
-      })),
+      ...(source.reviewRevision ? { reviewRevision: source.reviewRevision } : {}),
+      pay: payReview
+        ? payRows.map((row) => {
+            if (
+              !pay[row.id] &&
+              !row.reviewed &&
+              !ending.has(row.id) &&
+              row.id !== transition?.currentId &&
+              row.id !== transition?.previousId &&
+              row.id !== payReview.unlinkId
+            )
+              return { id: row.id, revision: row.revision, keep: null };
+            const decision = pay[row.id] ?? {
+              keep: row.status === "active" && row.reviewed === true,
+            };
+            const keep =
+              row.id === transition?.currentId
+                ? true
+                : ending.has(row.id)
+                  ? false
+                  : row.id === transition?.previousId
+                    ? transition.kind === "concurrent" || transition.kind === "split_deposit"
+                    : decision.keep;
+            return {
+              id: row.id,
+              revision: row.revision,
+              ...(keep ? corrected({ ...decision, keep }) : { keep: false }),
+            };
+          })
+        : [],
+      ...(payReview ? { payReview } : {}),
+      bills: payReview
+        ? []
+        : source.bills.map((row) => ({
+            id: row.id,
+            revision: row.revision,
+            ...corrected(billDecision(row)),
+          })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
-    const id = toast.loading("Saving what you confirmed…");
+    const id = actionToast("Saving what you confirmed…").loading();
     try {
       const result = await api.confirmFinanceSetupDraft({
         ...input,
@@ -291,37 +442,55 @@ export function FinanceSetupFlow() {
       });
       keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
-      setConfirmed(result.draft);
-      client.setQueryData(["finances", owner, "setup-draft"], result.draft);
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
-      toast.success("Saved what you confirmed", { id });
+      const draftKey = ["finances", owner, "setup-draft"];
+      await client.cancelQueries({ queryKey: draftKey, exact: true });
+      if (!current()) {
+        dismissToast(id);
+        return null;
+      }
+      setEditing(null);
+      setConfirmed(payReview ? null : result.draft);
+      setPay({});
+      // A pay review does not submit any of the bill edits.
+      if (!payReview) setBills({});
+      setBillLimit(billPageSize);
+      client.setQueryData(draftKey, result.draft);
+      void client.invalidateQueries({ queryKey: ["today", owner, "glance"] });
+      void client.invalidateQueries({
+        queryKey: ["finances", owner],
+        predicate: ({ queryKey }) => queryKey[2] !== "setup-draft",
+      });
+      actionToast("Saved what you confirmed").success({ id });
       return result.draft;
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) keys.current.delete(slot);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
         return null;
       }
       if (rejected && error.status === 409) {
+        setEditing(null);
         setConfirmed(null);
+        setBillLimit(billPageSize);
         setPay({});
         setBills({});
         void draftQuery.refetch();
-        toast.error("Something changed since this was shown. Nothing was saved; check again.", {
+        actionToast(
+          "Something changed since this was shown. Nothing was saved; check again.",
+        ).error({
           id,
         });
-        setStep("draft");
+        setStep(payReview ? "pay" : "draft");
       } else
-        toast.error(
+        actionToast(
           rejected
             ? `Not saved.${rejectionReason(error)}`
             : "Couldn’t confirm this was saved. Try again; it won’t be saved twice.",
-          { id },
-        );
+        ).error({ id });
       return null;
     }
   }
@@ -345,75 +514,34 @@ export function FinanceSetupFlow() {
   const forward = () =>
     steps[index + 1] === "rules" ? void run(() => confirmAndGo("rules")) : go(1);
 
-  async function finish() {
-    const id = toast.loading("Finishing setup…");
-    try {
-      const snapshot = await api.getFinanceOnboarding();
-      let next = snapshot;
-      if (snapshot.completedAt === null) {
-        const answers = snapshot.questions.flatMap((question) =>
-          question.disposition === "unreviewed"
-            ? [{ questionId: question.questionId, disposition: "unknown" as const }]
-            : [],
-        );
-        const saveSlot = `${owner}:save:${snapshot.revision}`;
-        next = await api.saveFinanceOnboardingAnswers({
-          expectedRevision: snapshot.revision,
-          idempotencyKey: keyFor(saveSlot),
-          answers,
-          displayPreferencesReviewed: true,
-          automationChoice: "later",
-        });
-        keys.current.delete(saveSlot);
-        const readiness = deriveFinanceOnboardingReadiness(next);
-        if (!readiness.canComplete) {
-          if (!current()) return void toast.dismiss(id);
-          client.setQueryData(["finances", owner, "onboarding"], next);
-          const reason = readiness.blockers.map((blocker) => blockerCopy[blocker]).find(Boolean);
-          toast.error(reason ?? "Setup isn’t finished yet. Check your accounts and try again.", {
-            id,
-          });
-          return;
-        }
-        const finishSlot = `${owner}:complete:${next.revision}`;
-        next = await api.completeFinanceOnboarding({
-          expectedRevision: next.revision,
-          idempotencyKey: keyFor(finishSlot),
-          automationChoice: "later",
-        });
-        keys.current.delete(finishSlot);
-      }
-      if (!current()) return void toast.dismiss(id);
-      client.setQueryData(["finances", owner, "onboarding"], next);
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!next.completedAt) {
-        toast.info("Setup is still pending", { id });
-        return;
-      }
-      toast.success("Setup finished", { id });
-      const latest = confirmed ?? (draft as FinanceSetupDraft);
-      setFinished({
-        verdict: latest.verdict,
-        currencyCode: latest.currencyCode,
-        payCount: latest.pay.filter((row) => (pay[row.id] ?? { keep: true }).keep).length,
-        billCount: latest.bills.filter((row) => (bills[row.id] ?? { keep: true }).keep).length,
-        planApproved: approved,
-      });
-    } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
-        confirmedRejection(error)
-          ? `Setup not finished.${rejectionReason(error)}`
-          : "Couldn’t confirm setup finished. Try again.",
-        { id },
-      );
-    }
+  function showFinished() {
+    const latest = draft as FinanceSetupDraft;
+    setFinished({
+      verdict: latest.verdict,
+      currencyCode: latest.currencyCode,
+      payCount: latest.pay.filter((row) => row.reviewed && row.status === "active").length,
+      billCount: latest.bills.filter((row) => billDecision(row).keep).length,
+      planApproved: approved,
+    });
   }
+  function finish() {
+    if (onboarding.data?.completedAt) showFinished();
+    else setReview(true);
+  }
+  if (review)
+    return (
+      <SetupReview
+        key={owner}
+        initial={onboarding.data}
+        refetch={onboarding.refetch}
+        onComplete={showFinished}
+      />
+    );
 
   /** Called only inside `run`, so it finishes directly instead of starting another run. */
   async function afterPlan() {
     if (steps.includes("notify")) setStep("notify");
-    else await finish();
+    else finish();
   }
 
   const common = {
@@ -425,6 +553,66 @@ export function FinanceSetupFlow() {
     disabled: pending,
   };
 
+  if (owner && !payOnly && recovery.data && resolvedAttempt !== recovery.data.intent.approve) {
+    const { intent, result } = recovery.data;
+    const resolve = async () => {
+      if (result.state !== "proposal") await finishSetupBudgetIntent(owner, intent);
+      if (!current()) return;
+      setResolvedAttempt(intent.approve);
+      if (result.state === "changed") {
+        reviewChangedBudget(result.versionId);
+      } else {
+        setApproved(true);
+        void budget.refetch();
+        setStep("does");
+      }
+    };
+    return (
+      <Page
+        {...common}
+        step={0}
+        back={leave}
+        backLabel="Later"
+        title="Your budget"
+        nextLabel={
+          result.state === "proposal"
+            ? "Approve budget"
+            : result.state === "active"
+              ? "Continue"
+              : "Review setup"
+        }
+        next={() =>
+          void run(async () => {
+            if (
+              result.state === "proposal" &&
+              !(await approveVersion(
+                result.budget,
+                actionToast("Approving your budget…").loading(),
+                intent,
+              ))
+            )
+              return;
+            await resolve();
+          })
+        }
+      >
+        {result.state === "proposal" ? (
+          <>
+            <Lead>{`Review your saved budget for ${monthName(result.budget.effectiveFrom)}`}</Lead>
+            <Hint>Check the amounts before approving. Your pay and bills are already saved.</Hint>
+            <BudgetGroups {...versionLines(result.budget)} currency="USD" />
+            {[...new Set(result.budget.assumptions)].map((note) => (
+              <Hint key={note}>{note}</Hint>
+            ))}
+          </>
+        ) : result.state === "active" ? (
+          <Lead>{`Your budget for ${monthName(result.month)} is active.`}</Lead>
+        ) : (
+          <Lead>This budget changed. Review your setup before making a new plan.</Lead>
+        )}
+      </Page>
+    );
+  }
   if (active === "connect") return <ConnectAccountsStep common={common} />;
 
   if (active === "found")
@@ -459,38 +647,127 @@ export function FinanceSetupFlow() {
   if (active === "keep")
     return <KeepInMindStep common={common} known={known} {...reading} next={() => go(1)} />;
 
+  if (
+    (active === "pay" && draft.pay.length > 1000) ||
+    (active === "bills" && draft.bills.length > 1000) ||
+    (active === "draft" && draft.bills.length > 1000)
+  ) {
+    return (
+      <Page
+        {...common}
+        title="Review recurring payments"
+        nextLabel="Open Cash Flow"
+        next={() => router.push("/finance-cashflow")}
+      >
+        <Lead>More than 1,000 payments need review.</Lead>
+        <Hint>
+          Review recurring payments in Cash Flow first. Return here to confirm the remaining sources
+          together.
+        </Hint>
+      </Page>
+    );
+  }
   if (active === "draft")
     return (
       <Page
         {...common}
         title="Finances"
-        secondary={() => void run(() => confirmAndGo("rules"))}
-        secondaryLabel="Looks right, skip"
-        next={forward}
-        nextLabel="Check these"
+        secondaryLabel="Review later"
+        next={() => {
+          // All bills, including those after payday, must be inspectable before confirmation.
+          // Keep the reviewed revision through the transfers page and any background refresh.
+          setEditing(draft);
+          forward();
+        }}
+        nextLabel={steps[index + 1] === "bills" ? "Review bills" : "Continue"}
       >
+        <SetupPaySummary
+          gross={known.payroll?.grossAnnualIncome ?? null}
+          monthlyCents={reviewedTakeHome(draft)}
+          currency={draft.currencyCode}
+        />
         <Verdict draft={draft} />
+        <TextButton
+          label="Review pay"
+          onPress={() => {
+            setShowPay(true);
+            setStep("pay");
+          }}
+        />
       </Page>
     );
+
+  function afterPay(reviewed: FinanceSetupDraft) {
+    if (payOnly && !(reviewed.verdict.state === "estimate" && reviewed.verdict.billReviewRequired))
+      leave();
+    else setStep("draft");
+  }
 
   if (active === "pay")
     return (
-      <Page {...common} title="Pay" next={forward} nextLabel="Continue">
-        <Lead>{draft.pay.length === 1 ? "Is this your pay?" : "Are these your pay?"}</Lead>
-        {draft.pay.map((row) => (
+      <SetupPayReview
+        key={owner}
+        page={{
+          ...common,
+          secondary: payOnly
+            ? leave
+            : () => {
+                setPay({});
+                if (!Object.keys(bills).length) {
+                  setEditing(null);
+                  setBillLimit(billPageSize);
+                }
+                go(1);
+              },
+          secondaryLabel: "Review pay later",
+        }}
+        draft={draft}
+        accounts={accounts.data.accounts}
+        payroll={known.payroll}
+        onSalarySaved={(value) => known.remember({ payroll: value })}
+        decisions={pay}
+        onDecision={(id, decision) => {
+          setEditing(draft);
+          setPay((prior) => ({ ...prior, [id]: decision }));
+        }}
+        confirm={(payReview) => {
+          if (
+            !payReview.unlinkId &&
+            !payReview.transition &&
+            !payReview.manual &&
+            !Object.keys(pay).length
+          ) {
+            afterPay(draft);
+          } else
+            void run(async () => {
+              const reviewed = await confirm(draft, payReview);
+              if (reviewed) afterPay(reviewed);
+            });
+        }}
+        renderPay={(row, required) => (
           <PayCard
+            required={required}
             key={row.id}
             row={row}
-            currency={draft.currencyCode}
-            decision={pay[row.id] ?? { keep: true }}
-            change={(next) => setPay({ ...pay, [row.id]: next })}
+            currency={row.currencyCode ?? draft.currencyCode}
+            asOf={draft.asOf}
+            decision={
+              required
+                ? { ...pay[row.id], keep: true }
+                : (pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined))
+            }
+            change={(next) => {
+              setEditing(draft);
+              setPay((prior) => ({ ...prior, [row.id]: next }));
+            }}
           />
-        ))}
-      </Page>
+        )}
+      />
     );
 
   if (active === "bills") {
-    const edited = Object.keys(bills).length > 0;
+    const edited = draft.bills.some((row) => bills[row.id]);
+    const nextCount = Math.min(billPageSize, draft.bills.length - billLimit);
     if (addingBill)
       return (
         <AddBillStep
@@ -503,12 +780,27 @@ export function FinanceSetupFlow() {
             void client.cancelQueries({ queryKey: ["finances", owner, "setup-draft"] });
             client.setQueryData(["finances", owner, "setup-draft"], result.draft);
             // A confirmed draft is saved again with the new bill when setup moves on.
+            setEditing(result.draft);
             setConfirmed(null);
+            setBillLimit(billPageSize);
             setAddingBill(false);
           }}
           refresh={() => {
-            setConfirmed(null);
-            void draftQuery.refetch();
+            if (!current()) return;
+            // Undo can still be on screen after moving to the transfer review.
+            // Reopen the list before the newer draft can be submitted.
+            void run(async () => {
+              setStep("bills");
+              setBillLimit(billPageSize);
+              setConfirmed(null);
+              setPay({});
+              // A failed refetch retains the pre-Undo cache. Reset this one read
+              // so a failure shows the existing retry screen, never deleted rows.
+              const queryKey = ["finances", owner, "setup-draft"];
+              setEditing(null);
+              await client.resetQueries({ queryKey, exact: true });
+              if (current()) setEditing(client.getQueryData<FinanceSetupDraft>(queryKey) ?? null);
+            });
           }}
           cancel={() => setAddingBill(false)}
         />
@@ -517,21 +809,46 @@ export function FinanceSetupFlow() {
       <Page
         {...common}
         title="Bills"
-        next={forward}
-        nextLabel={edited || !draft.bills.length ? "Continue" : "All correct"}
+        disabled={common.disabled || draft.bills.slice(0, billLimit).some(billNeedsReview)}
+        next={() => {
+          setEditing(draft);
+          if (draft.bills.length > billLimit) setBillLimit((n) => n + billPageSize);
+          else if (payOnly)
+            void run(async () => {
+              if (await confirm(draft)) leave();
+            });
+          else forward();
+        }}
+        nextLabel={
+          nextCount > 0
+            ? nextCount === 1
+              ? "Review next bill"
+              : `Review next ${nextCount} bills`
+            : edited || !draft.bills.length
+              ? "Continue"
+              : "All correct"
+        }
       >
         {draft.bills.length ? (
           <>
             <Lead>{`${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found. All correct?`}</Lead>
             <Hint>Untick anything that isn’t a bill. Tap one to fix it.</Hint>
             <Stack>
-              {draft.bills.map((row) => (
+              {draft.bills.slice(0, billLimit).map((row) => (
                 <BillRow
-                  key={row.id}
+                  key={`${row.id}:${row.revision}`}
                   row={row}
-                  currency={draft.currencyCode}
-                  decision={bills[row.id] ?? { keep: true }}
-                  change={(next) => setBills({ ...bills, [row.id]: next })}
+                  currency={row.currencyCode ?? draft.currencyCode}
+                  changed={billChanged(row)}
+                  decision={billDecision(row)}
+                  change={(next) => {
+                    setEditing(draft);
+                    setConfirmed(null);
+                    setBills((previous) => ({
+                      ...previous,
+                      [row.id]: { revision: row.revision, decision: next },
+                    }));
+                  }}
                 />
               ))}
             </Stack>
@@ -582,12 +899,36 @@ export function FinanceSetupFlow() {
 
   const start = financeSetupBudgetStart(draft.asOf);
   const month = startChoice ?? start.suggested;
-  const goalList = goals.data?.outcome === "completed" ? goals.data.data : [];
+  // A failed refetch may retain an older list. Never fund from that cached response.
+  const goalRead =
+    goals.isSuccess && goals.data?.outcome === "completed" && goals.data.data.length <= 500
+      ? goals.data.data
+      : null;
+  const goalList = goalRead ?? [];
+  const goalReview = setupGoalReview(goalRead, draft.asOf);
+  const goalKey = JSON.stringify(goalReview);
+  const needsOmission = goalReview.mode !== "reviewed";
+  const goalsReady = !goals.isFetching && (!needsOmission || confirmedOmission === goalKey);
+  const retryGoals = () =>
+    void run(async () => {
+      const id = actionToast("Checking goals…").loading();
+      const fresh = await goals.refetch();
+      if (!current()) return void dismissToast(id);
+      if (fresh.isSuccess && fresh.data?.outcome === "completed" && fresh.data.data.length <= 500)
+        actionToast("Goals refreshed.").success({ id });
+      else actionToast("Couldn’t load goals.").error({ id });
+    });
   const options = { start: month, notes: known.profile?.preferences.notes ?? [] };
-  const flexibleCents = flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible;
+  const flexibleCents =
+    flexibleText === undefined ? draft.plan.flexibleMonthlyCents : amountCents(flexibleText);
   const numbers = planNumbers(draft, flexibleCents);
   const drafted = numbers ? budgetLines(draft, numbers, goalList, options) : null;
-  const saved = budget.data?.data ?? null;
+  const goalNotes = goalExclusions(goalRead, draft.asOf, drafted?.lines ?? []);
+  const latestBudget = budget.data?.data;
+  const saved =
+    latestBudget?.id === staleVersion && latestBudget.status === "proposed"
+      ? null
+      : (latestBudget ?? null);
   // Only an agent's proposal for this setup month resumes here; an older or later month's
   // proposal is not the budget this setup is about. (Budget versions don't say which agent
   // proposed them, so any agent's proposal for the month qualifies.)
@@ -609,7 +950,8 @@ export function FinanceSetupFlow() {
 
   const chosen = claude === "continue" && fromClaude ? versionLines(fromClaude) : drafted;
   // Without lines to track (the plan changed underneath), show the plan instead.
-  if (active === "plan" || (active === "track" && !chosen)) {
+  const changedGoals = claude !== "continue" && reviewedGoals !== goalKey;
+  if (active === "plan" || (active === "track" && (!chosen || changedGoals))) {
     if (fromClaude)
       return (
         <ClaudeBudgetStep
@@ -625,10 +967,28 @@ export function FinanceSetupFlow() {
       );
     return (
       <PlanStep
+        goalsReady={goalsReady}
+        goalNotes={goalNotes}
+        omission={
+          needsOmission
+            ? {
+                label:
+                  goalReview.mode === "without_goals"
+                    ? "Continue without funding goals"
+                    : "Leave unverified goals unfunded",
+                selected: confirmedOmission === goalKey,
+                confirm: () => setConfirmedOmission(confirmedOmission === goalKey ? null : goalKey),
+                retry: retryGoals,
+              }
+            : null
+        }
+        selectedPayday={selectedPayday}
+        choosePayday={choosePayday}
         common={common}
         draft={draft}
         flexible={flexibleCents}
-        setFlexible={setFlexible}
+        flexibleText={flexibleText}
+        setFlexibleText={setFlexibleText}
         lines={drafted}
         month={month}
         start={start}
@@ -640,6 +1000,7 @@ export function FinanceSetupFlow() {
         }
         next={() => {
           setClaude(null);
+          setReviewedGoals(goalKey);
           setStep("track");
         }}
         skip={() => void skipBudget()}
@@ -650,7 +1011,8 @@ export function FinanceSetupFlow() {
   if (active === "track" && chosen) {
     return (
       <TrackStep
-        common={common}
+        common={{ ...common, disabled: common.disabled || (claude !== "continue" && !goalsReady) }}
+        goalNotes={claude === "continue" ? [] : goalNotes}
         lines={chosen.lines}
         buffer={chosen.buffer}
         month={claude === "continue" && fromClaude ? fromClaude.effectiveFrom : month}
@@ -661,7 +1023,7 @@ export function FinanceSetupFlow() {
             if (!latest) return;
             const ok =
               claude === "continue" && fromClaude
-                ? await approveVersion(fromClaude, toast.loading("Approving your budget…"))
+                ? await approveVersion(fromClaude, actionToast("Approving your budget…").loading())
                 : await approvePlan(latest, flexibleCents);
             if (ok) {
               setApproved(true);
@@ -680,12 +1042,12 @@ export function FinanceSetupFlow() {
     <Page
       {...common}
       title="Notifications"
-      secondary={() => void run(() => finish())}
+      secondary={finish}
       secondaryLabel="Not now"
       next={() =>
         void run(async () => {
           push?.change(true);
-          await finish();
+          finish();
         })
       }
       nextLabel="Yes, tell me"
@@ -702,7 +1064,13 @@ export function FinanceSetupFlow() {
   async function approvePlan(source: FinanceSetupDraft, flexibleCents: number | null) {
     const plan = planNumbers(source, flexibleCents);
     const lines = plan ? budgetLines(source, plan, goalList, options) : null;
-    if (!plan || !lines) return false;
+    const resources = setupBudgetResources(source, selectedPayday);
+    if (!plan || !lines || !resources) {
+      actionToast("Review the current pay sources before approving.").error();
+      return false;
+    }
+    if (!goalsReady || reviewedGoals !== goalKey || !resources[0]) return false;
+    resources[0] = { ...resources[0], setupGoals: goalReview };
     const input = {
       effectiveFrom: month,
       status: "proposed" as const,
@@ -710,81 +1078,142 @@ export function FinanceSetupFlow() {
       rationale: "Set up from your confirmed pay, bills, average spending and goals.",
       assumptions: [
         "Pay is the steady pay you confirmed during setup.",
+        ...goalNotes.slice(0, 97),
+        ...(goalNotes.length > 97
+          ? [
+              `${goalNotes.length - 97} other goals were left unfunded. See Goals for their current progress.`,
+            ]
+          : []),
         source.plan.basisMonths
           ? `Flexible spending starts from your average over ${source.plan.basisMonths} ${source.plan.basisMonths === 1 ? "month" : "months"}.`
           : "Flexible spending is the amount you set during setup.",
       ],
-      resources: [{ key: "Pay", kind: "income" as const, amount: plan.income / 100 }],
+      resources,
       allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
-    const slot = `${owner}:plan:${JSON.stringify(input)}`;
-    const id = toast.loading("Approving your budget…");
+    if (input.allocations.length > 500) {
+      actionToast(
+        "This plan has more than 500 lines. Review your recurring payments and goals before approving.",
+      ).error();
+      return false;
+    }
+    const id = actionToast("Approving your budget…").loading();
+    let intent: FinanceSetupBudgetIntent | undefined;
     try {
-      const created = await api.createFinanceBudget({ ...input, idempotencyKey: keyFor(slot) });
-      if (created.outcome !== "completed" || !created.data) {
-        if (created.outcome === "failed") keys.current.delete(slot);
-        if (!current()) {
-          toast.dismiss(id);
-          return false;
-        }
-        toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
+      if (!owner) throw new Error("Session unavailable");
+      intent = await beginSetupBudgetIntent(owner);
+      if (!current()) {
+        dismissToast(id);
         return false;
       }
-      keys.current.delete(slot);
-      return await approveVersion(created.data, id);
+      if (!("create" in intent)) throw new Error("Expected a setup creation key.");
+      const created = await api.createFinanceBudget({ ...input, idempotencyKey: intent.create });
+      if (created.outcome !== "completed" || !created.data) {
+        if (created.outcome === "failed") await finishSetupBudgetIntent(owner, intent);
+        if (!current()) {
+          dismissToast(id);
+          return false;
+        }
+        actionToast(created.communication.headline || "Your budget wasn’t saved.").error({ id });
+        return false;
+      }
+      return await approveVersion(created.data, id, intent);
     } catch (error) {
-      return failedApproval(error, id);
+      return failedApproval(error, id, intent);
     }
   }
 
-  /** Approves one saved budget version, updating the toast `id` to the confirmed outcome. */
-  async function approveVersion(version: FinanceBudgetVersion, id: string | number) {
+  async function approveVersion(
+    version: FinanceBudgetVersion,
+    id: string | number,
+    intent?: FinanceSetupBudgetIntent,
+  ) {
     try {
-      const approveSlot = `${owner}:approve:${version.id}`;
-      const result = await api.approveFinanceBudget({
+      const approval = {
         budgetVersionId: version.id,
         expectedVersion: version.version,
         expectedProfileVersionId: version.profileVersionId ?? null,
-        approvalSource: "user_instruction",
-        idempotencyKey: keyFor(approveSlot),
-      });
-      keys.current.delete(approveSlot);
+        approvalSource: "user_instruction" as const,
+      };
+      if (!owner) throw new Error("Session unavailable");
+      intent ??= await beginSetupBudgetIntent(owner, version.id);
       if (!current()) {
-        toast.dismiss(id);
+        dismissToast(id);
+        return false;
+      }
+      const result = await api.approveFinanceBudget({
+        ...approval,
+        idempotencyKey: intent.approve,
+      });
+      if (result.outcome === "completed" || result.outcome === "failed")
+        await finishSetupBudgetIntent(owner, intent);
+      if (!current()) {
+        dismissToast(id);
         return false;
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (result.data?.status !== "active" || result.data.id !== version.id) {
-        toast.error("Your budget was saved but not approved. Approve it from Plan.", { id });
+        actionToast("Your budget was saved but not approved. Approve it from Plan.").error({ id });
         return false;
       }
-      toast.success("Your budget is approved", { id });
+      actionToast("Your budget is approved").success({ id });
       return true;
     } catch (error) {
-      return failedApproval(error, id);
+      return failedApproval(error, id, intent, version.id);
     }
   }
 
-  function failedApproval(error: unknown, id: string | number) {
+  function reviewChangedBudget(versionId?: string) {
+    if (versionId) setStaleVersion(versionId);
+    setStep("draft");
+    setEditing(null);
+    setConfirmed(null);
+    setConfirmedOmission(null);
+    setReviewedGoals(null);
+    setBillLimit(billPageSize);
+    setPay({});
+    setBills({});
+    void draftQuery.refetch();
+    void budget.refetch();
+    void goals.refetch();
+  }
+  async function failedApproval(
+    error: unknown,
+    id: string | number,
+    intent?: FinanceSetupBudgetIntent,
+    versionId?: string,
+  ) {
+    const uncertain = ["unknown", "in_progress"].includes(writeFailure(error));
+    if (owner && intent && !uncertain) await finishSetupBudgetIntent(owner, intent);
     if (!current()) {
-      toast.dismiss(id);
+      dismissToast(id);
       return false;
     }
-    toast.error(
-      confirmedRejection(error)
+    if (uncertain) void recovery.refetch();
+    else {
+      if (intent) setResolvedAttempt(intent.approve);
+      if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
+    }
+    actionToast(
+      !uncertain && confirmedRejection(error)
         ? `Budget not approved.${rejectionReason(error)}`
         : "Couldn’t confirm your budget was approved. Check Plan before trying again.",
-      { id },
-    );
+    ).error({ id });
     return false;
   }
 }
 
 function PlanStep({
+  goalNotes,
+  goalsReady,
+  omission,
+  selectedPayday,
+  choosePayday,
   common,
   draft,
   flexible,
-  setFlexible,
+  flexibleText,
+  setFlexibleText,
   lines,
   month,
   start,
@@ -794,9 +1223,15 @@ function PlanStep({
   skip,
 }: {
   common: Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
+  goalNotes: string[];
+  goalsReady: boolean;
+  omission: { label: string; selected: boolean; confirm: () => void; retry: () => void } | null;
+  selectedPayday: string | null;
+  choosePayday: (id: string) => void;
   draft: FinanceSetupDraft;
   flexible: number | null;
-  setFlexible: (value: number | null) => void;
+  flexibleText: string | undefined;
+  setFlexibleText: (value: string | undefined) => void;
   lines: ReturnType<typeof budgetLines>;
   month: string;
   start: ReturnType<typeof financeSetupBudgetStart>;
@@ -818,14 +1253,31 @@ function PlanStep({
         </Hint>
       </Page>
     );
+  if (draft.unavailableReason)
+    return (
+      <Page {...common} title="Your budget" next={skip} nextLabel="Review later">
+        <Lead>Check your accounts before planning</Lead>
+        <Hint>
+          {draft.unavailableReason === "stale_source"
+            ? "Wait for your bank to finish syncing."
+            : draft.unavailableReason === "mixed_currency" ||
+                draft.unavailableReason === "unsupported_currency"
+              ? "Choose accounts and charges in US dollars in Finances settings."
+              : "Check missing dates, ownership and payment details in Finances."}
+        </Hint>
+      </Page>
+    );
   const shortfall =
-    income !== null && flexible !== null ? draft.plan.billsMonthlyCents + flexible - income : null;
+    income !== null && flexible !== null && draft.plan.billsMonthlyCents !== null
+      ? draft.plan.billsMonthlyCents + flexible - income
+      : null;
   const label = (value: string) =>
     new Date(`${value}-15T12:00:00Z`).toLocaleDateString(undefined, {
       month: "long",
       timeZone: "UTC",
     });
   const monthLabel = label(month);
+  const sources = setupPaySources(draft);
   return (
     <Page
       {...common}
@@ -834,9 +1286,39 @@ function PlanStep({
       secondaryLabel="Skip for now"
       next={next}
       nextLabel="Looks good"
-      disabled={common.disabled || !lines}
+      disabled={
+        common.disabled || !goalsReady || !lines || !setupBudgetResources(draft, selectedPayday)
+      }
     >
       <Lead>{`Your budget for ${monthLabel}`}</Lead>
+      {!sources.length && income !== null && (
+        <Hint>
+          Confirm a payday in a spending account to use this budget. Deposits to savings stay in
+          your income history.
+        </Hint>
+      )}
+      {sources.length > 1 && (
+        <Question
+          title="Which payday should this budget use?"
+          detail="All confirmed income counts. This date sets the window for cash available before payday."
+        >
+          {sources.map((row) => (
+            <Choice
+              key={row.id}
+              selected={selectedPayday === row.id}
+              label={[
+                row.name,
+                row.accountLabel,
+                row.nextDate ? formatLocalDate(row.nextDate) : null,
+                money(row.amountCents, row.currencyCode ?? draft.currencyCode),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              onPress={() => choosePayday(row.id)}
+            />
+          ))}
+        </Question>
+      )}
       <Question
         title="Start with"
         detail={
@@ -865,7 +1347,8 @@ function PlanStep({
           cents={flexible}
           currency={currency}
           suffix=" a month"
-          change={setFlexible}
+          text={flexibleText}
+          change={setFlexibleText}
           fixable={draft.plan.flexibleMonthlyCents !== null}
         />
       </Stack>
@@ -885,10 +1368,36 @@ function PlanStep({
         <Hint>
           {income === null
             ? "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget against. Skip for now; you can make one later."
-            : flexible === null
-              ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
-              : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
+            : flexible === null && flexibleText !== undefined
+              ? "Enter a valid monthly amount, including zero, or reset your edit."
+              : flexible === null
+                ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
+                : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
         </Hint>
+      )}
+      {lines && goalNotes.length > 0 && (
+        <Stack>
+          {goalNotes.map((note) => (
+            <Hint key={note}>{note}</Hint>
+          ))}
+          {omission && (
+            <>
+              <Choice
+                role="button"
+                label="Check goals again"
+                selected={false}
+                onPress={omission.retry}
+                disabled={common.disabled}
+              />
+              <Choice
+                label={omission.label}
+                selected={omission.selected}
+                onPress={omission.confirm}
+                disabled={common.disabled}
+              />
+            </>
+          )}
+        </Stack>
       )}
       <ContinueWithClaude month={month} />
     </Page>
@@ -898,27 +1407,40 @@ function PlanStep({
 function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const t = useTheme();
   const verdict = draft.verdict;
+  const [showCalculation, setShowCalculation] = useState(false);
+  const [billCount, setBillCount] = useState(12);
   const currency = draft.currencyCode;
   const reasons: Record<string, string> = {
-    no_payday: "nohmi hasn’t found a regular payday yet.",
+    no_payday: "Confirm your current pay and an upcoming payday to see what’s left.",
     no_balance: "Your checking balance isn’t available yet.",
     no_spending_account: "nohmi can’t tell which account you spend from yet.",
-    mixed_currency: "Your accounts use more than one currency.",
+    mixed_currency: "Choose planning accounts and charges in one currency.",
+    unsupported_currency: "Setup needs accounts and charges with confirmed US dollar amounts.",
+    stale_source: "Waiting for your bank to update all included accounts.",
+    missing_source: "Check the account and ownership for each payment.",
+    balance_review:
+      "Check which pending and settled payments your balance already includes in Cash Flow.",
+    incomplete_history: "Review missing statement dates before using this estimate.",
+    unconfirmed_schedule: "Check your payment dates and amounts before using this estimate.",
   };
   const steady = draft.pay.filter((row) => row.steady);
   const assumptions = verdict.state === "estimate" ? verdict.assumptions : [];
   const counted = assumptions.filter((row) => row.assumption === "counted_as_spending");
+  function explanation() {
+    if (verdict.state === "unknown") return reasons[verdict.reason];
+    if (verdict.billReviewRequired)
+      return "Review the bills due by payday before relying on this estimate.";
+    const afterPayments =
+      verdict.balanceCents - (verdict.pendingCents ?? 0) - verdict.billsBeforePaydayCents;
+    if (verdict.spendingAccounts && verdict.amountCents !== afterPayments)
+      return "This uses your lowest projected balance through payday. Bills come out before deposits on the same day.";
+    return verdict.amountCents < 0
+      ? `Payments through payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
+      : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less payments through payday.`;
+  }
   const found = [
-    draft.pay.length
-      ? `Pay: ${draft.pay
-          .slice(0, 2)
-          .map(
-            (row) => `${row.name}, ${money(row.amountCents, currency)} ${cadenceCopy[row.cadence]}`,
-          )
-          .join("; ")}`
-      : "No pay found yet",
     verdict.state === "estimate"
-      ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} before payday, ${money(verdict.billsBeforePaydayCents, currency)}`
+      ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} through payday, ${money(verdict.billsBeforePaydayCents, currency)}`
       : `${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found`,
     notSpendingLine(draft.notSpending),
   ].filter((line): line is string => line !== null);
@@ -929,8 +1451,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           testID="setup-draft-badge"
           style={{
             alignSelf: "flex-start",
-            color: financeSetupPrimary,
-            backgroundColor: `${financeSetupAccent}66`,
+            color: financeSetupInk(t),
+            backgroundColor: financeSetupTint(t),
             borderRadius: 999,
             paddingHorizontal: 10,
             paddingVertical: 3,
@@ -945,31 +1467,62 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           accessibilityRole="header"
           style={{ color: t.ink, fontSize: 30, fontWeight: "700", letterSpacing: -0.6 }}
         >
-          {verdict.state === "estimate"
-            ? `About ${money(Math.max(verdict.amountCents, 0), currency)} left until ${formatLocalDate(verdict.untilDate)}`
-            : "Can’t tell yet"}
+          {setupVerdictLine(draft) ?? "Can’t tell yet"}
         </Text>
-        <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>
-          {verdict.state === "estimate"
-            ? verdict.amountCents < 0
-              ? `Bills before payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
-              : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less bills due before payday.`
-            : reasons[verdict.reason]}
-        </Text>
+        <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>{explanation()}</Text>
       </View>
       <View style={{ gap: spacing.sm }}>
         <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>What nohmi found</Text>
         {found.map((line) => (
           <View key={line} style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-            <Icon name="check" size={18} color={financeSetupPrimary} />
+            <Icon name="check" size={18} color={financeSetupInk(t)} />
             <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{line}</Text>
           </View>
         ))}
       </View>
+      {verdict.state === "estimate" && verdict.spendingAccounts && (
+        <View style={{ gap: spacing.sm }}>
+          <TextButton
+            label={showCalculation ? "Hide calculation" : "How was this calculated?"}
+            onPress={() => setShowCalculation(!showCalculation)}
+          />
+          {showCalculation && (
+            <>
+              <Hint>Payments due on payday count before the deposit arrives.</Hint>
+              {verdict.spendingAccounts.map((row) => (
+                <Hint key={row.id}>
+                  {row.name} · {row.shareBps / 100}% · {money(row.amountCents, currency)} ·{" "}
+                  {new Date(row.asOf).toLocaleString()}
+                </Hint>
+              ))}
+              {(verdict.pendingCents ?? 0) > 0 && (
+                <Hint>
+                  Pending payments reserved · {money(verdict.pendingCents ?? 0, currency)}
+                </Hint>
+              )}
+              {(verdict.reflectedCents ?? 0) > 0 && (
+                <Hint>
+                  Already paid and included in your balance ·{" "}
+                  {money(verdict.reflectedCents ?? 0, currency)}
+                </Hint>
+              )}
+              {verdict.remainingBills?.slice(0, billCount).map((row) => (
+                <Hint key={row.key}>
+                  {formatLocalDate(row.date)} · {row.name} · {money(row.amountCents, currency)}
+                </Hint>
+              ))}
+              {(verdict.remainingBills?.length ?? 0) > billCount && (
+                <TextButton
+                  label="Show more payments"
+                  onPress={() => setBillCount((n) => n + 12)}
+                />
+              )}
+            </>
+          )}
+        </View>
+      )}
       {verdict.state === "estimate" && verdict.cardBalancesExcluded && (
-        <Hint>
-          Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.
-        </Hint>
+        <Hint>Card payments count as bills. Card balances stay separate.</Hint>
       )}
       {assumptions.map((row) => (
         <View
@@ -1005,18 +1558,41 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
 function PayCard({
   row,
   currency,
+  asOf,
   decision,
+  required,
   change,
 }: {
+  required: boolean | undefined;
   row: FinanceSetupPay;
   currency: string | null;
-  decision: Decision;
+  asOf: string;
+  decision?: Decision;
   change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [fixing, setFixing] = useState(false);
-  const amount = decision.amountCents ?? row.amountCents;
-  const date = decision.nextDate ?? row.nextDate;
+  const [fixing, setFixing] = useState(
+    () => invalidCorrection(decision) || (!!decision?.nextDate && decision.nextDate <= asOf),
+  );
+  const amount =
+    decision?.amountText !== undefined ? setupAmount(decision.amountText) : row.amountCents;
+  const date = decision?.nextDate ?? row.nextDate;
+  const regular = row.cadence !== "irregular";
+  const needsDate = regular && (!row.nextDate || row.nextDate <= asOf || !date || date <= asOf);
+  const days = decision?.semimonthlyDays ?? row.payCalendarDays;
+  const dayField = (index: 0 | 1) => (
+    <Field
+      label={index ? "Second monthly payday" : "First monthly payday"}
+      value={String(days?.[index] || "")}
+      onChangeText={(value) => {
+        if (!/^\d{0,2}$/.test(value)) return;
+        const next: [number, number] = [days?.[0] ?? 0, days?.[1] ?? 0];
+        next[index] = Number(value);
+        change({ ...decision, keep: true, semimonthlyDays: next });
+      }}
+      placeholder={index ? "15" : "1"}
+    />
+  );
   return (
     <View style={[card(t), { gap: spacing.md }]}>
       <View style={{ gap: 4 }}>
@@ -1025,24 +1601,68 @@ function PayCard({
           {`${money(amount, currency)} ${cadenceCopy[row.cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {date ? `Next payday ${formatLocalDate(date)}` : "Next payday: can’t tell yet"}
+          {date && validSetupDate(date) && date > asOf
+            ? `Expected payday ${formatLocalDate(date)}`
+            : "Upcoming payday unknown"}
         </Text>
       </View>
-      <YesNo
-        yes="Yes, my pay"
-        no="Not pay"
-        value={decision.keep}
-        change={(keep) => change(keep ? { ...decision, keep } : { keep })}
-      />
-      {decision.keep &&
-        (fixing ? (
-          <Fixes
-            amountLabel="Amount"
-            dateLabel="Next payday"
-            amount={amount}
-            date={date}
-            change={(fix) => change({ ...decision, ...fix })}
+      {!!(row.lastDate || row.accountLabel) && (
+        <Hint>
+          {[row.lastDate ? `Last deposit ${formatLocalDate(row.lastDate)}` : null, row.accountLabel]
+            .filter(Boolean)
+            .join(" · ")}
+        </Hint>
+      )}
+      {row.transition && (
+        <Hint>
+          {
+            {
+              payroll_switch: "Payroll provider change confirmed",
+              job_change: "Job change confirmed",
+              concurrent: "Separate current jobs confirmed",
+              split_deposit: "Split paycheck confirmed",
+            }[row.transition.kind]
+          }
+          {row.transition.effectiveDate ? ` · ${row.transition.effectiveDate}` : ""}
+        </Hint>
+      )}
+      {!required && (
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <Choice
+            label="Current pay"
+            selected={decision?.keep === true}
+            onPress={() => change({ ...decision, keep: true })}
           />
+          <Choice
+            label="Exclude from forecast"
+            selected={decision?.keep === false}
+            onPress={() => change({ keep: false })}
+          />
+        </View>
+      )}
+      {decision?.keep &&
+        (fixing || needsDate || invalidCorrection(decision) ? (
+          <>
+            <Fixes
+              amountLabel="Amount"
+              dateLabel="Next payday"
+              amount={row.amountCents}
+              date={row.nextDate}
+              decision={decision}
+              after={regular ? asOf : undefined}
+              change={change}
+            />
+            {row.cadence === "semimonthly" && (
+              <>
+                {dayField(0)}
+                {dayField(1)}
+                <Hint>
+                  Use 31 for the last day of each month. Your next payday must match one of these
+                  days.
+                </Hint>
+              </>
+            )}
+          </>
         ) : (
           <TextButton label="Fix amount or day" onPress={() => setFixing(true)} />
         ))}
@@ -1082,17 +1702,20 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
 function BillRow({
   row,
   currency,
+  changed,
   decision,
   change,
 }: {
   row: FinanceSetupBill;
+  changed: boolean;
   currency: string | null;
   decision: Decision;
   change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [fixing, setFixing] = useState(false);
-  const amount = decision.amountCents ?? row.amountCents;
+  const [fixing, setFixing] = useState(() => invalidCorrection(decision));
+  const amount =
+    decision.amountText !== undefined ? setupAmount(decision.amountText) : row.amountCents;
   const date = decision.nextDate ?? row.nextDate;
   return (
     <View style={{ gap: spacing.sm }}>
@@ -1120,7 +1743,7 @@ function BillRow({
           accessibilityRole="button"
           accessibilityLabel={`Fix ${row.name}`}
           disabled={!decision.keep}
-          onPress={() => setFixing(!fixing)}
+          onPress={() => setFixing(!fixing || invalidCorrection(decision))}
           style={{
             flex: 1,
             minHeight: 44,
@@ -1130,17 +1753,24 @@ function BillRow({
         >
           <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{row.name}</Text>
           <Text style={{ color: t.secondary, fontSize: 14 }}>
-            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date ? ` · next ${formatLocalDate(date)}` : ""}`}
+            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
         </Pressable>
       </View>
-      {fixing && decision.keep && (
+      {changed && (
+        <>
+          <Hint>This bill changed since your last edit. Check the amount and date again.</Hint>
+          <TextButton label={`Use updated ${row.name}`} onPress={() => change({ keep: true })} />
+        </>
+      )}
+      {(fixing || invalidCorrection(decision)) && decision.keep && (
         <Fixes
           amountLabel="Amount"
           dateLabel="Next due"
-          amount={amount}
-          date={date}
-          change={(fix) => change({ ...decision, ...fix })}
+          amount={row.amountCents}
+          date={row.nextDate}
+          decision={decision}
+          change={change}
         />
       )}
     </View>
@@ -1152,19 +1782,24 @@ function Fixes({
   dateLabel,
   amount,
   date,
+  after,
+  decision,
   change,
 }: {
   amountLabel: string;
   dateLabel: string;
   amount: number;
   date: string | null;
-  change: (fix: { amountCents?: number; nextDate?: string }) => void;
+  after?: string | undefined;
+  decision: Decision;
+  change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [amountText, setAmountText] = useState((amount / 100).toFixed(2));
-  const [dateText, setDateText] = useState(date ?? "");
-  const validDate = (value: string) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  const amountText = decision.amountText ?? (amount / 100).toFixed(2);
+  const dateText = decision.nextDate ?? date ?? "";
+  const dateError =
+    (after !== undefined || decision.nextDate !== undefined) &&
+    (!validSetupDate(dateText) || (after !== undefined && dateText <= after));
   const input = {
     borderWidth: 1,
     borderColor: t.line,
@@ -1181,27 +1816,35 @@ function Fixes({
         accessibilityLabel={amountLabel}
         value={amountText}
         keyboardType="decimal-pad"
-        onChangeText={(value) => {
-          setAmountText(value);
-          const cents = amountCents(value);
-          if (cents !== null && cents > 0) change({ amountCents: cents });
-        }}
+        onChangeText={(value) => change({ ...decision, amountText: value })}
         style={input}
       />
-      {date !== null && (
+      {setupAmount(amountText) === null && (
+        <Hint>Enter an amount greater than zero with up to two decimal places.</Hint>
+      )}
+      {(date !== null || after !== undefined) && (
         <>
           <Text style={{ color: t.secondary, fontSize: 14 }}>{`${dateLabel} (YYYY-MM-DD)`}</Text>
           <TextInput
             accessibilityLabel={dateLabel}
             value={dateText}
             autoCapitalize="none"
-            onChangeText={(value) => {
-              setDateText(value);
-              if (validDate(value)) change({ nextDate: value });
-            }}
+            onChangeText={(value) => change({ ...decision, nextDate: value })}
             style={input}
           />
+          {dateError && (
+            <Hint>
+              {after
+                ? "Use an upcoming date in YYYY-MM-DD format."
+                : "Use a valid date in YYYY-MM-DD format."}
+            </Hint>
+          )}
         </>
+      )}
+      {(decision.amountText !== undefined ||
+        decision.nextDate !== undefined ||
+        decision.semimonthlyDays) && (
+        <TextButton label="Reset changes" onPress={() => change({ keep: true })} />
       )}
     </View>
   );
@@ -1213,6 +1856,7 @@ function EditableAmount({
   cents,
   currency,
   suffix,
+  text,
   change,
   fixable,
 }: {
@@ -1221,12 +1865,13 @@ function EditableAmount({
   cents: number | null;
   currency: string | null;
   suffix: string;
-  change: (value: number | null) => void;
+  text: string | undefined;
+  change: (value: string | undefined) => void;
   fixable: boolean;
 }) {
   const t = useTheme();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(cents === null ? "" : (cents / 100).toFixed(2));
+  const [editing, setEditing] = useState(text !== undefined && cents === null);
+  const showField = editing || (text !== undefined && cents === null);
   return (
     <View style={{ gap: spacing.sm }}>
       <Line
@@ -1235,16 +1880,12 @@ function EditableAmount({
         value={cents === null ? "Can’t tell yet" : `${money(cents, currency)}${suffix}`}
         {...(fixable ? { onPress: () => setEditing(!editing) } : {})}
       />
-      {editing && (
+      {showField && (
         <TextInput
           accessibilityLabel={title}
-          value={text}
+          value={text ?? (cents === null ? "" : (cents / 100).toFixed(2))}
           keyboardType="decimal-pad"
-          onChangeText={(value) => {
-            setText(value);
-            const parsed = amountCents(value);
-            if (parsed !== null) change(parsed);
-          }}
+          onChangeText={change}
           style={{
             borderWidth: 1,
             borderColor: t.line,
@@ -1255,6 +1896,9 @@ function EditableAmount({
             fontSize: 16,
           }}
         />
+      )}
+      {text !== undefined && (
+        <TextButton label="Reset flexible spending" onPress={() => change(undefined)} />
       )}
     </View>
   );

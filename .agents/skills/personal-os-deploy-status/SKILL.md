@@ -24,6 +24,13 @@ The checker correlates:
 - the read-only Mac continuous-controller status when run from an authorized production operator;
 - app, API readiness, and MCP liveness endpoints.
 
+## Background regressions
+
+Report `regression.status` separately from the deployed revision. On `investigate`, give
+the delivery owner the failing run link and SHA, prioritize repair and verify the next
+full result. An unknown or unobserved schedule provides no regression evidence.
+A scheduled run cannot authorize deployment or prove the live service is unhealthy.
+
 ## Interpret
 
 - `live`: the controller reports main as deployed, exact-main push CI passed, and all public endpoints respond.

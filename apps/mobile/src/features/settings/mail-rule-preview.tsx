@@ -7,7 +7,7 @@ import type {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
@@ -59,9 +59,9 @@ const conversations = (count: number, kind = "") =>
 export function useMailRuleAction() {
   const action = useSettingsAction();
   const run = async <T,>(loading: string, work: (api: SettingsApi) => Promise<T>) => {
-    let id: ReturnType<typeof toast.loading> | undefined;
+    let id: ToastId | undefined;
     const result = await action.run(async (api) => {
-      id = toast.loading(loading);
+      id = actionToast(loading).loading();
       try {
         return { ok: true as const, value: await work(api) };
       } catch (error) {
@@ -73,7 +73,7 @@ export function useMailRuleAction() {
     });
     if (!result.ok) {
       // The session changed underneath the request, so its outcome belongs to nobody here.
-      if (id !== undefined) toast.dismiss(id);
+      if (id !== undefined) dismissToast(id);
       return null;
     }
     return { ...result.value, id };
@@ -116,22 +116,21 @@ export function useMailRuleDisable() {
         ),
       );
       // The session can change while the list is published; the next person hears nothing.
-      if (published) toast.success("Mail rule disabled", { id: result.id });
-      else if (result.id !== undefined) toast.dismiss(result.id);
+      if (published) actionToast("Mail rule disabled").success({ id: result.id });
+      else if (result.id !== undefined) dismissToast(result.id);
       return;
     }
     const { rejection } = result;
     if (rejection && rejection.status !== 409) {
-      toast.error(rejection.message, { id: result.id });
+      actionToast(rejection.message).error({ id: result.id });
       return;
     }
     void reread();
-    toast.error(
+    actionToast(
       rejection
         ? "This rule changed elsewhere. Check it before trying again."
         : "Couldn’t confirm the rule was disabled. Check its status before trying again.",
-      { id: result.id },
-    );
+    ).error({ id: result.id });
   };
   return { pending: action.pending, disable };
 }
@@ -152,7 +151,7 @@ export function MailRulePreview({ rule }: { rule: MailRule }) {
     );
     if (!result) return;
     if (!result.ok) {
-      toast.error(result.rejection?.message ?? "Couldn’t load the preview. Try again.", {
+      actionToast(result.rejection?.message ?? "Couldn’t load the preview. Try again.").error({
         id: result.id,
       });
       return;
@@ -160,7 +159,7 @@ export function MailRulePreview({ rule }: { rule: MailRule }) {
     setPreviewed(result.value);
     // The rule changed since this screen read it; show the version the preview describes.
     if (result.value.ruleVersion !== rule.version) void reread();
-    toast.success("Preview ready", { id: result.id });
+    actionToast("Preview ready").success({ id: result.id });
   };
   const turnOn = async (reviewed: MailRuleScope) => {
     const result = await action.run("Turning on…", (api) =>
@@ -180,24 +179,23 @@ export function MailRulePreview({ rule }: { rule: MailRule }) {
         ),
       );
       setPreviewed(null);
-      toast.success("Mail rule turned on", { id: result.id });
+      actionToast("Mail rule turned on").success({ id: result.id });
       return;
     }
     const rejection = result.ok ? null : result.rejection;
     if (rejection && rejection.status !== 409) {
-      toast.error(rejection.message, { id: result.id });
+      actionToast(rejection.message).error({ id: result.id });
       return;
     }
     // A changed rule needs a new preview. An unknown outcome is never resent; either way the
     // rule is read again so its real state is shown.
     setPreviewed(null);
     void reread();
-    toast.error(
+    actionToast(
       rejection
         ? "This rule or its matches changed. Preview it again."
         : "Couldn’t confirm the rule was turned on. Check its status before trying again.",
-      { id: result.id },
-    );
+    ).error({ id: result.id });
   };
   return (
     <>

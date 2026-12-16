@@ -12,10 +12,9 @@ import {
 } from "react";
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { WorkspaceIcon } from "@/components/workspace-identity";
-
+import { Card, CardFooter } from "@/components/ui/card";
 import { FeedbackMutationScope } from "@/lib/use-feedback-mutation";
+import { DecisionHeader } from "./decision-header";
 import type { ChatDecision } from "./decision-reply";
 
 export type DecisionChoice = { label: string; disabled?: boolean; run: () => void };
@@ -27,25 +26,6 @@ export type DecisionPreview = {
   primary: string;
   secondary: string;
 };
-function FaceHeader({
-  domain,
-  title,
-  summary,
-  sample,
-}: Pick<DecisionPreview, "domain" | "title" | "summary" | "sample">) {
-  return (
-    <CardHeader>
-      <CardTitle>
-        <h3 className="flex items-start gap-2">
-          <WorkspaceIcon workspace={domain} size="sm" />
-          {title}
-        </h3>
-      </CardTitle>
-      {sample && <span className="text-xs text-muted-foreground">Demo example</span>}
-      {summary && <CardDescription>{summary}</CardDescription>}
-    </CardHeader>
-  );
-}
 export function SwipeDecisionCard({
   domain,
   title,
@@ -202,7 +182,12 @@ export function SwipeDecisionCard({
               );
           }}
         >
-          <FaceHeader domain={domain} title={title} summary={summary} sample={Boolean(sample)} />
+          <DecisionHeader
+            domain={domain}
+            title={title}
+            summary={summary}
+            sample={Boolean(sample)}
+          />
           {children && <div className="min-w-0 px-4 pb-3">{children}</div>}
           <CardFooter className={primaryOnly ? "grid" : "grid grid-cols-2 gap-2"}>
             {!primaryOnly && (

@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -97,7 +97,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
   });
   useEffect(() => {
     if (history.isError)
-      toast.error("Couldn’t load summary history.", {
+      actionToast("Couldn’t load summary history.").error({
         id: "mail-status-history",
         action: {
           label: "Retry",

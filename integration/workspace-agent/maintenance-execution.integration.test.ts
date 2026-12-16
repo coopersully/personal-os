@@ -98,6 +98,7 @@ describe("candidate execution authorization through authenticated HTTP and MCP",
     const [connection] = await original.api.listAutomationHostConnections();
     if (!connection) throw new Error("Missing canonical OAuth connection.");
     const created = await original.api.createAutomationHostSchedule({
+      registrationId: crypto.randomUUID(),
       tenantAuthorizationConnectionId: connection.id,
       label: "Recovery transport host",
       requestedScopes: ["finances:maintain"],

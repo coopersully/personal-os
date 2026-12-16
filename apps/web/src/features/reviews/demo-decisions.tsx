@@ -128,11 +128,13 @@ const outcomeCopy = {
 
 function DecisionCard({
   item,
+  compact = false,
   replyRef,
   busy,
   onChanged,
 }: {
   item: Decision;
+  compact?: boolean;
   replyRef?: Ref<ChatDecision> | undefined;
   busy: boolean;
   onChanged: () => Promise<void>;
@@ -204,12 +206,12 @@ function DecisionCard({
   return (
     <SwipeDecisionCard
       {...props}
-      summary={"review" in item ? "" : item.summary}
+      summary={!compact && "review" in item ? "" : item.summary}
       binary
       primary={{ label: "Accept", run: () => answer.mutate("accept") }}
       secondary={{ label: "Decline", run: () => answer.mutate("decline") }}
     >
-      {"review" in item && (
+      {!compact && "review" in item && (
         <ItemGroup>
           <Item size="xs">
             <ItemContent>
@@ -253,6 +255,7 @@ export function DemoDecisions({
   });
   const items = (query.data?.rows ?? []).filter(
     (item) =>
+      (!chat || item.title.trim() || item.summary.trim()) &&
       (!workspace || item.domain === workspace) &&
       (!search ||
         [item.title, item.summary, workspaceIdentities[item.domain].label].some((value) =>
@@ -303,23 +306,24 @@ export function DemoDecisions({
       }
       aria-label={chat ? "Manager decision request" : stack ? "Decision stack" : "Decision list"}
     >
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        {stack ? (
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {chat && "Needs your decision · "}
-            {current ? `${index + 1} of ${items.length}` : "0 pending"}
-          </span>
-        ) : (
-          <h2 className="text-xl font-semibold">
-            {workspace ? workspaceIdentities[workspace].label + " decisions" : "All decisions"}
-          </h2>
-        )}
-        {stack && (
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/reviews">View all</Link>
-          </Button>
-        )}
-      </header>
+      {!chat && (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          {stack ? (
+            <span className="text-xs text-muted-foreground" aria-live="polite">
+              {current ? `${index + 1} of ${items.length}` : "0 pending"}
+            </span>
+          ) : (
+            <h2 className="text-xl font-semibold">
+              {workspace ? `${workspaceIdentities[workspace].label} decisions` : "All decisions"}
+            </h2>
+          )}
+          {stack && (
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/reviews">View all</Link>
+            </Button>
+          )}
+        </header>
+      )}
       {!stack && (
         <nav aria-label="Decision workspaces" className="flex flex-wrap gap-1">
           <Button variant={!workspace ? "secondary" : "ghost"} size="sm" asChild>
@@ -353,6 +357,7 @@ export function DemoDecisions({
             <div className="grid min-w-0 gap-2">
               <DecisionCard
                 item={item}
+                compact={chat}
                 replyRef={chat ? replyRef : undefined}
                 busy={busy}
                 onChanged={refreshReviews}
@@ -361,15 +366,17 @@ export function DemoDecisions({
                 className="flex flex-wrap justify-between gap-1"
                 aria-label="Queue controls"
               >
-                <Button
-                  disabled={busy || deferring || "managed" in item}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void defer(item)}
-                >
-                  Remind me tomorrow
-                </Button>
-                {stack && (
+                {!chat && (
+                  <Button
+                    disabled={busy || deferring || "managed" in item}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void defer(item)}
+                  >
+                    Remind me tomorrow
+                  </Button>
+                )}
+                {stack && (!chat || items.length > 1) && (
                   <Button
                     variant="outline"
                     size="sm"

@@ -7,6 +7,7 @@ import {
 } from "@personal-os/database";
 import { and, eq, sql } from "drizzle-orm";
 import { AppError, isUniqueViolation } from "../errors.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {
@@ -81,9 +82,13 @@ export async function requireFinanceExecution(
 }
 
 type IdempotentOperation = {
+  /** Manual creation clients reconcile a changed retry by checking the winning receipt. */
+  conflictOnPayloadChange?: true;
   executionOwnerPlan?: FinanceTokenLockPlan;
   idempotencyKey: string;
   lockIdentities?: string[];
+  /** Ledger writers must serialize before policy, semantic keys and mutation receipts. */
+  lockLedgerTopology?: true;
   operation: string;
   payload: unknown;
   /** Acquire owner deletion/key-change admission before every receipt or child lock. */
@@ -147,6 +152,10 @@ function admittedRequestHash(
     .digest("hex")}`;
 }
 
+export function financeMutationLock(userId: string, idempotencyKey: string) {
+  return sql`select pg_advisory_xact_lock(hashtextextended(${`finance-mutation:${userId}:${idempotencyKey}`}, 0))`;
+}
+
 function assertMatchingMutation(
   record: typeof financeMutationRecords.$inferSelect,
   operation: IdempotentOperation,
@@ -154,7 +163,7 @@ function assertMatchingMutation(
 ): void {
   if (record.operation !== operation.operation || record.requestHash !== hash) {
     throw new AppError(
-      "invalid_request",
+      operation.conflictOnPayloadChange ? "conflict" : "invalid_request",
       "That idempotency key was already used for different Finance work.",
     );
   }
@@ -171,12 +180,11 @@ export async function readFinanceAdmittedReceipt(
     throw new AppError("not_found", "Account not found.");
   }
   const hash = admittedRequestHash(context, operation);
-  const lockIdentity = `finance-mutation:${context.userId}:${operation.idempotencyKey}`;
   const whereKey = and(
     eq(financeMutationRecords.userId, context.userId),
     eq(financeMutationRecords.idempotencyKey, operation.idempotencyKey),
   );
-  await executor.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+  await executor.execute(financeMutationLock(context.userId, operation.idempotencyKey));
   const existing = await executor.query.financeMutationRecords.findFirst({ where: whereKey });
   if (existing) {
     if (
@@ -263,7 +271,6 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
 ): Promise<T> {
   requireFinanceMutation(context);
   const hash = requestHash(operation);
-  const lockIdentity = `finance-mutation:${context.userId}:${operation.idempotencyKey}`;
   const leaseDurationMs = 5 * 60 * 1_000;
   const whereKey = and(
     eq(financeMutationRecords.userId, context.userId),
@@ -271,17 +278,18 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
   );
 
   const execute = async (tx: FinanceTransaction, markClaimed: () => void) => {
-    if (context.actorType === "agent" && context.requiresApprovalBypass)
-      await requireFinanceExecution(tx, context, new Date());
     if (operation.requireUserAdmission && !(await admitFinanceUser(tx, context.userId))) {
       throw new AppError("not_found", "Account not found.");
     }
+    if (operation.lockLedgerTopology) await lockReimbursementTopology(tx, context.userId);
+    if (context.actorType === "agent" && context.requiresApprovalBypass)
+      await requireFinanceExecution(tx, context, new Date());
     // Agent actions acquire semantic locks while revalidating. Direct writers
     // must take those same locks before their idempotency lock so the two paths
     // cannot form a reversed-order advisory-lock cycle.
     for (const identity of [...new Set(operation.lockIdentities ?? [])].sort())
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identity}, 0))`);
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+    await tx.execute(financeMutationLock(context.userId, operation.idempotencyKey));
     const existing = await tx.query.financeMutationRecords.findFirst({ where: whereKey });
     const claimedAt = new Date();
     const leaseExpiresAt = new Date(claimedAt.getTime() + leaseDurationMs);
@@ -381,12 +389,14 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
           // user-owned failure receipt cannot survive, so preserve the original operation error.
           if (operation.requireUserAdmission && !(await admitFinanceUser(tx, context.userId)))
             return;
-          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+          await tx.execute(financeMutationLock(context.userId, operation.idempotencyKey));
           const existing = await tx.query.financeMutationRecords.findFirst({ where: whereKey });
           if (existing?.status === "completed" || existing?.status === "failed") return;
           const failure = {
             completedAt: new Date(),
-            error: { message: error instanceof Error ? error.message : "Unknown Finance error" },
+            // Driver messages can contain the complete statement and private bind values.
+            // The receipt only needs a terminal outcome. Surface the original exception to the caller.
+            error: { message: "Finance operation failed." },
             leaseExpiresAt: null,
             status: "failed" as const,
             updatedAt: new Date(),

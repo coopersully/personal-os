@@ -15,7 +15,7 @@ policy requires a new assessment; copying a new digest into old evidence is not 
     "evidence": ["production-plan.json"]
   },
   "acceptance": {
-    "policyRevision": 4,
+    "policyRevision": 5,
     "policyDigest": "<POLICY_DIGEST from acceptance.py>",
     "headSha": "<reviewed source head>",
     "baseSha": "<reviewed base>",
@@ -45,7 +45,7 @@ A failed eligible standard may carry `exception` with `id`, `approvedBy`, `autho
 `scopeEvidence`, `containmentEvidence`, `owner`, `issue`, `expiresOn` (ISO date), and `exitCondition`.
 Evidence fields are nonempty arrays of references. The validator rejects incomplete results,
 self-approved/expired exceptions and non-exception standards. The owner must additionally inspect
-human/delegated approval, exact scope, direct Nohmi issue eligibility and any release-milestone expiry.
+human/delegated approval, exact scope, task eligibility and any release-milestone expiry.
 The code cannot authenticate these assertions. Never use exceptions for unknown evidence.
 
 productionPlan evidence defines each ID's expected result, safe probe, owner, observation window,
@@ -111,7 +111,7 @@ Retain the reviewed head/base in `pr`, set its state to MERGED from live evidenc
     "evidence": ["controller.json", "health.json", "ancestry-and-change.json"],
     "criteria": [{"id": "<planned criterion ID>", "status": "SUCCESS", "deployedSha": "<same deployed revision>", "evidence": ["observation.json"]}]
   },
-  "reconciliation": {"complete": true, "evidence": ["linear-and-ownership.json"]}
+  "reconciliation": {"complete": true, "evidence": ["tasks-and-ownership.json"]}
 }
 ```
 

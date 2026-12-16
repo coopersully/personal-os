@@ -1,0 +1,83 @@
+/**
+ * The one page title the wide shell shows above the content (NOH-300, from PR 562's workspace
+ * switching contract). Browsers use the page's own name; the Mac app qualifies shared names such
+ * as Inbox or Chat with their workspace, so the window never needs a breadcrumb trail.
+ */
+const pageNames: Record<string, Record<string, string>> = {
+  tasks: { index: "To-do", projects: "Projects", lists: "Lists", views: "Browse" },
+  mail: {
+    index: "Inbox",
+    review: "Decisions",
+    chat: "Chat",
+    compose: "Compose",
+    mailboxes: "Mailboxes",
+  },
+  finances: {
+    index: "Overview",
+    spending: "Spending",
+    plan: "Plan",
+    accounts: "Accounts",
+    assistant: "Assistant",
+    transactions: "Transactions",
+    money: "Money",
+    planning: "Planning",
+    manage: "Manage",
+    chat: "Chat",
+  },
+};
+
+const macNames: Record<string, Record<string, string>> = {
+  tasks: {
+    index: "To Do List",
+    projects: "Task Projects",
+    lists: "Task Lists",
+    views: "Task Views",
+  },
+  mail: {
+    index: "Conversations",
+    review: "Mail Decisions",
+    chat: "Mail Chat",
+    compose: "New Message",
+    mailboxes: "Mailboxes",
+  },
+  finances: {
+    index: "My Finances",
+    spending: "Spending",
+    plan: "Financial Planning",
+    accounts: "Financial Accounts",
+    assistant: "Finances Chat",
+    transactions: "Transactions",
+    money: "Financial Accounts and Spending",
+    planning: "Financial Planning",
+    manage: "Manage Finances",
+    chat: "Finances Chat",
+  },
+};
+
+const workspaceNames: Record<string, string> = {
+  today: "Today",
+  calendar: "Calendar",
+  tasks: "Tasks",
+  mail: "Mail",
+  finances: "Finances",
+  messages: "Messages",
+  settings: "Settings",
+  "agent-chat": "Agent Chat",
+};
+
+/** The title for a location, or null where the page draws its own (editors, detail screens). */
+export function shellPageTitle(path: string, mac: boolean): string | null {
+  const [first = "", second] = path.split("/").filter(Boolean);
+  const workspace = path === "/" ? "today" : first;
+  if (second === "messages" && workspace in workspaceNames)
+    return mac ? `${workspaceNames[workspace]} Messages` : "Messages";
+  if (second === "decisions" && workspace in workspaceNames)
+    return mac ? `${workspaceNames[workspace]} Decisions` : "Decisions";
+  const pages = (mac ? macNames : pageNames)[workspace];
+  if (pages) {
+    const page = second ?? "index";
+    return Object.hasOwn(pages, page) ? (pages[page] as string) : null;
+  }
+  if (second !== undefined && workspace !== "settings") return null;
+  return Object.hasOwn(workspaceNames, workspace) ? (workspaceNames[workspace] as string) : null;
+}

@@ -1,8 +1,19 @@
-import { getDefaultWorkspacePreferences } from "@personal-os/domain";
+import { type FinanceSpendingQuery, getDefaultWorkspacePreferences } from "@personal-os/domain";
 import { useFinanceRead } from "./data";
 import type { SpendingPeriod, WeekStart } from "./spending-math";
 
+export function monthNavigation(request: FinanceSpendingQuery | null) {
+  return {
+    period: "month",
+    mode: "Summary",
+    ...(request ? { origin: JSON.stringify(request) } : {}),
+  };
+}
+
+export { readSpendingOrigin } from "./spending-origin";
 export type SpendingPreferences = {
+  accountIds: string[] | null;
+  grouping: FinanceSpendingQuery["grouping"];
   basis: "personal_cost" | "full_outflow";
   includePending: boolean;
   subtractRefunds: boolean;
@@ -26,6 +37,8 @@ export function useSpendingPreferences() {
     ]);
     const saved = { ...getDefaultWorkspacePreferences("finances"), ...finances.preferences };
     return {
+      accountIds: saved.spendAccountIds,
+      grouping: saved.financeSpendingGrouping,
       basis: saved.financeSpendingBasis,
       includePending: saved.financeSpendingIncludePending,
       subtractRefunds: saved.financeSpendingSubtractRefunds,

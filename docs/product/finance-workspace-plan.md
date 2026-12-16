@@ -1,5 +1,7 @@
 # Finance MVP specification
 
+The [Finance reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) defines the target for the [workspace audit](finance-workspace-audit.md). Its [verification plan](../implementation/plans/2026-12-11-finance-reliability.md) covers the rollout and recovery tests.
+
 > October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
 > and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
@@ -138,12 +140,18 @@ reports what carried into this month. Carry-in is added to a category's remainin
 budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
 say how much carried over and from which month. The monthly maintenance assessment reports the
 settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
-Limits today: closes are recomputed, not stored, so a later recategorization changes an earlier
-close; carry matches a line by its goal, else by its key, and carry with no matching line gives
-way first and then joins the leftover; within one category, spending fills bills, then flexible
-lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
-move money. The category limit API (`/v1/finances/budgets/status`) does not include carry-in: the
-iPhone adds it from the rollover read, and the web budget view does not show it yet.
+The reliability update rebuilds each close on read. A corrected payment, category or account
+statement can change a prior close. The budget status response includes confirmed carry, excluded
+provisional carry, personal spending, remaining room, currency exclusions and the observation date
+for the requested month. Web and mobile use that response directly. A missing approved month
+resets the chain. Earlier incomplete coverage or ambiguous bill matches keep affected carry
+provisional, even in a month with no observed purchases.
+
+Carry follows the goal, recurring obligation or category and its role. A legacy set-aside without
+a bill link stays unverified. Legacy category labels alone cannot grant carry to a spending limit.
+Carry with no matching line gives way first, then joins the leftover. Within one category,
+spending fills bills, flexible lines and then set-asides. A reserve tied to an identified bill
+uses the bill’s payments. These are budget allocations. They never move money.
 
 ## 3. Current state and the completion gap
 
@@ -216,12 +224,13 @@ Maintenance reconciles sources, applies authorized bookkeeping, evaluates the pl
 questions, and verifies its result. It can cover outstanding work, a bounded period or an exact
 owned target. Repeated invocation resumes compatible work; it never duplicates economic effects.
 
-Budget activation and changes to the active budget always require the person's explicit approval
-of the exact proposal. This October 18 decision supersedes the earlier optional automatic budget
-revision allowance. Agents may prepare proposals, but confidence, global bypass, or a previously
-approved adjustment policy cannot substitute for approval of this change. Preserve the baseline
-and do not silently normalize overspending by changing it. Existing policy records remain history;
-the runtime enforcement of this revised target must be verified before claiming it is shipped.
+Budget activation and changes apply only to the exact prepared version. The current
+[Finance approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
+supersedes the October 18 human-only rule. Without standing approval the owner must approve the
+exact change. With persisted review bypass enabled, an agent with current `finances:write`
+and `finances:execute` grants can approve that change under the same evidence checks.
+Record the actual approver. Preserve the baseline and never silently normalize overspending.
+Earlier policy records and already issued host prompts remain immutable history.
 
 A monthly comparison additionally needs an explicit currency, complete account universe, calendar
 month and timezone, and stable allocation identity and amounts. Present this review only when that
@@ -250,7 +259,7 @@ policy limits and previews do not authorize automatic budget changes.
 A rule stays inactive until an exact preview exposes matches, non-matches, consequences, conflicts,
 authority and disable/recovery. A factual answer, setup completion or global bypass never activates
 it. Read-only agents may explain/propose; mutation execution follows the same domain authority
-through every channel. Budget changes require per-proposal human approval through every channel.
+through every channel. The exact budget approval policy above applies through every channel.
 
 ### F5 — Resolve outstanding work once
 
@@ -347,6 +356,13 @@ Rules:
   through payday is not negative, left to spend equals Safe to spend and the glance is okay; below
   zero it is the shortfall and a heads up. No payday, no spending account, a missing balance or
   mixed currencies are can't tell.
+- During setup, if an unreviewed bill or subscription is due by payday, Glance and Forecast
+  withhold the amount. Today omits the money line. The setup draft can preview the bill once
+  and offers **Review bills** after pay confirmation. Confirming or dismissing it releases the
+  hold. After setup, only active bills affect the verdict.
+- If the budget chooses a later payday, include earlier confirmed deposits to spending accounts
+  on their expected dates. Reserve payments before deposits on the same date. The lowest
+  balance from today through the selected payday sets the amount available or the shortfall.
 - A planning account whose bank connection failed in a way only reconnecting repairs
   (`syncRecovery = "reconnect"`) makes the glance can't tell ("Chase needs you to sign in again")
   with no amount. An account's own `needs_reauth` status is not enough, because a Plaid link that
@@ -390,10 +406,10 @@ nested references and knowledge retrieval.
 
 ### Interactive transaction revisions
 
-A signed-in transaction edit that supplies `expectedTransactionUpdatedAt` must match the locked
-row before changing notes, category or date. A stale request returns 409 and preserves the later
-edit. Each accepted edit advances the revision even within the same millisecond. Date changes
-require a revision. Older note and category clients can omit one.
+A signed-in transaction edit must supply `expectedTransactionUpdatedAt` and `expectedEditRevision`,
+and both must match the locked row before notes, category or date change. A stale request returns
+409 and preserves the later edit. Each accepted edit advances the revision even within the same
+millisecond.
 
 ## 6. Release evidence
 

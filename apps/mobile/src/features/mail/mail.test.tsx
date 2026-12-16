@@ -420,7 +420,7 @@ it("offers Load more only after a page fails, and retries it with one toast", as
 it("tells an empty inbox, an unconnected account and a failed read apart", async () => {
   h.summaries.mockResolvedValue([]);
   const view = render(wrap(<InboxRoute />));
-  expect(await screen.findByText("You’re all caught up")).toBeTruthy();
+  expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 
   view.unmount();
   client.clear();
@@ -435,7 +435,7 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
   h.summaries.mockResolvedValueOnce([summary("one")]);
   render(wrap(<InboxRoute />));
   expect(await screen.findByText("Mail isn’t available")).toBeTruthy();
-  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
   expect(h.toast.error).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: /Maya Chen/ })).toBeTruthy();
@@ -479,7 +479,7 @@ it("searches on the server after a pause and keeps results apart from the inbox"
   h.params = { mailSearch: "nothing" };
   view.rerender(wrap(<InboxRoute />));
   expect(await screen.findByText("No matching messages")).toBeTruthy();
-  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
 
   // Clearing the search returns to the inbox pages already read.
   h.params = {};
@@ -2725,6 +2725,9 @@ it("keeps a failed list draft open, then selects the confirmed new list after re
   const save = screen.getByRole("button", { name: "Save" });
   expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Travel " } });
+  const fields = screen.getByTestId("mail-list-fields");
+  expect(fields).toContainElement(screen.getByLabelText("Description"));
+  expect(fields).not.toContainElement(save);
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Upcoming trips" } });
   fireEvent.click(screen.getByRole("switch", { name: "Keep permanently" }));
   fireEvent.click(screen.getByRole("switch", { name: "Allow agent management" }));

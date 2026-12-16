@@ -152,13 +152,13 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
   });
   app.onError(errorResponse);
   const readSpending = vi.fn(async () => dashboard);
-  const readTransaction = vi.fn(async () => ({
-    data: { id: "purchase", accountId: "cash", updatedAt: timestamp },
-  }));
+  const readTransaction = vi.fn(async () => [
+    { id: "purchase", accountId: "cash", updatedAt: timestamp },
+  ]);
   registerFinanceSpendingRoute({
     app,
-    spending: { readSpending } as never,
-    readTransaction: readTransaction as never,
+    spending: { readSpending, withSnapshot: (fn: (tx: object) => unknown) => fn({}) } as never,
+    readTransactions: readTransaction as never,
   });
   const filter = {
     query,
@@ -181,12 +181,57 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
     totalTransactions: 1,
     contributions: [{ transactionId: "purchase", netCents: 123 }],
   });
-  expect(readTransaction).toHaveBeenCalledWith("owner", "purchase");
-  readTransaction.mockResolvedValueOnce({
-    data: { id: "purchase", accountId: "cash", updatedAt: "2026-03-11T12:00:00.000Z" },
-  });
+  expect(readTransaction).toHaveBeenCalledWith("owner", ["purchase"], {});
+  readTransaction.mockResolvedValueOnce([
+    { id: "purchase", accountId: "cash", updatedAt: "2026-03-11T12:00:00.000Z" },
+  ]);
   expect((await request()).status).toBe(409);
   scopes = new Set();
   expect((await request()).status).toBe(403);
   expect(readSpending).toHaveBeenCalledTimes(2);
+});
+
+it("requires a human with both scopes and keeps statement authority on the authenticated owner", async () => {
+  const app = new Hono<AppEnv>();
+  const scopes = new Set<AccessScope>(["finances:read"]);
+  let asAgent = false;
+  const manageStatement = vi.fn(async () => ({ statements: [], next: null, preview: null }));
+  app.use("*", async (c, next) => {
+    c.set("principal", {
+      actorId: "caller",
+      actorType: asAgent ? "agent" : "user",
+      userId: "owner",
+      scopes,
+    });
+    c.set("requestId", "statement-test");
+    await next();
+  });
+  app.onError(errorResponse);
+  registerFinanceSpendingRoute({ app, spending: { manageStatement } as never });
+  const accountId = crypto.randomUUID();
+  const call = (other: Record<string, unknown> = {}) =>
+    app.request("/v1/finances/spending/statements?userId=someone-else", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "list", accountId, ...other }),
+    });
+  expect((await call()).status).toBe(403);
+  scopes.add("finances:write");
+  asAgent = true;
+  expect((await call()).status).toBe(403);
+  asAgent = false;
+  scopes.delete("finances:read");
+  expect((await call()).status).toBe(403);
+  scopes.add("finances:read");
+  expect((await call({ userId: "someone-else" })).status).toBe(400);
+  expect((await call({ action: "confirm", allPostingsMatch: false })).status).toBe(400);
+  expect(manageStatement).not.toHaveBeenCalled();
+  const result = await call();
+  expect(result.status).toBe(200);
+  expect(result.headers.get("cache-control")).toBe("no-store");
+  expect(manageStatement).toHaveBeenCalledWith(
+    "owner",
+    { action: "list", accountId },
+    "statement-test",
+  );
 });

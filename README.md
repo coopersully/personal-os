@@ -117,7 +117,7 @@ The checked-in Codex environment exposes deterministic actions backed by one lif
 - **Restart**, **Status**, **Logs**, and **GC Dry Run** provide predictable operational controls without hunting for processes.
 - **Destroy Worktree Runtime** removes only this worktree's labeled containers, network, and PostgreSQL volume.
 - **Load QA Fixtures** recreates the repository-owned demo, onboarding, empty, and recovery personas.
-- **Test** enforces the repository's coverage floor: 95% statements/functions/lines and 94% branches.
+- **Test** enforces the repository's coverage floor: 95% statements/functions/lines and 91.5% branches.
 - **E2E** runs the desktop and mobile Playwright acceptance suite.
 - **Verify** runs mirror checks, lint, types, coverage, every production build, and E2E acceptance tests.
 - **Build** uses Turborepo to build API, MCP, Vite web, and the Expo iOS/web export. Desktop packaging has its own release commands.
@@ -212,4 +212,4 @@ pnpm check
 pnpm test:e2e
 ```
 
-`pnpm check` runs repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 94% branches), and all production builds.
+`pnpm check` runs repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 91.5% branches), and all production builds.

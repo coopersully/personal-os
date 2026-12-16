@@ -316,14 +316,20 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         agent,
       ),
     ).rejects.toMatchObject({ code: "not_found" });
-    await hosts.bindAnswer(human, outbox.id, schedule.schedule.id);
+    const binding = {
+      scheduleId: schedule.schedule.id,
+      expectedScheduleId: null,
+      expectedFireState: outbox.fireState,
+      expectedUpdatedAt: outbox.updatedAt.toISOString(),
+    };
+    await hosts.bindAnswer(human, outbox.id, binding);
     expect(await hosts.continuations(agent, schedule.schedule.id)).toMatchObject({
       schedule: { id: schedule.schedule.id, version: 3 },
       continuations: [
         { id: outbox.id, state: "pending", answer: { text: "Lunch", sourceKind: "app" } },
       ],
     });
-    await expect(hosts.bindAnswer(human, outbox.id, schedule.schedule.id)).resolves.toEqual({
+    await expect(hosts.bindAnswer(human, outbox.id, binding)).resolves.toEqual({
       id: outbox.id,
     });
     const fetch = vi.fn(
@@ -335,7 +341,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
     );
     const dispatch = createFinanceHostDispatcher({ db: database.db, now, encryptionKey, fetch });
     expect(await dispatch()).toEqual({ processed: 1 });
-    await expect(hosts.bindAnswer(human, outbox.id, schedule.schedule.id)).rejects.toMatchObject({
+    await expect(hosts.bindAnswer(human, outbox.id, binding)).rejects.toMatchObject({
       code: "conflict",
     });
     expect(await dispatch()).toEqual({ processed: 0 });

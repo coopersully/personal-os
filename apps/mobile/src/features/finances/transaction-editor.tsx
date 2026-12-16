@@ -15,7 +15,9 @@ import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
 import { categoryIcon, categoryLabel } from "./category-presentation";
+import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead } from "./data";
+import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
@@ -40,7 +42,9 @@ function TransactionForm({
   const t = useTheme();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the original revision with the draft; background refresh never overwrites edits.
-  const [snapshot] = useState(record);
+  const [snapshot, setSnapshot] = useState(record);
+  const newer =
+    record.editRevision !== snapshot.editRevision || record.updatedAt !== snapshot.updatedAt;
   const [notes, setNotes] = useState(record.notes ?? "");
   const [category, setCategory] = useState(record.category);
   const [date, setDate] = useState<string | null>(record.date);
@@ -70,7 +74,7 @@ function TransactionForm({
         ])
       : router.back();
   async function save() {
-    if (lock.current || !edited || submitted) return;
+    if (lock.current || !edited || submitted || newer) return;
     const noteValue = notes.trim() || null;
     const changedCategory = !split && category !== snapshot.category;
     const changedNotes = noteValue !== snapshot.notes;
@@ -88,6 +92,7 @@ function TransactionForm({
         ...(changedCategory ? { category } : {}),
         ...(changedNotes ? { notes: noteValue } : {}),
         ...(changedDate ? { date } : {}),
+        expectedEditRevision: snapshot.editRevision,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
       if (!currentSession() || !active.current || currentOwner.current !== owner) {
@@ -152,11 +157,15 @@ function TransactionForm({
         dismissToast(id);
         return;
       }
+      if (error instanceof ApiClientError && error.status === 409)
+        void client.invalidateQueries({
+          queryKey: ["finances", owner, "transaction", snapshot.id],
+        });
       actionToast("Couldn’t save transaction").error({
         id,
         description:
           error instanceof ApiClientError && error.status === 409
-            ? "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
+            ? "This transaction changed elsewhere. Review the latest details before saving again."
             : confirmedRejection(error)
               ? error.message
               : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
@@ -180,6 +189,20 @@ function TransactionForm({
         }}
       />
       <FinanceScreen title={record.merchant}>
+        {newer && !submitted && (
+          <CurrentTransaction
+            record={record}
+            pending={pending}
+            accept={() => {
+              if ((notes.trim() || null) === snapshot.notes) setNotes(record.notes ?? "");
+              if (date === snapshot.date || !manualAccount) setDate(record.date);
+              if (category === snapshot.category || activeAllocations(record).length > 1 || split)
+                setCategory(record.category);
+              setChoosing(false);
+              setSnapshot(record);
+            }}
+          />
+        )}
         <Card rows>
           {split ? (
             <FinanceRow
@@ -189,7 +212,7 @@ function TransactionForm({
               value={`Split in ${parts} parts`}
               accessibilityHint="Edit splits"
               onPress={
-                pending || submitted || snapshot.pending
+                pending || submitted || newer || snapshot.pending
                   ? undefined
                   : () =>
                       router.push({
@@ -207,7 +230,7 @@ function TransactionForm({
                 value={categoryLabel(category)}
                 valueTone={!category ? "attention" : undefined}
                 accessibilityHint={!category ? "Needs your input. Choose a category." : undefined}
-                onPress={pending || submitted ? undefined : () => setChoosing(!choosing)}
+                onPress={pending || submitted || newer ? undefined : () => setChoosing(!choosing)}
               />
               {choosing && (
                 <ReadState query={categories}>
@@ -295,13 +318,14 @@ function TransactionForm({
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}
-        disabled={!edited || pending || submitted || (manualAccount && !date)}
+        disabled={!edited || pending || submitted || newer || (manualAccount && !date)}
         onPress={() => void save()}
       />
     </View>
   );
 }
 export function FinanceTransactionEditor() {
+  const { owner } = useFinance();
   const { id, field, accountId } = useLocalSearchParams<{
     id?: string;
     field?: string;
@@ -316,17 +340,22 @@ export function FinanceTransactionEditor() {
   const record = query.data?.data;
   const manualAccount =
     !!record &&
-    accounts.data?.accounts.find((item) => item.id === record.accountId)?.provider === "manual";
+    (record.manualEntry === true ||
+      accounts.data?.accounts.find((item) => item.id === record.accountId)?.provider === "manual");
   return (
     <View style={{ flex: 1 }}>
       {id ? (
         <ReadState query={query}>
           {query.data?.data ? (
             field === "splits" ? (
-              <TransactionSplitForm key={id} record={query.data.data} />
+              <TransactionSplitForm
+                key={id}
+                record={query.data.data}
+                readFailed={query.isError || query.isPaused}
+              />
             ) : (
               <TransactionForm
-                key={id}
+                key={`${id}:${query.data.data.accountId}`}
                 record={query.data.data}
                 field={field}
                 manualAccount={manualAccount}
@@ -336,7 +365,9 @@ export function FinanceTransactionEditor() {
           ) : null}
         </ReadState>
       ) : (
-        <TransactionCreateForm accountId={accountId} />
+        <ManualCreationGate>
+          <TransactionCreateForm key={owner} accountId={accountId} />
+        </ManualCreationGate>
       )}
       <AppToaster editor />
     </View>

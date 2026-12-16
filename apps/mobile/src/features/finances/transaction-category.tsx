@@ -69,6 +69,7 @@ export function TransactionCategory({
           ...(review.reason === "possible_transfer" && item.direction !== "transfer"
             ? { nonTransferDirection: item.direction }
             : {}),
+          expectedEditRevision: item.editRevision,
           expectedTransactionUpdatedAt: item.updatedAt,
           learnMerchant: "never",
           rationale: null,
@@ -79,6 +80,7 @@ export function TransactionCategory({
         saved = appliedTransaction<FinanceTransaction>(
           await api.updateFinanceTransaction(item.id, {
             category: category.name,
+            expectedEditRevision: item.editRevision,
             expectedTransactionUpdatedAt: item.updatedAt,
           }),
         );

@@ -65,12 +65,21 @@ it("rejects malformed identifiers and JSON before host mutation and forwards exp
   );
   expect(hosts.cancel).not.toHaveBeenCalled();
   expect(hosts.create).not.toHaveBeenCalled();
-  expect((await app.request("/v1/automation-hosts", { method: "POST", body: "{}" })).status).toBe(
-    200,
-  );
+  const registration = {
+    registrationId: id,
+    tenantAuthorizationConnectionId: id,
+    label: "Finance",
+    requestedScopes: ["finances:maintain"],
+    hostSurface: "claude_code_routine",
+    trigger: { type: "event", expectedMaximumLatencyMinutes: 5 },
+  };
+  const create = (body: unknown) =>
+    app.request("/v1/automation-hosts", { method: "POST", body: JSON.stringify(body) });
+  expect((await create({ ...registration, registrationId: undefined })).status).toBe(400);
+  expect((await create(registration)).status).toBe(200);
   expect(hosts.create).toHaveBeenCalledWith(
     expect.objectContaining({ userId: id, actorId: id, actorType: "agent" }),
-    {},
+    registration,
     "host-create-request",
   );
   const input = { expectedVersion: 2, expectedState: "setup_pending" };

@@ -137,6 +137,8 @@ it.each([
   "Accept",
   "Decline",
 ])("shows the affected transaction and applies %s to an action review", async (choice) => {
+  mocks.approveFinanceActionReview.mockResolvedValue({ status: "applied" });
+  mocks.dismissFinanceActionReview.mockResolvedValue({ status: "dismissed" });
   mocks.listFinanceActionReviews.mockResolvedValue([
     {
       id: "r",
@@ -444,4 +446,21 @@ it("dismisses the note editor with Escape", async () => {
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(mocks.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+it("does not advance a decision for a successful response requiring more input", async () => {
+  mocks.approveFinanceActionReview.mockResolvedValue({ status: "needs_input" });
+  mocks.listFinanceActionReviews.mockResolvedValue([
+    {
+      id: "r",
+      status: "pending",
+      changes: [{ entityType: "profile", summary: "Check pay account" }],
+      assumptions: [],
+      sourceRefs: [],
+    },
+  ]);
+  const changed = setup("", "finance-action:r", "/finances/review?approval=r");
+  fireEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  await waitFor(() => expect(mocks.listFinanceActionReviews).toHaveBeenCalledTimes(2));
+  expect(changed).not.toHaveBeenCalled();
 });

@@ -310,6 +310,7 @@ describe("Personal OS web app", () => {
     act(() => mocks.plaidLink.onSuccess?.("public-token"));
     await waitFor(() =>
       expect(mocks.exchangePlaidToken).toHaveBeenCalledWith({
+        intentId: "test-intent",
         institution: null,
         metadata: { institutionId: null, accounts: [] },
         publicToken: "public-token",
@@ -324,21 +325,28 @@ describe("Personal OS web app", () => {
     });
     Object.defineProperty(csvFile, "text", { value: async () => "Date,Amount\n2026-07-13,10" });
     fireEvent.change(screen.getByLabelText("CSV export"), { target: { files: [csvFile] } });
-    await screen.findByText("paypal-history.csv ready to import");
+    await screen.findByText("paypal-history.csv");
+    await screen.findByText(/1 new · 0 duplicates/);
     await browser.click(screen.getByRole("button", { name: "Import CSV" }));
     await waitFor(() =>
       expect(mocks.importFinanceCsv).toHaveBeenCalledWith({
         accountId: secondId,
         csv: "Date,Amount\n2026-07-13,10",
+        previewRevision: "a".repeat(64),
         provider: "paypal",
       }),
     );
-    expect(await screen.findByText("Imported 1; skipped 0 duplicates.")).toBeInTheDocument();
+    expect(await screen.findByText("Imported 1 transaction. Skipped 0.")).toBeInTheDocument();
     view.unmount();
   }, 10_000);
 
   it("retains manual Finance transaction entry from the ledger", async () => {
     configureFinanceWorkspace();
+    const overview = await mocks.getFinanceOverview();
+    mocks.getFinanceOverview.mockResolvedValue({
+      ...overview,
+      accounts: [{ ...overview.accounts[0], provider: "manual", status: "manual" }],
+    });
     const browser = userEvent.setup();
     const view = setup("/finances/transactions");
     await screen.findByRole("table", { name: "Transactions" }, { timeout: 5_000 });
@@ -638,6 +646,7 @@ describe("Personal OS web app", () => {
         id,
         actionKind: "categorization",
         requestingAgentId: "Finance agent",
+        sourceRefs: [],
         status: "pending",
         assumptions: [],
         changes: [
@@ -665,9 +674,7 @@ describe("Personal OS web app", () => {
     const browser = userEvent.setup();
     expect(await screen.findByText("Review Categorization")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() =>
-      expect(mocks.approveFinanceActionReview).toHaveBeenCalledWith(id, expect.anything()),
-    );
+    await waitFor(() => expect(mocks.approveFinanceActionReview).toHaveBeenCalledWith(id));
     view.unmount();
   });
 

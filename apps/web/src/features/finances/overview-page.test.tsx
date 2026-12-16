@@ -303,7 +303,7 @@ it("links compact position metrics to their owning views and explains Spending s
   );
   expect(within(metrics).getByRole("link", { name: /^Spent this month/ })).toHaveAttribute(
     "href",
-    "/finances/spending?period=month&accounts=all&basis=personal_cost&pending=1&refunds=1&uncategorized=1",
+    "/finances/spending?period=month&accounts=all&basis=personal_cost&pending=1&refunds=1&uncategorized=1&grouping=auto&view=list&from=2026-10-01&through=2026-10-31&timezone=America%2FNew_York",
   );
   expect(within(metrics).getByRole("link", { name: /^Net worth/ })).toHaveAttribute(
     "href",

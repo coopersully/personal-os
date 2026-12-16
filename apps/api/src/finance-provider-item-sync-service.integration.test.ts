@@ -2,15 +2,23 @@ import { resolve } from "node:path";
 import { ConnectorError, createPlaidConnector, type PlaidConnector } from "@personal-os/connectors";
 import {
   accessTokens,
+  attentionItems,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
+  financeAccountGaps,
   financeAccounts,
   financeCategories,
+  financeEconomicEvents,
   financeMerchants,
   financeProviderItems,
+  financeReimbursementMatches,
+  financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionCoverage,
+  financeTransactionRelationships,
+  financeTransactionRevisions,
   financeTransactions,
   migrateDatabase,
   users,
@@ -19,6 +27,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq, inArray } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { activeLinks, linkLedgerTransactions, provenance } from "./finance/ledger-relationships.js";
+import { repairFinanceLedger } from "./finance/ledger-repair.js";
+import { reviewedLegs } from "./finance/link-evidence.test-support.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
 import { createFinanceService } from "./finance-service.js";
@@ -165,6 +176,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
     provider?: PlaidConnector,
     log?: (entry: RequestLog) => void,
     includeEncryptionKey = true,
+    needsReview = true,
   ) {
     return createFinanceProviderItemSyncService({
       db: database.db,
@@ -178,7 +190,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
         categorySource: remote.personalFinanceCategory ? ("provider" as const) : null,
         isTransfer: false,
         merchant: remote.merchantName ?? remote.name,
-        needsReview: true,
+        needsReview,
         remote,
       }),
       resolveProjectionLookups: async () => ({ categoryId: null, merchantId: null }),
@@ -400,6 +412,187 @@ describe.sequential("Finance Provider Item synchronization", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it("projects attached sibling deltas during a snapshot omission and preserves the first safe cursor", async () => {
+    const { accounts, item, userId } = await fixture({ cursor: "safe" });
+    const [a, b] = accounts;
+    if (!a?.providerAccountId || !b?.providerAccountId) throw new Error("Missing siblings");
+    const visible = remoteAccount(a.providerAccountId);
+    const restored = remoteAccount(b.providerAccountId);
+    const id = crypto.randomUUID();
+    const delta = {
+      accountId: b.providerAccountId,
+      amount: 8.25,
+      currencyCode: "USD",
+      date: "2026-08-16",
+      merchantName: "Example",
+      name: "EXAMPLE",
+      pending: false,
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: id,
+    };
+    for (const step of [1, 2, 3, 4]) {
+      await service(
+        plaid({
+          getAccounts: async () => (step === 4 ? [visible, restored] : [visible]),
+          syncTransactions: async () => ({
+            ...emptyPage("cursor-" + step),
+            added:
+              step === 1
+                ? [
+                    delta,
+                    { ...delta, accountId: "unauthorized", transactionId: crypto.randomUUID() },
+                  ]
+                : [],
+            modified: step === 2 ? [{ ...delta, amount: 9.25 }] : [],
+          }),
+        }),
+      ).syncAccount(a.id, { principal: principal(userId), requestId: "sibling-" + step });
+      const [current] = await database.db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.id, b.id));
+      expect(current?.syncState).toBe(step === 4 ? "current" : "blocked");
+      const gaps = await database.db
+        .select()
+        .from(financeAccountGaps)
+        .where(eq(financeAccountGaps.userId, userId));
+      expect(gaps).toMatchObject([
+        {
+          accountId: b.id,
+          itemRecordId: item.id,
+          previousCursor: "safe",
+          restoredAt: step === 4 ? now : null,
+        },
+      ]);
+    }
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.userId, userId)),
+    ).toMatchObject([{ accountId: b.id, providerTransactionId: id, amount: 925 }]);
+    expect(
+      await database.db
+        .select()
+        .from(financeProviderItems)
+        .where(eq(financeProviderItems.id, item.id)),
+    ).toMatchObject([{ syncCursor: "cursor-4" }]);
+  });
+
+  it.each([
+    false,
+    true,
+  ])("requires statements for legacy omissions after an empty sync (prior snapshot failure %s)", async (failedSnapshot) => {
+    const { accounts, userId } = await fixture({ cursor: "already-advanced" });
+    const [present, legacy] = accounts;
+    if (!present?.providerAccountId || !legacy?.providerAccountId)
+      throw new Error("Missing siblings");
+    const snapshot = [
+      remoteAccount(present.providerAccountId),
+      remoteAccount(legacy.providerAccountId),
+    ];
+    const lastSyncedAt = new Date("2026-08-12T12:00:00Z");
+    await database.db
+      .update(financeAccounts)
+      .set({
+        syncState: "blocked",
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncErrorCode: "plaid_account_missing_from_item",
+        lastSyncedAt,
+      })
+      .where(eq(financeAccounts.id, legacy.id));
+    if (failedSnapshot) {
+      const interrupted = service(
+        plaid({
+          getAccounts: async () => {
+            throw new ConnectorError({
+              category: "temporary",
+              code: "plaid_temporary_failure",
+              disposition: "retry",
+              message: "temporary",
+            });
+          },
+        }),
+      );
+      await expect(
+        interrupted.syncAccount(present.id, {
+          principal: principal(userId),
+          requestId: crypto.randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: "service_unavailable" });
+    }
+    const cursors: Array<string | null> = [];
+    const provider = service(
+      plaid({
+        getAccounts: async () => snapshot,
+        syncTransactions: async ({ cursor }) => {
+          cursors.push(cursor);
+          return emptyPage("cursor-" + cursors.length);
+        },
+      }),
+    );
+    const sync = () =>
+      provider.syncAccount(present.id, {
+        principal: principal(userId),
+        requestId: crypto.randomUUID(),
+      });
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const read = async () =>
+      (await finances.listOverview(userId)).accounts.find((row) => row.id === legacy.id);
+    await sync();
+    const blocked = {
+      status: "connected",
+      synchronization: {
+        state: "blocked",
+        failureCode: "plaid_account_history_gap",
+        message: expect.stringContaining("2026-08-12 through 2026-08-16"),
+      },
+    };
+    expect(await read()).toMatchObject(blocked);
+    expect(
+      (await finances.listOverview(userId)).accounts.find((row) => row.id === present.id),
+    ).toMatchObject({ synchronization: { state: "current" } });
+    const gap = () =>
+      database.db.query.financeAccountGaps.findFirst({
+        where: eq(financeAccountGaps.accountId, legacy.id),
+      });
+    expect(await gap()).toMatchObject({
+      previousCursor: null,
+      restoredAt: null,
+      lastObservedAt: lastSyncedAt,
+    });
+    const cover = (fromDate: string, throughDate: string) =>
+      database.db.insert(financeTransactionCoverage).values({
+        accountId: legacy.id,
+        userId,
+        currencyCode: "USD",
+        recordedAt: now,
+        evidenceRef: "checked statement",
+        timezone: "UTC",
+        fromDate,
+        throughDate,
+      });
+    await cover("2026-08-12", "2026-08-13");
+    await cover("2026-08-15", "2026-08-16");
+    await sync();
+    expect(await read()).toMatchObject(blocked);
+    await cover("2026-08-14", "2026-08-14");
+    await sync();
+    expect(await read()).toMatchObject({ synchronization: { state: "current" } });
+    expect(await gap()).toMatchObject({ restoredAt: now });
+    await database.db
+      .delete(financeTransactionCoverage)
+      .where(eq(financeTransactionCoverage.accountId, legacy.id));
+    expect(await read()).toMatchObject(blocked);
+    await sync();
+    expect(await read()).toMatchObject(blocked);
+    expect(cursors).toEqual(["already-advanced", "cursor-1", "cursor-2", "cursor-3"]);
+  });
   it("blocks a linked account omitted from the complete Item snapshot without refreshing its balance", async () => {
     const { accounts, item, userId } = await fixture({ accountCount: 2 });
     const present = accounts[0];
@@ -1165,6 +1358,491 @@ describe.sequential("Finance Provider Item synchronization", () => {
           ),
         ),
     ).toHaveLength(1);
+  });
+
+  it.each([
+    "modified",
+    "removed",
+  ] as const)("holds the cursor on a %s historical split until operator repair", async (change) => {
+    const { accounts, item, userId } = await fixture({ accountCount: 1, cursor: "before" });
+    const a = accounts[0];
+    if (!a?.providerAccountId) throw new Error("Missing account");
+    const db = database.db;
+    const parent = crypto.randomUUID();
+    const economicEventId = crypto.randomUUID();
+    const common = {
+      userId,
+      accountId: a.id,
+      merchant: "Split",
+      transactionDate: "2026-08-01",
+      currencyCode: "USD",
+    };
+    const info = provenance(
+      {
+        userId,
+        actorId: userId,
+        actorType: "user",
+        requestId: parent,
+        canMutate: true,
+        canSelfApprove: false,
+        bypassEnabled: false,
+      },
+      now,
+    );
+    await db.transaction(async (tx) => {
+      await tx.insert(financeTransactions).values({
+        ...common,
+        id: parent,
+        amount: 900,
+        category: "Split",
+        categoryRationale: "Replaced by linked split parts.",
+        direction: "transfer",
+        providerDirection: "expense",
+        providerTransactionId: "purchase",
+      });
+      const categories = await tx
+        .insert(financeCategories)
+        .values(
+          ["Travel", "Meals"].map((name) => ({
+            userId,
+            group: "other",
+            name,
+            slug: name.toLowerCase(),
+          })),
+        )
+        .returning();
+      const parts = await tx
+        .insert(financeTransactions)
+        .values(
+          categories.map((c) => ({
+            ...common,
+            amount: 450,
+            direction: "expense" as const,
+            category: c.name,
+            categoryId: c.id,
+            categorySource: "user" as const,
+            reconciliationStatus: "matched" as const,
+          })),
+        )
+        .returning();
+      const splitPartIds = parts.map((part) => part.id);
+      await tx
+        .insert(financeEconomicEvents)
+        .values({ userId, id: economicEventId, kind: "split", stableKey: `split:${parent}` });
+      await tx.insert(financeTransactionRelationships).values({
+        userId,
+        economicEventId,
+        relationship: "split",
+        transactionIds: [parent, ...splitPartIds],
+        provenance: info,
+        rationale: "Historical split",
+      });
+      await tx.insert(financeTransactionRevisions).values({
+        userId,
+        transactionId: parent,
+        version: 2,
+        changes: { splitPartIds },
+        provenance: info,
+      });
+    });
+    const remote = {
+      accountId: a.providerAccountId,
+      transactionId: "purchase",
+      amount: 15,
+      date: common.transactionDate,
+      merchantName: common.merchant,
+      name: common.merchant,
+      pending: false,
+      pendingTransactionId: null,
+      currencyCode: "USD",
+      personalFinanceCategory: null,
+    };
+    const provider = service(
+      plaid({
+        getAccounts: async () => [remoteAccount(remote.accountId)],
+        syncTransactions: async () => ({
+          ...emptyPage("after"),
+          modified: change === "modified" ? [remote] : [],
+          removed: change === "removed" ? [{ transactionId: remote.transactionId }] : [],
+        }),
+      }),
+    );
+    const sync = () =>
+      provider.syncAccount(a.id, { principal: principal(userId), requestId: crypto.randomUUID() });
+    const readItem = () =>
+      db.query.financeProviderItems.findFirst({ where: eq(financeProviderItems.id, item.id) });
+    const rows = () =>
+      db.query.financeTransactions.findMany({ where: eq(financeTransactions.accountId, a.id) });
+    await expect(sync()).rejects.toMatchObject({ details: { recovery: "operator" } });
+    expect(await readItem()).toMatchObject({
+      syncState: "blocked",
+      syncCursor: "before",
+      syncErrorCode: "finance_unrepaired_split",
+    });
+    expect(await rows()).toHaveLength(3);
+    expect(await activeLinks(db, userId, [parent])).toHaveLength(1);
+    const preview = await repairFinanceLedger(db, userId);
+    expect(preview.converted).toBe(1);
+    await repairFinanceLedger(db, userId, { revision: preview.revision });
+    await sync();
+    expect(await readItem()).toMatchObject({ syncCursor: "after", syncErrorCode: null });
+    expect(await rows()).toMatchObject(
+      change === "modified" ? [{ id: parent, amount: 1500, needsReview: true }] : [],
+    );
+  });
+
+  async function matchedBankReceipt() {
+    const { accounts, item, userId } = await fixture();
+    const [a, b] = accounts;
+    if (!a?.providerAccountId || !b?.providerAccountId) throw new Error("Missing accounts");
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({ userId, name: "Travel", slug: "travel", group: "Other" })
+      .returning();
+    const [expense, credit] = await database.db
+      .insert(financeTransactions)
+      .values([
+        {
+          userId,
+          accountId: a.id,
+          direction: "expense",
+          merchant: "Train",
+          providerTransactionId: "source-expense",
+          amount: 900,
+          transactionDate: "2026-08-12",
+          currencyCode: "USD",
+        },
+        {
+          userId,
+          accountId: a.id,
+          direction: "income",
+          merchant: "Receipt",
+          amount: 900,
+          transactionDate: "2026-08-14",
+          currencyCode: "USD",
+          providerTransactionId: "credit",
+        },
+      ])
+      .returning();
+    if (!expense || !credit || !category) throw new Error("Missing charge");
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId,
+        transactionId: expense.id,
+        categoryId: category.id,
+        allocationOrder: 0,
+        amount: 900,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!allocation) throw new Error("Missing allocation");
+    const [claim] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        userId,
+        allocationId: allocation.id,
+        expectedAmount: 900,
+        receivedAmount: 900,
+        status: "received",
+        rationale: "Ticket",
+      })
+      .returning();
+    if (!claim) throw new Error("Missing claim");
+    await database.db.insert(financeReimbursementMatches).values({
+      userId,
+      reimbursementId: claim.id,
+      amount: 900,
+      creditTransactionId: credit.id,
+      rationale: "Repaid",
+    });
+    return { a, b, userId, item, credit, expense, claim, allocation };
+  }
+  it.each([
+    "amount",
+    "pending",
+    "currency",
+    "direction",
+    "expense",
+  ] as const)("releases a reimbursement once when the bank corrects its %s", async (change) => {
+    const { a, b, userId, credit, expense, claim, allocation } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
+    const snapshots = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
+    const corrected = change === "expense" ? expense : credit;
+    const row = {
+      accountId: a.providerAccountId,
+      amount: change === "expense" || change === "direction" ? 9 : change === "amount" ? -1 : -9,
+      currencyCode: change === "currency" ? "EUR" : "USD",
+      date: corrected.transactionDate,
+      merchantName: corrected.merchant,
+      name: corrected.merchant,
+      pending: change === "pending",
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: change === "expense" ? "source-expense" : "credit",
+    };
+    if (change === "expense") row.amount = 2;
+    for (const step of [1, 2]) {
+      const provider = service(
+        plaid({
+          getAccounts: async () => snapshots,
+          syncTransactions: async () => ({ ...emptyPage(`page-${step}`), modified: [row] }),
+        }),
+        undefined,
+        true,
+        false,
+      );
+      await provider.syncAccount(a.id, {
+        principal: principal(userId),
+        requestId: `correct-${step}`,
+      });
+    }
+    const db = database.db;
+    expect(
+      await db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, corrected.id),
+      }),
+    ).toMatchObject({
+      amount: Math.abs(row.amount) * 100,
+      providerTransactionId: row.transactionId,
+      needsReview: true,
+    });
+    expect(
+      await db.query.financeReimbursements.findFirst({
+        where: eq(financeReimbursements.id, claim.id),
+      }),
+    ).toMatchObject({
+      receivedAmount: 0,
+      status: change === "expense" ? "needs_input" : "expected",
+      revision: 2,
+    });
+    expect(
+      await db.query.financeTransactionAllocations.findFirst({
+        where: eq(financeTransactionAllocations.id, allocation.id),
+      }),
+    ).toMatchObject({ state: change === "expense" ? "invalidated" : "active" });
+    expect(
+      await db.query.financeReimbursementMatches.findMany({
+        where: eq(financeReimbursementMatches.userId, userId),
+      }),
+    ).toEqual([]);
+    expect(
+      await db.query.financeReviewCases.findMany({
+        where: eq(financeReviewCases.transactionId, corrected.id),
+      }),
+    ).toMatchObject([{ status: "open", reason: "amount_changed" }]);
+    expect(
+      await db.query.attentionItems.findMany({ where: eq(attentionItems.userId, userId) }),
+    ).toHaveLength(1);
+    expect(
+      await db.query.auditEvents.findMany({ where: eq(auditEvents.entityId, claim.id) }),
+    ).toMatchObject([
+      { action: "finance.reimbursement_bank_correction", before: { receipts: [{ amount: 900 }] } },
+    ]);
+  });
+
+  it("retires the refund when a modified credit exceeds the purchase, retaining both original IDs", async () => {
+    const { accounts, userId } = await fixture({ accountCount: 1 });
+    const a = accounts[0];
+    if (!a?.providerAccountId) throw new Error("Missing account");
+    const shared = {
+      userId,
+      accountId: a.id,
+      merchant: "Vendor",
+      transactionDate: "2026-08-13",
+      currencyCode: "USD",
+      amount: 900,
+    };
+    const [expense, credit] = await database.db
+      .insert(financeTransactions)
+      .values([
+        { ...shared, direction: "expense", providerTransactionId: "purchase" },
+        { ...shared, direction: "income", providerTransactionId: "refund" },
+      ])
+      .returning();
+    if (!expense || !credit) throw new Error("Missing activity");
+    const expectedEdits = await reviewedLegs(database.db, userId, [expense.id, credit.id]);
+    const event = await database.db.transaction((tx) =>
+      linkLedgerTransactions(
+        tx,
+        {
+          userId,
+          actorId: userId,
+          actorType: "user",
+          requestId: crypto.randomUUID(),
+          canMutate: true,
+          canSelfApprove: false,
+          bypassEnabled: false,
+        },
+        {
+          transactionIds: [expense.id, credit.id],
+          relationship: "refund",
+          rationale: "Item returned",
+        },
+        now,
+        { source: "reviewed", expectedEdits },
+      ),
+    );
+    const snapshots = [remoteAccount(a.providerAccountId)];
+    const row = {
+      accountId: a.providerAccountId,
+      amount: -30,
+      currencyCode: "USD",
+      date: shared.transactionDate,
+      merchantName: "Vendor",
+      name: "Vendor",
+      pending: false,
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: "refund",
+    };
+    for (const step of [1, 2]) {
+      await service(
+        plaid({
+          getAccounts: async () => snapshots,
+          syncTransactions: async () => ({ ...emptyPage(`refund-${step}`), modified: [row] }),
+        }),
+      ).syncAccount(a.id, { principal: principal(userId), requestId: `refund-${step}` });
+    }
+    expect(await activeLinks(database.db, userId, [expense.id, credit.id])).toEqual([]);
+    expect(
+      await database.db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, expense.id),
+      }),
+    ).toMatchObject({ needsReview: true, reconciliationStatus: "not_applicable" });
+    expect(
+      await database.db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, credit.id),
+      }),
+    ).toMatchObject({ amount: 3000, needsReview: true, reconciliationStatus: "not_applicable" });
+    expect(
+      await database.db.query.auditEvents.findMany({
+        where: eq(auditEvents.entityId, event.economicEventId),
+      }),
+    ).toMatchObject([
+      {
+        action: "finance.relationship_retired",
+        after: { reason: "provider_corrected", corrected: [credit.id] },
+      },
+    ]);
+  });
+  it.each([
+    "expense_first",
+    "credit_first",
+    "same_page",
+  ] as const)("releases each receipt once when both sides disappear (%s)", async (order) => {
+    const { a, b, userId, claim } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
+    const accounts = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
+    const expense = { transactionId: "source-expense" },
+      credit = { transactionId: "credit" };
+    const pages =
+      order === "same_page"
+        ? [[expense, credit]]
+        : order === "expense_first"
+          ? [[expense], [credit]]
+          : [[credit], [expense]];
+    for (const [index, removed] of pages.entries()) {
+      for (const retry of [1, 2]) {
+        await service(
+          plaid({
+            getAccounts: async () => accounts,
+            syncTransactions: async () => ({ ...emptyPage(`removed-${index}-${retry}`), removed }),
+          }),
+        ).syncAccount(a.id, { principal: principal(userId), requestId: crypto.randomUUID() });
+        expect(
+          await database.db.query.financeReimbursementMatches.findMany({
+            where: eq(financeReimbursementMatches.userId, userId),
+          }),
+        ).toEqual([]);
+      }
+    }
+    expect(
+      await database.db.query.financeReimbursements.findFirst({
+        where: eq(financeReimbursements.id, claim.id),
+      }),
+    ).toMatchObject({
+      receivedAmount: 0,
+      status: "needs_input",
+      revision: order === "credit_first" ? 3 : 2,
+    });
+    const changes = await database.db.query.auditEvents.findMany({
+      where: eq(auditEvents.entityId, claim.id),
+    });
+    expect(changes.filter((row) => row.before?.receivedAmount === 900)).toMatchObject([
+      { action: "finance.reimbursement_bank_removal", before: { receipts: [{ amount: 900 }] } },
+    ]);
+  });
+
+  it("retires a matched bank credit once while importing a sibling purchase and preserving its evidence", async () => {
+    const { a, b, userId, item, credit, claim } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
+    const snapshots = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
+    const purchase = {
+      accountId: b.providerAccountId,
+      amount: 5,
+      currencyCode: "USD",
+      date: "2026-08-16",
+      merchantName: "Coffee",
+      name: "coffee",
+      pending: false,
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: "coffee",
+    };
+    for (const step of [1, 2])
+      await service(
+        plaid({
+          getAccounts: async () => snapshots,
+          syncTransactions: async () => ({
+            ...emptyPage("page-" + step),
+            removed: [{ transactionId: "credit" }],
+            added: [purchase],
+          }),
+        }),
+      ).syncAccount(a.id, { principal: principal(userId), requestId: "remove-" + step });
+    expect(
+      await database.db
+        .select()
+        .from(financeReimbursements)
+        .where(eq(financeReimbursements.id, claim.id)),
+    ).toMatchObject([{ receivedAmount: 0, status: "expected", revision: 2 }]);
+    expect(
+      await database.db
+        .select()
+        .from(financeReimbursementMatches)
+        .where(eq(financeReimbursementMatches.userId, userId)),
+    ).toHaveLength(0);
+    expect(
+      await database.db.select().from(attentionItems).where(eq(attentionItems.userId, userId)),
+    ).toHaveLength(1);
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.userId, userId)),
+    ).toHaveLength(2);
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, credit.id)),
+    ).toHaveLength(0);
+    expect(
+      (
+        await database.pool.query("select provider_removal from finance_transactions where id=$1", [
+          credit.id,
+        ])
+      ).rows,
+    ).toMatchObject([
+      { provider_removal: { providerTransactionId: "credit", receipts: [{ amount_cents: 900 }] } },
+    ]);
+    expect(
+      await database.db
+        .select()
+        .from(financeProviderItems)
+        .where(eq(financeProviderItems.id, item.id)),
+    ).toMatchObject([{ syncCursor: "page-2" }]);
   });
 
   it("durably carries a pending removal across process loss before successful settlement", async () => {
@@ -2844,6 +3522,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
   });
 
   it("selects a linked due Item ahead of 25 earlier orphan Items and excludes orphans from freshness", async () => {
+    await database.db.delete(financeReimbursements);
     await database.db.delete(financeAccounts);
     await database.db.delete(financeProviderItems);
     for (let index = 0; index < 25; index += 1) {
@@ -2919,12 +3598,12 @@ describe.sequential("Finance Provider Item synchronization", () => {
     });
     expect(cached?.brandingNextRefreshAt).toEqual(new Date(now.getTime() + 7 * 86_400_000));
     const { serializeFinanceAccountRows } = await import("./finance/account-service.js");
-    expect((await serializeFinanceAccountRows(database.db, accounts))[0]).toMatchObject({
+    expect((await serializeFinanceAccountRows(database.db, accounts, now))[0]).toMatchObject({
       accountMask: "1234",
       institutionBranding: { ...branding, logo: null },
     });
     expect(
-      (await serializeFinanceAccountRows(database.db, accounts, true))[0]?.institutionBranding
+      (await serializeFinanceAccountRows(database.db, accounts, now, true))[0]?.institutionBranding
         ?.logo,
     ).toBe(branding.logo);
     await service(provider).syncAccount(target.id, context);
@@ -3025,7 +3704,8 @@ describe.sequential("Finance Provider Item synchronization", () => {
       const { serializeFinanceAccountRows } = await import("./finance/account-service.js");
       expect(currentAccounts[0]?.providerInstitutionId).toBeNull();
       expect(
-        (await serializeFinanceAccountRows(database.db, currentAccounts))[0]?.institutionBranding,
+        (await serializeFinanceAccountRows(database.db, currentAccounts, now))[0]
+          ?.institutionBranding,
       ).toBeNull();
     }
   });

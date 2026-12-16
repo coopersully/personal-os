@@ -151,6 +151,16 @@ describe.sequential("Finance Provider Item service", () => {
       providerAccountName: "Original Checking",
     });
     expect(await service().findDuplicateAccounts(userId, [metadata])).toEqual([saved?.id]);
+    // Legacy rows can retain only persistent identity after a partial provider update.
+    await database.db
+      .update(financeAccounts)
+      .set({ providerAccountName: null })
+      .where(eq(financeAccounts.userId, userId));
+    expect(await service().findDuplicateAccounts(userId, [metadata])).toEqual([saved?.id]);
+    await database.db
+      .update(financeAccounts)
+      .set({ providerAccountName: metadata.name })
+      .where(eq(financeAccounts.userId, userId));
     expect(await service().findDuplicateAccounts(crypto.randomUUID(), [metadata])).toEqual([]);
     await expect(
       service().upsertConnection({
@@ -884,6 +894,32 @@ describe.sequential("Finance Provider Item service", () => {
         nextSyncAt: now,
         syncCursor: null,
       }),
+    ]);
+  });
+
+  it("preserves a separate legacy account sync lease during an Item relink", async () => {
+    const input = {
+      accessToken: "fixture",
+      accounts: [remoteAccount("legacy-owner")],
+      context: { principal: principal(userId), requestId: "legacy-relink" },
+      institution: "Bank",
+      itemId: "first-owned",
+    };
+    const [account] = await service().upsertConnection(input);
+    if (!account) throw new Error("Missing fixture");
+    const claim = crypto.randomUUID();
+    await database.db
+      .update(financeAccounts)
+      .set({ syncClaimId: claim, syncClaimExpiresAt: new Date("2099-01-01") })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service().upsertConnection({ ...input, itemId: "competing-item" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await database.db.select().from(financeProviderItems)).toMatchObject([
+      { providerItemId: "first-owned" },
+    ]);
+    expect(await database.db.select().from(financeAccounts)).toMatchObject([
+      { id: account.id, syncClaimId: claim },
     ]);
   });
 
@@ -1808,6 +1844,21 @@ describe.sequential("Finance Provider Item service", () => {
     ).resolves.toMatchObject({ coverage: { reason: "not_initialized" } });
     expect(read).toHaveBeenCalledTimes(2);
     expect(await database.db.select().from(financeProviderItems)).toEqual(snapshot);
+    for (const credentials of [
+      encryptJson({ accessToken: "" }, encryptionKey),
+      encryptJson({ accessToken: "wrong-key" }, Buffer.alloc(32, 33).toString("base64")),
+    ]) {
+      await database.db
+        .update(financeProviderItems)
+        .set({ encryptedCredentials: credentials })
+        .where(eq(financeProviderItems.id, item.id));
+      await expect(reader.readTransactionHistory(input)).rejects.toMatchObject({
+        code: "service_unavailable",
+        message: "Historical provider evidence is unavailable.",
+      });
+    }
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(sync).not.toHaveBeenCalled();
   });
   it("refuses historical reads when the stored Item credential has no access token", async () => {
     await service().upsertConnection({

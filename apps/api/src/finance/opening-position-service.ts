@@ -12,6 +12,7 @@ import {
 import {
   confirmFinanceOpeningStatementInputSchema,
   financeMonthSchema,
+  isFinanceExportProvider,
   qualifyFinanceOpeningPosition,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
@@ -23,6 +24,8 @@ import {
   isFinanceAccountSourceIdentified,
 } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { financePostingDay } from "./posting-day.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 type Context = { principal: Principal; requestId: string };
 const present = (row: typeof financeOpeningStatements.$inferSelect) => ({
@@ -167,14 +170,15 @@ export function createFinanceOpeningPositionService({
           .from(financeProviderItems)
           .where(eq(financeProviderItems.userId, userId));
         const oldestMonth = statements.at(-1)?.month ?? month;
+        const postingDay = financePostingDay(owner.planningTimezone);
         const movements = await tx
           .select()
           .from(financeTransactions)
           .where(
             and(
               eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${oldestMonth}-01`),
-              lt(financeTransactions.transactionDate, `${month}-01`),
+              gte(postingDay, `${oldestMonth}-01`),
+              lt(postingDay, `${month}-01`),
             ),
           )
           .limit(100001);
@@ -213,14 +217,17 @@ export function createFinanceOpeningPositionService({
                   .slice(0, 10)
               : null;
             const item = items.find((row) => row.id === account.providerItemRecordId);
-            const sourceCurrent = historicalBoundary
-              ? isFinanceAccountSourceIdentified(account, item)
-              : isFinanceAccountSourceCurrent(account, item, now());
+            // An owner-supplied opening statement and full movement coverage
+            // establish a historical boundary without a live wallet balance.
+            const sourceCurrent =
+              historicalBoundary || isFinanceExportProvider(account.provider)
+                ? isFinanceAccountSourceIdentified(account, item)
+                : isFinanceAccountSourceCurrent(account, item, now());
             return {
               accountId: account.id,
               identityKey:
-                account.provider === "manual"
-                  ? `manual:${account.id}`
+                account.provider !== "plaid"
+                  ? `${account.provider}:${account.id}`
                   : account.providerPersistentAccountId
                     ? `plaid:${account.providerPersistentAccountId}`
                     : null,
@@ -245,14 +252,20 @@ export function createFinanceOpeningPositionService({
                 .map((row) => {
                   const direction =
                     row.providerDirection ??
-                    (account.provider === "manual" && row.direction !== "transfer"
+                    (account.provider !== "plaid" && row.direction !== "transfer"
                       ? row.direction
                       : null);
                   return {
                     id: row.id,
-                    date: row.transactionDate,
+                    date: financeSpendingLocalDate(row.transactionDate, owner.planningTimezone),
                     pending: row.pending,
-                    evidenceComplete: row.currencyCode === "USD" && row.amount >= 0 && !!direction,
+                    evidenceComplete:
+                      (row.currencyCode ??
+                        (isFinanceExportProvider(account.provider)
+                          ? account.currencyCode
+                          : null)) === "USD" &&
+                      row.amount >= 0 &&
+                      !!direction,
                     signedBalanceDeltaCents:
                       direction === "income"
                         ? row.amount

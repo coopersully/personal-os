@@ -520,6 +520,8 @@ const mocks = vi.hoisted(() => ({
   listFinanceQuestions: vi.fn(),
   listFinanceReimbursements: vi.fn(),
   listFinanceTransactions: vi.fn(),
+  listRecoverableFinanceConnections: vi.fn(async () => []),
+  previewFinanceImport: vi.fn(),
   importFinanceCsv: vi.fn(),
   getPlaidLinkToken: vi.fn(),
   getPlaidStatus: vi.fn(),
@@ -1763,7 +1765,14 @@ function configureFinanceWorkspace() {
   }));
   mocks.getFinanceOverviewForMonth.mockImplementation(() => mocks.getFinanceOverview());
   mocks.getPlaidStatus.mockResolvedValue({ available: true });
-  mocks.getPlaidLinkToken.mockResolvedValue("link-token");
+  mocks.getPlaidLinkToken.mockResolvedValue({ linkToken: "link-token", intentId: "test-intent" });
+  mocks.previewFinanceImport.mockResolvedValue({
+    importable: 1,
+    duplicates: 0,
+    unsupported: 0,
+    ambiguous: 0,
+    revision: "a".repeat(64),
+  });
   mocks.importFinanceCsv.mockResolvedValue({ imported: 1, skipped: 0 });
   mocks.syncFinanceAccount.mockResolvedValue(1);
   mocks.plaidLink.ready = true;

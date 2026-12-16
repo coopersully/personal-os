@@ -439,6 +439,33 @@ describe("server-private source fact acquisition prerequisite", () => {
     });
     expect(f.readTransactionHistory).not.toHaveBeenCalled();
   });
+  it("does not let duplicate evidence satisfy two distinct native targets by matching only row counts", async () => {
+    const second = {
+      ...row,
+      transactionId: "33333333-3333-4333-8333-333333333333",
+      providerTransactionId: "second",
+    };
+    const f = ready(row, [row, second]);
+    f.queue[5] = [row, second];
+    const [entry] = f.evidence.entries;
+    if (!entry) throw new Error("Missing original evidence");
+    f.evidence.entries.push({ ...entry });
+    await expect(
+      f.service.acquireSourceFacts(
+        principal,
+        [
+          ...targets,
+          {
+            transactionId: second.transactionId,
+            expectedTransactionRevision: "1",
+            expectedAccountRevision: "2",
+          },
+        ],
+        "session-hash",
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(f.writes).not.toHaveBeenCalled();
+  });
   it("validates a conflicting second requested target before returning any candidates", async () => {
     const second = {
       ...row,

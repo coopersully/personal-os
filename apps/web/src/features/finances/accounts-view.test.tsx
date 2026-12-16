@@ -67,13 +67,13 @@ const accounts = [
 function Location() {
   return <output aria-label="Location">{useLocation().search}</output>;
 }
-function setup(initial = "/finances/accounts", ownerId = "owner-a") {
+function setup(initial = "/finances/accounts", ownerId = "owner-a", records = accounts) {
   const onEdit = vi.fn();
   const view = render(
     <MemoryRouter initialEntries={[initial]}>
       <TooltipProvider>
         <FinanceAccountsView
-          accounts={accounts}
+          accounts={records}
           ownerId={ownerId}
           duplicateGroups={[]}
           onEdit={onEdit}
@@ -95,6 +95,23 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+it("orders accounts by natural name by default and keeps an explicit balance sort", () => {
+  const records = [
+    account("Card 10", { balance: 400 }),
+    account("card 2"),
+    account("Alpha", { balance: 200 }),
+  ];
+  const names = () =>
+    within(screen.getByRole("table", { name: "Accounts" }))
+      .getAllByRole("button", { name: /^Open account / })
+      .map((button) => button.getAttribute("aria-label"));
+  const view = setup("/finances/accounts", "owner-a", records);
+  expect(names()).toEqual(["Open account Alpha", "Open account card 2", "Open account Card 10"]);
+  view.unmount();
+  setup("/finances/accounts?accountSort=balance", "owner-a", records);
+  expect(names()).toEqual(["Open account Card 10", "Open account Alpha", "Open account card 2"]);
+  expect(records[0]?.name).toBe("Card 10");
+});
 it("shows credit cards first in a carousel and exposes every account in the standard view", () => {
   const { onEdit } = setup();
   const cards = screen.getByRole("region", { name: "Cards" });

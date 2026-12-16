@@ -10,6 +10,7 @@ import { loadReviewSession, ReviewFlowHost } from "./flow.js";
 
 const mocks = vi.hoisted(() => ({
   listAgentAccessWorkItems: vi.fn(),
+  listFinanceActionReviews: vi.fn(),
   listAttentionItems: vi.fn(),
   updateAttentionItem: vi.fn(),
   getMailStatus: vi.fn(),
@@ -429,4 +430,15 @@ it("closes an idle review with Escape and removes the review parameter", async (
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.getByLabelText("Location")).toHaveTextContent("/calendar?view=week");
+});
+
+it("loads an exact terminal approval without scanning the open work session", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  mocks.listAgentAccessWorkItems.mockClear();
+  mocks.listFinanceActionReviews.mockResolvedValue([{ id, status: "superseded" }]);
+  setup(`/finances?review=finance-approval:${id}`, "finances");
+  expect(await screen.findByText("This review was already superseded.")).toBeVisible();
+  expect(mocks.listFinanceActionReviews).toHaveBeenCalledWith(50, id);
+  expect(mocks.listAgentAccessWorkItems).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 });

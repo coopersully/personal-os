@@ -1,4 +1,4 @@
-import type { FinanceGoal } from "@personal-os/domain";
+import { type FinanceGoal, financeRecordedEvidenceApplicability } from "@personal-os/domain";
 import { formatMoney } from "./presentation";
 
 export interface ConfirmedGoalProgress {
@@ -11,25 +11,29 @@ export interface ConfirmedGoalProgress {
   byAgent: boolean;
 }
 
-/**
- * The progress a person confirmed for exactly this version of the goal, or `null`.
- *
- * This applies the same rule as the domain's `financePlanningEvidenceApplicability`, which
- * cannot run here: its currency check needs `Intl.supportedValuesOf`, absent from the app's
- * JavaScript runtime. The server validated the currency when it recorded the statement. A
- * recorded amount without a matching statement is never shown as progress.
- */
+/** Recheck a server-validated progress statement against the current owner, version and date. */
 export function confirmedProgress(
   goal: FinanceGoal,
   owner: string | undefined,
   today: string | undefined,
 ): ConfirmedGoalProgress | null {
   const evidence = goal.planningEvidence;
-  if (!evidence || !owner || !today || goal.status === "removed") return null;
-  if (evidence.ownerUserId !== owner || evidence.actor.userId !== owner) return null;
-  if (evidence.goalId !== goal.id || evidence.goalVersion !== goal.version) return null;
-  if (Math.round(goal.currentAmount * 100) !== evidence.progressAmountCents) return null;
-  if (evidence.asOf > today) return null;
+  if (!evidence || !owner || !today || goal.progress?.state === "unknown") return null;
+  const current = financeRecordedEvidenceApplicability({
+    ownerUserId: owner,
+    today,
+    evidence,
+    source: {
+      kind: "goal",
+      id: goal.id,
+      status: goal.status,
+      ownerUserId: owner,
+      version: goal.version,
+      progressAmountCents: Math.round(goal.currentAmount * 100),
+      currencyCode: null,
+    },
+  });
+  if (current.state !== "applicable") return null;
   const amount = evidence.progressAmountCents / 100;
   return {
     amount,

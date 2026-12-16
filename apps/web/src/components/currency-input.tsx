@@ -18,7 +18,7 @@ type CurrencyInputProps = Omit<
   max?: number;
 };
 
-/** USD display formatting never changes the canonical decimal string saved by the form. */
+/** Currency display formatting never changes the canonical decimal string saved by the form. */
 export function CurrencyInput({
   value,
   currencyCode = "USD",
@@ -30,6 +30,8 @@ export function CurrencyInput({
   onBlur,
   ...props
 }: CurrencyInputProps) {
+  // New accounts can have a blank or partially typed code. Intl rejects partial codes.
+  const currency = currencyCode && /^[A-Z]{3}$/.test(currencyCode) ? currencyCode : null;
   const [focused, setFocused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const valid = decimal.test(value) && Number.isFinite(Number(value));
@@ -59,16 +61,21 @@ export function CurrencyInput({
   }, [name, value, props.disabled]);
   return (
     <InputGroup data-disabled={props.disabled}>
-      {currencyCode ? (
+      {currency ? (
         <InputGroupAddon aria-hidden="true">
           {
-            new Intl.NumberFormat("en-US", { style: "currency", currency: currencyCode })
+            new Intl.NumberFormat("en-US", { style: "currency", currency })
               .formatToParts(0)
               .find((part) => part.type === "currency")?.value
           }
         </InputGroupAddon>
-      ) : null}
+      ) : (
+        <InputGroupAddon aria-hidden="true" className="text-xs">
+          Currency unknown
+        </InputGroupAddon>
+      )}
       <InputGroupInput
+        aria-description={currency ?? "Currency unknown"}
         {...props}
         ref={input}
         name={name}

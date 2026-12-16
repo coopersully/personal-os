@@ -2,6 +2,24 @@ import { z } from "zod";
 import { type FinanceBudgetVersion, financeBudgetVersionSchema } from "./budget.js";
 import type { FinanceToolResult } from "./common.js";
 
+/** Setup retains only the opaque retry keys, or the exact agent proposal ID. */
+export const financeSetupBudgetIntentSchema = z.union([
+  z.strictObject({ create: z.uuid(), approve: z.uuid() }),
+  z.strictObject({ agentVersionId: z.uuid(), approve: z.uuid() }),
+]);
+export type FinanceSetupBudgetIntent = z.infer<typeof financeSetupBudgetIntentSchema>;
+
+export const financeSetupBudgetRecoverySchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("missing") }),
+  z.strictObject({ state: z.literal("changed"), versionId: z.uuid() }),
+  z.strictObject({
+    state: z.literal("active"),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u),
+  }),
+  z.strictObject({ state: z.literal("proposal"), budget: financeBudgetVersionSchema }),
+]);
+export type FinanceSetupBudgetRecovery = z.infer<typeof financeSetupBudgetRecoverySchema>;
+
 /** Month-specific approved plan context; category limits are a separate projection. */
 export const financeBudgetPlanSummarySchema = z.object({
   id: z.uuid(),

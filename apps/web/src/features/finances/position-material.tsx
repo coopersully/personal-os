@@ -279,10 +279,18 @@ export function FinanceAccountOptions({
             {account.includeInPlanning ? "Included in planning" : "Excluded from planning"}
           </p>
           <p className="text-xs text-muted-foreground">
-            {account.provider === "manual" ? "Manually tracked" : "Connected source"} ·{" "}
-            {account.lastSyncedAt
-              ? `Last synced ${financeObservedAt(account.lastSyncedAt)}`
-              : "No recorded sync"}
+            {account.provider === "plaid" ? (
+              <>
+                Connected source ·{" "}
+                {account.lastSyncedAt
+                  ? `Last synced ${financeObservedAt(account.lastSyncedAt)}`
+                  : "No recorded sync"}
+              </>
+            ) : account.provider === "manual" ? (
+              "Manually tracked"
+            ) : (
+              "CSV imports"
+            )}
           </p>
           <div className="flex items-center gap-2">
             {onEdit ? (

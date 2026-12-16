@@ -9,12 +9,27 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { formatMoney } from "./format";
+import { type TransactionAmount, transactionAmountParts } from "./format";
+
+export function TransactionAmountValue({ transaction }: { transaction: TransactionAmount }) {
+  const [value, caption] = transactionAmountParts(transaction);
+  return (
+    <>
+      {value}
+      {caption && (
+        <span className="block whitespace-normal text-xs font-normal text-muted-foreground">
+          {caption}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function FinanceTransactionItem({
   title,
   presentation = false,
   amount,
+  currencyCode,
   direction,
   description,
   category,
@@ -26,6 +41,7 @@ export function FinanceTransactionItem({
   title: string;
   presentation?: boolean;
   amount: number;
+  currencyCode: string | null;
   direction: "income" | "expense" | "transfer";
   description: ReactNode;
   category?: string;
@@ -77,8 +93,7 @@ export function FinanceTransactionItem({
             <p
               className={`break-words text-2xl font-semibold tabular-nums ${direction === "income" ? "text-success" : direction === "expense" ? "text-destructive" : "text-muted-foreground"}`}
             >
-              {direction === "income" ? "+" : direction === "expense" ? "−" : "↔ "}
-              {formatMoney(amount)}
+              <TransactionAmountValue transaction={{ amount, currencyCode, direction }} />
             </p>
           </div>
         </div>

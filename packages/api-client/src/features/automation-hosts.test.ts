@@ -7,11 +7,17 @@ it("keeps host setup and continuation identifiers exact at the authenticated API
   expect(fetch.mock.calls[0]?.[0]).toBe(
     "https://example.test/v1/automation-hosts/host%2Fid/continuations",
   );
-  await api.bindFinanceAnswerContinuation("answer/id", "host/id");
+  const binding = {
+    scheduleId: "host/id",
+    expectedScheduleId: null,
+    expectedUpdatedAt: "2026-10-01T12:00:00Z",
+    expectedFireState: "pending",
+  } as const;
+  await api.bindFinanceAnswerContinuation("answer/id", binding);
   expect(fetch.mock.calls[1]?.[0]).toBe(
     "https://example.test/v1/automation-hosts/answers/answer%2Fid/bind",
   );
-  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ scheduleId: "host/id" });
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(binding);
   await api.cancelAutomationHostSchedule("host/id", {
     expectedVersion: 7,
     expectedState: "setup_pending",

@@ -44,6 +44,42 @@ const transaction = (
 });
 
 describe("Finance economic recognition", () => {
+  it("excludes a uniquely settled transfer receipt from income even without a provider label", () => {
+    const result = recognizeFinanceActivity({
+      accounts: [
+        ...accounts,
+        {
+          currencyCode: "USD",
+          includeInPlanning: true,
+          ownershipShareBps: 10000,
+          ownershipType: "individual",
+          id: "card",
+          kind: "debt",
+          providerType: "credit",
+          status: "connected",
+        },
+      ],
+      allocations: [],
+      matches: [],
+      relationships: [],
+      reimbursements: [],
+      userId,
+      transactions: [
+        transaction("debit", { providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" }),
+        transaction("receipt", {
+          accountId: "card",
+          direction: "income",
+          providerDirection: "income",
+          category: "Transfers",
+        }),
+      ],
+    });
+    expect(result).toMatchObject({
+      postedSpendCents: 0,
+      observedIncomeCents: 0,
+      qualifications: [],
+    });
+  });
   it("recognizes posted replacements, split children, duplicates, fees, and pending exposure once", () => {
     const result = recognizeFinanceActivity({
       accounts,

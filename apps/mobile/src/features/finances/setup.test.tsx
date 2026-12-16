@@ -659,6 +659,16 @@ it("opens setup on its own once per session when a bank is linked and setup is u
   expect(h.push).toHaveBeenCalledTimes(1);
 });
 
+it("keeps Overview open after someone leaves setup entered directly", async () => {
+  resetFinanceSetupAutoOpen();
+  const visit = mount();
+  await screen.findByText("Guided setup");
+  visit.unmount();
+  mount(<FinishFinanceSetup />);
+  await screen.findByRole("button", { name: /Finish Finance setup/ });
+  expect(h.push).not.toHaveBeenCalled();
+});
+
 it("does not open setup on its own without a linked bank or for existing users", async () => {
   for (const value of [
     { ...snapshot, source: { ...snapshot.source, state: "missing" as const } },

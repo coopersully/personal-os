@@ -341,8 +341,9 @@ describe("Qualified category room", () => {
     const before = projectFinanceBudgetRoom(input);
     input.carryUnavailable = true;
     const room = projectFinanceBudgetRoom(input);
-    expect(room.state).toBe(before.state);
-    expect(room.categories[0]).toMatchObject({ carriedInCents: 0 });
+    expect(room.state).toBe("unavailable");
+    expect(room.reasons).toContain("carry_unverified");
+    expect(room.categories[0]).toMatchObject({ carriedInCents: 0, estimatedUsableCents: null });
     expect(room.assumptions).toContain(
       "Money carried over from earlier months couldn't be read, so what's left leaves it out.",
     );

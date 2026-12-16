@@ -302,7 +302,8 @@ it("rejects malformed snooze storage and excludes non-retryable access/validatio
   expect(canRetryRead(new Error("offline"))).toBe(true);
 });
 
-it("surfaces financial sync freshness and routes to financial accounts", async () => {
+it("lists financial and other connection reminders A–Z and routes to financial accounts", async () => {
+  mocks.connectors.mockResolvedValue([account()]);
   mocks.finance.mockResolvedValue({
     accounts: [
       {
@@ -318,7 +319,8 @@ it("surfaces financial sync freshness and routes to financial accounts", async (
     ],
   });
   setup();
-  expect(await screen.findByRole("dialog")).toHaveTextContent("Fixture Bank");
+  const bank = await screen.findByRole("link", { name: /Fixture Bank/ });
+  expect(bank).toAppearBefore(await screen.findByRole("link", { name: /Fixture Google/ }));
   await userEvent.setup().click(screen.getByRole("link", { name: /Fixture Bank/ }));
   expect(screen.getByText("/finances/accounts")).toBeVisible();
 });

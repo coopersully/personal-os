@@ -112,6 +112,7 @@ it("reports mixed results per item and requires reloading before another attempt
 it.each([
   new Error("Disconnected"),
   { status: "pending_review" },
+  { status: "needs_input" },
   [],
 ])("never claims success for unconfirmed results and does not retry automatically: %s", async (response) => {
   const { user } = setup();
@@ -378,4 +379,70 @@ it.each([
   );
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
   expect(screen.getByLabelText("Selected count")).toHaveTextContent(count);
+});
+
+it("preserves a partial selection when canceling with the keyboard or button and restores focus", async () => {
+  const { user } = setup();
+  const page = screen.getByRole("checkbox", { name: "Select this page" });
+  const trigger = screen.getByRole("button", { name: "Categorize selected" });
+  await user.click(page);
+  await user.click(page);
+  expect(trigger).toBeDisabled();
+  await user.click(page);
+  await user.click(screen.getByRole("checkbox", { name: "Select Market, 2026-10-18" }));
+  expect(page).toBePartiallyChecked();
+  for (const cancel of ["keyboard", "button"]) {
+    await user.click(trigger);
+    const selected = screen.getByRole("list", { name: "Selected transactions" });
+    expect(selected).toHaveTextContent("Cafe");
+    expect(selected).not.toHaveTextContent("Market");
+    if (cancel === "keyboard") await user.keyboard("{Escape}");
+    else await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(page).toBePartiallyChecked();
+  }
+  expect(api.applyFinanceCategorizations).not.toHaveBeenCalled();
+});
+
+it("reports failed bulk outcomes separately from successful rows", async () => {
+  const { user } = setup();
+  api.applyFinanceCategorizations.mockResolvedValue([
+    {
+      transactionId: records[1].id,
+      status: "failed",
+      applied: false,
+      error: { code: "validation_error" },
+    },
+    { transactionId: records[0].id, status: "applied", applied: true, error: null },
+  ]);
+  await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+  await confirm(user);
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "1 of 2 transactions categorized",
+      expect.objectContaining({ id: "bulk-toast" }),
+    ),
+  );
+  expect(screen.queryByText("1 of 2 transactions categorized")).toBeNull();
+  render(toast.error.mock.calls[0]?.[1].description);
+  expect(screen.getByText(/Cafe.*Applied/)).toBeVisible();
+  expect(screen.getByText(/Market.*Failed.*reload/)).toBeVisible();
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("confirms every selected row before announcing success for a full page", async () => {
+  const { user } = setup();
+  api.applyFinanceCategorizations.mockResolvedValue(
+    records.map(({ id }) => ({ transactionId: id, status: "applied", applied: true, error: null })),
+  );
+  await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+  await confirm(user);
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith(
+      "2 transactions categorized",
+      expect.objectContaining({ id: "bulk-toast" }),
+    ),
+  );
+  expect(screen.queryByText("2 transactions categorized")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Select this page" })).not.toBeChecked();
 });

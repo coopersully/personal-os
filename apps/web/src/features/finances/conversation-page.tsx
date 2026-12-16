@@ -200,6 +200,34 @@ function OwnerConversation({
       }
     },
   });
+  const identity = JSON.stringify([draftKey, text.trim(), null]);
+  const retry = commands.current.get(identity);
+  const retryKey = retry && "idempotencyKey" in retry ? retry.idempotencyKey : undefined;
+  useQuery({
+    queryKey: ["finance-conversation-receipt", ownerId, capturedSession.epoch, retryKey],
+    enabled: !!retryKey && !pending && !accessDenied && !questionId,
+    queryFn: async () => {
+      if (!retryKey) return false;
+      const message = await api.getFinanceConversationReceipt(retryKey);
+      if (
+        !currentSession() ||
+        commands.current.get(identity) !== retry ||
+        !message ||
+        message.text !== text.trim() ||
+        message.caseId !== null ||
+        message.recordRefs.length > 0
+      )
+        return false;
+      commands.current.delete(identity);
+      setDrafts((current) =>
+        current[draftKey] === text ? { ...current, [draftKey]: "" } : current,
+      );
+      merge([message]);
+      return true;
+    },
+    retry: false,
+    staleTime: 0,
+  });
   const target = useQuery({
     queryKey: ["finance-conversation-message-context", ownerId, targetMessageId],
     enabled: Boolean(targetMessageId),

@@ -34,6 +34,7 @@ import {
 import { requireHostRunAuthority } from "./finance/host-run-authority.js";
 import { stableFinanceActionInput } from "./finance-action-identity.js";
 import type { createFinanceActionService, SupportedActionKind } from "./finance-action-service.js";
+import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import type { createFinanceService } from "./finance-service.js";
 import type { Principal } from "./types.js";
 
@@ -169,6 +170,8 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           challengeIds: [input.challengeId],
         });
         await lockFinanceEffectOwner(tx, context.principal.userId);
+        // A replacement may lock ledger sources while the run is held.
+        await lockReimbursementTopology(tx, context.principal.userId);
         const [challenge] = await tx
           .select()
           .from(financeLedgerChallenges)

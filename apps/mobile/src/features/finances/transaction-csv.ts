@@ -6,7 +6,15 @@ export const exportLimit = 5000;
 
 type Row = Pick<
   FinanceTransaction,
-  "date" | "merchant" | "amount" | "direction" | "currencyCode" | "category" | "notes" | "pending"
+  | "date"
+  | "merchant"
+  | "amount"
+  | "matchingCategoryAmount"
+  | "direction"
+  | "currencyCode"
+  | "category"
+  | "notes"
+  | "pending"
 >;
 
 /**
@@ -24,12 +32,29 @@ const signed = (row: Row) => (row.direction === "expense" ? -row.amount : row.am
  * spreadsheet reads it as UTF-8. Amounts are plain numbers so they can be summed.
  */
 export function transactionsCsv(rows: readonly Row[]): string {
+  const filtered = rows.some((row) => row.matchingCategoryAmount !== undefined);
   const lines = [
-    ["Date", "Merchant", "Amount", "Currency", "Type", "Status", "Category", "Notes"],
+    [
+      "Date",
+      "Merchant",
+      ...(filtered ? ["Full amount", "Matching category amount"] : ["Amount"]),
+      "Currency",
+      "Type",
+      "Status",
+      "Category",
+      "Notes",
+    ],
     ...rows.map((row) => [
       row.date,
       row.merchant,
       signed(row),
+      ...(filtered
+        ? [
+            row.matchingCategoryAmount === undefined
+              ? ""
+              : signed({ ...row, amount: row.matchingCategoryAmount }),
+          ]
+        : []),
       row.currencyCode ?? "",
       row.direction === "income" ? "Income" : row.direction === "expense" ? "Expense" : "Transfer",
       row.pending ? "Pending" : "Posted",

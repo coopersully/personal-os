@@ -3,7 +3,7 @@
 Ship one frozen candidate with complete evidence. Use [verification efficiency](verification-efficiency.md)
 for focused iteration and [acceptance](acceptance-contract.md) for review/production gates. This contract applies to ship-it and its
 create-pr, catchup, review-remediation, and network callers. Focused checks run during implementation;
-full verification runs after review findings converge. A full run against a changing checkout is
+selected verification runs after review findings converge. A full run against a changing checkout is
 not acceptance evidence. Stage and commit the candidate before starting it; keep external metadata
 and private evidence outside the source tree.
 
@@ -13,11 +13,65 @@ applies to ordinary contributions as well as handoff/network callers; see the
 below plus independent review, live metadata/security/protection gates and issue-specific acceptance.
 A successful selected job alone never establishes readiness.
 
+## Delivery targets and protected merge
+
+Measure elapsed time from ready candidate to merge, including queues and review. Target under
+five minutes for normal features, three for small UI edits and one for prose. Never treat a
+timeout as success. Before rollout, the last 20 successful PR CI runs had a 58 minute median
+from creation to completion including queues. Measure CI duration separately from merge latency.
+
+Protect main for administrators too. Require pull requests, resolved conversations, linear
+history and `CI required` from GitHub Actions (15368). Block deletion and force pushes. Set
+required approvals to zero and strict branch updates off. Keep independent review and the
+serialized final head/base check. A nonparticipating writer can still advance the base between
+inspection and merge. Verify the actual push before production. Existing authority covers
+ordinary protected merges, with no additional prompt.
+
+## Git-verified feature scope
+
+The classifier accepts regular additions and edits in explicitly tested mobile and web
+feature directories and selected API files, optionally with repository prose. The
+`featurePlan` function in `.github/scripts/ci-scope.mjs` owns the mapping. A canonical feature
+scope sets only repo and node true with an empty changed_packages array. Require classification,
+repository contracts, lint, affected package types, feature Vitest suites including the mapped
+API tests, source verification and the protected gate. Use readiness mode `feature`. Never
+substitute path-based iteration plans. Unselected jobs and scheduled runs do not block a PR.
+
+Use full verification for migrations, authentication, financial logic, security, external
+effects, release infrastructure, dependencies, unknown or ambiguous changes. Path classification
+cannot identify sensitive behavior inside ordinary feature files. Review the actual change
+and apply `ci:full` before pushing when risk exceeds the mapping. A label alone does not
+start CI. Do not accept narrow evidence for a change requiring escalation.
+
+## Main and background checks
+
+The production controller consumes successful exact-main push CI. Focused pushes additionally
+build the API, exercise its health integration, export the production-mode web bundle with
+fixture configuration and check nginx delivery. The controller still builds with live configuration
+and verifies health. A scheduled full run once a day covers global coverage, both browser
+matrices and native builds. CodeQL scans JavaScript/TypeScript, Actions and Python on each pull
+request; Swift and Rust are scanned on pushes to `main` that touch them and weekly
+(`.github/workflows/codeql.yml`). Pull requests defer both matrices to the push to `main`; see the
+merge lane below. Scheduled runs cannot deploy. GitHub Actions failure notifications
+go to subscribed maintainers. The delivery owner checks the failing job, alerts the responsible
+agent with its run URL, prioritizes repair and verifies recovery on main. A failed scheduled
+run escalates later pushes to full checks until the next successful scheduled result.
+Missing or unsuccessful prior push evidence also forces full verification. A failure discovered
+after deployment cannot undo that deployment. Follow existing production recovery procedures.
+
+The classification and final jobs read bounded recent CI history using the read-only Actions token,
+GitHub API over HTTPS and two 15 second calls per job. Missing access, timeouts and history gaps
+for the previous commit select full checks or fail final scoped validation. Rerun the entire
+push after a final guard failure. New installations can have no scheduled history.
+Scheduled runners can be delayed. Check actual run timestamps and conclusions before claiming
+regression coverage. To revert, restore the prior workflow and classifier together through a
+reviewed full-scope PR, keeping branch protection and exact-main checks active.
+
 ## Git-verified prose-only scope
 
-The only narrow final exception is a nonempty diff containing regular non-executable Markdown
+Prose scope requires a nonempty diff containing regular non-executable Markdown
 additions/modifications in the classifier's explicit repository-prose allowlist: root README,
-AGENTS and CONTRIBUTING; docs engineering/architecture/design/product Markdown except the generated
+AGENTS and CONTRIBUTING; docs issues/engineering/architecture/design/product Markdown except the generated
 workspace-agent-tools dictionary; skill SKILL.md and direct references/*.md. Published app skills,
 script fixtures, generated/runtime inputs, other extensions and unknown paths are not prose scope.
 New transitive consumers require revisiting this allowlist, not silently treating their input as prose.
@@ -37,8 +91,7 @@ substitutes `HEAD~1`, a merge base or a payload filename list. Missing, zero, ma
 or unavailable identity/history, new/deleted branches, forced updates and unsupported events stay
 full scope. The existing PR base/head path and strict selected-job inventory are unchanged.
 
-The push boundary uses existing GitHub Actions context and local Git only, with no new network
-request or credential. Payload input is a descriptor-verified regular file, read nonblocking and
+Push classification uses GitHub event data and local Git. The production guard can only widen verification. Payload input is a descriptor-verified regular file, read nonblocking and
 bounded to 1 MiB; uncertain, oversized or malformed payloads select full scope without logging
 payload excerpts. The checked-out HEAD lookup is bounded to 15 seconds within the existing
 five-minute classification job. Caller-supplied local JSON/context is not authentication: actual
@@ -58,7 +111,7 @@ cannot authenticate provider receipts. An unavailable checkout/Node/Git blocks n
 No application compilation, coverage, browser/native run or duplicate local full verifier is required
 for this proven scope. Content/link review and applicable instruction adoption remain required.
 
-Every other shipping candidate requires complete local or equivalent hosted verification below.
+Every candidate outside the prose and feature scopes requires complete local or equivalent hosted verification below.
 This includes classifier/workflow/evaluator/dependency/configuration changes, tool scripts, and
 changes whose transitive impact is uncertain. The CI/enforcement change introducing this exception
 must itself pass full verification; its later prose consumer must prove the narrow hosted path.
@@ -74,7 +127,7 @@ Compare the workflow against the candidate's verifier inputs; check names alone 
 | --- | --- |
 | `pnpm check:repo` | Repository contracts |
 | `pnpm lint` | Lint and format |
-| `pnpm check:node` (types, coverage, builds) | Node quality, which cannot succeed unless all six Node tests shards and Node build did |
+| `pnpm check:node` (types, coverage, builds) | Node quality, which cannot succeed unless all eight Node tests shards, Node types and Node build did |
 | `pnpm test:e2e` | All six Browser acceptance shards for **each** of desktop-chromium and mobile-chromium |
 
 Every row must name distinct stage jobs, include every matrix member, and be successful for hosted full equivalence, even if scoped CI omitted
@@ -325,6 +378,29 @@ before the final draft push, leaves a single run and needs no supersession recor
 The two deferred matrices are most of a full run's runner time, and draft pushes are frequent and
 often superseded by the next push. Measure queue length, runner-minutes per run and elapsed time
 before and after changing which jobs a draft runs.
+
+## Merge lane
+
+Cooper set a five-minute budget for pull request CI on December 14, 2026 (NOH-301): the
+team merges every day and must not wait on acceptance matrices to do so. A ready pull request
+therefore takes the merge lane. Classification, repository contracts, lint, and Node quality
+with its eight test shards, type check and build run and must succeed. The browser and desktop
+matrices, the web release candidate and the unsigned macOS package are deferred.
+
+The deferred matrices run on the push to `main`, which always takes the full lane. Its
+`Source verification` requires them, and the production controller consumes only successful
+exact-main push CI, so nothing reaches production without browser and desktop acceptance. A
+browser or desktop regression is found after merge, before deployment: fix it on `main` at once,
+as for any failed main run. Apply `ci:full` before the next push to run both matrices on a pull
+request whose risk calls for it: a large interface change, release infrastructure, or a fix for
+a failed main run.
+
+The classifier decides the lane from the PR event, as for the draft fast lane. Unlike that lane,
+a merge-lane run reports `Source verification`, which requires every job the lane selected, and
+its `CI required` gate accepts it. The canonical scope and its receipt are unchanged; the source
+observer and the readiness evaluator read the lane from the receipt's `forceFull` value. Hosted
+full equivalence in the table above still needs the browser rows, from a `ci:full` run or the
+complete local verifier.
 
 ## Rollout and external evidence
 

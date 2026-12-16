@@ -477,7 +477,9 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
       provider: source.provider,
       readable: state !== "unavailable",
       reason: inputEvidenceLimited
-        ? "Calendar evidence exceeded the bounded assessment budget."
+        ? state === "current"
+          ? "This source is current; the assessment stopped at its evidence budget."
+          : sourceReason(state)
         : completeness === "partial" && state === "current"
           ? "Recurring events are not expanded in this release."
           : sourceReason(state),
@@ -590,7 +592,10 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
     sourceFreshness = sourceFreshness.map((source) => ({
       ...source,
       completeness: "partial" as const,
-      reason: "Calendar findings exceeded the bounded assessment budget.",
+      reason:
+        source.state === "current"
+          ? "This source is current; the assessment stopped at its findings budget."
+          : source.reason,
     }));
   }
   const missingSource = sourceFreshness.length === 0;
@@ -606,6 +611,9 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
     (source) => source.state !== "current" || source.completeness !== "complete",
   );
   const sourceDegraded = missingSource || unsettledSourceEvidence;
+  // Partial coverage still needs attention (the domain contract forbids a healthy signal), but
+  // the summary must not call a current source stale when only the assessment was truncated.
+  const sourceStale = sourceFreshness.some((source) => source.state !== "current");
   const settlementBlocked = sourceDegraded || missingProfile || unsupportedOpenFindings;
   const sourceEvidenceFingerprints = findings
     .filter(
@@ -632,9 +640,11 @@ export function assessCalendar(snapshot: CalendarAssessmentSnapshot): CalendarAs
         ? "No selected Calendar source is available to assess."
         : unavailable
           ? "Required calendar evidence is unavailable."
-          : sourceDegraded
-            ? "Required calendar evidence is not fully current and complete."
-            : "All selected calendar sources are current and complete.",
+          : sourceStale
+            ? "Some selected calendar sources are not current."
+            : completeEvidence
+              ? "All selected calendar sources are current and complete."
+              : "All selected calendar sources are current; this assessment covered part of their schedule.",
     },
     {
       dimension: "hard_conflicts",

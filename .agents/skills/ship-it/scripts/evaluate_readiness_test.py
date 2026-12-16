@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import copy
 import json
@@ -10,11 +11,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from evaluate_readiness import evaluate, FULL_COVERAGE, FULL_SOURCE_JOBS
+from evaluate_readiness import evaluate, FULL_COVERAGE, FULL_SOURCE_JOBS, MERGE_SOURCE_JOBS
 from acceptance_test import acceptance_record, detailed_state
 
 HEAD = "a" * 40
 BASE = "b" * 40
+BODY = "## Work map\n- Project: nohmi — test\n- Task: [Test](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — validate"
+BODY_SHA = hashlib.sha256(BODY.encode()).hexdigest()
 
 
 def ready_state(**overrides):
@@ -24,7 +27,7 @@ def ready_state(**overrides):
             "repository": "owner/repo",
             "repositoryId": 1,
             "baseRef": "main",
-            "bodySha256": "d" * 64,
+            "bodySha256": BODY_SHA,
             "state": "OPEN",
             "isDraft": False,
             "headSha": HEAD,
@@ -91,17 +94,11 @@ def ready_state(**overrides):
             "complete": True,
             "newVerifiedFindings": 0,
         },
-        "linear": {
+        "metadata": {
             "headSha": HEAD,
-            "verified": True,
-            "paginationComplete": True,
-            "project": "Nohmi",
-            "directIssueKeys": ["COO-40"],
-            "workMapIssueKeys": ["COO-40"],
-            "structuredBacklinksComplete": True,
-            "statusesCompatible": True,
+            "consistent": True,
+            "body": BODY,
         },
-        "metadata": {"headSha": HEAD, "consistent": True},
         "merge": {
             "capabilitiesVerified": True,
             "serverGatesVerified": True,
@@ -118,17 +115,17 @@ def ready_state(**overrides):
                     baseRef="main", mergeSha=HEAD, forceFull=False, runId=13, runAttempt=1,
                     event="pull_request")
     value["ci"]["sourceObservation"] = dict(identity, schemaVersion=1, stable=True, state="success",
-        bodySha256="d" * 64, workflowId=12,
+        bodySha256=BODY_SHA, workflowId=12,
         receipt=dict(identity, schemaVersion=1, scope=scope, workflowSha=HEAD,
                      workflowRef="owner/repo/.github/workflows/ci.yml@refs/pull/42/merge",
                      workflowSha256="e" * 64, classifierSha256="f" * 64),
         artifact=dict(id=1, digest="sha256:" + "e" * 64),
-        jobs=[dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(FULL_SOURCE_JOBS)])
+        jobs=[dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(MERGE_SOURCE_JOBS)])
     value["acceptance"] = acceptance_record()
     value["reviewedProductionPlan"] = acceptance_record()["productionPlan"]
     value["evidence"] = {name: [f"bundle.json#{name}"] for name in
                          ("base", "verification", "ci", "feedback",
-                          "selfReview", "linear", "metadata", "merge")}
+                          "selfReview", "metadata", "merge")}
     for key, override in overrides.items():
         if isinstance(override, dict) and isinstance(value.get(key), dict):
             value[key] = {**value[key], **override}
@@ -138,6 +135,23 @@ def ready_state(**overrides):
 
 
 class EvaluateReadinessTest(unittest.TestCase):
+    def test_source_observation_jobs_follow_the_lane(self):
+        state = ready_state()
+        self.assertEqual(evaluate(state)["decision"], "MERGE")
+        observation = state["ci"]["sourceObservation"]
+        # A merge-lane run cannot be read as one that ran the acceptance matrices.
+        for force_full in (True,):
+            changed = copy.deepcopy(state)
+            changed["ci"]["sourceObservation"]["forceFull"] = force_full
+            changed["ci"]["sourceObservation"]["receipt"]["forceFull"] = force_full
+            self.assertNotEqual(evaluate(changed)["decision"], "MERGE")
+            changed["ci"]["sourceObservation"]["jobs"] = [
+                dict(id=i + 1, name=name, conclusion="success") for i, name in enumerate(FULL_SOURCE_JOBS)]
+            self.assertEqual(evaluate(changed)["decision"], "MERGE")
+        observation["jobs"] = [dict(id=i + 1, name=name, conclusion="success")
+                               for i, name in enumerate(FULL_SOURCE_JOBS)]
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+
     def test_regenerated_synthetic_identity_requires_complete_provider_commit_evidence(self):
         state = ready_state()
         observation = state["ci"]["sourceObservation"]
@@ -436,6 +450,24 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
+    def test_only_evidenced_background_checks_can_explain_unstable(self):
+        self.assertEqual(evaluate(ready_state(pr={"mergeStateStatus": "UNSTABLE"}))["decision"], "BLOCK")
+        for status, conclusion in [("IN_PROGRESS", ""), ("COMPLETED", "FAILURE")]:
+            state = ready_state(pr={"mergeStateStatus": "UNSTABLE"})
+            check = state["ci"]["checks"][2]
+            check.update(status=status, conclusion=conclusion)
+            self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+            check["backgroundEvidence"] = "inventory.json#coverage-equivalence"
+            self.assertEqual(evaluate(state)["decision"], "MERGE")
+            state["pr"]["mergeStateStatus"] = "BLOCKED"
+            self.assertEqual(evaluate(state)["decision"], "BLOCK")
+            state["pr"]["mergeStateStatus"] = "CLEAN"
+            for group in ("expectedRequiredChecks", "expectedSelectedChecks"):
+                ci = copy.deepcopy(state["ci"])
+                ci[group].append(check["name"])
+                ci["expectedCheckApps"][check["name"]] = check["appId"]
+                self.assertNotEqual(evaluate({**state, "ci": ci})["decision"], "MERGE")
+
     def test_waits_for_pending_ci(self):
         pending_ci = ready_state()
         pending_ci["ci"]["checks"][0]["status"] = "IN_PROGRESS"
@@ -506,25 +538,19 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
-    def test_fails_closed_for_wrong_or_unverified_linear_coverage(self):
-        blocked = (
-            ready_state(linear={"project": "Portfolio"}),
-            ready_state(linear={"verified": False}),
-            ready_state(linear={"paginationComplete": False}),
-        )
-        for state in blocked:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "BLOCK")
+    def test_rejects_valid_but_stale_work_map(self):
+        state = ready_state()
+        state["metadata"]["body"] = BODY.replace("validate", "other scope")
+        self.assertIn("metadata_drift", evaluate(state)["reasonCodes"])
 
-        remediable = (
-            ready_state(linear={"structuredBacklinksComplete": False}),
-            ready_state(linear={"statusesCompatible": False}),
-            ready_state(linear={"workMapIssueKeys": ["COO-999"]}),
-            ready_state(linear={"directIssueKeys": []}),
-        )
-        for state in remediable:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
+    def test_requires_current_work_map_without_external_tracker(self):
+        self.assertEqual(evaluate(ready_state())["decision"], "MERGE")
+        for body in (None, "", "## Work map", "## Work map\n- Task: [NOH-1](https://example.org) — test"):
+            state = ready_state()
+            state["metadata"]["body"] = body
+            decision = evaluate(state)
+            self.assertEqual(decision["decision"], "REMEDIATE")
+            self.assertIn("work_map_invalid", decision["reasonCodes"])
 
     def test_rejects_evidence_from_any_other_head(self):
         for section in (
@@ -533,7 +559,6 @@ class EvaluateReadinessTest(unittest.TestCase):
             "ci",
             "feedback",
             "selfReview",
-            "linear",
             "metadata",
         ):
             state = ready_state()
@@ -576,6 +601,10 @@ class ProseReadinessTests(unittest.TestCase):
             self.state["ci"]["expectedCheckApps"][name] = 15368
             self.state["ci"]["checks"].append(dict(source, name=name, appId=15368,
                                                    status="COMPLETED", conclusion="SUCCESS"))
+        observation = self.state["ci"]["sourceObservation"]
+        observation["receipt"]["scope"] = scope
+        observation["jobs"] = [dict(id=i+1, name=name, conclusion="success")
+                               for i, name in enumerate(self.state["ci"]["expectedSelectedChecks"])]
         self.location = patch("evaluate_readiness.__file__", str(self.root / ".agents/skills/ship-it/scripts/evaluate_readiness.py"))
         self.location.start()
         self.addCleanup(self.location.stop)
@@ -587,6 +616,32 @@ class ProseReadinessTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-m", "Fixture")
         return self.git("rev-parse", "HEAD")
+
+    def test_real_feature_requires_matching_jobs_and_receipt(self):
+        path = self.root / "apps/mobile/src/features/tasks/task-row.tsx"
+        path.parent.mkdir(parents=True)
+        path.write_text("export const row = 1;")
+        head = self.commit()
+        state = json.loads(json.dumps(self.state).replace(self.head, head))
+        verification = state["verification"]
+        verification["mode"] = "feature"
+        verification["scope"].update(prose_only=False, node=True)
+        ci = state["ci"]
+        observation = ci["sourceObservation"]
+        observation["receipt"]["scope"] = verification["scope"]
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        for name in ("Lint and format", "Feature tests and types"):
+            ci["expectedSelectedChecks"].append(name)
+            ci["expectedCheckApps"][name] = 15368
+            ci["checks"].append(dict(verification["sourceRun"], name=name, appId=15368,
+                                     status="COMPLETED", conclusion="SUCCESS"))
+            observation["jobs"].append(dict(id=len(observation["jobs"])+1, name=name, conclusion="success"))
+        self.assertEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = True
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
+        observation["receipt"]["forceFull"] = False
+        ci["checks"][-1]["conclusion"] = "SKIPPED"
+        self.assertNotEqual(evaluate(state)["decision"], "MERGE")
 
     def test_real_git_prose_candidate_can_complete_readiness(self):
         self.assertEqual(evaluate(self.state)["decision"], "MERGE")

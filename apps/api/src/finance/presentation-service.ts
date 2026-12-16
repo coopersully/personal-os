@@ -6,7 +6,6 @@ import type {
   FinanceSnapshot,
   FinanceStatus,
   FinanceToolResult,
-  FinanceWealthSummary,
 } from "@personal-os/domain";
 
 const reviewReasonLabels: Record<FinanceReviewReason, string> = {
@@ -32,11 +31,15 @@ function resultWithPresentation<T>(
   return { ...source, presentation };
 }
 
-function snapshotGaps(
-  status: FinanceStatus,
-  wealth: FinanceWealthSummary,
-): { displayed: string[]; total: number } {
+function snapshotGaps(status: FinanceStatus): { displayed: string[]; total: number } {
   const close = status.details.closeReadiness;
+  const semantics = status.details.accounts.semantics;
+  const unresolved = semantics?.unresolvedOwnershipAccountIds.length ?? 0;
+  const excluded = new Set(semantics?.excludedAccountIds);
+  const duplicates =
+    semantics?.possibleDuplicateGroups.filter(
+      (group) => group.accountIds.filter((id) => !excluded.has(id)).length > 1,
+    ).length ?? 0;
   const all = [
     ...status.freshness.blockers.map((blocker) => blocker.message),
     ...(close.missingProvenance > 0
@@ -55,16 +58,8 @@ function snapshotGaps(
     ...(status.details.wealth.debt === null ? ["Debt position is unavailable."] : []),
     ...(status.details.wealth.investments === null ? ["Investment position is unavailable."] : []),
     ...(status.details.wealth.netWorth === null ? ["Net worth is unavailable."] : []),
-    ...(wealth.accountSemantics.unresolvedOwnershipAccountIds.length > 0
-      ? [
-          `${wealth.accountSemantics.unresolvedOwnershipAccountIds.length} account(s) have unresolved ownership semantics.`,
-        ]
-      : []),
-    ...(wealth.accountSemantics.possibleDuplicateGroups.length > 0
-      ? [
-          `${wealth.accountSemantics.possibleDuplicateGroups.length} possible duplicate account group(s) remain.`,
-        ]
-      : []),
+    ...(unresolved > 0 ? [`${unresolved} account(s) have unresolved ownership semantics.`] : []),
+    ...(duplicates > 0 ? [`${duplicates} possible duplicate account group(s) remain.`] : []),
   ];
   if (all.length <= 20) return { displayed: all, total: all.length };
   return {
@@ -78,13 +73,18 @@ function snapshotGaps(
 
 export function buildFinanceSnapshotResult(
   status: FinanceStatus,
-  budget: FinanceToolResult<FinanceBudgetVersion | null>,
-  wealth: FinanceWealthSummary,
 ): FinanceToolResult<FinanceSnapshot> {
   const close = status.details.closeReadiness;
-  const gaps = snapshotGaps(status, wealth);
+  const gaps = snapshotGaps(status);
+  const { budget, month, wealth } = status.details;
+  const approved = budget.planContext?.current;
+  const draft = budget.planContext?.upcoming;
+  const spendingLimit = approved?.spendingTotal ?? null;
+  const difference = (a: number, b: number) => (Math.round(a * 100) - Math.round(b * 100)) / 100;
   const trustworthy =
-    status.freshness.state === "current" && gaps.total === 0 && wealth.accountSemantics.trustworthy;
+    status.freshness.state === "current" &&
+    gaps.total === 0 &&
+    status.details.accounts.semantics?.trustworthy === true;
   const data = {
     accounts: {
       current: status.details.accounts.current,
@@ -95,20 +95,30 @@ export function buildFinanceSnapshotResult(
     },
     asOf: status.freshness.observedAt,
     budget: {
-      activeVersionId: budget.data?.status === "active" ? budget.data.id : null,
-      allocated: budget.data?.allocatedTotal ?? null,
-      remaining: status.details.plan.capacity,
-      spent: status.details.month.spending,
+      month: budget.month,
+      activeVersionId: approved?.id ?? null,
+      draftVersionId:
+        draft && (draft.status === "proposed" || draft.status === "incomplete") ? draft.id : null,
+      allocated: approved?.allocatedTotal ?? null,
+      unallocated: approved
+        ? difference(approved.expectedResources, approved.allocatedTotal)
+        : null,
+      spendingLimit,
+      remaining:
+        spendingLimit === null || month.spending === null
+          ? null
+          : difference(spendingLimit, month.spending),
+      spent: month.spending,
     },
-    cash: status.details.wealth.cash === null ? null : wealth.cash,
-    debt: status.details.wealth.debt === null ? null : wealth.debt,
+    cash: wealth.cash,
+    debt: wealth.debt,
     inbox: {
       awaitingInput: status.work.awaitingInput,
       open: status.details.review.total,
     },
-    investments: status.details.wealth.investments === null ? null : wealth.investments,
+    investments: wealth.investments,
     ledger: { reconciledThrough: close.reconciledThrough, trustworthy },
-    netWorth: status.details.wealth.netWorth === null ? null : wealth.netWorth,
+    netWorth: wealth.netWorth,
   } satisfies FinanceSnapshot;
 
   return {
@@ -218,6 +228,17 @@ export function buildFinancePeriodReviewResult(
   review: FinancePeriodReview,
 ): FinanceToolResult<FinancePeriodReview> {
   const hasQuestions = review.status === "completed_with_questions";
+  const disclosures = [
+    ...(hasQuestions ? [`${review.work.questions} question(s) remain unresolved.`] : []),
+    ...(review.basis?.qualified
+      ? [`USD activity through ${review.basis.through} is provisional.`]
+      : []),
+    ...(review.proposed
+      ? [
+          `Proposed personal spending is USD ${review.proposed.personal.toFixed(2)}, a change of USD ${review.proposed.personalDelta.toFixed(2)}. It remains unapplied.`,
+        ]
+      : []),
+  ].map((message) => ({ importance: "important" as const, message }));
   return {
     changes: [],
     communication: {
@@ -225,14 +246,7 @@ export function buildFinancePeriodReviewResult(
         ? "The period verification completed with unresolved questions."
         : "The period verification completed.",
       optionalDetails: [],
-      requiredDisclosures: hasQuestions
-        ? [
-            {
-              importance: "important",
-              message: `${review.work.questions} question(s) remain unresolved.`,
-            },
-          ]
-        : [],
+      requiredDisclosures: disclosures,
     },
     data: review,
     outcome: hasQuestions ? "user_input_required" : "completed",
@@ -245,14 +259,7 @@ export function buildFinancePeriodReviewResult(
         { label: "Questions", value: review.work.questions },
         { label: "Rules and actions", value: review.work.rulesAndActions },
       ],
-      disclosures: hasQuestions
-        ? [
-            {
-              importance: "important",
-              message: `${review.work.questions} question(s) remain unresolved.`,
-            },
-          ]
-        : [],
+      disclosures: disclosures,
       eyebrow: "Finance verification",
       kind: "finance_period_verification",
       period: review.period,

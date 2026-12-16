@@ -97,6 +97,9 @@ not user comprehension or research outcomes.
   remain unavailable to capture and move operations.
 - Ordinary List and Project queues contain open Tasks by default. Their closed history is reached
   deliberately with the lifecycle filter rather than mixed into the action queue.
+- In the Mac task editor, new tasks require an editable due date. Default to
+  23:59 today in the planning timezone, or tomorrow from Upcoming. Preserve
+  undated existing tasks. Show Today as an active date filter on its screen.
 - Today includes every open overdue deadline plus Tasks due or reserved in the person's local day.
   It orders overdue deadlines first, reserved work second, and remaining due-today work third.
   Upcoming and Scheduled are chronological; terminal and Trash Views use their lifecycle time.

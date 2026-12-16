@@ -48,10 +48,12 @@ import { createFinanceBatchCorrectionService } from "./batch-correction-service.
 import { captureFinanceBatchEffect } from "./batch-effect-state.js";
 import { assertFinanceDecisionNotDeclined, readFinanceDeclinedAt } from "./decision-decline.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
+import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 import {
   type FinanceMaintenanceWork,
   selectFinanceMaintenanceWork,
 } from "./maintenance-work-selection.js";
+import { ownerTransactionColumns } from "./posting-day.js";
 import { readTransferPairEvidence } from "./transfer-pair-evidence.js";
 
 type Context = { principal: Principal; requestId: string; signal?: AbortSignal };
@@ -205,7 +207,10 @@ export function createFinanceReviewBatchService({
       )
         throw new AppError("forbidden", "The original Finance grant is no longer active.");
     }
-    if (mode === "execute") await requireWorkspaceExecution(tx, principal, "finances", now());
+    if (mode === "execute") {
+      await lockReimbursementTopology(tx, principal.userId);
+      await requireWorkspaceExecution(tx, principal, "finances", now());
+    }
   }
   async function assertPreparationAuthority(tx: Transaction, row: Row) {
     if (row.actorType !== "agent") return;
@@ -265,6 +270,7 @@ export function createFinanceReviewBatchService({
         pairFingerprint: proof.fingerprint,
       };
     }
+    if (lock) await lockReimbursementTopology(tx, userId);
     // Reconciliation/provider sync lock accounts before their transaction evidence.
     if (lock && decision.kind === "review" && decision.action === "confirm_transfer")
       await tx
@@ -273,10 +279,8 @@ export function createFinanceReviewBatchService({
         .where(eq(financeAccounts.userId, userId))
         .orderBy(financeAccounts.id)
         .for("update");
-    // Match the existing categorization writer's topology -> transaction -> review lock order.
-    if (lock) await lockReimbursementTopology(tx, userId);
     const query = tx
-      .select()
+      .select(ownerTransactionColumns(userId))
       .from(financeTransactions)
       .where(
         and(
@@ -339,7 +343,7 @@ export function createFinanceReviewBatchService({
           // Caller prose/confidence is not proof. Require a unique reciprocal pair
           // with signed source directions and transfer provenance on both legs.
           const evidenceQuery = tx
-            .select({ transaction: financeTransactions })
+            .select({ transaction: ownerTransactionColumns(userId) })
             .from(financeTransactions)
             .innerJoin(
               financeAccounts,
@@ -459,6 +463,7 @@ export function createFinanceReviewBatchService({
               "invalid_request",
               "Confirming this transfer requires a unique owned counterpart with current source evidence.",
             );
+          await assertTransferLegsAvailable(tx, userId, [transaction.id, match.id]);
           return {
             transferReview: true,
             transferCounterpart: {
@@ -718,7 +723,7 @@ export function createFinanceReviewBatchService({
             return presentOne(tx, row);
           }
           const displayRows = await tx
-            .select()
+            .select(ownerTransactionColumns(context.principal.userId))
             .from(financeTransactions)
             .where(
               and(

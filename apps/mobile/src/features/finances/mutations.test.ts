@@ -4,9 +4,9 @@ import {
   appliedTransaction,
   confirmedRejection,
   describeTally,
+  financeUndo,
   financeWriteFailure,
   localToday,
-  matchesAttempt,
   parseAmount,
   parseBalance,
   rejectionReason,
@@ -74,22 +74,6 @@ it("uses the planning timezone's calendar date, not the device's or UTC's", () =
   const lateEvening = new Date("2026-11-04T03:30:00Z");
   expect(localToday("America/New_York", lateEvening)).toBe("2026-11-03");
   expect(localToday("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
-});
-it("recognizes the record an earlier add would have left", () => {
-  const attempt = {
-    accountId: "a",
-    amount: 8.4,
-    date: "2026-11-03",
-    direction: "expense",
-    merchant: "Corner bakery",
-  };
-  expect(
-    matchesAttempt({ ...attempt, merchant: " corner BAKERY", amount: 8.4000001 }, attempt),
-  ).toBe(true);
-  expect(matchesAttempt({ ...attempt, amount: 8.41 }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, date: "2026-11-04" }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, accountId: "b" }, attempt)).toBe(false);
-  expect(matchesAttempt({ ...attempt, direction: "income" }, attempt)).toBe(false);
 });
 it("never counts an unreported or unapplied categorization as applied", () => {
   const result = (transactionId: string, status: string, applied: boolean, code?: string) => ({
@@ -159,4 +143,21 @@ it("treats a conflict as a revision change only when it reports the current revi
     ),
   ).toBe(false);
   expect(revisionConflict(new Error("offline"))).toBe(false);
+});
+
+it("classifies a Finance Undo by what its write proves", async () => {
+  const conflict = new ApiClientError({ code: "conflict", message: "Changed", status: 409 });
+  const denied = new ApiClientError({ code: "forbidden", message: "No", status: 403 });
+  await expect(financeUndo(async () => true)).resolves.toBe("undone");
+  await expect(financeUndo(async () => false)).resolves.toBe("failed");
+  await expect(financeUndo(() => Promise.reject(conflict))).resolves.toBe("refused");
+  const changed = new ApiClientError({
+    code: "conflict",
+    message: "Changed",
+    status: 409,
+    details: { currentUpdatedAt: "2026-11-12T08:00:00.000Z" },
+  });
+  await expect(financeUndo(() => Promise.reject(changed))).resolves.toBe("changed");
+  await expect(financeUndo(() => Promise.reject(denied))).resolves.toBe("refused");
+  await expect(financeUndo(() => Promise.reject(new Error("offline")))).resolves.toBe("failed");
 });

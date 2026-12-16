@@ -1,18 +1,18 @@
 import type { FinanceSpendingScope, FinanceSpendingSnapshot } from "@personal-os/domain";
 import { resolveFinanceCurrentRelationships } from "./recognition.js";
-import { financeSpendingLocalDate, type SpendingEvidenceInput } from "./spending-contributions.js";
+import type { SpendingEvidenceInput } from "./spending-contributions.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** Attribute whole-budget account/month uncertainty after complete recognition, without pruning its ledger. */
-export function spendingQualificationsForScope(
-  input: SpendingEvidenceInput,
-  scope: FinanceSpendingScope,
-  qualifications: FinanceSpendingSnapshot["qualifications"],
-): FinanceSpendingSnapshot["qualifications"] {
+export function spendingDependencies(input: SpendingEvidenceInput, scope: FinanceSpendingScope) {
   const accounts = input.accounts.filter((row) => row.userId === input.userId);
   const accountIds = new Set(accounts.map((row) => row.id));
   const selectedAccounts = new Set(
     accounts
-      .filter((row) => scope.accountIds === null || scope.accountIds.includes(row.id))
+      .filter(
+        (row) =>
+          row.includeInPlanning && (scope.accountIds === null || scope.accountIds.includes(row.id)),
+      )
       .map((row) => row.id),
   );
   const transactions = input.transactions.filter(
@@ -88,6 +88,15 @@ export function spendingQualificationsForScope(
         queue.push(id);
       }
   for (const row of transactions) if (relevant.has(row.id)) relevant.add(row.accountId);
+  return { known, relevant };
+}
+
+export function spendingQualificationsForScope(
+  input: SpendingEvidenceInput,
+  scope: FinanceSpendingScope,
+  qualifications: FinanceSpendingSnapshot["qualifications"],
+): FinanceSpendingSnapshot["qualifications"] {
+  const { relevant, known } = spendingDependencies(input, scope);
   return qualifications.flatMap((row) => {
     // Unattributable uncertainty remains fail-closed rather than silently disappearing.
     if (!row.sourceIds.length) return [row];

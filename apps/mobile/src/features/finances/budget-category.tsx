@@ -1,9 +1,13 @@
-import type { FinanceBudget } from "@personal-os/domain";
+import {
+  type FinanceBudget,
+  financeBudgetStatusNotes,
+  hasFinanceBudgetRoom,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
@@ -12,7 +16,6 @@ import { Icon } from "../../components/icons";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
 import { useTheme, workspaceColor } from "../../theme";
-import { carriedRemaining, combineReads, useBudgetCarry } from "./budget-carry";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
@@ -28,7 +31,7 @@ function monthLabel(month: string) {
 }
 
 /** The editor only needs the limit; the category page also states carried-over room. */
-function useBudgetCategory(withCarry = true) {
+function useBudgetCategory() {
   const { id, month } = useLocalSearchParams<{ id: string; month: string }>();
   const valid =
     typeof month === "string" &&
@@ -40,18 +43,16 @@ function useBudgetCategory(withCarry = true) {
     (api) => api.getFinanceBudgetStatus(month),
     valid,
   );
-  const carry = useBudgetCarry(valid && withCarry ? month : undefined);
   return {
-    query: combineReads(query, carry.reads),
+    query,
     item: query.data?.find((item) => item.budget.id === id),
-    carry,
     valid,
   };
 }
 export function FinanceBudgetCategoryScreen() {
-  const { query, item, carry, valid } = useBudgetCategory();
-  const carried = item ? carry.carriedFor(item.budget.category) : 0;
-  const remaining = item ? carriedRemaining(item.budget.limit, carried, item.spent) : 0;
+  const { query, item, valid } = useBudgetCategory();
+  const carried = item?.carry?.confirmed ?? 0;
+  const remaining = item?.remaining ?? 0;
   const [editing, setEditing] = useState(false);
   if (!valid)
     return (
@@ -60,7 +61,13 @@ export function FinanceBudgetCategoryScreen() {
       </FinanceScreen>
     );
   return (
-    <FinanceScreen title={item ? categoryLabel(item.budget.category) : "Category budget"}>
+    <FinanceScreen
+      title={
+        item
+          ? categoryLabel(item.evidence?.categoryLabel ?? item.budget.category)
+          : "Category budget"
+      }
+    >
       <ReadState query={query}>
         {item ? (
           <>
@@ -84,12 +91,21 @@ export function FinanceBudgetCategoryScreen() {
               <Copy>
                 {formatMoney(item.spent, "USD")} spent · {monthLabel(item.budget.month)}
               </Copy>
-              {carried > 0 ? (
+              {!hasFinanceBudgetRoom(item) ? (
+                <Copy secondary>Room unavailable</Copy>
+              ) : carried > 0 ? (
                 <Copy>
                   {formatMoney(Math.abs(remaining), "USD")} {remaining < 0 ? "over" : "left"} ·
                   includes {formatMoney(carried, "USD")} carried over
                 </Copy>
               ) : null}
+              {financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD")).map(
+                (note) => (
+                  <Copy key={note} secondary>
+                    {note}
+                  </Copy>
+                ),
+              )}
               <Copy secondary>
                 Posted transactions only. Amounts show the full transaction; splits and refunds
                 affect this category’s total.
@@ -138,23 +154,25 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
       !Number.isFinite(Number(limit)) ||
       Number(limit) <= 0
     ) {
-      toast.error("Enter a limit greater than $0, with up to two decimal places.");
+      actionToast("Enter a limit greater than $0, with up to two decimal places.").error();
       return;
     }
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving budget limit…");
+    const id = actionToast("Saving budget limit…").loading();
     try {
       // Recheck before submitting so a stale editor does not silently replace a newer limit.
       const status = await api.getFinanceBudgetStatus(snapshot.month);
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       const latest = status.find((item) => item.budget.id === snapshot.id)?.budget;
       if (!latest || latest.updatedAt !== snapshot.updatedAt) {
         client.setQueryData(["finances", owner, "budget-status", snapshot.month], status);
-        toast.error("This limit changed elsewhere. Close and reopen it before saving.", { id });
+        actionToast("This limit changed elsewhere. Close and reopen it before saving.").error({
+          id,
+        });
         return;
       }
       const result = await api.createFinanceBudget({
@@ -166,32 +184,33 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
         ...(snapshot.bucketId ? { bucketId: snapshot.bucketId } : {}),
       });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       if ("status" in result && result.status !== "applied") {
         setSubmitted(true);
-        toast.info(
+        actionToast(
           result.status === "needs_input"
             ? "More information is needed. The limit has not changed."
             : "Submitted for approval. The limit has not changed.",
-          { id },
-        );
+        ).info({ id });
         return;
       }
       setSubmitted(true);
       await client.invalidateQueries({ queryKey: ["finances", owner, "budget-status"] });
       await client.invalidateQueries({ queryKey: ["finances", owner, "budget"] });
       if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
-      toast.success("Budget limit updated", { id });
+      actionToast("Budget limit updated").success({ id });
       finish();
     } catch {
       if (active.current && currentOwner.current === owner)
-        toast.error("Couldn’t confirm the save. Check the current limit before retrying.", { id });
-      else toast.dismiss(id);
+        actionToast("Couldn’t confirm the save. Check the current limit before retrying.").error({
+          id,
+        });
+      else dismissToast(id);
     } finally {
       lock.current = false;
       if (active.current) setPending(false);
@@ -296,7 +315,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
   );
 }
 export function FinanceBudgetEditor() {
-  const { query, item, valid } = useBudgetCategory(false);
+  const { query, item, valid } = useBudgetCategory();
   if (!valid)
     return (
       <FinanceScreen title="Category budget">

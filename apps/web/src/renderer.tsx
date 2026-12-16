@@ -1,8 +1,9 @@
 import "./styles.css";
 
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { createPath, Router, type To } from "react-router-dom";
 import { TooltipProvider } from "./components/ui/tooltip.js";
+import { WorkspaceHeaderSlotContext } from "./components/workspace-layout.js";
 
 /**
  * The light web entry for the Expo-native shell (NOH-140): the web CSS, the controlled router
@@ -68,3 +69,10 @@ export {
 } from "react-router-dom";
 
 export { FinanceWorkspaceAccess } from "./features/finances/workspace-access.js";
+
+/** The compatibility frame supplies a page title and an adjacent controls slot.
+ * A standalone Expo frame supplies only the workspace toolbar. */
+export function useRendererPageHeader() {
+  return useContext(WorkspaceHeaderSlotContext) !== undefined;
+}
+export { WorkspaceHeaderControls as RendererHeaderControls } from "./components/workspace-header-controls.js";

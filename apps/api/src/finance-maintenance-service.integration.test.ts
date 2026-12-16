@@ -1214,20 +1214,30 @@ describe.sequential("Finance maintenance service", () => {
         expectedNetPay: 5000,
         payFrequency: "monthly",
       }),
-      draft(7, "income_stream", { id: incomeStream.id, status: "active" }, [
-        {
-          entityId: incomeStream.id,
-          entityType: "finance_income_stream",
-          summary: "Resume income.",
-        },
-      ]),
-      draft(8, "recurring_obligation", { id: recurring.id, status: "active" }, [
-        {
-          entityId: recurring.id,
-          entityType: "finance_recurring_obligation",
-          summary: "Resume rent.",
-        },
-      ]),
+      draft(
+        7,
+        "income_stream",
+        { id: incomeStream.id, expectedRevision: incomeStream.revision, status: "active" },
+        [
+          {
+            entityId: incomeStream.id,
+            entityType: "finance_income_stream",
+            summary: "Resume income.",
+          },
+        ],
+      ),
+      draft(
+        8,
+        "recurring_obligation",
+        { id: recurring.id, expectedRevision: recurring.revision, status: "active" },
+        [
+          {
+            entityId: recurring.id,
+            entityType: "finance_recurring_obligation",
+            summary: "Resume rent.",
+          },
+        ],
+      ),
       draft(9, "merchant", { displayName: "Shared dinner", id: crypto.randomUUID() }),
       draft(10, "alert", { action: "resolve", id: crypto.randomUUID(), rationale: null }),
     ];
@@ -1713,7 +1723,7 @@ describe.sequential("Finance maintenance service", () => {
         .select({ fingerprint: financeMaintenanceCandidateItems.fingerprint })
         .from(financeMaintenanceCandidateItems)
         .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id)),
-    ).resolves.toHaveLength(6);
+    ).resolves.toHaveLength(8);
     const retry = await service.startOrResume(ownerId, { type: "all_outstanding" });
     expect(retry.id).toBe(run.id);
     // Candidate preparation is intentionally the terminal point for this
@@ -1724,8 +1734,8 @@ describe.sequential("Finance maintenance service", () => {
       duplicateActions: 0,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
-      questions: 0,
-      transfers: 2,
+      questions: 2,
+      transfers: 0,
     });
     const appliedRows = await database.db
       .select({
@@ -1742,14 +1752,17 @@ describe.sequential("Finance maintenance service", () => {
       category: null,
     });
     expect(appliedRows.filter((row) => [transferOut.id, transferIn.id].includes(row.id))).toEqual([
-      expect.objectContaining({ category: "Transfers" }),
-      expect.objectContaining({ category: "Transfers" }),
+      expect.objectContaining({ category: "LOAN_PAYMENTS" }),
+      expect.objectContaining({ category: "LOAN_PAYMENTS" }),
     ]);
     const questionsAfterFirst = await database.db
       .select({ id: financeReviewCases.id, reason: financeReviewCases.reason })
       .from(financeReviewCases)
       .where(eq(financeReviewCases.userId, ownerId));
-    expect(questionsAfterFirst).toEqual([]);
+    expect(questionsAfterFirst.map((row) => row.reason)).toEqual([
+      "possible_transfer",
+      "possible_transfer",
+    ]);
     const auditsAfterFirst = await database.db
       .select({
         action: auditEvents.action,
@@ -1763,7 +1776,7 @@ describe.sequential("Finance maintenance service", () => {
       audit.requestId.startsWith(`maintenance:${run.id}:`),
     );
     expect(maintenanceAudits.map((audit) => audit.action)).toEqual(
-      expect.arrayContaining(["finance.transfer_reconciled"]),
+      expect.arrayContaining(["finance.transfer_candidate_queued"]),
     );
     expect(maintenanceAudits).not.toHaveLength(0);
     for (const audit of maintenanceAudits) {

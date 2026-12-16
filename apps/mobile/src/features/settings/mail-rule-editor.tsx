@@ -7,11 +7,12 @@ import {
 import { router, Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { byDisplayName } from "../../lib/display-order";
 import { Choice, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsListPublisher, useSettingsResource } from "./data";
 import {
@@ -77,11 +78,10 @@ export function MailRuleEditorScreen() {
         if (!result.ok) {
           // The rule may exist after an unknown outcome; show the list as the server has it.
           if (!result.rejection) void reread();
-          toast.error(
+          actionToast(
             result.rejection?.message ??
               "Couldn’t confirm the rule was created. Check Mail rules before trying again.",
-            { id: result.id },
-          );
+          ).error({ id: result.id });
           return;
         }
         const created = result.value;
@@ -91,7 +91,7 @@ export function MailRuleEditorScreen() {
         ]);
         // Without a loaded list the published record would stand in for every other rule.
         if (!listed) void reread();
-        toast.success("Mail rule created", { id: result.id });
+        actionToast("Mail rule created").success({ id: result.id });
         permitDismiss();
         router.back();
       });
@@ -156,21 +156,23 @@ export function MailRuleEditorScreen() {
           />
         </Section>
         <Section title="Accounts">
-          {accounts.data?.map((account) => (
-            <ToggleRow
-              key={account.accountId}
-              label={account.email ?? account.label}
-              value={sourceIds.includes(account.accountId)}
-              disabled={action.pending}
-              onChange={(on) =>
-                setChosen(
-                  on
-                    ? [...sourceIds, account.accountId]
-                    : sourceIds.filter((id) => id !== account.accountId),
-                )
-              }
-            />
-          ))}
+          {byDisplayName(accounts.data, (account) => account.email ?? account.label).map(
+            (account) => (
+              <ToggleRow
+                key={account.accountId}
+                label={account.email ?? account.label}
+                value={sourceIds.includes(account.accountId)}
+                disabled={action.pending}
+                onChange={(on) =>
+                  setChosen(
+                    on
+                      ? [...sourceIds, account.accountId]
+                      : sourceIds.filter((id) => id !== account.accountId),
+                  )
+                }
+              />
+            ),
+          )}
           {!accounts.data && (
             <State
               loading={accounts.isPending}

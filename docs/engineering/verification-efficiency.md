@@ -16,8 +16,7 @@ is not scoped permission to merge. Required checks, coverage floors and independ
   and complete collection cannot be replaced by cached JSON. Respect timeouts and backoff.
 - **Focused execution:** select tests and typechecks for affected owners and transitive consumers.
   One execution owner runs them once and shares candidate-bound receipts with reviewers.
-- **Final verification:** freeze the reviewed candidate, then obtain one complete local or equivalent
-  hosted verification set. Never rerun all suites merely because another skill was invoked.
+- **Final verification:** freeze the reviewed candidate, then obtain one scope-complete verification set. Never rerun all suites merely because another skill was invoked.
 
 Use [the development handbook](development-handbook.md) and `scripts/development-plan.mjs`
 for step dependencies and receipt invalidation. The existing scope planner remains its shared
@@ -79,8 +78,8 @@ discovery proves the test partition, not hosted scheduling, installation reliabi
 With four shards the slowest job set the length of the whole run. Six shards split the heaviest
 file groups; the hosted list reporter records each test's duration so a later change can balance
 shards from measurements. Each job carries about 90 seconds of setup and application start, so
-more shards cost more runner time. Draft PRs defer both hosted matrices; see the draft fast lane
-in [delivery verification](delivery-verification.md).
+more shards cost more runner time. Pull requests defer both hosted matrices to the push to
+`main`; see the draft fast lane and the merge lane in [delivery verification](delivery-verification.md).
 
 Running two application stacks on one runner was tried locally and works, but was not adopted: a
 hosted Vitest trial showed a four-vCPU runner doing more total work with three workers than with
@@ -88,9 +87,14 @@ two, so a second stack is unlikely to pay for itself there.
 
 ## Sharded Node tests with one coverage gate
 
-Node tests run as six `Node tests` shards. `Node quality` waits for all six and for `Node build`,
-merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
-canonical hosted result for types, tests, coverage and builds: a shard or build that fails, is
+Node tests run as eight `Node tests` shards, each with four Vitest workers on the four-core
+hosted runner. Vitest's default split takes equal file counts in hash order, which left
+one shard with most of the slow DOM suites; `scripts/vitest-shard-sequencer.mjs` instead assigns
+files longest first to the least-loaded shard, using measured durations in
+`scripts/vitest-shard-weights.json`. Refresh the weights from a CI run's logs with
+`scripts/update-vitest-shard-weights.mjs` when shard times drift apart; a missing weight only
+worsens the balance. `Node quality` waits for all eight, for `Node types` and for `Node build`, merges the shards' coverage and enforces the unchanged floors over the whole suite. It remains the
+canonical hosted result for types, tests, coverage and builds: a shard, type check or build that fails, is
 canceled or goes missing skips `Node quality`, which the required gate rejects. The local
 `pnpm check:node` command remains `pnpm typecheck && pnpm test:coverage && pnpm build`.
 
@@ -98,7 +102,7 @@ An earlier trial with Vitest 3.2.7 blob aggregation was rejected. `--merge-repor
 after each has been converted to Istanbul maps, which can credit an uncovered nested branch from an
 enclosing covered range in another shard; that trial changed unchanged-source branch coverage from
 94.00% to 96.61%. The current design does not use it. A single run merges the raw V8 results of
-every test file per transform mode and converts once. `scripts/coverage-shard-provider.mjs` keeps
+every test file per Vite environment and converts once. `scripts/coverage-shard-provider.mjs` keeps
 that order:
 
 - A shard exports each test file's raw V8 result untouched. It converts nothing and checks no floor.
@@ -106,8 +110,8 @@ that order:
   merge library the provider uses, then hands the result to the unmodified upstream
   `generateCoverage`. Conversion, untested files, reports and floors are the same code a single
   run executes.
-- The merge requests each source file's transform in the mode its tests used, because no test ran
-  in that process to populate the cache a single run converts from.
+- Vitest 4's V8 provider requests each transform directly from the recorded Vite environment.
+  Schema 2 exports use `ssr` for Node and `client` for jsdom. Regenerate older shards before merging.
 - The merge refuses a missing, repeated or mixed shard, another tool version or checkout, and any
   difference between the shards' test files and the suite's own test list.
 
@@ -116,7 +120,7 @@ the order its tests happened to finish, re-merging its own output. That fold is 
 and can leave a spurious covered range, so two single runs of the same source do not always agree.
 The one-pass merge has no order: the same suite yields the same report on any shard count.
 
-Acceptance evidence, in the form the earlier rejection required:
+Historical evidence from Vitest 3.2.7, to be rechecked on each upgrade:
 
 - On a subset covering both transform modes, the one-pass merge is byte-identical to a single
   run's `coverage-final.json`, identical between shard counts, and identical with the inputs
@@ -129,7 +133,7 @@ Reproduce the subset check by running `pnpm test:coverage` and then the shard an
 with the same path filters, and comparing with `scripts/compare-coverage.mjs`. Exact figures for
 each whole-suite comparison are in that workflow run's summary.
 
-Branch coverage sits within a hundredth of a point of its 94% floor, so this matters. The
+Branch coverage previously came within a hundredth of a point of its 94% floor. The
 `Coverage equivalence` workflow runs the suite once on one machine, runs the same six shards,
 merges them and fails if a file is missing from either report, if any metric is more than 0.01
 points higher or 0.05 points lower in the merge than in the single run, or if more than 0.2% of
@@ -141,10 +145,13 @@ files as blocking.
 
 The provider depends on Vitest internals: the base provider's `readCoverageFiles`,
 `coverageFiles`, `pendingPromises` and `cleanAfterRun`, the Vitest instance's
-`initCoverageProvider`, vite-node's `fetchResult`, and the `@bcoe/v8-coverage` package resolved
+`initCoverageProvider`, and the `@bcoe/v8-coverage` package resolved
 through `@vitest/coverage-v8`. A Vitest upgrade that changes them fails
 the merge or the equivalence workflow rather than passing silently; repair the provider in that
-upgrade.
+upgrade. Run `node --test scripts/coverage-shards.test.mjs` to compare two real shards against
+a single run and check that an untested file still fails the gate. On a clean checkout, `pnpm check:repo`
+installs all workspace dependencies automatically with pnpm 11.1.2. A root-only install
+prevents that step and leaves the Expo web-host contract without its mobile dependencies.
 
 Vitest keeps two workers everywhere. A hosted trial with three workers was about a fifth slower
 than two, with total per-worker time nearly doubling: the runner was oversubscribed, not
@@ -157,8 +164,10 @@ in two of eight executions of the same shard.
 
 ## Node phase budgets
 
-`Node build` runs a frozen install, the production audit, type checking and production builds, with
-5- and 10-minute budgets for the last two inside a 20-minute job. Each `Node tests` shard has a
+`Node types` runs a frozen install and type checking, with a 5-minute budget inside a 10-minute
+job. `Node build` runs a frozen install, the production audit and production builds, with a
+10-minute build budget inside a 20-minute job. The two run side by side, and each restores the
+Turbo cache of earlier runs so unchanged packages are not checked or built again. Each `Node tests` shard has a
 15-minute test budget inside a 20-minute job. `Node quality` has a 10-minute merge budget inside a
 15-minute job. A failed or canceled phase blocks its job and later source steps retain the default
 `success()` condition. The required aggregate still uses the actual `Node quality` result.
@@ -169,8 +178,8 @@ merge about a minute. The shards are uneven, so balancing them is the next gain.
 a whole run also depends on the account's 20-job limit: a full run starts 24 jobs.
 
 Attempt-bound diagnostics still record each phase. `Node quality` reports install and coverage from
-its own steps, and audit, type checking and builds from the `Node build` result it waited for; it
-cannot run unless that job succeeded as a whole. Missing reports after a successful merge remain an
+its own steps, type checking from the `Node types` result and audit and builds from the
+`Node build` result it waited for; it cannot run unless those jobs succeeded as a whole. Missing reports after a successful merge remain an
 incomplete diagnostic; artifacts never replace the required job.
 
 A partial rerun does not work for the Node jobs: `Node quality` merges only shards uploaded by its
@@ -179,7 +188,7 @@ own attempt, so rerun the whole workflow, as the source receipt already requires
 ## Early production audit
 
 `Node build` runs the unchanged `pnpm audit --prod` immediately after frozen dependency
-installation and before type checking. An audit failure fails that job within seconds and skips
+installation and before the build. An audit failure fails that job within seconds and skips
 `Node quality`. Other parallel jobs are not canceled, so earlier detection does not lower
 whole-workflow runner cost.
 
@@ -219,7 +228,7 @@ changed-file formatting/import checks with the candidate's own configuration and
 tool. Record actual completion and final input hashes; a proposed command, later check or successful
 tool installation is not pre-publication proof. When a formatter writes, check the resulting final
 file before publication. Validate the exact proposed Work map with
-`.codex/scripts/check-pr-body.sh` and verify its live Nohmi project/direct issues before creating the PR.
+`.codex/scripts/check-pr-body.sh` and verify its task references and scope before creating the PR.
 Metadata-only corrections revalidate the changed body without a source retry.
 
 For fixture changes, bundle the existing owner/reviewer's review of mock defaults, storage/clock
@@ -230,7 +239,7 @@ Reuse a completed applicable authoring receipt when file bytes, selected command
 configuration/dependencies remain identical and no newer relevant failure exists. A new commit ID
 or base alone does not require repeating unchanged file formatting/import/lint checks. Reconcile
 changed file selection, comparison-sensitive checks and unknown dependencies explicitly. This narrow
-reuse does not waive the delivery contract's complete frozen-candidate verification.
+reuse does not waive the delivery contract's scope-complete frozen-candidate verification.
 
 Allocate a finite conditional sequence once: setup only if missing, named focused checks, required
 type/contract closure, then the selected final local **or** equivalent hosted gate. Preserve each
@@ -257,7 +266,7 @@ are evidence gaps. Do not implement these capabilities by writing optimistic pla
 
 The [acceleration plan](../implementation/plans/2026-08-26-ci-hardening-and-acceleration.md#current-follow-up-plan-october-23-2026)
 records staged owners, measured evidence and acceptance. The canonical delivery contract now permits
-only its Git-verified prose exception; other candidates retain full verification. Path-only planning,
+its Git-verified prose or feature scope; other candidates retain full verification. Path-only planning,
 optimistic receipts and future cache proposals cannot narrow final acceptance.
 
 ## Workspace builds and typechecks

@@ -5,10 +5,11 @@ import { useRendererLocation, useRendererNavigate } from "@personal-os/web/rende
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { GlassButton } from "../../components/glass-button";
 import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import {
   browserMailScope,
@@ -100,7 +101,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
     // A conversation that went away (its last message removed) may still hold a reply: ask it
     // before the reader unmounts, as any other way out of the conversation does.
     leaveConversation(() => {
-      if (staleNotice) toast(staleNotice);
+      if (staleNotice) actionToast(staleNotice).message();
       pushed.current = false;
       navigate(staleHref, { replace: true });
     });
@@ -190,7 +191,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
               checked: every,
               toggle: () => chooseAccounts([]),
             },
-            ...allAccounts.map((account) => {
+            ...byDisplayName(allAccounts, (account) => account.label).map((account) => {
               const checked = every || accountIds.includes(account.accountId);
               const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
               return {

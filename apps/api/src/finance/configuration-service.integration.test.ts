@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
   auditEvents,
   createDatabaseClient,
+  type Database,
   type DatabaseClient,
   financeBudgetVersions,
   financeProfileVersions,
@@ -66,6 +67,40 @@ describe.sequential("Finance configuration ownership and read purity", () => {
       );
     }
   });
+  it("keeps guided setup reads on a single transaction from overlapping", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({ displayName: "Guidance", email: "guided@example.com", passwordHash: "unused" })
+      .returning();
+    if (!owner) throw new Error("Missing guidance fixture");
+    await database.db.transaction(async (tx) => {
+      const service = createFinanceService({
+        db: tx as unknown as Database,
+        now: () => new Date(),
+      });
+      let reading = false;
+      async function exclusive<T>(read: () => Promise<T>) {
+        expect(reading).toBe(false);
+        reading = true;
+        try {
+          return await read();
+        } finally {
+          reading = false;
+        }
+      }
+      const checked = {
+        ...service,
+        getProfile: () => exclusive(() => service.getProfile(owner.id)),
+        listIncomeStreams: () => exclusive(() => service.listIncomeStreams(owner.id)),
+        listRecurringObligations: () => exclusive(() => service.listRecurringObligations(owner.id)),
+        listAlerts: () => exclusive(() => service.listAlerts(owner.id)),
+      };
+      await expect(checked.getGuidedSetupContext(owner.id)).resolves.toMatchObject({
+        reviewSummary: { count: 0 },
+      });
+    });
+  });
+
   it("returns owner-scoped data without creating setup, preferences, budgets, or execution", async () => {
     const [owner, other] = await database.db
       .insert(users)

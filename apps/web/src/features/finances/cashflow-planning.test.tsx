@@ -252,9 +252,31 @@ beforeEach(() => {
     coverage: { complete: true, truncated: false, transactionLimit: 1000 },
   });
 });
+it("lists cash flow account filters A–Z without changing the source response", async () => {
+  const user = userEvent.setup();
+  const accounts = [
+    currentAccount,
+    { ...currentAccount, id: version, name: "Checking 10" },
+    { ...currentAccount, id: income, name: "checking 2" },
+  ];
+  mock.api.listFinanceAccounts.mockResolvedValue({ accounts });
+  mount();
+  await screen.findByRole("link", { name: "Private salary" });
+  await user.click(screen.getByRole("button", { name: "Timeline options" }));
+  await user.click(screen.getByRole("button", { name: "All source accounts" }));
+  expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent)).toEqual([
+    "checking 2",
+    "Checking 10",
+    "Private cash",
+  ]);
+  expect(accounts[0]).toBe(currentAccount);
+});
 it("uses canonical occurrences once while retaining unconfirmed next dates and undated records", async () => {
   mount();
   const agenda = await screen.findByRole("region", { name: "Upcoming money agenda" });
+  const dateRange = screen.getByRole("heading", { name: "Upcoming money" }).parentElement;
+  expect(dateRange?.querySelector('time[datetime="2026-10-01"]')).toBeVisible();
+  expect(dateRange?.querySelector('time[datetime="2026-10-31"]')).toBeVisible();
   expect(await within(agenda).findByRole("link", { name: "Private salary" })).toBeVisible();
   expect(within(agenda).getAllByRole("link", { name: "Private salary" })).toHaveLength(1);
   expect(within(agenda).getByRole("link", { name: "Private bill" })).toBeVisible();

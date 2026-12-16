@@ -19,6 +19,7 @@ import {
 } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { byDisplayName } from "../../lib/display-order";
 import { useAuth } from "../auth/context";
 import { Choice, confirm, State } from "../tasks/ui";
 import { AgentAccess, AgentExecutionPolicy } from "./agent-access";
@@ -158,7 +159,7 @@ function Connection({
         disabled={action.pending}
         options={[
           { value: "none", label: "Not linked" },
-          ...directory.accounts.map((account) => ({
+          ...byDisplayName(directory.accounts, (account) => account.displayName).map((account) => ({
             value: account.id,
             image: agentPortraitSource(account),
             label: account.displayName,
@@ -204,7 +205,7 @@ function ConnectedAgents({
         {directory.accounts.length === 0 && (
           <SectionNote ink>No agents have connected yet.</SectionNote>
         )}
-        {directory.accounts.map((account) => (
+        {byDisplayName(directory.accounts, (account) => account.displayName).map((account) => (
           <SettingsRow
             key={account.id}
             label={account.displayName}

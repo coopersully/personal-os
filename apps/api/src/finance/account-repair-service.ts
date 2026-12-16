@@ -18,7 +18,7 @@ import {
   financeAccountRepairFindingsSchema,
   type RequestFinanceAccountRepairInput,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { PreparedFinanceProviderTransaction } from "../finance-provider-item-sync-service.js";
@@ -883,15 +883,17 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                 ).map((entry) => entry.stableKey)
               : [],
           );
+          // Only rows still live: one the bank removed after the preview gets no review case.
           const present = reviewIds.length
             ? await tx
-                .select({ id: financeTransactions.id })
-                .from(financeTransactions)
+                .select({ id: financeProviderEvidenceRows.id })
+                .from(financeProviderEvidenceRows)
                 .where(
                   and(
-                    eq(financeTransactions.userId, context.userId),
-                    eq(financeTransactions.accountId, row.accountId),
-                    inArray(financeTransactions.id, reviewIds),
+                    eq(financeProviderEvidenceRows.userId, context.userId),
+                    eq(financeProviderEvidenceRows.accountId, row.accountId),
+                    inArray(financeProviderEvidenceRows.id, reviewIds),
+                    isNull(financeProviderEvidenceRows.providerRemoval),
                   ),
                 )
             : [];

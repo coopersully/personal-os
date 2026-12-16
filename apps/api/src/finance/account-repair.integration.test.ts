@@ -1032,6 +1032,47 @@ describe.sequential("Finance account repair and diagnostics", () => {
     expect(reviews.map((review) => review.status)).toEqual(["resolved"]);
   });
 
+  it("opens no review for a row the bank removed after the preview", async () => {
+    const { account, context, finances, insert, user } = await fixture();
+    const gone = await insert({
+      providerTransactionId: "gone-later",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      transactionDate: "2026-02-13",
+    });
+    reader = async () => window([]);
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, repair.id);
+    expect(preview.findings.notReturned).toEqual([
+      expect.objectContaining({ transactionId: gone.id }),
+    ]);
+    // Sync retires the row between preview and apply, the way provider removal does.
+    await database.db
+      .update(financeProviderEvidenceRows)
+      .set({
+        providerTransactionId: null,
+        providerRemoval: {
+          removedAt: clock.toISOString(),
+          providerTransactionId: "gone-later",
+          receipts: [],
+        },
+      })
+      .where(eq(financeProviderEvidenceRows.id, gone.id));
+    const applied = await finances.accountRepairs.applyRepair(
+      repair.id,
+      { revision: preview.revision as string, idempotencyKey: "removed-review" },
+      context,
+    );
+    expect(applied.result).toMatchObject({ reviewItems: 0 });
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.transactionId, gone.id)),
+    ).toEqual([]);
+  });
+
   it("keeps every repair and diagnosis route inside the signed-in owner's data", async () => {
     const owner = await fixture();
     const stranger = await fixture();

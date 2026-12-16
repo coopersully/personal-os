@@ -855,11 +855,16 @@ dismissed questions too. `list_mail_obligations` lists obligations by state. Bot
 and `nextCursor`. `get_mail_review` adds `currentItems`, the open questions and unresolved
 obligations as they stand now, since a review stores counts only. `get_mail_status` lists each
 derived question that maintenance has not stored yet in `details.pendingQuestions`. When more
-than 500 outstanding threads match, one maintenance pass reads the first 500, status reports
-`details.evidenceLimited` and is never clean, and the maintenance summary says so. `list_mail`
+than 500 outstanding threads match, one maintenance pass reads the 500 least recently updated,
+status reports `details.evidenceLimited` and is never clean, and the maintenance summary says so.
+Another all-outstanding pass rereads the same 500 threads, so window passes reach the rest. `list_mail`
 continues after a full page with the last row's `receivedAt` and `id` as `beforeReceivedAt` and
-`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on, and
-`screen_mail_senders` answers up to 100 of them at once, all or none.
+`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on,
+newest first, with `total` and `nextCursor` (pages of up to 200). `screen_mail_senders` answers up
+to 100 of them at once, all or none. Every new-sender answer, single or batch, records one Activity
+event (`mail.sender_screened` or `mail.senders_screened`) with each address's earlier answer.
+`list_finance_questions` lists a pending question whose stored form no longer reads under
+`unreadable` with its failing field paths, never failing the page; follow `nextAfter` as `after`.
 
 Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
 question and obligation cursors carry the exact microsecond timestamp and ID, so they need no

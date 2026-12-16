@@ -28,7 +28,6 @@ import {
   type FinanceStatus,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
-  financeQuestionSchema,
   financeStatusSchema,
   isFinanceExportProvider,
   type MaintenanceScope,
@@ -53,7 +52,11 @@ import {
   financeProviderDuplicateGroups,
 } from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
-import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import {
+  projectFinanceActionQuestion,
+  type UnreadableFinanceQuestion,
+  unreadableFinanceQuestion,
+} from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
@@ -950,32 +953,16 @@ export function createFinanceStatusService({ db, now }: Options) {
               ]
             : []),
         ];
-        const unreadableQuestions: Array<{
-          createdAt: string;
-          id: string;
-          invalidFields: string[];
-        }> = [];
+        const unreadableQuestions: UnreadableFinanceQuestion[] = [];
         const questions = [
           ...planningQuestions,
           ...(
             await Promise.all(
               actionQuestions.map(async (row) => {
-                const payload = row.privatePayload as { question: unknown };
-                const parsed = financeQuestionSchema.safeParse({
-                  ...(payload.question as object),
-                  id: row.id,
-                });
-                if (parsed.success) return [await projectFinanceActionQuestion(tx, row)];
+                const unreadable = unreadableFinanceQuestion(row);
+                if (!unreadable) return [await projectFinanceActionQuestion(tx, row)];
                 // Surface it rather than drop it: the person still owes this answer.
-                unreadableQuestions.push({
-                  createdAt: row.createdAt.toISOString(),
-                  id: row.id,
-                  invalidFields: [
-                    ...new Set(
-                      parsed.error.issues.map((issue) => issue.path.join(".") || "question"),
-                    ),
-                  ].sort(),
-                });
+                unreadableQuestions.push(unreadable);
                 return [];
               }),
             )

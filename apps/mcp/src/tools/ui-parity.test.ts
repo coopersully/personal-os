@@ -154,7 +154,7 @@ describe("MCP shows the agent everything the app shows", () => {
       listMailObligations: vi.fn(async () => obligations),
       listMailQuestions: vi.fn(async () => questions),
       listMailThreads: vi.fn(async () => []),
-      listWaitingMailSenders: vi.fn(async () => ({ senders: [], total: 0 })),
+      listWaitingMailSenders: vi.fn(async () => ({ nextCursor: null, senders: [], total: 0 })),
       screenMailSenders: vi.fn(async (items: unknown) => ({ items })),
     };
     const { client, close } = await connect(api, ["mail:read", "mail:write"]);
@@ -192,7 +192,18 @@ describe("MCP shows the agent everything the app shows", () => {
       expect(half.isError).toBe(true);
       expect(api.listMailThreads).toHaveBeenCalledTimes(1);
       await client.callTool({ name: "list_waiting_mail_senders", arguments: {} });
-      expect(api.listWaitingMailSenders).toHaveBeenCalled();
+      expect(api.listWaitingMailSenders).toHaveBeenLastCalledWith({
+        cursor: undefined,
+        limit: 100,
+      });
+      await client.callTool({
+        name: "list_waiting_mail_senders",
+        arguments: { cursor: "next-sender", limit: 20 },
+      });
+      expect(api.listWaitingMailSenders).toHaveBeenLastCalledWith({
+        cursor: "next-sender",
+        limit: 20,
+      });
       const items = [
         { address: "pat@new.example", decision: "allowed" },
         { address: "robin@else.example", decision: null },

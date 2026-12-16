@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import {
   attentionItems,
   auditEvents,
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   domainProfileApprovals,
@@ -24,6 +25,7 @@ import {
   financeTransactionAllocations,
   financeTransactions,
   migrateDatabase,
+  sessions,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
@@ -31,6 +33,7 @@ import type { MaintenanceScope } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { loadFinanceAuthorization } from "./finance/context.js";
+import { issueDirectLinkIntent } from "./finance/plaid-link-intent.js";
 import { financeActionFingerprint } from "./finance-action-identity.js";
 import { createFinanceService } from "./finance-service.js";
 import { encryptJson } from "./security.js";
@@ -41,6 +44,7 @@ const key = Buffer.alloc(32, 7).toString("base64");
 
 function userPrincipal(userId: string): Principal {
   return {
+    sessionId: userId,
     actorId: userId,
     actorType: "user",
     scopes: new Set(["finances:read", "finances:write"]),
@@ -72,6 +76,9 @@ function fakePlaid(overrides: Record<string, unknown> = {}) {
         officialName: null,
       },
     ]),
+    getHostedLinkResult: vi.fn(async (linkToken: string) => ({
+      publicTokens: [linkToken.replace("fixture-link-", "")],
+    })),
     getItem: vi.fn().mockResolvedValue({ itemId: "item-guard" }),
     syncTransactions: async () => ({
       added: [],
@@ -119,6 +126,26 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     return user.id;
   }
 
+  // Bank sign-in runs only from a live user session with a server-issued Link intent.
+  async function signIn(ownerId: string) {
+    const principal = userPrincipal(ownerId);
+    await database.db
+      .insert(sessions)
+      .values({
+        expiresAt: new Date("2032-01-01"),
+        id: principal.sessionId ?? ownerId,
+        tokenHash: crypto.randomUUID(),
+        userId: ownerId,
+      })
+      .onConflictDoNothing();
+    return principal;
+  }
+
+  async function directIntent(ownerId: string, publicToken: string) {
+    const principal = await signIn(ownerId);
+    return issueDirectLinkIntent(database.db, principal, now, `fixture-link-${publicToken}`, key);
+  }
+
   function financeService(options: Partial<Parameters<typeof createFinanceService>[0]> = {}) {
     return createFinanceService({ db: database.db, now: () => now, ...options });
   }
@@ -128,7 +155,14 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     const service = financeService();
     const context = { principal: userPrincipal(ownerId), requestId: `${label}-seed` };
     const account = await service.createAccount(
-      { balance: 1_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      {
+        balance: 1_000,
+        currencyCode: "USD",
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     const create = async (
@@ -590,29 +624,51 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     const results = [[match("mail-1")], [match("mail-1"), match("mail-2")], []];
     const searchReceiptCandidates = vi.fn(async () => results.shift() ?? []);
     const searching = financeService({ searchReceiptCandidates });
-    const input = { searchMail: true, windowDays: 3 };
+    const principal: Principal = {
+      ...(await signIn(ownerId)),
+      scopes: new Set(["finances:read", "mail:read"]),
+    };
+    const [mailbox] = await database.db
+      .insert(calendarAccounts)
+      .values({ label: "Receipts", mailEnabled: true, provider: "google", userId: ownerId })
+      .returning();
+    if (!mailbox) throw new Error("Mailbox fixture missing.");
+    const input = { mailAccountIds: [mailbox.id], searchMail: true, windowDays: 3 };
 
-    await expect(searching.reviewReceipt(ownerId, purchase.id, input)).resolves.toMatchObject({
-      evidence: { confidence: 0.92, nextAction: "review_evidence", status: "matched" },
+    // Text matches are evidence to review, never a calibrated confidence.
+    await expect(searching.reviewReceipt(principal, purchase.id, input)).resolves.toMatchObject({
+      evidence: { confidence: 0, nextAction: "review_evidence", status: "matched" },
     });
-    await expect(searching.reviewReceipt(ownerId, purchase.id, input)).resolves.toMatchObject({
-      evidence: { confidence: 0.55, nextAction: "ask_person", status: "conflicting" },
+    await expect(searching.reviewReceipt(principal, purchase.id, input)).resolves.toMatchObject({
+      evidence: { confidence: 0, nextAction: "ask_person", status: "conflicting" },
     });
-    await expect(searching.reviewReceipt(ownerId, purchase.id, input)).resolves.toMatchObject({
+    await expect(searching.reviewReceipt(principal, purchase.id, input)).resolves.toMatchObject({
       evidence: { confidence: 0, matches: [], nextAction: "ask_person", status: "no_match" },
     });
     expect(searchReceiptCandidates).toHaveBeenCalledWith(ownerId, {
-      amount: 18,
+      amountCents: 1_800,
+      currencyCode: "USD",
       from: "2026-07-09",
+      mailAccountIds: [mailbox.id],
       merchant: "Receipt Shop",
       to: "2026-07-12",
     });
     await expect(
-      financeService().reviewReceipt(ownerId, purchase.id, input),
-    ).resolves.toMatchObject({ evidence: { status: "mail_disabled" } });
+      financeService().reviewReceipt(principal, purchase.id, input),
+    ).resolves.toMatchObject({ evidence: { status: "unavailable" } });
     await expect(
-      searching.reviewReceipt(ownerId, purchase.id, { searchMail: false, windowDays: 3 }),
+      searching.reviewReceipt(principal, purchase.id, { searchMail: false, windowDays: 3 }),
     ).resolves.toMatchObject({ evidence: { status: "not_requested" } });
+    await expect(
+      searching.reviewReceipt(userPrincipal(ownerId), purchase.id, input),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await database.db
+      .update(calendarAccounts)
+      .set({ mailEnabled: false })
+      .where(eq(calendarAccounts.id, mailbox.id));
+    await expect(searching.reviewReceipt(principal, purchase.id, input)).resolves.toMatchObject({
+      evidence: { status: "mail_disabled" },
+    });
   });
 
   it("saves housing cost and every pay cadence in the payroll profile", async () => {
@@ -698,6 +754,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       keyless.exchangePlaidToken(
         {
           institution: null,
+          intentId: crypto.randomUUID(),
           metadata: {
             accounts: [{ mask: "0001", name: "Fresh checking" }],
             institutionId: "ins_1",
@@ -710,7 +767,11 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     expect(plaid.exchangePublicToken).not.toHaveBeenCalled();
 
     const [account] = await keyed.exchangePlaidToken(
-      { institution: "Guard Bank", publicToken: "public-token" },
+      {
+        institution: "Guard Bank",
+        intentId: await directIntent(ownerId, "guard-token"),
+        publicToken: "guard-token",
+      },
       context,
     );
     if (!account) throw new Error("Plaid guard account missing.");
@@ -720,10 +781,12 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       requestId: "plaid-guards-reconnect",
     });
 
-    await expect(keyless.createPlaidLinkToken(ownerId, account.id)).rejects.toMatchObject({
-      code: "conflict",
-      message: "This bank connection needs recovery before reconnecting.",
-    });
+    await expect(keyless.createPlaidLinkToken(context.principal, account.id)).rejects.toMatchObject(
+      {
+        code: "conflict",
+        message: "This bank connection needs recovery before reconnecting.",
+      },
+    );
     await expect(
       keyless.completePlaidReconnect(
         account.id,
@@ -757,7 +820,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       .update(financeProviderItems)
       .set({ encryptedCredentials: encryptJson({ accessToken: "" }, key) })
       .where(eq(financeProviderItems.userId, ownerId));
-    await expect(keyed.createPlaidLinkToken(ownerId, account.id)).rejects.toMatchObject({
+    await expect(keyed.createPlaidLinkToken(context.principal, account.id)).rejects.toMatchObject({
       code: "conflict",
       message: "This bank connection needs recovery before reconnecting.",
     });
@@ -880,28 +943,45 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       userId: ownerId,
     };
 
-    await expect(
-      service.manageFinanceRule(
-        { idempotencyKey: crypto.randomUUID(), merchant: "Coffee", operation: "create" },
-        context,
-      ),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    await expect(
-      service.manageFinanceRule(
-        { category: "Dining", idempotencyKey: crypto.randomUUID(), operation: "update" },
-        context,
-      ),
-    ).rejects.toMatchObject({
-      code: "invalid_request",
-      message: expect.stringContaining("ruleId"),
-    });
+    // A rule change must confirm the preview the person saw.
     await expect(
       service.manageFinanceRule(
         {
           category: "Dining",
           idempotencyKey: crypto.randomUUID(),
+          merchant: "Coffee",
+          operation: "create",
+          rulePreviewRevision: "stale-preview",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "Preview the current merchant rule and its matches before confirming this change.",
+    });
+    // An empty category still previews, but cannot be saved as a rule.
+    const emptyCategory = { category: "", merchant: "Coffee", operation: "create" as const };
+    const preview = await service.previewFinanceRule(ownerId, emptyCategory);
+    await expect(
+      service.manageFinanceRule(
+        {
+          ...emptyCategory,
+          idempotencyKey: crypto.randomUUID(),
+          rulePreviewRevision: preview.revision,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "A merchant and category are required.",
+    });
+    await expect(
+      service.manageFinanceRule(
+        {
+          idempotencyKey: crypto.randomUUID(),
           operation: "remove",
           ruleId: crypto.randomUUID(),
+          rulePreviewRevision: "stale-preview",
         },
         context,
       ),
@@ -1132,7 +1212,11 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     const context = { principal: userPrincipal(ownerId), requestId: "candidate-scopes" };
     const service = financeService({ encryptionKey: key, plaid: fakePlaid() });
     const [account] = await service.exchangePlaidToken(
-      { institution: "Scope Bank", publicToken: "public-token" },
+      {
+        institution: "Scope Bank",
+        intentId: await directIntent(ownerId, "scope-token"),
+        publicToken: "scope-token",
+      },
       context,
     );
     if (!account) throw new Error("Connected account missing.");
@@ -1902,15 +1986,12 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
 
     await service.refreshMaintenanceQuestionsForUser(ownerId, { type: "all_outstanding" });
 
-    // Both rows already have questions, so the duplicate question reuses one of them.
+    // Both rows already have open questions, so no duplicate question is layered over them.
     const reasons = await database.db
       .select({ reason: financeReviewCases.reason })
       .from(financeReviewCases)
       .where(eq(financeReviewCases.userId, ownerId));
-    expect(reasons.map((row) => row.reason).sort()).toEqual([
-      "low_confidence",
-      "possible_duplicate",
-    ]);
+    expect(reasons.map((row) => row.reason)).toEqual(["low_confidence", "low_confidence"]);
     await database.db
       .update(financeReviewCases)
       .set({ resolvedAt: now, status: "resolved" })
@@ -2243,7 +2324,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     );
   });
   it("withdraws repeated or everyday inferred bills during attributed maintenance", async () => {
-    const { create, ownerId, service } = await seedLedger("Withdrawn bills");
+    const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
     const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
     let gym: Awaited<ReturnType<typeof create>> | undefined;
     for (const date of months) {
@@ -2256,6 +2337,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       .from(financeTransactions)
       .where(eq(financeTransactions.id, gym.id));
     const inferred = (merchant: string, merchantId: string | null) => ({
+      accountId: account.id,
       amountTolerance: 400,
       cadence: "monthly" as const,
       confidence: 8_200,

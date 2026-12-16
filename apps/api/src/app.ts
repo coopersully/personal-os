@@ -2208,7 +2208,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     async dispatchDueFinanceMaintenance() {
       await runFinanceMaintenanceTick({
         recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
-        resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(),
+        resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(5),
         dispatchDue: () => financeMaintenance.dispatchDue(5),
         processApprovedBatches: () => financeReviewBatches.processApproved(),
         log: dependencies.log,

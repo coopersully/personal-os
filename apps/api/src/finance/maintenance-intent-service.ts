@@ -47,12 +47,15 @@ import {
   sql,
 } from "drizzle-orm";
 import { type AuditMutation, auditValues } from "../audit.js";
-import { financeHostSchedule } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
 import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
-import { createWorkspaceMaintenanceService } from "../workspace-maintenance-service.js";
+import {
+  createBlockedRunSweep,
+  createWorkspaceMaintenanceService,
+} from "../workspace-maintenance-service.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
 import {
   captureFinanceConversationBatch,
@@ -85,10 +88,16 @@ const activeStatuses = [
   "failed_recoverable",
 ] as const;
 
-/** A run must sit unchanged this long before a sweep re-checks it, so re-blocking cannot thrash. */
-const blockedRunIdleMilliseconds = 15 * 60_000;
-/** The status read is costly; parked runs are re-checked at most this often per process. */
-const blockedSweepSpacingMilliseconds = 5 * 60_000;
+/** Blocks whose saved evidence is stale: resuming would only compare it again and re-block. */
+const staleEvidenceCodes = new Set([
+  "finance_position_evidence_unavailable",
+  "finance_position_evidence_missing",
+  "finance_position_evidence_changed",
+  "finance_budget_evaluation_unavailable",
+  "finance_budget_evaluation_missing",
+  "finance_budget_evaluation_changed",
+  "finance_canonical_evidence_changed",
+]);
 
 function blockedSweepPrincipal(userId: string): AuditMutation["principal"] {
   return { actorId: "finance-maintenance-scheduler", actorType: "system", userId };
@@ -822,6 +831,43 @@ export function createFinanceMaintenanceIntentService({
     });
   }
   /**
+   * A host-bound run resumes in place only while its schedule and connection grant are live;
+   * scheduled dispatch would otherwise run it without the original host's authority.
+   */
+  async function hostAuthorityIsLive(
+    tx: Transaction,
+    row: typeof workspaceMaintenanceRuns.$inferSelect,
+  ): Promise<boolean> {
+    if (!row.automationScheduleId && !row.authorizationConnectionId) return true;
+    if (!row.automationScheduleId || !row.authorizationConnectionId) return false;
+    const [grant] = await tx
+      .select({ id: accessTokens.id })
+      .from(automationHostSchedules)
+      .innerJoin(
+        accessTokens,
+        and(
+          eq(accessTokens.userId, automationHostSchedules.userId),
+          eq(
+            accessTokens.authorizationConnectionId,
+            automationHostSchedules.authorizationConnectionId,
+          ),
+        ),
+      )
+      .where(
+        and(
+          eq(automationHostSchedules.id, row.automationScheduleId),
+          eq(automationHostSchedules.userId, row.userId),
+          eq(automationHostSchedules.authorizationConnectionId, row.authorizationConnectionId),
+          financeHostSchedule,
+          sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+          sql`${accessTokens.scopes} @> '["finances:maintain"]'::jsonb`,
+          activeHostConnectionGrant(now()),
+        ),
+      )
+      .limit(1);
+    return grant !== undefined;
+  }
+  /**
    * Re-check one parked run under the owner's execution and maintenance locks. A run whose
    * blockers have cleared resumes in place when its evidence still applies; otherwise it closes
    * as superseded so the next canonical start opens a fresh run under the current rulebook.
@@ -840,10 +886,19 @@ export function createFinanceMaintenanceIntentService({
       const principal = blockedSweepPrincipal(row.userId);
       const requestId = `finance-blocked-sweep:${row.id}`;
       const before = { rulebookVersion: row.rulebookVersion, status: row.status };
-      if (
-        row.rulebookVersion === observed.details.rulebookVersion ||
-        (await canRecoverFinancePreflight(tx, row))
-      ) {
+      const settledCode = (row.settledResult as { code?: unknown } | null)?.code;
+      // Resuming re-blocks on the same unsupported scope; leave it for its owner.
+      if (settledCode === "finance_position_scope_unsupported") return "unchanged";
+      const supersededBecause =
+        typeof settledCode === "string" && staleEvidenceCodes.has(settledCode)
+          ? "evidence_changed"
+          : !(await hostAuthorityIsLive(tx, row))
+            ? "host_authority_lapsed"
+            : row.rulebookVersion !== observed.details.rulebookVersion &&
+                !(await canRecoverFinancePreflight(tx, row))
+              ? "rulebook_changed"
+              : null;
+      if (!supersededBecause) {
         const resumed = await resumeBlocked(tx, row, principal, observed);
         await tx.insert(auditEvents).values(
           auditValues({
@@ -878,6 +933,7 @@ export function createFinanceMaintenanceIntentService({
           requestId,
           before,
           after: {
+            reason: supersededBecause,
             recovery: "superseded_blockers_cleared",
             rulebookVersion: observed.details.rulebookVersion,
             status: "failed_terminal",
@@ -887,33 +943,18 @@ export function createFinanceMaintenanceIntentService({
       return "superseded";
     });
   }
-  let nextBlockedSweepAt = Number.NEGATIVE_INFINITY;
   return {
     /**
-     * Scheduled re-check of parked runs. Nothing else revisits a blocked run, so without this a
-     * run stays blocked after decisions, syncs or repairs clear its blockers.
+     * Requeue parked runs whose blockers have cleared, or supersede them when their evidence or
+     * host authority no longer applies. Runs on the scheduled maintenance tick before dispatch.
      */
-    async resumeClearedBlockedRuns(limit = 5) {
-      const at = now().getTime();
-      if (at < nextBlockedSweepAt) return { evaluated: 0, failed: 0, resumed: 0, superseded: 0 };
-      nextBlockedSweepAt = at + blockedSweepSpacingMilliseconds;
-      const candidates = await createWorkspaceMaintenanceService({ db, now }).listBlockedRuns(
-        "finances",
-        { idleMilliseconds: blockedRunIdleMilliseconds, limit },
-      );
-      const tally = { evaluated: candidates.length, failed: 0, resumed: 0, superseded: 0 };
-      // One at a time: each re-check holds the owner's locks around a full status read.
-      for (const candidate of candidates) {
-        try {
-          const outcome = await reconcileBlockedRun(candidate);
-          if (outcome !== "unchanged") tally[outcome] += 1;
-        } catch {
-          // A failing run must not hold back the rest; the tick reports the count.
-          tally.failed += 1;
-        }
-      }
-      return tally;
-    },
+    resumeClearedBlockedRuns: createBlockedRunSweep({
+      domain: "finances",
+      now,
+      outcomes: ["resumed", "superseded"],
+      reconcile: reconcileBlockedRun,
+      workspace: createWorkspaceMaintenanceService({ db, now }),
+    }),
     async maintainFinances(input: FinanceMaintenanceInput, principal: Principal) {
       if (!principal.scopes.has("finances:maintain"))
         throw new AppError(

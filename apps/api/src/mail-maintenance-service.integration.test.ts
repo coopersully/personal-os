@@ -19,6 +19,11 @@ import {
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("Missing fixture value");
+  return value;
+}
+
 describe.sequential("Mail maintenance service", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
@@ -276,17 +281,51 @@ describe.sequential("Mail maintenance service", () => {
       .update(calendarAccounts)
       .set({ lastSyncedAt: now })
       .where(eq(calendarAccounts.userId, userId));
+    // A second owner's parked run, checked after the first in the same sweep.
+    const [other] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Second Mail owner",
+        email: "second-mail-maintenance@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    await database.db.insert(calendarAccounts).values({
+      label: "Second Mail account",
+      lastSyncedAt: now,
+      mailEnabled: true,
+      provider: "google",
+      providerAccountId: "second-mail-maintenance-owner",
+      syncStatus: "idle",
+      userId: required(other).id,
+    });
+    const otherRun = await workspace.createOrResume(
+      required(other).id,
+      "mail",
+      { type: "all_outstanding" },
+      blocked.run.rulebookVersion,
+    );
+    await database.pool.query(
+      `UPDATE workspace_maintenance_runs
+       SET status = 'blocked', updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+      [otherRun.id],
+    );
+    const order = [blocked.run.id, otherRun.id].sort();
     const restart = vi
       .spyOn(workspace, "restartBlocked")
       .mockRejectedValueOnce(new AppError("conflict", "A concurrent run was created."));
     await expect(service.resumeClearedBlocked(5)).resolves.toEqual({
-      evaluated: 1,
+      evaluated: 2,
       failed: 1,
-      superseded: 0,
+      superseded: 1,
     });
-    expect(restart).toHaveBeenCalledTimes(1);
+    expect(restart).toHaveBeenCalledTimes(2);
     await expect(service.getRun(userId, blocked.run.id)).resolves.toMatchObject({
-      status: "blocked",
+      status: order[0] === blocked.run.id ? "blocked" : "failed_terminal",
+    });
+    await expect(service.getRun(required(other).id, otherRun.id)).resolves.toMatchObject({
+      status: order[0] === otherRun.id ? "blocked" : "failed_terminal",
     });
   });
 

@@ -4,8 +4,9 @@
 
 - The scheduled Finance and Mail maintenance ticks re-check blocked runs. When a blocked run's
   blockers have cleared (decisions recorded, a sync or a repair), a Finance run is requeued and
-  dispatched in the same tick, or closed as superseded when its saved evidence no longer applies.
-  A Mail run is replaced by a queued successor. Before this, nothing revisited a blocked run, so it
+  dispatched in the same tick, or closed as superseded when its saved evidence is stale, its
+  rulebook moved on, or its host grant lapsed. A Mail run is replaced by a queued successor;
+  host-bound Mail runs stay with their host. Before this, nothing revisited a blocked run, so it
   stayed blocked until someone called `maintain_finances` or `maintain_mail` again.
 - Each transition records a system audit event (`finance.maintenance_blockers_cleared`,
   `finance.maintenance_superseded`, `mail.maintenance_superseded`). A run is re-checked only after

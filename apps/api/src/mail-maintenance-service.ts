@@ -12,9 +12,10 @@ import type { createManagedMailHostService } from "./mail-host-service.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import type { MailStewardshipService } from "./mail-stewardship-service.js";
 import type { Principal } from "./types.js";
-import type {
-  WorkspaceMaintenanceService,
-  WorkspaceMaintenanceStepRecord,
+import {
+  createBlockedRunSweep,
+  type WorkspaceMaintenanceService,
+  type WorkspaceMaintenanceStepRecord,
 } from "./workspace-maintenance-service.js";
 
 export const MAIL_MAINTENANCE_STEPS = [
@@ -61,10 +62,6 @@ type VerificationStepResult = {
 };
 
 const maintenanceRulebookVersion = `mail-maintenance-v1:${MAIL_PLAYBOOK.version}`;
-/** A run must sit unchanged this long before a sweep re-checks it, so re-blocking cannot thrash. */
-const blockedRunIdleMilliseconds = 15 * 60_000;
-/** A Mail snapshot is costly; parked runs are re-checked at most this often per process. */
-const blockedSweepSpacingMilliseconds = 5 * 60_000;
 
 function completedResult<T>(
   records: Map<string, WorkspaceMaintenanceStepRecord>,
@@ -360,8 +357,6 @@ export function createMailMaintenanceService({
     return results;
   }
 
-  let nextBlockedSweepAt = Number.NEGATIVE_INFINITY;
-
   /** Supersede a parked run once its source and provider-effect blockers have cleared. */
   async function reconcileBlockedRun(run: MaintenanceRun): Promise<"superseded" | "unchanged"> {
     const assessment = assessMail(await stewardship.snapshot(run.userId, run.scope), MAIL_PLAYBOOK);
@@ -385,30 +380,14 @@ export function createMailMaintenanceService({
   }
 
   return {
-    /**
-     * Scheduled re-check of parked runs. A blocked run is superseded by a queued successor once
-     * its blockers clear; nothing else revisits it, so it would otherwise stay blocked.
-     */
-    async resumeClearedBlocked(limit: number) {
-      const at = now().getTime();
-      if (at < nextBlockedSweepAt) return { evaluated: 0, failed: 0, superseded: 0 };
-      nextBlockedSweepAt = at + blockedSweepSpacingMilliseconds;
-      const candidates = await workspace.listBlockedRuns("mail", {
-        idleMilliseconds: blockedRunIdleMilliseconds,
-        limit,
-      });
-      const tally = { evaluated: candidates.length, failed: 0, superseded: 0 };
-      // One at a time: each re-check reads a full Mail snapshot.
-      for (const candidate of candidates) {
-        try {
-          if ((await reconcileBlockedRun(candidate)) === "superseded") tally.superseded += 1;
-        } catch {
-          // A failing run must not hold back the rest; the scheduler reports the count.
-          tally.failed += 1;
-        }
-      }
-      return tally;
-    },
+    /** Supersede parked runs whose blockers have cleared with a queued successor. */
+    resumeClearedBlocked: createBlockedRunSweep({
+      domain: "mail",
+      now,
+      outcomes: ["superseded"],
+      reconcile: reconcileBlockedRun,
+      workspace,
+    }),
 
     async maintain(
       userId: string,

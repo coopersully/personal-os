@@ -1,6 +1,4 @@
-import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
+import { ChatComposer } from "@/features/agent-chat/composer";
 
 export function FinanceConversationComposer({
   text,
@@ -18,34 +16,17 @@ export function FinanceConversationComposer({
   label?: string;
 }) {
   return (
-    <form
-      className="grid gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (text.trim() && !disabled && !pending) onSubmit();
-      }}
-    >
-      <Field>
-        <FieldLabel htmlFor="finance-conversation-draft">{label}</FieldLabel>
-        <Textarea
-          id="finance-conversation-draft"
-          value={text}
-          onChange={(event) => onChange(event.target.value)}
-          maxLength={10000}
-          disabled={pending}
-          aria-describedby="finance-conversation-timing"
-        />
-      </Field>
-      <p id="finance-conversation-timing" className="text-sm text-muted-foreground">
-        Messages wait for the next eligible automation run. Response time is unknown.
-      </p>
-      <Button
-        type="submit"
-        className="min-h-11 justify-self-start"
-        disabled={disabled || pending || !text.trim()}
-      >
-        {pending ? "Saving…" : label === "Message" ? "Send message" : "Save answer"}
-      </Button>
-    </form>
+    <ChatComposer
+      text={text}
+      onChange={onChange}
+      onSubmit={onSubmit}
+      maxLength={10000}
+      label={label}
+      placeholder={label === "Answer" ? "Answer this question…" : "Reply to your agent…"}
+      descriptionId="finance-conversation-timing"
+      sending={pending}
+      disabled={disabled || !text.trim()}
+      sendLabel={pending ? "Saving…" : label === "Message" ? "Send message" : "Save answer"}
+    />
   );
 }

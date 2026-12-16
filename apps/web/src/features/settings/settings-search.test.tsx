@@ -34,7 +34,7 @@ function setup(interruptible = false) {
             },
             {
               label: "Experience",
-              items: [{ id: "appearance", label: "Appearance", icon: PaintBrushIcon }],
+              items: [{ id: "notifications", label: "Notifications", icon: PaintBrushIcon }],
             },
           ]}
         />
@@ -78,7 +78,7 @@ describe("Settings search", () => {
     const results = screen.getByRole("navigation", { name: "Settings search results" });
     expect(within(results).getByRole("link", { name: /^Account Your/ })).toBeInTheDocument();
     expect(
-      within(results).queryByRole("link", { name: /^Appearance Choose/ }),
+      within(results).queryByRole("link", { name: /^Notifications Control/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -103,7 +103,7 @@ describe("Settings search", () => {
     expect(within(results).getByRole("link", { name: /^Account Your/ })).toBeInTheDocument();
     expect(within(results).getByRole("link", { name: /^Rituals Shape/ })).toBeInTheDocument();
     expect(
-      within(results).queryByRole("link", { name: /^Appearance Choose/ }),
+      within(results).queryByRole("link", { name: /^Notifications Control/ }),
     ).not.toBeInTheDocument();
     await user.click(within(results).getByRole("link", { name: /^Account Your/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -147,8 +147,8 @@ describe("Settings search", () => {
       ),
     ).toHaveTextContent("No settings found");
     await user.clear(screen.getByRole("searchbox"));
-    await user.type(screen.getByRole("searchbox"), "DARK");
-    expect(screen.getByRole("link", { name: /^Appearance Choose/ })).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox"), "ALERTS");
+    expect(screen.getByRole("link", { name: /^Notifications Control/ })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();

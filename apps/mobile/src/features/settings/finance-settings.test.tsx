@@ -224,9 +224,51 @@ it("keeps follow-all null distinct from an explicit empty selection and writes p
     expectedRevision: 8,
     preferences: { spendAccountIds: [] },
   });
-  expect(screen.getByLabelText("Fixture bank · Checking")).not.toBeChecked();
+  expect(screen.getByLabelText("Checking · Fixture bank")).not.toBeChecked();
 });
 
+it("offers only valid account kinds and repairs all obsolete selections in one save", async () => {
+  const preferences = {
+    spendAccountIds: null,
+    cashAccountIds: ["cash", "fund", "removed"],
+    investmentAccountIds: [],
+  };
+  h.resource = {
+    capabilities: {},
+    preferences: { state: "loaded", value: { workspace: "finances", revision: 8, preferences } },
+    accounts: {
+      state: "loaded",
+      value: {
+        accounts: [
+          { id: "cash", name: "Everyday", institution: "Bank", kind: "cash" },
+          { id: "extra", name: "Backup", institution: "Zeta", kind: "cash" },
+          { id: "fund", name: "Pension", institution: "Bank", kind: "investment" },
+          { id: "card", name: "Card", institution: "Bank", kind: "debt" },
+        ],
+      },
+    },
+  };
+  h.update.mockResolvedValue({
+    workspace: "finances",
+    revision: 9,
+    preferences: { ...preferences, cashAccountIds: ["cash"] },
+  });
+  render(<FinanceConfigurationSettings />);
+  expect(screen.getByLabelText("Backup · Zeta")).toAppearBefore(
+    screen.getByLabelText("Everyday · Bank"),
+  );
+  expect(screen.getByLabelText("Everyday · Bank")).toBeChecked();
+  expect(screen.getByLabelText("Pension · Bank")).not.toBeChecked();
+  expect(screen.queryByLabelText("Card · Bank")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Remove unavailable selections · Pension · Bank/ }),
+  );
+  await act(async () => h.confirm.mock.calls[0]?.[2]());
+  expect(h.update).toHaveBeenCalledWith("finances", {
+    expectedRevision: 8,
+    preferences: { cashAccountIds: ["cash"] },
+  });
+});
 vi.mock("../../components/forms/form-save", () => ({
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button

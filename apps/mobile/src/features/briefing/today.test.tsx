@@ -2,8 +2,10 @@
 
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  defaultTodayComposition,
   type RitualOccurrence,
   type RitualState,
+  resolveTodayDashboard,
   ritualSkipUndoMs,
   type TodayGlance,
   type TodayGlanceItem,
@@ -62,6 +64,9 @@ vi.mock("../auth/context", () => ({
     state: { status: "signedIn", user: { id: "owner", planningTimezone: h.timezone } },
     session: { api: () => h.api },
   }),
+}));
+vi.mock("../../components/dashboard-ui", () => ({
+  CardOptions: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/sheet-header", () => ({
@@ -230,6 +235,9 @@ beforeEach(() => {
   };
   h.data = data(glance());
   h.api = {
+    getTodayDashboard: vi.fn(async () =>
+      resolveTodayDashboard("2026-12-07", 5, {}, defaultTodayComposition, false),
+    ),
     getCurrentRitual: vi.fn(async () => ritual(null)),
     recordRitualAction: vi.fn(async () => ({
       outcome: "applied",
@@ -814,4 +822,22 @@ it("dates the iPhone briefing and offers local weather only for a time-based sky
   } finally {
     Platform.OS = "web";
   }
+});
+
+it("uses the shared card position and revision and reflects the saved pin", async () => {
+  h.api.updateTodayPreference = vi.fn(async () =>
+    resolveTodayDashboard("2026-12-07", 6, { tasks: { pin: 0 } }, defaultTodayComposition, false),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dock at 1 · Tasks & reminders" }));
+  await screen.findByRole("button", { name: "Unpin · Tasks & reminders" });
+  expect(h.api.updateTodayPreference).toHaveBeenCalledWith({
+    card: "tasks",
+    action: "pin",
+    slot: 0,
+    date: "2026-12-07",
+    revision: 5,
+  });
+  expect(h.toast.success).toHaveBeenCalledWith("Layout saved", { id: "toast-1" });
 });

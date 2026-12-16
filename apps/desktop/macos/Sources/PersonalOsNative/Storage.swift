@@ -124,13 +124,14 @@ enum SharedSnapshotStore {
     guard let fileStore else {
       throw NativeError.message("Widgets require a signed App Group entitlement")
     }
-    try fileStore.write(snapshot.filtered(workspaces: workspaces))
-    WidgetCenter.shared.reloadAllTimelines()
+    // A failed replacement can also invalidate the previous timeline.
+    defer { WidgetCenter.shared.reloadAllTimelines() }
+    try fileStore.write(snapshot.widgetSnapshot(workspaces: workspaces))
   }
   static func read() -> NativeSnapshot? { fileStore?.read() }
-  static func removeCompleted(id: String, kind: String, identity: String) throws {
+  static func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     guard let fileStore else { throw NativeError.message("Widgets require App Group access") }
-    try fileStore.removeCompleted(id: id, kind: kind, identity: identity)
+    try fileStore.removeCompleted(id: id, kind: kind, from: snapshot)
     WidgetCenter.shared.reloadAllTimelines()
   }
   static func invalidateRevokedSession(server: String, account: String, rejectedToken: String)
@@ -222,7 +223,65 @@ struct WidgetSnapshotFileStore {
     defer { flock(descriptor, LOCK_UN) }
     return try operation()
   }
-  func write(_ snapshot: NativeSnapshot) throws { try locked { try writeUnlocked(snapshot) } }
+  func write(_ snapshot: NativeSnapshot) throws {
+    try locked {
+      let previous = readUnlocked()
+      var next = snapshot
+      next.financeGeneration = nil
+      if next.financesVisible == true {
+        if let previous, previous.identity == next.identity, previous.financesVisible == true,
+          previous.timeZone == next.timeZone
+        {
+          next.financeGeneration = previous.financeGeneration
+        }
+        if next.financeGeneration == nil { next.financeGeneration = UUID() }
+      }
+      if next.financeIdentity == nil || previous?.financeIdentity != next.financeIdentity {
+        FinanceGlanceCache(container: container).clear()
+      }
+      do {
+        try writeUnlocked(next)
+      } catch {
+        // The old file can include a workspace that was just disabled. Invalidate it
+        // before releasing the lock so a newer successful writer cannot be erased.
+        try removeIfPresent(url)
+        throw error
+      }
+    }
+  }
+
+  /// Recheck under the host's lock so even a delayed write cannot restore a revoked cache.
+  func loadFinance(now: Date, fetch: (NativeSnapshot) async throws -> FinanceGlance)
+    async throws -> FinanceWidgetResult
+  {
+    let cache = FinanceGlanceCache(container: container)
+    guard let snapshot = read() else { throw FinanceWidgetFailure.signedOut }
+    guard let key = snapshot.financeIdentity else { throw FinanceWidgetFailure.financesOff }
+    guard let timeZone = TimeZone(identifier: snapshot.timeZone) else {
+      throw FinanceWidgetFailure.unavailable
+    }
+    let cached = cache.read(identity: key)
+    var fetched: FinanceGlance?
+    var failure: Error?
+    if (cached.map { abs(now.timeIntervalSince($0.fetchedAt)) } ?? .infinity) >= 300 {
+      do { fetched = try await fetch(snapshot) } catch { failure = error }
+    }
+    return try locked {
+      guard let latest = readUnlocked(), latest.identity == snapshot.identity else {
+        throw FinanceWidgetFailure.signedOut
+      }
+      guard latest.financeIdentity == key else { throw FinanceWidgetFailure.financesOff }
+      if let fetched {
+        try? cache.write(fetched, identity: key, fetchedAt: now)
+        return FinanceWidgetResult(glance: fetched, identity: key, timeZone: timeZone, fromCache: false)
+      }
+      if let cached {
+        return FinanceWidgetResult(
+          glance: cached.glance, identity: key, timeZone: timeZone, fromCache: failure != nil)
+      }
+      throw failure ?? FinanceWidgetFailure.unavailable
+    }
+  }
   private func writeUnlocked(_ snapshot: NativeSnapshot) throws {
     let data = try JSONEncoder().encode(snapshot)
     guard data.count <= 256 * 1024 else {
@@ -247,9 +306,13 @@ struct WidgetSnapshotFileStore {
     else { return nil }
     return snapshot
   }
-  func removeCompleted(id: String, kind: String, identity: String) throws {
+  func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     try locked {
-      guard var latest = readUnlocked(), latest.identity == identity else { return }
+      // A refresh during the request may already contain a reopened item.
+      guard var latest = readUnlocked(), latest.identity == snapshot.identity,
+        latest.generatedAt == snapshot.generatedAt,
+        latest.glance?.generatedAt == snapshot.glance?.generatedAt
+      else { return }
       if kind == "task" {
         latest.tasks.removeAll { $0.id == id }
       } else if kind == "reminder" {
@@ -257,6 +320,7 @@ struct WidgetSnapshotFileStore {
       } else {
         throw NativeError.message("Invalid completed widget item")
       }
+      latest.applyBriefingCompletion(id: id, kind: kind)
       try writeUnlocked(latest)
     }
   }
@@ -278,6 +342,7 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
+    FinanceGlanceCache(container: container).clear()
     try removeIfPresent(url)
     try retirePreviousSnapshots()
   }

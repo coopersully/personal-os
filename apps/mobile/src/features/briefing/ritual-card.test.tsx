@@ -197,6 +197,9 @@ it("saves typed answers on blur or return, and not when the answer is unchanged"
   mount();
   const sheet = await openSheet();
   expect(within(sheet).getByText("Note (optional)")).toBeVisible();
+  const fields = within(sheet).getByTestId("ritual-fields");
+  expect(fields).toContainElement(within(sheet).getByRole("textbox", { name: "Next trip" }));
+  expect(fields).not.toContainElement(within(sheet).getByRole("button", { name: "Close Morning" }));
   expect(within(sheet).getByRole("textbox", { name: "Wake time" })).toHaveAttribute(
     "placeholder",
     "07:30",

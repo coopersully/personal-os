@@ -8,7 +8,7 @@ import { router } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
@@ -253,7 +253,7 @@ export function TaskListScreen({
     if (!archivedFailed || !mainSettled || reportedArchivedError.current === archivedErrorAt)
       return;
     reportedArchivedError.current = archivedErrorAt;
-    if (!mainFailed) toast.error(errorMessage(archivedError));
+    if (!mainFailed) actionToast(errorMessage(archivedError)).error();
   }, [archivedFailed, mainSettled, mainFailed, archivedErrorAt, archivedError]);
   const matches = uniqueItems(page.data?.pages.flatMap((result) => result.items) ?? []);
   // Archived matches follow the complete set of other matches, never interleave with a page.
@@ -537,7 +537,7 @@ export function TaskListScreen({
                   {selectable.length > 0 && !allSelected && (
                     <Action
                       label="Select all"
-                      disabled={action.pending}
+                      disabled={action.pending || completion.pending}
                       onPress={() => setSelected(selectable)}
                     />
                   )}
@@ -546,21 +546,21 @@ export function TaskListScreen({
                       {selectedItems.every((item) => !item.deletedAt && isOpen(item)) && (
                         <Action
                           label="Complete"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "complete")}
                         />
                       )}
                       {selectedItems.every((item) => !item.deletedAt && !isOpen(item)) && (
                         <Action
                           label="Reopen"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "reopen")}
                         />
                       )}
                       {selectedItems.every((item) => !!item.deletedAt) ? (
                         <Action
                           label="Restore"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "restore")}
                         />
                       ) : (
@@ -568,7 +568,7 @@ export function TaskListScreen({
                           <Action
                             label="Trash"
                             destructive
-                            disabled={action.pending}
+                            disabled={action.pending || completion.pending}
                             onPress={() => perform(selectedItems, "trash")}
                           />
                         )
@@ -594,7 +594,7 @@ export function TaskListScreen({
             empty={
               debounced || Object.keys(filters).length
                 ? "No matches. Adjust your filters or search."
-                : "You’re all caught up here."
+                : "Nothing needs you here."
             }
           />
         }

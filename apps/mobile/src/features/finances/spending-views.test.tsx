@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceAssistantScreen } from "./assistant";
 import { Conversation } from "./conversation";
 import { useAssistantBadge } from "./conversation-unread";
+import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen } from "./spending";
 import {
   binLabel,
@@ -51,8 +52,11 @@ const h = vi.hoisted(() => ({
   focused: true,
   tabs: vi.fn(),
   api: {
+    getFinanceOnboarding: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     getFinanceSpending: vi.fn(),
+    listFinanceAccounts: vi.fn(),
+    manageFinanceStatementCoverage: vi.fn(),
     listFinanceSpendingTransactions: vi.fn(),
     listFinanceTransactions: vi.fn(),
     getFinanceCategories: vi.fn(),
@@ -319,6 +323,7 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -565,6 +570,50 @@ it("assigns an hour only from a source timestamp on the recorded local day", () 
 
 // Saved preferences and periods
 
+it.each([
+  null,
+  [],
+  ["cash"],
+])("keeps the saved account scope %j and grouping", async (accountIds) => {
+  settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
+  h.api.getFinanceSpending.mockResolvedValue(week());
+  mount(<FinanceSpendingScreen />);
+  await screen.findByRole("button", { name: /Groceries/ });
+  expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
+});
+it("opens the exact Overview month and basis even when saved preferences disagree", async () => {
+  const query = {
+    scope: {
+      from: "2026-10-01",
+      through: "2026-10-31",
+      timezone: TZ,
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost",
+      includePending: true,
+      subtractRefunds: true,
+    },
+    grouping: "auto",
+    includeUncategorized: true,
+  };
+  settings({
+    financeSpendingView: "trends",
+    spendAccountIds: [],
+    financeSpendingGrouping: "buckets",
+    financeSpendingBasis: "full_outflow",
+    financeSpendingIncludePending: false,
+    financeSpendingSubtractRefunds: false,
+    financeSpendingIncludeUncategorized: false,
+  });
+  h.params = { origin: JSON.stringify(query), period: "month", mode: "Summary" };
+  h.api.getFinanceSpending.mockResolvedValue(dashboard(query.scope.from, query.scope.through, []));
+  mount(<FinanceSpendingScreen />);
+  await screen.findByText("Your share · pending included · refunds subtracted");
+  expect(requested()).toEqual([query]);
+  press("Use saved Spending settings");
+  expect(h.setParams).toHaveBeenCalledWith({ origin: undefined, period: undefined });
+});
+
 it("reads spending on the saved basis, pending, refund and uncategorized choices", async () => {
   settings(
     {
@@ -636,7 +685,7 @@ it("does not read spending before the saved preferences are known, or after they
   expect(screen.getByRole("progressbar", { name: "Loading finance data" })).toBeVisible();
   expect(h.api.getFinanceSpending).not.toHaveBeenCalled();
   // Adding a transaction never depends on this read.
-  expect(screen.getByRole("button", { name: "Add transaction" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Add transaction" })).toBeVisible();
   await act(async () => release({ workspace: "finances", revision: 1, preferences: {} }));
   await screen.findByText("Your share · pending included · refunds subtracted");
   first.unmount();
@@ -1518,4 +1567,180 @@ it("marks the loaded page when it reaches the read mark, and tries again after a
     await client.refetchQueries({ queryKey: ["finances", "owner-a", "conversation"] });
   });
   await waitFor(() => expect(h.api.markFinanceConversationRendered).toHaveBeenLastCalledWith("43"));
+});
+
+it("requires the displayed comparison to confirm a bank statement", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [{ id: "checking", name: "My account", institution: "Bank" }],
+  });
+  h.api.manageFinanceStatementCoverage.mockImplementation(async (input: { action: string }) => ({
+    statements: [],
+    next: null,
+    preview:
+      input.action === "preview"
+        ? {
+            id: "new",
+            reviewRevision: "digest",
+            postedCount: 1,
+            debitsCents: 1000,
+            creditsCents: 0,
+          }
+        : null,
+  }));
+  mount(<FinanceSpendingScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Check a statement/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /My account/ }));
+  fireEvent.change(await screen.findByLabelText("Statement label"), {
+    target: { value: "Test receipt" },
+  });
+  press("Compare statement");
+  fireEvent.click(await screen.findByRole("button", { name: /All posted transactions match/ }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Statement confirmed", { id: "feedback" }),
+  );
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "confirm",
+      accountId: "checking",
+      id: "new",
+      evidenceRef: "Test receipt",
+      reviewRevision: "digest",
+      allPostingsMatch: true,
+    }),
+  );
+  expect(screen.queryByText("Statement confirmed")).toBeNull();
+});
+
+it("routes an export without currency to account editing and clears the account selection", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      { id: "export", name: "Venmo", provider: "venmo", currencyCode: null },
+      { id: "checking", name: "Bank", provider: "plaid", currencyCode: "USD" },
+    ],
+  });
+  h.api.manageFinanceStatementCoverage.mockResolvedValue({
+    statements: [],
+    next: null,
+    preview: null,
+  });
+  mount(<FinanceSpendingScreen />);
+  await open(/Check a statement/);
+  const bank = await screen.findByRole("button", { name: /^Bank/ });
+  const venmo = screen.getByRole("button", { name: /^Venmo/ });
+  expect(bank.compareDocumentPosition(venmo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(venmo);
+  press("Set the export currency first");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-account-edit",
+    params: { id: "export" },
+  });
+  expect(h.api.manageFinanceStatementCoverage).not.toHaveBeenCalled();
+  press(/Choose another account/);
+  press(/^Bank/);
+  await screen.findByLabelText("Statement label");
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith({
+    action: "list",
+    accountId: "checking",
+  });
+});
+
+it("invalidates a stale statement comparison on date edits and failed confirmation", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [{ id: "export", name: "PayPal", provider: "paypal", currencyCode: "USD" }],
+  });
+  h.api.manageFinanceStatementCoverage.mockImplementation(async ({ action }) => {
+    if (action === "confirm") throw new Error("Review changed");
+    return {
+      statements: [],
+      next: null,
+      preview:
+        action === "preview"
+          ? {
+              id: "abridged",
+              reviewRevision: "review",
+              postedCount: 2,
+              debitsCents: 2200,
+              creditsCents: 0,
+            }
+          : null,
+    };
+  });
+  mount(<FinanceSpendingScreen />);
+  await open(/Check a statement/);
+  await open(/^PayPal/);
+  fireEvent.change(await screen.findByLabelText("Statement label"), {
+    target: { value: "November export" },
+  });
+  press("Compare statement");
+  await screen.findByText("All posted transactions match");
+  fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-11-19" } });
+  expect(screen.queryByText("All posted transactions match")).toBeNull();
+  expect(screen.getByText("Choose a start date before the end date.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-11-20" } });
+  expect(screen.getByText("Choose an elapsed date.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Compare statement" })).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-11-05" } });
+  fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-11-15" } });
+  press("Compare statement");
+  const confirm = await screen.findByRole("button", { name: /All posted transactions match/ });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
+  const copy = "Check the account, dates and USD currency, then compare again.";
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "confirm", from: "2026-11-05", through: "2026-11-15" }),
+  );
+  expect(screen.queryByText(copy)).toBeNull();
+  expect(screen.queryByText("All posted transactions match")).toBeNull();
+  expect(screen.getByRole("button", { name: "Compare statement" })).toBeEnabled();
+  expect(h.success).not.toHaveBeenCalledWith("Statement confirmed", expect.anything());
+});
+
+it("pages statement history and revokes only the chosen older statement after confirmation", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [{ id: "checking", name: "Checking", currencyCode: "USD" }],
+  });
+  h.api.manageFinanceStatementCoverage.mockImplementation(async ({ before }) => ({
+    statements: [
+      {
+        id: before ? "older" : "newer",
+        evidenceRef: before ? "September" : "October",
+        from: before ? "2026-09-01" : "2026-10-01",
+        through: before ? "2026-09-30" : "2026-10-31",
+      },
+    ],
+    next: before ? null : "cursor",
+    preview: null,
+  }));
+  mount(<FinanceSpendingScreen />);
+  await open(/Check a statement/);
+  await open(/^Checking/);
+  await open("More statements");
+  await screen.findByText("September");
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith({
+    action: "list",
+    accountId: "checking",
+    before: "cursor",
+  });
+  press("First page");
+  await screen.findByText("October");
+  await open("More statements");
+  await open(/^September/);
+  expect(h.alert).toHaveBeenCalledWith("Revoke statement?", expect.any(String), expect.any(Array));
+  expect(h.api.manageFinanceStatementCoverage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "revoke" }),
+  );
+  const choices = h.alert.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
+  act(() => choices.find((c) => c.text === "Revoke")?.onPress?.());
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Statement revoked", { id: "feedback" }),
+  );
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith({
+    action: "revoke",
+    accountId: "checking",
+    id: "older",
+  });
+  expect(screen.queryByText("Statement revoked")).toBeNull();
+  await screen.findByText("October");
 });

@@ -161,6 +161,9 @@ function OverviewSettings() {
         disabled={disabled}
         feedback={recovery}
         scope={scope}
+        savedIds={
+          scope ? preferences.data?.preferences[financeAccountPreferenceKeys[scope]] : undefined
+        }
         selectedIds={
           scope ? selectedFinanceAccounts(accounts ?? [], scope, preferences.data?.preferences) : []
         }

@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type ConfirmFinanceRecurringScheduleInput,
   confirmFinanceRecurringScheduleInputSchema,
   type FinanceAccount,
@@ -214,7 +215,7 @@ export function RecurringScheduleForm(props: RecurringScheduleFormProps) {
                     >
                       <NativeSelectOption value="">Choose account scope</NativeSelectOption>
                       <NativeSelectOption value="none">No account established</NativeSelectOption>
-                      {accounts.map((account) => (
+                      {byDisplayName(accounts, (account) => account.name).map((account) => (
                         <NativeSelectOption key={account.id} value={account.id}>
                           {account.name} · {account.currencyCode ?? "Currency unknown"}
                         </NativeSelectOption>

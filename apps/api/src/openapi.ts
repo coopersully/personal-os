@@ -56,8 +56,11 @@ import {
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
+  todayMorningBriefingUpdateSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
+  todaySetupSchema,
+  todaySetupStepSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -239,6 +242,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         UpdateManagedMailDecision: z.toJSONSchema(updateManagedMailDecisionSchema, { io: "input" }),
         SendManagedMailDecision: z.toJSONSchema(sendManagedMailDecisionSchema, { io: "input" }),
         MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayMorningBriefingUpdate: z.toJSONSchema(todayMorningBriefingUpdateSchema, {
+          io: "input",
+        }),
+        TodaySetup: z.toJSONSchema(todaySetupSchema),
+        TodaySetupStep: z.toJSONSchema(todaySetupStepSchema, { io: "input" }),
         TodayPreference: z.toJSONSchema(todayPreferenceSchema.or(weeklyPreferenceSchema), {
           io: "input",
         }),
@@ -1160,6 +1168,43 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             200: { description: "Updated dashboard and morning hour" },
             403: { description: "Human session required" },
             409: { description: "Dashboard changed" },
+          },
+        },
+      },
+      "/v1/today/setup": {
+        get: {
+          security,
+          summary:
+            "Read Today setup progress, the morning briefing setting and whether the agent order question was asked",
+          responses: {
+            200: {
+              description: "Setup state; an account with no Today settings has the defaults",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/TodaySetup" } },
+              },
+            },
+            403: { description: "Requires today:read" },
+          },
+        },
+        post: {
+          security,
+          summary: "Record the first time a Today setup step happened; replays change nothing",
+          requestBody: jsonRequest("TodaySetupStep"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
+      "/v1/today/morning-briefing": {
+        patch: {
+          security,
+          summary:
+            "Switch the daily morning notification on or off, or set its time in the planning time zone",
+          requestBody: jsonRequest("TodayMorningBriefingUpdate"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
           },
         },
       },

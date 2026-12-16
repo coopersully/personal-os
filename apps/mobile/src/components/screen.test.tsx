@@ -66,12 +66,15 @@ it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack
   expect(h.region).not.toHaveBeenCalledWith("horizontal", 24, "x");
   expect(h.scroll).toMatchObject({
     bounces: false,
-    onScroll,
+    onScroll: expect.any(Function),
     contentInsetAdjustmentBehavior: "never",
     automaticallyAdjustKeyboardInsets: true,
     keyboardDismissMode: "interactive",
     scrollIndicatorInsets: { top: 80 },
   });
+  const event = { nativeEvent: { contentOffset: { y: 24 } } };
+  (h.scroll.onScroll as (event: unknown) => void)(event);
+  expect(onScroll).toHaveBeenCalledWith(event);
   expect(h.scroll.contentContainerStyle).toEqual(
     expect.arrayContaining([expect.objectContaining({ paddingTop: 0, paddingBottom: 34 })]),
   );

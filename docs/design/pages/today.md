@@ -9,6 +9,21 @@ Today is not a dashboard and does not compete with Calendar, Tasks, Mail, or
 Finances. It is an ordered operating surface that links to those domains when a
 deeper decision is needed.
 
+## Shared cards (December 13, 2026)
+
+On Mac and iPhone, people can arrange the cards under the briefing. Keep the
+verdict, due ritual and decision entry independent of card placement. Use
+the planning date and sky for the header and show the place, temperature
+and condition when available. Weather is a single card with the same sky
+palette and alerts. The default Mac arrangement puts it above tasks.
+
+Both clients read the same dated board. Moving a card docks it by pinning
+its new position. A hidden pin still reserves its position. Offer a menu
+alternative to dragging and let the person unpin to restore automatic
+placement. Use the current board revision for every edit. On a conflict,
+load the latest layout so the person can decide what to change. Keep local
+weather, device permissions and chat content out of layout preferences.
+
 ## Briefing decisions (December 7, 2026)
 
 Target scope, decided by Cooper on December 7, 2026. It supersedes the schedule-first web
@@ -191,7 +206,7 @@ Decision queue (quiet rail)
 | No fixed event | The schedule says “Nothing scheduled today” and shows a content-sized, stable daily `QuoteCard` using the system empty-state treatment: transparent with a quiet dashed border. The schedule column still fills the available height, and attribution appears only when supplied | Full calendar controls |
 | Overcommitted planning window | Queue summary says the consequence plainly; no red dashboard treatment | Scheduling alternatives and plan details |
 | No open capacity | Queue summary reports no time before planning-window end | Calendar calculations |
-| Location/weather unavailable | Compact status row only while unresolved or unavailable | Setup mechanics; Account settings is linked only when saved location is needed |
+| Location/weather unavailable | Compact status row only while unresolved or unavailable; a weather outage never holds Today behind the reconnect gate | Setup mechanics; Account settings is linked only when saved location is needed |
 | Provider material is stale/failing | Affected item shows source/freshness and an actionable reconnect/retry state | Raw provider payload |
 | Completed material | Removed from Today immediately after confirmed completion | History in the owning workspace |
 

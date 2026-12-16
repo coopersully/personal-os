@@ -1,6 +1,7 @@
-import { usePathname } from "expo-router";
-import type { PropsWithChildren } from "react";
+import { type Href, router, usePathname } from "expo-router";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
 import {
   dockOverlap,
@@ -18,8 +19,18 @@ import { type WorkspaceWithPages, workspacePages } from "../../navigation/worksp
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailUpkeep } from "../mail/data";
-import { ManagerPane, ManagerPaneToggle } from "./manager-pane";
+import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
+import { leaveEditor } from "./leave-guard";
+import {
+  type MacWindowControls,
+  macDestinations,
+  macGlassBridge,
+  useMacWindowCommands,
+  useMacWindowControls,
+} from "./mac-window";
+import { ManagerPane, ManagerPaneToggle, managerPaneApplies, useManagerPane } from "./manager-pane";
 import { shellNavigate } from "./navigate";
+import { shellPageTitle } from "./page-title";
 
 /** The web shell's desktop breakpoint: the rail and page sidebar replace the phone dock. */
 export const wideShellWidth = 768;
@@ -61,7 +72,7 @@ function RailLink({
       onPress={() => shellNavigate(href)}
       style={({ pressed }) => [
         styles.railLink,
-        (active || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+        (active || pressed) && { backgroundColor: t.pressed },
       ]}
     >
       <Icon name={icon} size={22} filled={active} color={active ? tint : t.secondary} />
@@ -133,7 +144,7 @@ function SidebarPage({
       onPress={() => shellNavigate(pageHref(owner, page.name))}
       style={({ pressed }) => [
         styles.page,
-        (selected || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+        (selected || pressed) && { backgroundColor: t.pressed },
       ]}
     >
       <Icon name={page.icon} size={19} filled={selected} color={selected ? tint : t.secondary} />
@@ -215,26 +226,136 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
  * the app bar on top and the page dock below. The app bar is the iPhone workspace header, which
  * owns workspace switching and search, plus the agent chat control.
  */
+/** The Vite shell's preference keys, so both renderers keep one layout across the cutover. */
+export const railCollapsedKey = "nohmi.workspace-rail-collapsed.v1";
+export const sidebarCollapsedKey = "nohmi.expo-sidebar-collapsed.v1";
+
+function readFlag(key: string) {
+  try {
+    return window.localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function usePersistedFlag(key: string) {
+  const [value, setValue] = useState(() => readFlag(key));
+  const toggle = () =>
+    setValue((current) => {
+      try {
+        window.localStorage.setItem(key, String(!current));
+      } catch {
+        // A restricted browser keeps the in-memory state.
+      }
+      return !current;
+    });
+  return [value, toggle] as const;
+}
+
+/**
+ * File menu editors. A new record's editor opens directly, as the in-app add buttons open it,
+ * because the link dispatch only admits editor addresses for existing records.
+ */
+export const macCaptureRoutes: Record<string, Href> = {
+  task: { pathname: "/task-editor", params: { kind: "task" } },
+  reminder: { pathname: "/task-editor", params: { kind: "reminder" } },
+  event: { pathname: "/calendar-event-edit" },
+};
+
+/** Focuses and selects the app bar's search field, as Command-F does in the Vite renderer. */
+function focusSearch() {
+  const field = document.getElementById("nohmi-search");
+  if (!(field instanceof HTMLInputElement)) return false;
+  field.focus();
+  field.select();
+  return true;
+}
+
+/** Runs the Mac app's queued quick actions while the frame is shown. */
+function useDesktopActions() {
+  const run = useRef((action: DesktopAction) => {
+    if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
+    else if (action.action === "capture")
+      leaveEditor(() => router.push(macCaptureRoutes[action.kind] as Href));
+    else actionToast("Quick action").error("The desktop action failed. Try again from nohmi.");
+  });
+  useEffect(
+    () =>
+      receiveDesktopActions({
+        run: (action) => run.current(action),
+        failed: () =>
+          actionToast("Quick action").error(
+            "Desktop quick actions couldn’t connect. Reopen nohmi to retry.",
+          ),
+      }),
+    [],
+  );
+}
+
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
+  const path = usePathname();
   const wide = width >= wideShellWidth;
   const docked = width >= dockedManagerWidth;
-  const path = usePathname();
   const owner = shellOwner(path);
   const showDock = !wide && hasWorkspaceDock(path);
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
+  // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
+  const mac = macGlassBridge() !== undefined;
+  const [railCollapsed, toggleRail] = usePersistedFlag(railCollapsedKey);
+  const [sidebarCollapsed, toggleSidebar] = usePersistedFlag(sidebarCollapsedKey);
+  const pane = useManagerPane();
+  const chat = docked && !!pane && managerPaneApplies(path);
+  const controls: MacWindowControls = {
+    ready: true,
+    rail: wide,
+    railOpen: wide && !(mac && railCollapsed),
+    sidebar: wide && !!paged,
+    sidebarOpen: wide && !!paged && !(mac && sidebarCollapsed),
+    chat,
+    chatOpen: chat && !pane?.hidden,
+    automations: false,
+    find: true,
+    compose: false,
+  };
+  const titleBar = useMacWindowControls(controls);
+  const title = shellPageTitle(path, mac);
+  useDesktopActions();
+  useMacWindowCommands((command) => {
+    if (command === "rail" && controls.rail) toggleRail();
+    else if (command === "sidebar" && controls.sidebar) toggleSidebar();
+    else if (command === "chat" && controls.chat) pane?.toggle();
+    else if (command === "find") return focusSearch();
+    else if (Object.hasOwn(macCaptureRoutes, command))
+      leaveEditor(() => router.push(macCaptureRoutes[command] as Href));
+    else if (Object.hasOwn(macDestinations, command))
+      leaveEditor(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
+    else return false;
+    return true;
+  });
   return (
     // The frame fills the window, so pages scroll inside the content column, not the document.
     <View style={[styles.frame, { height, backgroundColor: t.canvas }]}>
-      {wide ? <ShellRail /> : null}
-      {wide && paged ? <ShellSidebar owner={paged} /> : null}
+      {controls.railOpen ? <ShellRail /> : null}
+      {controls.sidebarOpen && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
+          {wide && title ? (
+            <Text
+              accessibilityRole="header"
+              aria-level={1}
+              numberOfLines={1}
+              style={[styles.pageTitle, { color: t.ink }]}
+            >
+              {title}
+            </Text>
+          ) : null}
           <View style={styles.header}>
             <WorkspaceHeader />
           </View>
-          <ManagerPaneToggle docked={docked} />
+          {/* AppKit's title bar button replaces the page's own chat toggle. */}
+          {titleBar && chat ? null : <ManagerPaneToggle docked={docked} />}
         </View>
         <View role="main" style={styles.content}>
           {/* The row is in flow on web. Only the fade extends into the page. */}
@@ -296,5 +417,6 @@ const styles = StyleSheet.create({
   column: { flex: 1, minWidth: 0, minHeight: 0 },
   appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
   header: { flex: 1, minWidth: 0 },
+  pageTitle: { flexShrink: 0, maxWidth: 320, paddingLeft: 20, fontSize: 20, fontWeight: "700" },
   content: { flex: 1, minHeight: 0 },
 });

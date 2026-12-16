@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
+import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { useMailQueue } from "../decisions/mail-queue";
 import { useSettingsResource } from "../settings/data";
@@ -70,10 +71,6 @@ function MailPages() {
       ? (account.email ?? account.label)
       : account.label;
   const selected = accounts.filter((a) => !excluded.includes(a.accountId));
-  const unread = selected.reduce(
-    (sum, a) => sum + a.mailboxes.reduce((n, m) => n + (m.role === "inbox" ? m.unreadCount : 0), 0),
-    0,
-  );
   const all = selected.length === accounts.length;
   const title = all
     ? "all inboxes"
@@ -135,7 +132,7 @@ function MailPages() {
             checked: all,
             toggle: () => setExcluded(all ? accounts.map((a) => a.accountId) : []),
           },
-          ...accounts.map((a) => ({
+          ...byDisplayName(accounts, inboxName).map((a) => ({
             id: a.accountId,
             icon: "profile" as const,
             name: inboxName(a),
@@ -172,10 +169,8 @@ function MailPages() {
         <Dock
           hideDecisions={!installed}
           composeEnabled={!!sender}
-          badges={{
-            index: mailBadge(unread, "unread"),
-            review: mailBadge(pending, "pending"),
-          }}
+          // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
+          badges={{ review: mailBadge(pending, "pending") }}
         />
       )}
     </InboxControls.Provider>

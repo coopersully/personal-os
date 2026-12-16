@@ -2,7 +2,7 @@ import type { ApiClientError } from "@personal-os/api-client";
 import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 import { draftStage, sameDraft, sendNotAccepted } from "./draft-logic";
@@ -188,16 +188,16 @@ export function useDraftWrites() {
     // The session that asked: an outcome that settles after sign-out reports to no one.
     const epoch = session.epoch();
     const current = () => session.epoch() === epoch;
-    const id = toast.loading(loading);
+    const id = actionToast(loading).loading();
     let reported = false;
     const report = (kind: "success" | "error") => (message: string) => {
       reported = true;
-      if (current()) toast[kind](message, { id });
+      if (current()) actionToast(message)[kind]({ id });
     };
     try {
       return await work({ done: report("success"), failed: report("error") });
     } finally {
-      if (!reported || !current()) toast.dismiss(id);
+      if (!reported || !current()) dismissToast(id);
       busy.current = false;
       setPending(false);
       if (current()) {

@@ -1073,6 +1073,66 @@ describe.sequential("Finance account repair and diagnostics", () => {
     ).toEqual([]);
   });
 
+  it("counts never-synced debt and names a stopped run by its saved error", async () => {
+    const { account, user } = await fixture();
+    const diagnostics = createFinanceDiagnosticsService({
+      db: database.db,
+      now,
+      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+    });
+    const [item] = await database.db
+      .update(financeProviderItems)
+      .set({ lastSyncedAt: null })
+      .where(eq(financeProviderItems.userId, user.id))
+      .returning();
+    await database.db.insert(financeAccounts).values({
+      userId: user.id,
+      provider: "plaid",
+      institution: "Fixture Bank",
+      name: "Card",
+      kind: "debt",
+      includeInPlanning: true,
+      balance: -2500,
+      currencyCode: "USD",
+      status: "connected",
+      providerAccountId: "remote-card",
+      providerItemRecordId: item?.id,
+      syncState: "current",
+    });
+    const stale = await diagnostics.staleBalances(user.id, 3);
+    expect(stale.accounts.map((entry) => entry.reason)).toEqual(["never_synced", "never_synced"]);
+    expect(stale.affected).toMatchObject({ assets: 100, debt: 25 });
+    expect(stale.accounts.map((entry) => entry.accountId)).toContain(account.id);
+
+    const [run] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: user.id,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        status: "blocked",
+        rulebookVersion: "test",
+        lastSafeError: { code: "finance_canonical_evidence_changed", message: "Changed." },
+      } as typeof workspaceMaintenanceRuns.$inferInsert)
+      .returning();
+    expect((await diagnostics.explainUpkeep(user.id)).blockers).toContainEqual(
+      expect.objectContaining({
+        code: "finance_canonical_evidence_changed",
+        message: expect.stringMatching(/Starting upkeep again/u),
+      }),
+    );
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ lastSafeError: null } as never)
+      .where(eq(workspaceMaintenanceRuns.id, run?.id as string));
+    expect((await diagnostics.explainUpkeep(user.id)).blockers).toContainEqual(
+      expect.objectContaining({
+        code: "finance_maintenance_blocked",
+        message: "The last upkeep run stopped before finishing.",
+      }),
+    );
+  });
+
   it("keeps every repair and diagnosis route inside the signed-in owner's data", async () => {
     const owner = await fixture();
     const stranger = await fixture();

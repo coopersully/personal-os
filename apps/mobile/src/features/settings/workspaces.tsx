@@ -3,7 +3,6 @@ import {
   calendarAutomaticEvidenceKindSchema,
   calendarProfilePreferencesSchema,
   type DomainProfile,
-  financeCheckInDaySchema,
   mailProfilePreferencesSchema,
   type UpsertDomainProfileInput,
   upsertDomainProfileInputSchema,
@@ -39,6 +38,7 @@ import {
 } from "./mail-rule-preview";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
+import { choiceLabels, choices, labels, preferenceIcons } from "./workspace-preference-options";
 
 /** Preserve hidden policy fields and the version the human actually reviewed. */
 export function guidanceInput(
@@ -62,100 +62,6 @@ export function guidanceInput(
     summary: profile.summary,
   });
 }
-const labels: Record<string, string> = {
-  includeArchivedInSearch: "Include archived in search",
-  swipeLeft: "Swipe left",
-  swipeRight: "Swipe right",
-  notifyNewMail: "New messages",
-  notifyAgentReply: "Agent replies",
-  notifySummary: "Summary ready",
-  decisionTexts: "Text me about decisions",
-  mailConversationLayout: "Conversation layout",
-  mailListDensity: "List density",
-  mailListWidth: "List width (%)",
-  calendarView: "Calendar view",
-  showWeekends: "Show weekends",
-  showTasksAndReminders: "Show tasks and reminders",
-  autoFollowToday: "Follow today",
-  snapToFollow: "Snap to today",
-  followSnapSensitivity: "Snap sensitivity",
-  weekStartsOn: "Week starts on",
-  defaultEventDurationMinutes: "Default event length (minutes)",
-  financeTransactionView: "Transaction view",
-  financeManualVisibility: "Manual transactions",
-  financeSpendingView: "Spending view",
-  financeSpendingGrouping: "Spending grouping",
-  financeSpendingIncludePending: "Include pending",
-  financeSpendingIncludeUncategorized: "Include uncategorized",
-  financeSpendingBasis: "Spending basis",
-  financeSpendingSubtractRefunds: "Subtract refunds",
-  financeSpendingPeriod: "Spending period",
-  financeTransactionGroup: "Transaction grouping",
-  financeRolloverFlexible: "Flexible spending left over",
-  financeRolloverGoals: "Goal money left over",
-  financeRolloverSetAsides: "Set-asides left over",
-  financeRolloverLeftover: "Everything else left over",
-  financeRolloverOverrun: "When a month runs over",
-  financeCheckInDay: "Weekly check-in",
-};
-const preferenceIcons: Record<string, IconName> = {
-  includeArchivedInSearch: "archive",
-  mailConversationLayout: "categoryLayers",
-  mailListDensity: "views",
-  mailListWidth: "mail",
-  calendarView: "calendar",
-  showWeekends: "calendar",
-  showTasksAndReminders: "tasks",
-  autoFollowToday: "today",
-  snapToFollow: "today",
-  followSnapSensitivity: "target",
-  weekStartsOn: "calendar",
-  defaultEventDurationMinutes: "clock",
-  financeTransactionView: "receipt",
-  financeManualVisibility: "edit",
-  financeSpendingView: "wallet",
-  financeSpendingGrouping: "categoryLayers",
-  financeSpendingIncludePending: "clock",
-  financeSpendingIncludeUncategorized: "categoryTags",
-  financeSpendingBasis: "wallet",
-  financeSpendingSubtractRefunds: "reply",
-  financeSpendingPeriod: "calendar",
-  financeTransactionGroup: "categoryLayers",
-  financeRolloverFlexible: "wallet",
-  financeRolloverGoals: "target",
-  financeRolloverSetAsides: "calendar",
-  financeRolloverLeftover: "wallet",
-  financeRolloverOverrun: "categoryLayers",
-  financeCheckInDay: "calendar",
-};
-const choices: Record<string, readonly string[]> = {
-  swipeLeft: ["archive", "unread", "snooze", "star", "none"],
-  swipeRight: ["archive", "unread", "snooze", "star", "none"],
-  mailConversationLayout: ["split", "single"],
-  mailListDensity: ["compact", "comfortable", "expanded"],
-  calendarView: ["auto", "day", "week", "month"],
-  followSnapSensitivity: ["precise", "balanced", "generous"],
-  weekStartsOn: ["sunday", "monday"],
-  financeTransactionView: ["table", "cards"],
-  financeManualVisibility: ["auto", "show", "hide"],
-  financeSpendingView: ["bubbles", "list", "trends", "rhythm"],
-  financeSpendingGrouping: ["auto", "buckets", "categories"],
-  financeSpendingBasis: ["personal_cost", "full_outflow"],
-  financeSpendingPeriod: ["today", "week", "month", "custom"],
-  financeTransactionGroup: ["none", "date", "category", "merchant", "direction", "posting"],
-  financeRolloverFlexible: ["reset", "carry_over"],
-  financeRolloverGoals: ["carry_over", "reset"],
-  financeRolloverSetAsides: ["carry_over", "reset"],
-  financeRolloverOverrun: ["lowest_priority_first", "protect_goals"],
-  financeCheckInDay: financeCheckInDaySchema.options,
-};
-/** Plain words for choices whose stored value reads poorly on its own. */
-const choiceLabels: Record<string, string> = {
-  reset: "Starts fresh",
-  carry_over: "Carries over",
-  lowest_priority_first: "Lowest priority gives way",
-  protect_goals: "Never touch goals",
-};
 const preferenceGroups = [
   { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
   {

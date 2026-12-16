@@ -1,19 +1,35 @@
 import { renderWithFeedback as render } from "@/test-utils/feedback";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { vi } from "vitest";
+import { api } from "@/api";
+import { RecoveryQueue } from "@/components/recovery-request";
 import { TransactionBreakdownDialog } from "./transaction-breakdown-dialog.js";
 
-const { setFinanceTransactionBreakdown } = vi.hoisted(() => ({
+const { getFinanceTransaction, setFinanceTransactionBreakdown } = vi.hoisted(() => ({
+  getFinanceTransaction: vi.fn(),
   setFinanceTransactionBreakdown: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({
-  api: { setFinanceTransactionBreakdown },
+  api: {
+    setFinanceTransactionBreakdown,
+    getFinanceTransaction,
+    previewFinanceRule: vi.fn().mockResolvedValue({
+      merchant: "cvs",
+      matches: 1,
+      conflicts: 0,
+      category: "Shopping",
+      prior: null,
+      revision: "a".repeat(64),
+      undo: "Remove the rule.",
+    }),
+  },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : "Unknown error"),
 }));
 
@@ -21,6 +37,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const categoryId = "22222222-2222-4222-8222-222222222222";
 const now = "2026-08-21T12:00:00.000Z";
 const transaction = {
+  currencyCode: "USD",
   amount: 310,
   category: "Shopping",
   categoryId,
@@ -395,12 +412,13 @@ it("saves a single-category future rule and keeps a failed save recoverable", as
   const future = screen.getByRole("switch", { name: /Use for future purchases/ });
   expect(future).toBeEnabled();
   await browser.click(future);
+  expect(await screen.findByText(/Use Shopping for future/)).toBeVisible();
   await browser.click(screen.getByRole("button", { name: "Save breakdown" }));
   expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
   expect(setFinanceTransactionBreakdown).toHaveBeenCalledWith(
     id,
     expect.objectContaining({
-      futureRule: expect.objectContaining({ categoryId }),
+      futureRule: expect.objectContaining({ categoryId, rulePreviewRevision: "a".repeat(64) }),
     }),
   );
   rejectSave?.(new Error("Breakdown save failed"));
@@ -432,4 +450,165 @@ it("does not round sub-cent amounts into a saveable split", async () => {
   await user.clear(amounts[0] as HTMLInputElement);
   await user.type(amounts[0] as HTMLInputElement, "310.001");
   expect(screen.getByRole("button", { name: "Save breakdown" })).toBeDisabled();
+});
+
+it("keeps split rows across a revision conflict and reconciles the reviewed total before resaving", async () => {
+  const onOpenChange = vi.fn();
+  const initial = { ...transaction, editRevision: "a".repeat(64) };
+  const latest = {
+    ...initial,
+    date: "2026-08-21",
+    amount: 320,
+    editRevision: "b".repeat(64),
+    updatedAt: "2026-08-22T12:00:00.000Z",
+    allocations: [
+      {
+        id: "other",
+        categoryId: categories[1]?.id,
+        amount: 320,
+        treatment: "personal",
+        state: "active",
+      },
+    ],
+  };
+  setFinanceTransactionBreakdown
+    .mockReset()
+    .mockRejectedValueOnce(
+      new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
+    )
+    .mockResolvedValueOnce(latest);
+  getFinanceTransaction.mockResolvedValue({ data: latest });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecoveryQueue>
+        <TransactionBreakdownDialog
+          categories={categories}
+          onOpenChange={onOpenChange}
+          open
+          transaction={initial}
+        />
+      </RecoveryQueue>
+    </QueryClientProvider>,
+  );
+  const [first, second] = screen.getAllByLabelText("Amount") as [
+    HTMLInputElement,
+    HTMLInputElement,
+  ];
+  fireEvent.change(first, { target: { value: "90" } });
+  fireEvent.change(second, { target: { value: "220" } });
+  const save = screen.getByRole("button", { name: "Save breakdown" });
+  await userEvent.click(save);
+  expect(await screen.findByText("Medical · 320.00 · Mine")).toBeVisible();
+  expect(screen.getByText(/Shopping · 220.00 · Reimbursable/)).toBeVisible();
+  expect(save).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Keep my edits on this version" }));
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  expect(first).toHaveValue("90.00");
+  expect(second).toHaveValue("220.00");
+  expect(save).toBeDisabled();
+  expect(screen.getByText("$10.00 left to assign")).toBeVisible();
+  fireEvent.change(first, { target: { value: "100" } });
+  await userEvent.click(save);
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  const success = await screen.findByText("Breakdown saved");
+  expect(success.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(within(screen.getByRole("dialog")).queryByText("Breakdown saved")).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown).toHaveBeenLastCalledWith(
+    id,
+    expect.objectContaining({
+      allocations: [
+        expect.objectContaining({ categoryId, amount: 100, treatment: "personal" }),
+        expect.objectContaining({ categoryId, amount: 220, treatment: "reimbursable" }),
+      ],
+      expectedEditRevision: latest.editRevision,
+      expectedTransactionUpdatedAt: latest.updatedAt,
+    }),
+  );
+});
+
+it("requires a renewed rule preview after a conflict even when the transaction is unchanged", async () => {
+  const record = { ...transaction, editRevision: "c".repeat(64) };
+  getFinanceTransaction.mockResolvedValue({ data: record });
+  setFinanceTransactionBreakdown
+    .mockReset()
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "Preview the rule again." }),
+    )
+    .mockResolvedValueOnce(record);
+  const onOpenChange = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TransactionBreakdownDialog
+        categories={categories}
+        onOpenChange={onOpenChange}
+        open
+        transaction={record}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove allocation 2" }));
+  fireEvent.click(screen.getByRole("switch", { name: /Use for future purchases/ }));
+  expect(await screen.findByText(/1 past matches/)).toBeVisible();
+  const preview = vi.mocked(api.previewFinanceRule);
+  let finish!: () => void;
+  preview.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            merchant: "cvs",
+            category: "Shopping",
+            matches: 3,
+            conflicts: 1,
+            prior: null,
+            revision: "b".repeat(64),
+            undo: "Remove the rule.",
+          });
+      }),
+  );
+  const save = screen.getByRole("button", { name: "Save breakdown" });
+  fireEvent.click(save);
+  await waitFor(() => expect(finish).toBeDefined());
+  expect(save).toBeDisabled();
+  expect(screen.queryByText(/1 past matches/)).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown.mock.calls[0]?.[1].futureRule.rulePreviewRevision).toBe(
+    "a".repeat(64),
+  );
+  await act(async () => finish());
+  expect(await screen.findByText(/3 past matches/)).toBeVisible();
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByText("Review transaction changes")).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  fireEvent.click(save);
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(setFinanceTransactionBreakdown).toHaveBeenLastCalledWith(
+    id,
+    expect.objectContaining({
+      expectedEditRevision: record.editRevision,
+      expectedTransactionUpdatedAt: record.updatedAt,
+      futureRule: expect.objectContaining({ categoryId, rulePreviewRevision: "b".repeat(64) }),
+    }),
+  );
+});
+
+it("labels both allocations, the remainder and overage in the posting's currency", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TransactionBreakdownDialog
+        categories={categories}
+        onOpenChange={vi.fn()}
+        open
+        transaction={{ ...transaction, currencyCode: "EUR", amount: 50 }}
+      />
+    </QueryClientProvider>,
+  );
+  const [first] = screen.getAllByLabelText("Amount");
+  if (!first) throw new Error("Missing allocation");
+  expect(screen.getAllByText("€")).toHaveLength(2);
+  fireEvent.change(first, { target: { value: "30" } });
+  expect(screen.getByText("€20.00 left to assign")).toBeVisible();
+  fireEvent.change(first, { target: { value: "60" } });
+  expect(screen.getByText("€10.00 over-assigned")).toBeVisible();
+  expect(screen.getByRole("dialog").textContent).not.toContain("$");
 });

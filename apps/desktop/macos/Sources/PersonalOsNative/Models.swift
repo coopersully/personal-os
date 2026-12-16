@@ -182,6 +182,12 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// Issued by the App Group store for one uninterrupted period of opt-in.
+  var financeGeneration: UUID? = nil
+  var financeIdentity: String? {
+    guard financesVisible == true, let financeGeneration else { return nil }
+    return "\(identity)|\(financeGeneration)"
+  }
   /// The one Finances privacy gate for ambient surfaces: Finance widgets, the Today glance widget
   /// and the menu bar all show money only when Finances is among the ambient workspaces.
   static func financesVisible(in workspaces: [String]) -> Bool { workspaces.contains("finances") }

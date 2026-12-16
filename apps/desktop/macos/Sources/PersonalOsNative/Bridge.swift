@@ -268,7 +268,17 @@ final class NativeCompanion {
       visibleSettings.petEnabled = petShouldBeVisible(
         enabled: s.petEnabled, hasSnapshot: snapshot != nil)
       pet.configure(visibleSettings, preserveAppearance: appearance.active)
-      if let snapshot { publish(snapshot) }
+      if let snapshot {
+        publish(snapshot)
+      } else if s.widgetWorkspaces?.contains("finances") != true,
+        let previous = SharedSnapshotStore.read(), previous.financesVisible == true
+      {
+        // Settings can change before the first refresh after launch.
+        do {
+          try SharedSnapshotStore.write(
+            previous, workspaces: s.widgetWorkspaces ?? ["tasks", "reminders", "calendar"])
+        } catch { SharedSnapshotStore.clear() }
+      }
       return status()
     case "snapshot":
       guard let raw = object["snapshot"], let settings else {
@@ -409,6 +419,9 @@ final class NativeCompanion {
       try SharedSnapshotStore.write(
         s, workspaces: settings.ambientWorkspaces)
       widgetError = nil
-    } catch { widgetError = error.localizedDescription }
+    } catch {
+      if settings.widgetWorkspaces?.contains("finances") != true { SharedSnapshotStore.clear() }
+      widgetError = error.localizedDescription
+    }
   }
 }

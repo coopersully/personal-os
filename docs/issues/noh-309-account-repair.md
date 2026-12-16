@@ -13,6 +13,6 @@ account, plus other useful debug and heal tools.
       connection health, activity volume. API, typed client and MCP.
 - [x] iPhone: Repair account action and Ledger checks suggestions with Sonner feedback.
 - [ ] Store derived mail questions (NOH-310 item 3).
-- [ ] Web PWA Repair account action.
+- [x] Web Repair account action on accounts that need attention.
 - [ ] One production repair run recorded on a real account.
 - [ ] Independent review, hosted CI, merge (orchestrator).

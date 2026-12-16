@@ -1045,6 +1045,7 @@ describe("Personal OS web app", () => {
     mocks.plaidLink.onSuccess?.("setup-public-token");
     await waitFor(() =>
       expect(mocks.exchangePlaidToken).toHaveBeenCalledWith({
+        intentId: "test-intent",
         institution: null,
         metadata: { institutionId: null, accounts: [] },
         publicToken: "setup-public-token",

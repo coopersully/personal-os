@@ -1,3 +1,9 @@
+import {
+  ApiClientError,
+  approveCompleteFinanceReview,
+  financeEvidenceLabels,
+  loadCompleteFinanceReview,
+} from "@personal-os/api-client";
 import { applyTransactionReview, transactionReviewChoice } from "@personal-os/api-client/decisions";
 import {
   type AgentAccessWorkItem,
@@ -24,12 +30,18 @@ import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components
 import { Textarea } from "@/components/ui/textarea";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { requireFinanceResult } from "../finances/position-material";
+import { financeReviewResult } from "../finances/review-result";
 import { TransactionSummary } from "../finances/transaction-summary";
 import { ReviewActions } from "./review-actions";
 import { SwipeDecisionCard } from "./swipe-decision-card";
 
 type Transaction = ComponentProps<typeof TransactionSummary>["transaction"];
+type Revision = {
+  expectedRevision: string | undefined;
+  expectedTransactionRevision: string | undefined;
+};
 type Decision = {
+  revision?: Revision;
   title: string;
   transactions: Transaction[];
   proposal: string[];
@@ -41,9 +53,17 @@ type Decision = {
 
 async function transactions(ids: (string | null | undefined)[]) {
   const valid = [...new Set(ids.filter((id): id is string => idSchema.safeParse(id).success))];
-  return Promise.all(
-    valid.map(async (id) => requireFinanceResult(await api.getFinanceTransaction(id)).data),
-  );
+  const result: Transaction[] = [];
+  for (let i = 0; i < valid.length; i += 6) {
+    result.push(
+      ...(await Promise.all(
+        valid
+          .slice(i, i + 6)
+          .map(async (id) => requireFinanceResult(await api.getFinanceTransaction(id)).data),
+      )),
+    );
+  }
+  return result;
 }
 
 async function answerCase(
@@ -51,9 +71,10 @@ async function answerCase(
   resolution: FinanceReviewResolution,
   answer: string,
   key: string,
+  revision?: Revision,
 ) {
   return requireFinanceResult(
-    await api.answerFinanceReview(id, { resolution, answer, idempotencyKey: key }),
+    await api.answerFinanceReview(id, { ...revision, resolution, answer, idempotencyKey: key }),
   );
 }
 
@@ -64,8 +85,8 @@ async function loadDecision(
 ): Promise<Decision> {
   const id = item.id.split(":")[1];
   if (!id) throw Error("Missing review ID");
-  const decline = (key: string) =>
-    answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key);
+  const decline = (revision: Revision) => (key: string) =>
+    answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key, revision);
   if (item.id.startsWith("finance-contextual:")) {
     const result = await api.getFinanceContextualQuestion(id);
     if (result.state !== "available" || result.question.status !== "open")
@@ -81,7 +102,7 @@ async function loadDecision(
   if (item.id.startsWith("finance-action:")) {
     if (item.action?.to.includes("question=")) {
       const question = (await api.listFinanceQuestions(50, id)).find((q) => q.id === id);
-      if (!question) throw Error("This question is no longer open.");
+      if (!question || question.resolution) throw Error("This question is no longer open.");
       return {
         title: question.prompt,
         reason: question.why,
@@ -94,10 +115,11 @@ async function loadDecision(
         ),
       };
     }
-    const review = (await api.listFinanceActionReviews(50, id)).find(
+    const summary = (await api.listFinanceActionReviews(50, id)).find(
       (r) => r.id === id && r.status === "pending",
     );
-    if (!review) throw Error("This proposal is no longer open.");
+    if (!summary) throw Error("This proposal is no longer open.");
+    const review = await loadCompleteFinanceReview(api, summary);
     return {
       title: "Apply this change?",
       transactions: await transactions([
@@ -108,9 +130,9 @@ async function loadDecision(
           .filter((r) => r.sourceType === "finance_transaction")
           .map((r) => r.remoteId),
       ]),
-      proposal: review.changes.map((c) => c.summary),
+      proposal: [...review.changes.map((c) => c.summary), ...financeEvidenceLabels(review)],
       reason: [review.rationale, ...review.assumptions].filter(Boolean).join(" "),
-      accept: () => api.approveFinanceActionReview(id),
+      accept: () => approveCompleteFinanceReview(api, review),
       decline: () => api.dismissFinanceActionReview(id),
     };
   }
@@ -119,6 +141,10 @@ async function loadDecision(
       (r) => r.id === id && r.status !== "resolved",
     );
     if (!review) throw Error("This transaction review is no longer open.");
+    const revision = {
+      expectedRevision: review.revision,
+      expectedTransactionRevision: review.transactionRevision,
+    };
     const tx = review.transaction;
     const { transfer, category, protectedBreakdown, requiresContext } =
       transactionReviewChoice(review);
@@ -147,7 +173,8 @@ async function loadDecision(
           : [],
       reason: review.rationale,
       editor: "category",
-      decline,
+      revision,
+      decline: decline(revision),
       ...(ready ? { accept: () => applyTransactionReview(api, review) } : {}),
     };
   }
@@ -161,11 +188,16 @@ async function loadDecision(
   const parsed = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const resolution = parsed.data;
   const txs = review.context ? [review.context] : await transactions([review.transactionId]);
+  const revision = {
+    expectedRevision: review.revision,
+    expectedTransactionRevision: review.context?.revision,
+  };
   const base: Decision = {
     title: review.prompt ?? "What should nohmi know?",
     transactions: txs,
     proposal: [],
-    decline,
+    revision,
+    decline: decline(revision),
     editor: "answer",
   };
   if (!resolution) return base;
@@ -196,7 +228,7 @@ async function loadDecision(
       ...base,
       title: "Update your finance preferences?",
       proposal: changes,
-      accept: (key) => answerCase(id, resolution, "Accept proposed preferences", key),
+      accept: (key) => answerCase(id, resolution, "Accept proposed preferences", key, revision),
     };
   } else if (resolution.type === "clarify") {
     proposal = resolution.clarification;
@@ -210,7 +242,7 @@ async function loadDecision(
   return {
     ...base,
     proposal: [proposal],
-    accept: (key) => answerCase(id, resolution, proposal, key),
+    accept: (key) => answerCase(id, resolution, proposal, key, revision),
   };
 }
 
@@ -224,8 +256,9 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
   const [editing, setEditing] = useState<"editor" | "note" | null>(null);
   const [note, setNote] = useState("");
   const command = useRef({ signature: "", key: "" });
+  const queryKey = ["finance-card", userId, item.id, item.updatedAt];
   const query = useQuery({
-    queryKey: ["finance-card", userId, item.id, item.updatedAt],
+    queryKey,
     queryFn: () => loadDecision(item, client, userId),
     staleTime: 30000,
   });
@@ -246,16 +279,46 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
     ]);
   }
   const mutation = useFeedbackMutation({
-    feedback: { action: "save this decision", safeToRetry: false, form: false },
+    feedback: {
+      action: "save this decision",
+      pending: "Saving this decision…",
+      safeToRetry: false,
+      form: false,
+    },
     mutationFn: async (side: "accept" | "decline") => {
       const run = decision?.[side];
       if (!run) throw Error("Refresh this decision.");
       const signature = JSON.stringify([item.id, item.updatedAt, decision.proposal, side]);
       if (command.current.signature !== signature)
         command.current = { signature, key: crypto.randomUUID() };
-      await run(command.current.key);
+      return run(command.current.key);
     },
-    onSuccess: refresh,
+    onError: async (error, side) => {
+      if (
+        side === "accept" &&
+        item.id.startsWith("finance-action:") &&
+        error instanceof ApiClientError &&
+        [404, 409].includes(error.status)
+      ) {
+        // This cache entry loads the summary and every page together. Never
+        // replay the approval; the next press uses the newly loaded decision.
+        await client.invalidateQueries({ queryKey, exact: true });
+      }
+    },
+    resultFeedback: (outcome, side) =>
+      item.id.startsWith("finance-action:")
+        ? financeReviewResult(outcome, side === "accept" ? "approve" : "dismiss")
+        : undefined,
+    onSuccess: async (outcome, side) => {
+      if (
+        item.id.startsWith("finance-action:") &&
+        !financeReviewResult(outcome, side === "accept" ? "approve" : "dismiss").resolved
+      ) {
+        await query.refetch();
+        return;
+      }
+      await refresh();
+    },
   });
   const saveNote = useFeedbackMutation({
     feedback: { action: "save this note", safeToRetry: false, form: true },
@@ -269,6 +332,7 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         { type: "clarify", clarification: text },
         text,
         command.current.key,
+        decision?.revision,
       );
     },
     onSuccess: refresh,
@@ -285,7 +349,13 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         summary=""
         decisionId={JSON.stringify([item.id, item.updatedAt, decision?.proposal])}
         binary={Boolean(decision?.accept && decision.decline)}
-        disabled={card.disabled || !decision || query.isError || mutation.isPending}
+        disabled={
+          card.disabled ||
+          !decision ||
+          query.isError ||
+          query.fetchStatus !== "idle" ||
+          mutation.isPending
+        }
         primary={
           decision?.accept
             ? { label: "Accept", run: () => mutation.mutate("accept") }
@@ -320,8 +390,9 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>Proposed change</ItemTitle>
-                    {decision.proposal.map((line) => (
-                      <p className="text-sm" key={line}>
+                    {decision.proposal.map((line, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: fixed proposal order can include identical summaries
+                      <p className="text-sm" key={index}>
                         {line}
                       </p>
                     ))}

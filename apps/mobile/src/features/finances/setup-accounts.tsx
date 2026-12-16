@@ -3,6 +3,7 @@ import {
   type FinanceAccountRole,
   type FinanceAccountStructure,
   type FinanceCategory,
+  financeAccountParentRules,
   financeAccountRoleChoices,
   financeAccountRoleNames,
 } from "@personal-os/domain";
@@ -13,6 +14,7 @@ import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 import { useBankLink } from "./bank-link";
@@ -26,13 +28,15 @@ import {
   Chip,
   Chips,
   card,
-  financeSetupAccent,
+  financeSetupInk,
   financeSetupPrimary,
+  financeSetupTint,
   Hint,
   Lead,
   Page,
   type PageProps,
   Question,
+  TextButton,
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
@@ -110,10 +114,10 @@ function TrustLine({
         gap: spacing.md,
         padding: spacing.md,
         borderRadius: 16,
-        backgroundColor: `${financeSetupAccent}55`,
+        backgroundColor: financeSetupTint(t),
       }}
     >
-      <Icon name={icon} size={20} color={financeSetupPrimary} />
+      <Icon name={icon} size={20} color={financeSetupInk(t)} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 21 }}>
         <Text style={{ fontWeight: "700" }}>{title} </Text>
         {detail}
@@ -182,7 +186,7 @@ export function AccountsFoundStep({
           onPress={() => void link.start()}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>
             Missing one? Add another bank
           </Text>
         </Pressable>
@@ -296,7 +300,13 @@ export function AccountStep({
   const t = useTheme();
   const structures = accountStructure(accounts);
   const structure = structures.get(account.id);
-  const [answer, setAnswer] = useState<Answer>(() => answerFrom(account, structure));
+  // Details can change planning and ownership while this step stays mounted.
+  // Always display fresh untouched fields and never attach an edit to a newer version.
+  const base = answerFrom(account, structure);
+  const [edit, setEdit] = useState<{ revision: string; fields: Partial<Answer> } | null>(null);
+  const answer = { ...base, ...edit?.fields };
+  const stale = edit !== null && edit.revision !== account.updatedAt;
+
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const keys = useRef(new Map<string, string>());
@@ -305,17 +315,26 @@ export function AccountStep({
     keys.current.set(slot, key);
     return key;
   };
-  const set = (patch: Partial<Answer>) => setAnswer((before) => ({ ...before, ...patch }));
-  const parents = accounts.filter(
-    (other) =>
-      other.id !== account.id &&
-      other.kind === "cash" &&
-      // A vault, confirmed or guessed, can't hold another one.
-      structures.get(other.id)?.role !== "vault",
-  );
-  const needsParent = answer.role === "vault" && !answer.parentAccountId;
+  const set = (patch: Partial<Answer>) =>
+    setEdit((before) => {
+      const fields = { ...before?.fields, ...patch };
+      for (const key of Object.keys(fields) as (keyof Answer)[])
+        if (fields[key] === base[key]) delete fields[key];
+      return Object.keys(fields).length
+        ? { revision: before?.revision ?? account.updatedAt, fields }
+        : null;
+    });
+  const rules = financeAccountParentRules(accounts, account.id, {
+    role: answer.role,
+    kind: account.kind,
+    parentAccountId: answer.parentAccountId,
+  });
+  const parents = accounts.filter((other) => rules.parentIds.has(other.id));
+  const needsParent =
+    answer.role === "vault" && !parents.some((row) => row.id === answer.parentAccountId);
 
   async function save() {
+    if (stale || saving || needsParent || rules.problem) return;
     const change = accountChange(account, structure, answer);
     if (!change) return next();
     setSaving(true);
@@ -325,7 +344,7 @@ export function AccountStep({
     try {
       const saved = await api.updateFinanceAccount(account.id, {
         ...change,
-        expectedUpdatedAt: account.updatedAt,
+        expectedUpdatedAt: edit?.revision ?? account.updatedAt,
         idempotencyKey: keyFor(slot),
       });
       keys.current.delete(slot);
@@ -408,7 +427,7 @@ export function AccountStep({
       title={`Account ${position} of ${total}`}
       next={() => void save()}
       nextLabel={position === total ? "Done" : "Next account"}
-      disabled={common.disabled || saving || needsParent}
+      disabled={common.disabled || saving || needsParent || stale || !!rules.problem}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <InstitutionLogo account={account} />
@@ -420,6 +439,14 @@ export function AccountStep({
         </View>
       </View>
 
+      {stale && (
+        <Question
+          title="This account changed"
+          detail="Use the latest details to discard your edits, then review this account again."
+        >
+          <TextButton label="Use latest details" onPress={() => setEdit(null)} />
+        </Question>
+      )}
       <Question title="What is it?">
         <Chips
           options={financeAccountRoleChoices.map((role) => ({
@@ -434,11 +461,15 @@ export function AccountStep({
         )}
       </Question>
 
+      {rules.problem && <Hint>{rules.problem}</Hint>}
       {answer.role === "vault" && (
         <Question title="Inside which account?" detail="Counted once, as part of it.">
           {parents.length ? (
             <Chips
-              options={parents.map((other) => ({ key: other.id, label: other.name }))}
+              options={byDisplayName(parents, (parent) => parent.name).map((other) => ({
+                key: other.id,
+                label: other.name,
+              }))}
               selected={answer.parentAccountId}
               onSelect={(parentAccountId) => set({ parentAccountId })}
             />
@@ -508,7 +539,7 @@ export function AccountStep({
           onPress={() => router.push({ pathname: "/finance-account", params: { id: account.id } })}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>
             Shared with someone?
           </Text>
         </Pressable>

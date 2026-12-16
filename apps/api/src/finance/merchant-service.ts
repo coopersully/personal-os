@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -48,7 +49,9 @@ export function createFinanceMerchantService({ db, now }: { db: Database; now: (
     source: "agent" | "provider" | "user",
     executor: FinanceWriteExecutor = db,
   ) {
-    const normalizedName = normalizedMerchant(rawMerchant);
+    const identity = normalizedMerchant(rawMerchant);
+    // Unidentifiable descriptors must not revive an existing empty alias.
+    const normalizedName = identity || "unidentified:" + randomUUID();
     const [alias] = await executor
       .select({ merchant: financeMerchants })
       .from(financeMerchantAliases)
@@ -64,7 +67,7 @@ export function createFinanceMerchantService({ db, now }: { db: Database; now: (
     const [merchant] = await executor
       .insert(financeMerchants)
       .values({
-        displayName: titleCaseMerchant(normalizedName || rawMerchant),
+        displayName: titleCaseMerchant(identity || rawMerchant),
         normalizedName,
         userId,
       })
@@ -74,6 +77,7 @@ export function createFinanceMerchantService({ db, now }: { db: Database; now: (
       })
       .returning();
     const resolved = requireDatabaseRecord(merchant, "The merchant could not be saved.");
+    if (!identity) return resolved;
     await executor
       .insert(financeMerchantAliases)
       .values({

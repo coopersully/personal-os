@@ -101,7 +101,9 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
       if (keepers.length === 0) continue;
       const keeper = keepers.length === 1 ? keepers[0] : undefined;
       const evidence = keeper
-        ? await inspectFinanceAccountDuplicate(db, userId, legacy.id, keeper.id).catch(() => null)
+        ? await inspectFinanceAccountDuplicate(db, userId, legacy.id, keeper.id, false, now).catch(
+            () => null,
+          )
         : null;
       const [count] = await db
         .select({ value: sql<number>`count(*)::int` })

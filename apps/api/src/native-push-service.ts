@@ -398,10 +398,15 @@ export function createNativePushService(options: {
           ),
         );
       if (!review) throw new AppError("not_found", "This notification is no longer available.");
-      title = "An agent action needs your approval";
-      summary = `Review the proposed ${words(review.kind).slice(0, 100)} action before deciding whether to approve it.`;
+      const question = review.kind === "question";
+      title = question
+        ? "A Finance question needs your answer"
+        : "An agent action needs your approval";
+      summary = question
+        ? "Answer this question in Finance review."
+        : `Review the proposed ${words(review.kind).slice(0, 100)} action before deciding whether to approve it.`;
       status = review.status;
-      webPath = `/finances/review?approval=${event.sourceId}`;
+      webPath = `/finances/review?${question ? "question" : "approval"}=${event.sourceId}`;
     } else if (event.sourceType === "maintenance_run") {
       const [run] = await tx
         .select({ status: workspaceMaintenanceRuns.status })

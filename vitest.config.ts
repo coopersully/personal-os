@@ -10,7 +10,6 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      all: true,
       exclude: [
         "**/*.config.{ts,js,mjs}",
         "**/*.d.ts",
@@ -46,7 +45,10 @@ export default defineConfig({
       thresholds: {
         // A high global floor catches meaningful regressions without encouraging brittle
         // implementation-detail tests. New behavior still requires focused coverage.
-        branches: 94,
+        // Vitest 4 maps V8 branches to syntax (conditionals, logical operators, defaults), so
+        // the same suite that measured 94% under Vitest 3 measures about 91.7%. This keeps the
+        // previous floor's strictness under the new counting; see docs/issues/pr-181-vitest-update.md.
+        branches: 91.5,
         functions: 95,
         lines: 95,
         statements: 95,

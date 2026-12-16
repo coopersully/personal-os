@@ -2,7 +2,13 @@ import type {
   FinanceAccount,
   FinanceAccountKind,
   FinanceAccountOwnershipType,
+  FinanceAccountRole,
   UpdateFinanceAccountInput,
+} from "@personal-os/domain";
+import {
+  financeAccountRoleEdit,
+  financeAccountRoleOptions,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -43,10 +49,12 @@ import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { usePreferenceSession } from "../workspace-settings/account-save-session";
 import { AccountDuplicateDialog } from "./account-duplicate-dialog";
 import { FinanceAccountsView } from "./accounts-view";
 import { financeAccountNeedsConnectionAttention } from "./attention";
 import { BankAccount } from "./bank-account";
+import { useManualCreation } from "./manual-creation";
 import {
   isConfirmedFinanceMutationFailure,
   requireFinanceMutationResult,
@@ -73,6 +81,18 @@ export function FinanceAccountsPage() {
     feedback: { action: "sync this account", safeToRetry: true },
     mutationFn: (id: string) => api.syncFinanceAccount(id),
     onSuccess: () => refreshFinancePosition(client),
+  });
+  // Starts a background bank re-read; the preview is applied from Ledger checks or by an agent.
+  const repair = useFeedbackMutation({
+    feedback: { action: "start a repair for this account", safeToRetry: true },
+    mutationFn: (id: string) => api.requestFinanceAccountRepair(id),
+    resultFeedback: (started) => ({
+      resolved: true,
+      message:
+        started.status === "preview_ready"
+          ? "A repair preview is ready in Ledger checks."
+          : "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+    }),
   });
   const accounts = useQuery({
     queryKey: ["finance-accounts"],
@@ -153,6 +173,7 @@ export function FinanceAccountsPage() {
           {accounts.data ? (
             <>
               <MutationFeedback feedback={sync.feedback} />
+              <MutationFeedback feedback={repair.feedback} />
               {accounts.data.accounts.length ? (
                 <FinanceAccountsView
                   accounts={accounts.data.accounts}
@@ -175,15 +196,43 @@ export function FinanceAccountsPage() {
                           onConnected={() => refreshFinancePosition(client)}
                         />
                       ) : (
-                        <Button
-                          size={iconOnly ? "icon-sm" : "sm"}
-                          variant={iconOnly ? "ghost" : "outline"}
-                          aria-label={iconOnly ? `Sync ${account.name}` : undefined}
-                          disabled={sync.isPending}
-                          onClick={() => sync.mutate(account.id)}
-                        >
-                          {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
-                        </Button>
+                        <>
+                          {account.synchronization.failureCode === "plaid_account_history_gap" &&
+                          account.currencyCode === "USD" ? (
+                            <Button
+                              asChild
+                              size={iconOnly ? "icon-sm" : "sm"}
+                              variant={iconOnly ? "ghost" : "outline"}
+                            >
+                              <Link
+                                to="/finances/spending"
+                                aria-label={`Check statements for ${account.name}`}
+                              >
+                                {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Check statements"}
+                              </Link>
+                            </Button>
+                          ) : null}
+                          <Button
+                            size={iconOnly ? "icon-sm" : "sm"}
+                            variant={iconOnly ? "ghost" : "outline"}
+                            aria-label={iconOnly ? `Sync ${account.name}` : undefined}
+                            disabled={sync.isPending}
+                            onClick={() => sync.mutate(account.id)}
+                          >
+                            {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
+                          </Button>
+                          {account.provider === "plaid" && account.status === "connected" ? (
+                            <Button
+                              size={iconOnly ? "icon-sm" : "sm"}
+                              variant={iconOnly ? "ghost" : "outline"}
+                              aria-label={iconOnly ? `Repair ${account.name}` : undefined}
+                              disabled={repair.isPending}
+                              onClick={() => repair.mutate(account.id)}
+                            >
+                              {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Repair account"}
+                            </Button>
+                          ) : null}
+                        </>
                       )
                     ) : null
                   }
@@ -226,6 +275,7 @@ export function FinanceAccountsPage() {
       {editing ? (
         <AccountEditor
           account={editing}
+          accounts={accounts.data?.accounts ?? []}
           key={`${editing.id}:${editing.updatedAt}`}
           onClose={() => {
             if (
@@ -286,10 +336,12 @@ function AccountKindField({
 
 function AccountEditor({
   account,
+  accounts,
   onClose,
   onReload,
 }: {
   account: FinanceAccount;
+  accounts: readonly FinanceAccount[];
   onClose: () => void;
   onReload: () => Promise<void>;
 }) {
@@ -297,10 +349,15 @@ function AccountEditor({
   const [name, setName] = useState(account.name);
   const [institution, setInstitution] = useState(account.institution);
   const [kind, setKind] = useState(account.kind);
+  const [role, setRole] = useState<FinanceAccountRole | null>(account.confirmedRole ?? null);
+  const [parentAccountId, setParentAccountId] = useState(account.parentAccountId ?? null);
+  const structure = financeAccountRoleEdit(account, accounts, { role, kind, parentAccountId });
   const [ownership, setOwnership] = useState(account.ownershipType);
   const [share, setShare] = useState(
     account.ownershipShare === null ? "" : String(account.ownershipShare * 100),
   );
+  const [currencyCode, setCurrencyCode] = useState("");
+  const canSetCurrency = isFinanceExportProvider(account.provider) && account.currencyCode === null;
   const [included, setIncluded] = useState(account.includeInPlanning);
   const [balance, setBalance] = useState(account.balance === null ? "" : String(account.balance));
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
@@ -311,9 +368,10 @@ function AccountEditor({
   const manualBalance = balance.trim() === "" ? null : Number(balance);
   const changes = {
     expectedUpdatedAt: account.updatedAt,
+    ...(canSetCurrency && currencyCode ? { currencyCode } : {}),
     ...(included !== account.includeInPlanning ? { includeInPlanning: included } : {}),
     ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
-    ...(kind !== account.kind ? { kind } : {}),
+    ...structure.changes,
     ...(name.trim() !== account.name ? { name: name.trim() } : {}),
     ...(ownership !== account.ownershipType || ownershipShare !== account.ownershipShare
       ? { ownershipType: ownership, ownershipShare }
@@ -393,7 +451,7 @@ function AccountEditor({
             className="flex flex-col gap-5"
             onSubmit={(event) => {
               event.preventDefault();
-              if (validShare && hasChanges) save.mutate();
+              if (validShare && hasChanges && !structure.problem) save.mutate();
             }}
           >
             <ResponsiveDialogBody>
@@ -422,7 +480,49 @@ function AccountEditor({
                       value={institution}
                     />
                   </Field>
-                  <AccountKindField onChange={setKind} value={kind} />
+                  {!role && <AccountKindField onChange={setKind} value={kind} />}
+                  <Field>
+                    <FieldLabel htmlFor="account-role">Account role</FieldLabel>
+                    <NativeSelect
+                      id="account-role"
+                      name="role"
+                      value={role ?? ""}
+                      onChange={(event) => setRole(event.target.value as FinanceAccountRole)}
+                    >
+                      {!role && (
+                        <NativeSelectOption value="" disabled>
+                          Choose
+                        </NativeSelectOption>
+                      )}
+                      {financeAccountRoleOptions.map(({ value, label }) => (
+                        <NativeSelectOption key={value} value={value}>
+                          {label}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  {role === "vault" && (
+                    <Field>
+                      <FieldLabel htmlFor="parent-account">Parent account</FieldLabel>
+                      <NativeSelect
+                        id="parent-account"
+                        name="parentAccountId"
+                        disabled={!structure.parents.length}
+                        value={structure.selectedParent ?? ""}
+                        onChange={(event) => setParentAccountId(event.target.value)}
+                      >
+                        <NativeSelectOption value="" disabled>
+                          Choose
+                        </NativeSelectOption>
+                        {structure.parents.map(({ value, label }) => (
+                          <NativeSelectOption key={value} value={value}>
+                            {label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                  {structure.problem && <FieldDescription>{structure.problem}</FieldDescription>}
                   <Field>
                     <FieldLabel htmlFor="account-ownership">Ownership</FieldLabel>
                     <NativeSelect
@@ -465,6 +565,24 @@ function AccountEditor({
                     />
                     <FieldLabel htmlFor="account-included">Include in planning</FieldLabel>
                   </Field>
+                  {canSetCurrency && (
+                    <Field>
+                      <FieldLabel htmlFor="export-currency">Currency code</FieldLabel>
+                      <Input
+                        id="export-currency"
+                        name="currencyCode"
+                        maxLength={3}
+                        value={currencyCode}
+                        pattern="[A-Z]{3}"
+                        placeholder="USD"
+                        onChange={(event) => setCurrencyCode(event.target.value.toUpperCase())}
+                      />
+                      <FieldDescription>
+                        Check your export first. Setting a currency applies it to every record
+                        without one and can’t be undone here.
+                      </FieldDescription>
+                    </Field>
+                  )}
                   {account.provider === "manual" ? (
                     <Field>
                       <FieldLabel htmlFor="account-balance">Balance</FieldLabel>
@@ -509,7 +627,7 @@ function AccountEditor({
               >
                 Cancel
               </Button>
-              <Button disabled={save.isPending || !hasChanges} type="submit">
+              <Button disabled={save.isPending || !hasChanges || !!structure.problem} type="submit">
                 {save.isPending ? "Saving account…" : "Save account"}
               </Button>
             </DialogFooter>
@@ -557,9 +675,10 @@ function AccountEditor({
 }
 
 export function ManualAccountEditor({ onClose }: { onClose: () => void }) {
+  const session = usePreferenceSession(useQueryClient());
   return (
     <SettingsFeedbackContext.Provider value={true}>
-      <ManualAccountForm onClose={onClose} />
+      <ManualAccountForm key={session.epoch} onClose={onClose} />
     </SettingsFeedbackContext.Provider>
   );
 }
@@ -570,29 +689,23 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
   const [institution, setInstitution] = useState("");
   const [kind, setKind] = useState<FinanceAccountKind>("cash");
   const [balance, setBalance] = useState("");
+  const [provider, setProvider] = useState<"manual" | "venmo" | "paypal" | "zelle">("manual");
   const [currencyCode, setCurrencyCode] = useState("");
-  const create = useFeedbackMutation({
-    feedback: {
-      action: "create this account",
-      safeToRetry: false,
-      form: true,
-      pending: "Adding account…",
-      success: "Account added",
-    },
-    mutationFn: () =>
-      api.createFinanceAccount({
+  const create = useManualCreation(
+    {
+      kind: "account",
+      input: {
         balance: balance.trim() === "" ? null : Number(balance),
         currencyCode: currencyCode.trim() || null,
         institution: institution.trim(),
         kind,
         name: name.trim(),
-        provider: "manual",
-      }),
-    onSuccess: async () => {
-      await refreshFinancePosition(client);
-      onClose();
+        provider,
+      },
     },
-  });
+    onClose,
+    () => refreshFinancePosition(client),
+  );
   return (
     <ResponsiveDialog
       open
@@ -612,7 +725,7 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
           className="flex min-h-0 flex-col gap-5 overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault();
-            create.mutate();
+            create.submit();
           }}
         >
           <ResponsiveDialogBody>
@@ -641,6 +754,26 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
                   />
                 </Field>
                 <AccountKindField value={kind} onChange={setKind} />
+                <Field>
+                  <FieldLabel htmlFor="new-account-source">Records from</FieldLabel>
+                  <NativeSelect
+                    name="provider"
+                    id="new-account-source"
+                    value={provider}
+                    onChange={(event) => setProvider(event.target.value as typeof provider)}
+                  >
+                    <NativeSelectOption value="manual">Entered by hand</NativeSelectOption>
+                    <NativeSelectOption value="paypal">PayPal CSV exports</NativeSelectOption>
+                    <NativeSelectOption value="venmo">Venmo CSV exports</NativeSelectOption>
+                    <NativeSelectOption value="zelle">Zelle CSV exports</NativeSelectOption>
+                  </NativeSelect>
+                  {provider !== "manual" && (
+                    <FieldDescription>
+                      Import transactions from this service’s CSV exports. Balances won’t sync
+                      automatically.
+                    </FieldDescription>
+                  )}
+                </Field>
                 <Field>
                   <FieldLabel htmlFor="new-account-currency">Currency code</FieldLabel>
                   <Input
@@ -673,11 +806,12 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
           </ResponsiveDialogBody>
 
           <ResponsiveDialogFooter className="flex-row justify-end">
+            {create.previous}
             <Button disabled={create.isPending} onClick={onClose} type="button" variant="outline">
               Cancel
             </Button>
             <Button disabled={create.isPending} type="submit">
-              {create.isPending ? "Adding account…" : "Add account"}
+              {create.isPending ? "Adding account…" : create.label}
             </Button>
           </ResponsiveDialogFooter>
         </FeedbackForm>

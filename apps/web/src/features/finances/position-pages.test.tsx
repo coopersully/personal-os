@@ -53,10 +53,12 @@ const api = vi.hoisted(() => ({
   getFinanceSpending: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
   createFinanceAccount: vi.fn(),
+  recoverFinanceCreation: vi.fn(),
   getFinanceConfiguration: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   getFinanceLedgerHealth: vi.fn().mockResolvedValue({ balanceOnlyAccounts: 0 }),
   syncFinanceAccount: vi.fn(),
+  requestFinanceAccountRepair: vi.fn(),
   disconnectFinanceAccount: vi.fn(),
   getFinanceBudget: vi.fn(),
   getFinanceInbox: vi.fn(),
@@ -124,10 +126,11 @@ const goal = {
   createdAt: account.createdAt,
   updatedAt: account.updatedAt,
 };
-function mount(page: React.ReactNode, location = "/") {
+function mount(page: React.ReactNode, location = "/", owner?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (owner) client.setQueryData(["me"], { id: owner });
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -138,6 +141,7 @@ function mount(page: React.ReactNode, location = "/") {
 }
 afterEach(cleanup);
 beforeEach(() => {
+  localStorage.clear();
   vi.resetAllMocks();
   workspaceReadiness.mockReturnValue({
     manualCreationVisible: true,
@@ -796,6 +800,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
@@ -807,6 +813,8 @@ describe("Finance position pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() =>
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        expectedOwnerId: "11111111-1111-4111-8111-111111111111",
+        idempotencyKey: expect.any(String),
         name: "Cash reserve",
         currencyCode: null,
         institution: "Personal records",
@@ -830,6 +838,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
@@ -845,6 +855,7 @@ describe("Finance position pages", () => {
       .mocked(toast.loading)
       .mock.calls.find(([message]) => message === "Adding account…")?.[1]?.id;
     expect(pendingNotice).toEqual(expect.any(String));
+    await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledOnce());
     finishCreate?.({ ...account, id: "manual-pending", provider: "manual" });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Adding account…" })).not.toBeInTheDocument(),
@@ -882,6 +893,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(await screen.findByRole("button", { name: "Edit Cash box" }));
     fireEvent.change(screen.getByLabelText("Institution"), { target: { value: "Home safe" } });
@@ -1262,6 +1275,29 @@ it("keeps account evidence visible when its refresh fails and allows source-spec
   );
 });
 
+it("routes an account with missing history to statement checks and keeps sync available", async () => {
+  const message = "Some transactions may be missing from August.";
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        synchronization: {
+          ...account.synchronization,
+          state: "blocked",
+          failureCode: "plaid_account_history_gap",
+          message,
+        },
+      },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: `Check statements for ${account.name}` }),
+  ).toHaveAttribute("href", "/finances/spending");
+  expect(screen.getByRole("button", { name: `Sync ${account.name}` })).toBeEnabled();
+});
 it("syncs blocked accounts without a duplicate heading or unused coverage read", async () => {
   const response = await api.listFinanceAccounts();
   api.listFinanceAccounts.mockResolvedValue({
@@ -1278,6 +1314,32 @@ it("syncs blocked accounts without a duplicate heading or unused coverage read",
   fireEvent.click(syncAction);
   await waitFor(() => expect(api.syncFinanceAccount).toHaveBeenCalledWith(account.id));
   await waitFor(() => expect(api.listFinanceAccounts.mock.calls.length).toBeGreaterThan(2));
+});
+it("starts a repair for a blocked connected account with Sonner feedback only", async () => {
+  const response = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...response,
+    accounts: [
+      {
+        ...account,
+        provider: "plaid",
+        status: "connected",
+        synchronization: { ...account.synchronization, state: "blocked" },
+      },
+    ],
+  });
+  api.requestFinanceAccountRepair.mockResolvedValue({ id: "repair-1", status: "queued" });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: `Repair ${account.name}` }));
+  await waitFor(() =>
+    expect(api.requestFinanceAccountRepair).toHaveBeenCalledExactlyOnceWith(account.id),
+  );
+  const started =
+    "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.";
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith(started, expect.anything()));
+  // The copy may appear only inside the Sonner toast, never as inline page content.
+  for (const match of screen.queryAllByText(started))
+    expect(match.closest("[data-sonner-toast]")).not.toBeNull();
 });
 it("reloads the latest account after a conflict before another edit", async () => {
   api.updateFinanceAccount.mockRejectedValue(
@@ -1469,7 +1531,7 @@ it.each([
   "USD",
   "EUR",
 ])("passes explicitly stated %s manual currency without guessing", async (currencyCode) => {
-  mount(<FinanceCreateButton />);
+  mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
   fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
   fireEvent.click(screen.getByRole("button", { name: "Account" }));
   fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
@@ -1820,4 +1882,278 @@ it.each([
           props.accountId === (failureCode === "ITEM_LOGIN_REQUIRED" ? account.id : undefined),
       ),
   ).toBe(true);
+});
+
+it("keeps card history repair and sync accessible together and opens that card for editing", async () => {
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        kind: "debt",
+        providerType: "credit",
+        providerSubtype: "credit card",
+        synchronization: {
+          ...account.synchronization,
+          state: "blocked",
+          failureCode: "plaid_account_history_gap",
+        },
+      },
+    ],
+  });
+  api.syncFinanceAccount.mockResolvedValue({});
+  mount(<FinanceAccountsPage />);
+  const rail = within(await screen.findByRole("region", { name: "Card accounts" }));
+  expect(rail.getByText("Check statements").closest("a")).toHaveAttribute(
+    "href",
+    "/finances/spending",
+  );
+  fireEvent.click(rail.getByRole("button", { name: "Sync account" }));
+  await waitFor(() => expect(api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id));
+  fireEvent.click(rail.getByRole("button", { name: "Account options for Shared checking" }));
+  const details = await screen.findByRole("dialog", { name: "Details for Shared checking" });
+  fireEvent.click(within(details).getByRole("button", { name: "Edit Shared checking" }));
+  expect(await screen.findByLabelText("Account name")).toHaveValue(account.name);
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
+  expect(api.updateFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("allows a missing export currency to be set only on the exact account from statement checks", async () => {
+  const paypal = {
+    ...account,
+    id: "payments",
+    name: "Payments",
+    provider: "paypal",
+    status: "manual",
+    currencyCode: null,
+  };
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [account, paypal],
+  });
+  mount(<FinanceAccountsPage />, "/finances/accounts?accountId=payments");
+  const input = await screen.findByLabelText("Currency code");
+  expect(screen.getByLabelText("Account name")).toHaveValue(paypal.name);
+  const save = screen.getByRole("button", { name: "Save account" });
+  expect(save).toBeDisabled();
+  fireEvent.change(input, { target: { value: "usd" } });
+  expect(input).toHaveValue("USD");
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(paypal.id, {
+      expectedUpdatedAt: paypal.updatedAt,
+      currencyCode: "USD",
+      idempotencyKey: expect.any(String),
+    }),
+  );
+});
+
+it("explains how an export source gets activity and closes without creating a manual account", async () => {
+  mount(
+    <>
+      <FinanceCreateButton />
+      <FinanceAccountsPage />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
+  fireEvent.change(screen.getByLabelText("Records from"), { target: { value: "venmo" } });
+  expect(screen.getByText(/Balances won’t sync automatically/)).toBeVisible();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Records from")).toBeNull());
+  expect(api.createFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("refreshes accounts after successful reauthorization without starting a second connection", async () => {
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        status: "needs_reauth",
+        synchronization: { ...account.synchronization, state: "blocked" },
+      },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  await screen.findByRole("button", { name: "Connect bank" });
+  const reconnect = plaidConnectProps.mock.calls.find(
+    ([props]) => props.accountId === account.id,
+  )?.[0];
+  expect(reconnect.label).toBe("Reconnect Shared checking");
+  api.listFinanceAccounts.mockClear();
+  await act(async () => reconnect.onConnected());
+  expect(api.listFinanceAccounts).toHaveBeenCalledOnce();
+  expect(api.createFinanceAccount).not.toHaveBeenCalled();
+});
+
+function openManualAccountDraft() {
+  mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
+  fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
+  const form = within(screen.getByRole("dialog", { name: "Track account manually" }));
+  const name = form.getByLabelText("Account name");
+  fireEvent.change(name, { target: { value: "Emergency fund" } });
+  fireEvent.change(form.getByLabelText("Institution"), { target: { value: "Local credit union" } });
+  return { form, name, submit: form.getByRole("button", { name: "Add account" }) };
+}
+
+it("recovers a lost account response before allowing a separate account with edited details", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("Lost response"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+  const { form, name } = openManualAccountDraft();
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  const error = await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  expect(error.closest("[data-sonner-toast]")).not.toBeNull();
+  const key = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
+  fireEvent.change(name, { target: { value: "Vacation fund" } });
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  const saved = await form.findByRole("link", { name: "Check saved account" });
+  expect(saved).toHaveAttribute("href", "/finances/accounts?accountId=saved-account");
+  expect(saved).toHaveAttribute("target", "_blank");
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "account",
+    expectedOwnerId: "11111111-1111-4111-8111-111111111111",
+    idempotencyKey: key,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(name).toHaveValue("Vacation fund");
+  const feedback = await screen.findByText(/An earlier account was saved/);
+  expect(feedback.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(form.queryByText(/An earlier account was saved/)).toBeNull();
+  fireEvent.click(form.getByRole("button", { name: "Add separate account" }));
+  await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledTimes(2));
+  expect(api.createFinanceAccount.mock.calls[1]?.[0]).toMatchObject({
+    name: "Vacation fund",
+    idempotencyKey: expect.not.stringMatching(key),
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("keeps the draft after recovering a removed account until explicit new creation", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("offline"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "removed" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  fireEvent.click(submit);
+  const confirm = await form.findByRole("button", { name: "Add new account" });
+  expect(name).toHaveValue("Emergency fund");
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(
+    (await screen.findByText(/The earlier account was removed/)).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  expect(form.queryByText(/earlier account was removed/)).toBeNull();
+  expect(screen.queryByText("Account added")).toBeNull();
+  expect(form.queryByRole("link", { name: "Check saved account" })).toBeNull();
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Account added")).toBeVisible();
+  const [first, next] = api.createFinanceAccount.mock.calls.map(([request]) => request);
+  expect(next.idempotencyKey).not.toEqual(first.idempotencyKey);
+  expect(next.name).toBe(first.name);
+});
+
+it("checks the exact original key after another tab clears a mounted account's failed attempt", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("offline"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  const [first] = api.createFinanceAccount.mock.calls[0] ?? [];
+  localStorage.clear();
+  fireEvent.click(submit);
+  expect(await form.findByRole("link", { name: "Check saved account" })).toHaveAttribute(
+    "href",
+    "/finances/accounts?accountId=saved",
+  );
+  expect(screen.queryByText("Your previous account was saved.")).toBeNull();
+  expect(name).toHaveValue("Emergency fund");
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "account",
+    expectedOwnerId: first.expectedOwnerId,
+    idempotencyKey: first.idempotencyKey,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(form.getByRole("button", { name: "Add separate account" })).toBeEnabled();
+});
+
+it("retains edits made during a save and checks the earlier account before creating another", async () => {
+  let finish!: (value: unknown) => void;
+  api.createFinanceAccount.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledOnce());
+  expect(name).toBeDisabled();
+  fireEvent.change(name, { target: { value: "Newer edits" } });
+  await act(async () => finish({ id: "saved-account" }));
+  expect(await screen.findByText(/Your newer edits are still in the form/)).toBeVisible();
+  expect(name).toHaveValue("Newer edits");
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  expect(await form.findByRole("link", { name: "Check saved account" })).toHaveAttribute(
+    "href",
+    "/finances/accounts?accountId=saved-account",
+  );
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+});
+
+it("corrects a confirmed checking account to savings with its reviewed revision", async () => {
+  const listing = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...listing,
+    accounts: [{ ...account, confirmedRole: "checking" }],
+  });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+  expect(screen.getByLabelText("Account role")).toHaveValue("checking");
+  expect(screen.queryByLabelText("Account kind")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Account role"), { target: { value: "savings" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id, {
+      role: "savings",
+      kind: "cash",
+      expectedUpdatedAt: account.updatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
+});
+
+it("requires a valid cash parent when assigning a vault in the web account editor", async () => {
+  const listing = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...listing,
+    accounts: [
+      { ...account, confirmedRole: "savings" },
+      { ...account, name: "Trip", id: "parent" },
+      { ...account, name: "Loan", id: "loan", kind: "debt" },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+  fireEvent.change(screen.getByLabelText("Account role"), { target: { value: "vault" } });
+  const parent = screen.getByLabelText("Parent account");
+  expect(within(parent).getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Save account" })).toBeDisabled();
+  fireEvent.change(parent, { target: { value: "parent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id, {
+      role: "vault",
+      kind: "cash",
+      parentAccountId: "parent",
+      expectedUpdatedAt: account.updatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
 });

@@ -18,45 +18,62 @@ import {
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionCoverage,
   financeTransactions,
   goals as goalRows,
   motives as motiveRows,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
-  type FinanceAccount,
   type FinanceStatus,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
   financeQuestionSchema,
   financeStatusSchema,
+  isFinanceExportProvider,
   type MaintenanceScope,
-  projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, lte, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
-import { financeAccountDuplicateEvidence } from "./finance/account-duplicate-service.js";
+import {
+  effectiveFinanceAccountSync,
+  effectiveSynchronization,
+  isFinanceAccountSourceIdentified,
+  serializeFinanceAccount,
+} from "./finance/account-source-current.js";
+import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
+import { financePostingDay } from "./finance/posting-day.js";
+import { spendingPeriodVerification } from "./finance/spending-coverage.js";
+
+export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
+
+import {
+  financeAccountDuplicateEvidence,
+  financeProviderDuplicateGroups,
+} from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
-import {
-  countPossibleDuplicates,
-  isPossibleDuplicate,
-  possibleDuplicateGroups,
-} from "./finance/possible-duplicates.js";
+import { readPaydayBasis } from "./finance/payday-read.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
   matchedReimbursementCentsByCredit,
   personalAllocationCents,
 } from "./finance-allocation-projections.js";
-import { forecastCashflow } from "./finance-cashflow.js";
 import { assessFinanceHealth } from "./finance-health.js";
-import { reliableMonthlyCapacity, reliableMonthlyIncome } from "./finance-planning.js";
+import {
+  monthlyAmount,
+  observedNetDeposits,
+  profileMonthlyNet,
+  reliableMonthlyCapacity,
+  reliableMonthlyIncome,
+} from "./finance-planning.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
+import { receiptEligibility, reimbursementTimezone } from "./finance-reimbursement-eligibility.js";
 import { deriveReimbursementStatus } from "./finance-reimbursement-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import { serializeGoal, serializeMotive } from "./goal-serializers.js";
@@ -64,11 +81,11 @@ import type { createGoalsService } from "./goals-service.js";
 import type { WorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
 type Options = {
-  assistant: ReturnType<typeof createAssistantService>;
+  assistant?: ReturnType<typeof createAssistantService>;
   db: Database;
-  finances: ReturnType<typeof createFinanceService>;
-  goals: ReturnType<typeof createGoalsService>;
-  maintenance: WorkspaceMaintenanceService;
+  finances?: ReturnType<typeof createFinanceService>;
+  goals?: ReturnType<typeof createGoalsService>;
+  maintenance?: WorkspaceMaintenanceService;
   now: () => Date;
 };
 
@@ -104,112 +121,6 @@ export function stableJson(value: unknown): string {
     }
     return nested;
   });
-}
-
-function iso(value: Date | null): string | null {
-  return value?.toISOString() ?? null;
-}
-
-type SynchronizationSource = Pick<
-  typeof financeAccounts.$inferSelect,
-  | "lastSyncedAt"
-  | "lastSyncAttemptAt"
-  | "nextSyncAt"
-  | "syncError"
-  | "syncErrorCode"
-  | "syncFailureCount"
-  | "syncRecovery"
-  | "syncState"
->;
-
-const migrationBlockedSynchronization = {
-  failureCode: "finance_provider_item_migration_required",
-  failureCount: 1,
-  lastAttemptAt: null,
-  lastSuccessAt: null,
-  message: "This Plaid account must be linked to an authoritative Provider Item.",
-  nextRetryAt: null,
-  recovery: "operator" as const,
-  state: "blocked" as const,
-};
-
-/**
- * A legacy Plaid account that a current connection already replaced. Its frozen history stays
- * until the person resolves the duplicate, but it is no longer a source that must be fresh.
- */
-const supersededSynchronization = {
-  ...migrationBlockedSynchronization,
-  failureCode: "finance_account_superseded",
-  message:
-    "A current connection replaced this account. Resolve the duplicate to keep or remove its history.",
-};
-
-export function synchronization(source: SynchronizationSource) {
-  return {
-    failureCode: source.syncErrorCode,
-    failureCount: source.syncFailureCount,
-    lastAttemptAt: iso(source.lastSyncAttemptAt),
-    lastSuccessAt: iso(source.lastSyncedAt),
-    message: source.syncError,
-    nextRetryAt: source.syncFailureCount > 0 ? iso(source.nextSyncAt) : null,
-    recovery: source.syncRecovery,
-    state: source.syncState,
-  };
-}
-
-export function effectiveSynchronization(
-  source: SynchronizationSource,
-  asOf: Date,
-  manual = false,
-) {
-  const value = synchronization(source);
-  if (
-    !manual &&
-    value.state === "current" &&
-    (source.lastSyncedAt === null ||
-      asOf.getTime() - source.lastSyncedAt.getTime() > 24 * 60 * 60 * 1_000)
-  ) {
-    return { ...value, state: "stale" as const };
-  }
-  return value;
-}
-
-function serializeAccount(
-  row: typeof financeAccounts.$inferSelect,
-  source?: SynchronizationSource,
-  sourceSynchronization?: ReturnType<typeof synchronization>,
-  branding?: FinanceAccount["institutionBranding"],
-  includeArtwork = false,
-  superseded = false,
-): FinanceAccount {
-  const synchronizationSource = source ?? row;
-  const legacyPlaid = row.provider === "plaid" && row.providerItemRecordId === null;
-  return {
-    balance: row.balance === null ? null : row.balance / 100,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    id: row.id,
-    includeInPlanning: row.includeInPlanning,
-    institution: row.institution,
-    accountMask: row.providerAccountMask,
-    institutionBranding: projectFinanceInstitutionBranding(branding, includeArtwork),
-    kind: row.kind,
-    kindSource: row.kindSource,
-    lastSyncedAt: legacyPlaid ? null : iso(synchronizationSource.lastSyncedAt),
-    name: row.name,
-    ownershipShare: row.ownershipShareBps === null ? null : row.ownershipShareBps / 10_000,
-    ownershipType: row.ownershipType,
-    provider: row.provider,
-    providerSubtype: row.providerSubtype,
-    providerType: row.providerType,
-    status: row.status,
-    synchronization: legacyPlaid
-      ? superseded
-        ? supersededSynchronization
-        : migrationBlockedSynchronization
-      : (sourceSynchronization ?? synchronization(synchronizationSource)),
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }
 
 export function nextMonth(month: string): string {
@@ -369,8 +280,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             : []),
           ...(targetReview ? [targetReview.transactionId] : []),
         ];
+        const postingDay = financePostingDay(planContext.timezone);
         const transactions = await tx
-          .select()
+          .select({ ...getTableColumns(financeTransactions), transactionDate: postingDay })
           .from(financeTransactions)
           .where(
             and(
@@ -378,7 +290,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               scope.type === "all_outstanding"
                 ? undefined
                 : or(
-                    gte(financeTransactions.transactionDate, lowerBound),
+                    gte(postingDay, lowerBound),
                     inArray(financeTransactions.id, explicitlyRequiredTransactionIds),
                     scope.type === "target" && scope.entityType === "finance_account"
                       ? eq(financeTransactions.accountId, scope.id)
@@ -386,7 +298,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   ),
             ),
           )
-          .orderBy(financeTransactions.transactionDate, financeTransactions.id);
+          .orderBy(postingDay, financeTransactions.id);
         const allocationRows = transactions.length
           ? await tx
               .select()
@@ -409,7 +321,29 @@ export function createFinanceStatusService({ db, now }: Options) {
             .from(financeReimbursementMatches)
             .where(eq(financeReimbursementMatches.userId, userId)),
         ]);
-        const openAllocationIds = reimbursementRows
+        // A review counts claims by the date of their expense. Keep all linked
+        // receipts for recognition even when the credit belongs to another period.
+        const through = budgetPlanningDate(asOfDate, planContext.timezone);
+        const periodIds = new Set(
+          scope.type === "window"
+            ? transactions
+                .filter(
+                  (row) =>
+                    row.transactionDate >= scope.start &&
+                    row.transactionDate <= scope.end &&
+                    row.transactionDate <= through,
+                )
+                .map((row) => row.id)
+            : [],
+        );
+        const periodAllocationIds = new Set(
+          allocationRows.filter((row) => periodIds.has(row.transactionId)).map((row) => row.id),
+        );
+        const reportedClaims =
+          scope.type === "window"
+            ? reimbursementRows.filter((row) => periodAllocationIds.has(row.allocationId))
+            : reimbursementRows;
+        const openAllocationIds = reportedClaims
           .filter((row) => row.status !== "cancelled" && row.status !== "received")
           .map((row) => row.allocationId);
         const openAllocations = openAllocationIds.length
@@ -426,7 +360,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         const openTransactionIds = openAllocations.map((row) => row.transactionId);
         const openExpenseDates = openTransactionIds.length
           ? await tx
-              .select({ date: financeTransactions.transactionDate })
+              .select({ date: postingDay })
               .from(financeTransactions)
               .where(
                 and(
@@ -441,7 +375,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               .select({
                 amount: financeTransactions.amount,
                 category: financeTransactions.category,
-                date: financeTransactions.transactionDate,
+                date: postingDay,
                 id: financeTransactions.id,
                 merchant: financeTransactions.merchant,
                 pending: financeTransactions.pending,
@@ -451,14 +385,22 @@ export function createFinanceStatusService({ db, now }: Options) {
                 and(
                   eq(financeTransactions.userId, userId),
                   eq(financeTransactions.direction, "income"),
-                  gte(financeTransactions.transactionDate, oldestOpenReimbursementAnchor),
+                  gte(postingDay, oldestOpenReimbursementAnchor),
                 ),
               )
-              .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+              .orderBy(desc(postingDay), desc(financeTransactions.id))
               .limit(500)
           : [];
-        const reimbursementStatus = reimbursementRows.map((row) =>
+        const timezone = await reimbursementTimezone(tx, userId);
+        const { compatible } = await receiptEligibility(
+          tx,
+          userId,
+          openAllocationIds,
+          incomeCredits.map((item) => item.id),
+        );
+        const reimbursementStatus = reportedClaims.map((row) =>
           deriveReimbursementStatus({
+            timezone,
             cancelledAt: row.cancelledAt,
             dueDate: row.dueDate,
             expectedCents: row.expectedAmount,
@@ -470,9 +412,13 @@ export function createFinanceStatusService({ db, now }: Options) {
         const excludedByAllocation = excludedReimbursementCentsByAllocation(reimbursementRows);
         const matchedCreditAmounts = matchedReimbursementCentsByCredit(reimbursementMatches);
         const unmatchedCredits = selectPlausibleReimbursementCredits({
-          credits: incomeCredits,
+          compatible,
+          credits:
+            scope.type === "window"
+              ? incomeCredits.filter((credit) => periodIds.has(credit.id))
+              : incomeCredits,
           matches: reimbursementMatches,
-          reimbursements: reimbursementRows,
+          reimbursements: reportedClaims,
         }).length;
         const profiles = await tx
           .select()
@@ -561,9 +507,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         }
         // Backlog coverage is independent of the current accounting month.
         const currentTransactions = transactions.filter(
-          (row) =>
-            row.transactionDate >= currentMonthStart &&
-            row.transactionDate < `${nextMonth(currentMonth)}-01`,
+          (row) => row.transactionDate >= currentMonthStart && row.transactionDate <= through,
         );
         const scopedTransactions = transactions.filter((row) =>
           transactionIsInScope(row, scope, currentMonth, targetReview?.transactionId ?? null),
@@ -585,8 +529,10 @@ export function createFinanceStatusService({ db, now }: Options) {
         const postedExpenses = currentTransactions.filter(
           (row) => !row.pending && row.direction === "expense",
         );
-        const postedIncome = currentTransactions.filter(
-          (row) => !row.pending && row.direction === "income",
+        const postedIncome = observedNetDeposits(
+          accounts,
+          currentTransactions,
+          matchedCreditAmounts,
         );
         const grossSpending = postedExpenses.reduce((sum, row) => sum + row.amount, 0) / 100;
         const spending =
@@ -596,24 +542,14 @@ export function createFinanceStatusService({ db, now }: Options) {
               personalAllocationCents(row.id, row.amount, activeAllocations, excludedByAllocation),
             0,
           ) / 100;
-        const incomeObserved =
-          postedIncome.reduce(
-            (sum, row) => sum + Math.max(0, row.amount - (matchedCreditAmounts.get(row.id) ?? 0)),
-            0,
-          ) / 100;
-        const activeProfile = latestProfile(profiles, asOf.slice(0, 10));
+        const incomeObserved = postedIncome.reduce((sum, row) => sum + row.amount, 0) / 100;
+        const activeProfile = latestProfile(profiles, through);
         const incomeProfile = canonicalProfile ?? activeProfile;
         const householdSize = canonicalProfile
           ? canonicalProfile.householdSize
           : activeProfile?.householdSize;
         // An explicit canonical null must never resurrect stale legacy income.
-        const statedMonthlyIncome = canonicalProfile
-          ? canonicalProfile.expectedMonthlyTakeHome === null
-            ? null
-            : canonicalProfile.expectedMonthlyTakeHome / 100
-          : activeProfile?.grossAnnualIncome != null
-            ? activeProfile.grossAnnualIncome / 1200
-            : null;
+        const statedMonthlyIncome = profileMonthlyNet(canonicalProfile, activeProfile);
         const observedIncome = incomeObserved > 0 ? incomeObserved : null;
         const categoryLimitTotal =
           budgets.length > 0 ? budgets.reduce((sum, row) => sum + row.limit, 0) / 100 : null;
@@ -624,24 +560,12 @@ export function createFinanceStatusService({ db, now }: Options) {
         const daysInMonth = new Date(
           Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0),
         ).getUTCDate();
+        // Calendar boundaries alone cannot establish deposit coverage or recurrence.
         const reliableIncomeInput = {
-          expectedNetPay: canonicalProfile
-            ? statedMonthlyIncome
-            : activeProfile?.expectedNetPay == null
-              ? null
-              : activeProfile.expectedNetPay / 100,
-          expectedNetPayFrequency: canonicalProfile
-            ? "monthly"
-            : (activeProfile?.payFrequency ?? null),
-          grossAnnualIncome:
-            canonicalProfile || activeProfile?.grossAnnualIncome == null
-              ? null
-              : activeProfile.grossAnnualIncome / 100,
-          observedMonthlyIncome: observedIncome,
-          observedIncomeWindow: {
-            complete: selectedDay === daysInMonth,
-            days: selectedDay,
-          },
+          expectedNetPay: statedMonthlyIncome,
+          expectedNetPayFrequency: "monthly",
+          grossAnnualIncome: null,
+          observedMonthlyIncome: null,
         };
         const monthlyIncome = reliableMonthlyIncome(reliableIncomeInput);
         const forecast =
@@ -678,13 +602,16 @@ export function createFinanceStatusService({ db, now }: Options) {
         // blocked source: one stale leftover must not stop upkeep for the whole workspace.
         // Exactly one eligible keeper must match, the same keeper duplicate resolution accepts,
         // so a name-only match among several look-alikes never hides a real blocker.
+        // The keeper must be current by the same rule its own serialized state uses.
         const isCurrentKeeper = (replacement: (typeof accounts)[number]) =>
           replacement.provider === "plaid" &&
           replacement.status === "connected" &&
-          replacement.syncState === "current" &&
           replacement.providerItemRecordId !== null &&
-          providerItemSynchronizationById.get(replacement.providerItemRecordId)?.state ===
-            "current";
+          effectiveFinanceAccountSync(
+            replacement,
+            providerItemById.get(replacement.providerItemRecordId),
+            asOfDate,
+          ).state === "current";
         const supersededAccountIds = new Set(
           accounts
             .filter(
@@ -701,62 +628,115 @@ export function createFinanceStatusService({ db, now }: Options) {
             .map((account) => account.id),
         );
         const serializedAccounts = accounts.map((account) =>
-          serializeAccount(
+          serializeFinanceAccount(
             account,
-            account.providerItemRecordId
-              ? providerItemById.get(account.providerItemRecordId)
-              : undefined,
-            account.providerItemRecordId
-              ? providerItemSynchronizationById.get(account.providerItemRecordId)
-              : effectiveSynchronization(account, asOfDate, account.provider === "manual"),
-            account.providerItemRecordId
-              ? providerItemById.get(account.providerItemRecordId)?.institutionBranding
-              : null,
+            providerItemById.get(account.providerItemRecordId ?? ""),
+            asOfDate,
             includeArtwork,
             supersededAccountIds.has(account.id),
           ),
         );
-        const planningAccountTotals = summarizeFinanceAccounts(serializedAccounts).totals;
+        const { totals: planningAccountTotals, accountSemantics } = summarizeFinanceAccounts(
+          serializedAccounts,
+          financeProviderDuplicateGroups(accounts),
+        );
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
-        const sourceSynchronizations = [
-          ...providerItems.map((item) => ({
-            accountIds: accountIdsByItem.get(item.id) ?? [],
-            synchronization: providerItemSynchronization(item.id),
-          })),
-          ...accounts
-            .filter((account) => account.provider !== "plaid")
-            .map((account) => ({
-              accountIds: [account.id],
-              synchronization: effectiveSynchronization(
-                account,
-                asOfDate,
-                account.provider === "manual",
+        // Verification may cover the report window without establishing a
+        // live balance. Keep the account and all live metrics stale.
+        const verifiedExports = new Map<string, string>();
+        const exports = accounts.filter(
+          (row) =>
+            row.includeInPlanning &&
+            isFinanceExportProvider(row.provider) &&
+            isFinanceAccountSourceIdentified(row, undefined),
+        );
+        if (scope.type === "window" && exports.length) {
+          const end = scope.end < through ? scope.end : through;
+          const c = financeTransactionCoverage;
+          const intervals = await tx
+            .select()
+            .from(c)
+            .where(
+              and(
+                eq(c.userId, userId),
+                inArray(
+                  c.accountId,
+                  exports.map((row) => row.id),
+                ),
+                lte(c.fromDate, end),
+                gte(c.throughDate, scope.start),
+                eq(c.timezone, planContext.timezone),
               ),
-            })),
-          ...accounts
-            .filter(
-              (account) =>
-                account.provider === "plaid" &&
-                account.providerItemRecordId === null &&
-                // A replaced account still in planning would count its balance twice, so it keeps
-                // blocking (with the duplicate-resolution message) until it leaves planning.
-                (!supersededAccountIds.has(account.id) || account.includeInPlanning),
+            );
+          for (const account of exports) {
+            const at = spendingPeriodVerification({
+              account,
+              userId,
+              from: scope.start,
+              through: end,
+              timezone: planContext.timezone,
+              asOf,
+              intervals,
+            });
+            if (at) verifiedExports.set(account.id, at);
+          }
+        }
+        // Count a shared failure once, but split a missing sibling from healthy
+        // members. Retired records remain inspectable without gating planning.
+        const grouped = new Map<
+          string,
+          {
+            accountIds: string[];
+            synchronization: FinanceStatus["details"]["accounts"]["items"][number]["synchronization"];
+          }
+        >();
+        for (const account of serializedAccounts) {
+          const { synchronization } = account;
+          if (
+            !account.includeInPlanning &&
+            synchronization.failureCode !== "finance_provider_item_migration_required"
+          )
+            continue;
+          const key = JSON.stringify([
+            account.providerConnectionId ?? account.id,
+            synchronization.state,
+            synchronization.failureCode,
+          ]);
+          const group = grouped.get(key);
+          if (!group) grouped.set(key, { accountIds: [account.id], synchronization });
+          else {
+            group.accountIds.push(account.id);
+            if (
+              synchronization.lastSuccessAt &&
+              (!group.synchronization.lastSuccessAt ||
+                synchronization.lastSuccessAt < group.synchronization.lastSuccessAt)
             )
-            .map((account) => ({
-              accountIds: [account.id],
-              synchronization: supersededAccountIds.has(account.id)
-                ? supersededSynchronization
-                : migrationBlockedSynchronization,
-            })),
-        ];
+              group.synchronization = synchronization;
+          }
+        }
+        const sourceSynchronizations = [...grouped.values()].sort(
+          (left, right) =>
+            Number(
+              left.synchronization.failureCode === "finance_provider_item_migration_required",
+            ) -
+            Number(
+              right.synchronization.failureCode === "finance_provider_item_migration_required",
+            ),
+        );
         const evidenceCutoff =
           sourceSynchronizations
-            .filter((source) => source.synchronization.state === "current")
+            .filter(
+              (source) =>
+                source.synchronization.state === "current" ||
+                source.accountIds.every((id) => verifiedExports.has(id)),
+            )
             .map((source) => {
               if (source.synchronization.lastSuccessAt !== null)
                 return source.synchronization.lastSuccessAt;
+              const verified = verifiedExports.get(source.accountIds[0] ?? "");
+              if (verified) return verified;
               // Manual sources have no provider success timestamp. Their local record revision is
               // the only honest cutoff, and the oldest account revision remains conservative.
               return (
@@ -774,13 +754,15 @@ export function createFinanceStatusService({ db, now }: Options) {
             .at(0) ?? null;
         const health = assessFinanceHealth(
           {
-            accounts: serializedAccounts.map((account) => ({
-              balance: account.balance,
-              kind: account.kind,
-              lastSuccessAt: account.synchronization.lastSuccessAt,
-              provider: account.provider,
-              synchronizationState: account.synchronization.state,
-            })),
+            accounts: serializedAccounts
+              .filter((account) => account.includeInPlanning)
+              .map((account) => ({
+                balance: account.balance,
+                kind: account.kind,
+                lastSuccessAt: account.synchronization.lastSuccessAt,
+                provider: account.provider,
+                synchronizationState: account.synchronization.state,
+              })),
             activeGoalCount: goals.length,
             approvedBudget: budgetTotal,
             forecastSpending: forecast,
@@ -817,15 +799,18 @@ export function createFinanceStatusService({ db, now }: Options) {
           (source) =>
             source.synchronization.state !== "blocked" &&
             source.accountIds.some(
-              (accountId) => accounts.find((account) => account.id === accountId)?.balance !== null,
+              (accountId) =>
+                verifiedExports.has(accountId) ||
+                accounts.find((account) => account.id === accountId)?.balance !== null,
             ),
         ).length;
+        const reportCurrentCount = currentCount + verifiedExports.size;
         const freshnessState =
           usableCount === 0
             ? "unavailable"
-            : currentCount === sourceSynchronizations.length
+            : reportCurrentCount === sourceSynchronizations.length
               ? "current"
-              : currentCount > 0
+              : reportCurrentCount > 0
                 ? "partial"
                 : "stale";
         const legacyEffects = await findUnverifiedLegacyFinanceEffects(tx, userId, scope);
@@ -968,14 +953,22 @@ export function createFinanceStatusService({ db, now }: Options) {
           })),
         };
         const rulebookVersion = `sha256:${createHash("sha256").update(stableJson(rulebookInput)).digest("hex")}`;
-        const possibleDuplicateKeys = possibleDuplicateGroups(scopedTransactions);
+        const duplicateGroups = await possibleDuplicatePostings(
+          tx,
+          userId,
+          scopedTransactions,
+          accounts,
+        );
+        const duplicateIds = new Set(
+          duplicateGroups.flatMap((group) => group.map((row) => row.id)),
+        );
         const reviewTransactionIds = new Set(scopedReviews.map((review) => review.transactionId));
         const unresolvedTransactions = scopedTransactions.filter((row) => {
           return (
             row.needsReview ||
             row.pending ||
             row.reconciliationStatus === "candidate" ||
-            isPossibleDuplicate(row, possibleDuplicateKeys) ||
+            duplicateIds.has(row.id) ||
             (row.category !== null && row.categorySource === null) ||
             (row.direction !== "transfer" && row.category === null) ||
             reviewTransactionIds.has(row.id)
@@ -1007,7 +1000,7 @@ export function createFinanceStatusService({ db, now }: Options) {
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
-        const evidenceCurrent = freshnessState === "current";
+        const evidenceCurrent = freshnessState === "current" && verifiedExports.size === 0;
         const state =
           blockers.length > 0
             ? "blocked"
@@ -1019,29 +1012,24 @@ export function createFinanceStatusService({ db, now }: Options) {
                   health.month.rating === "off_track"
                 ? "needs_work"
                 : "clean";
-        const cash = evidenceCurrent ? planningAccountTotals.cash : null;
-        const debt = evidenceCurrent ? planningAccountTotals.debt : null;
-        const investments = evidenceCurrent ? planningAccountTotals.investments : null;
+        const metricCurrent = (kind: (typeof serializedAccounts)[number]["kind"]) => {
+          const sources = serializedAccounts.filter(
+            (account) => account.includeInPlanning && account.kind === kind,
+          );
+          return sources.length
+            ? sources.every((account) => account.synchronization.state === "current")
+            : evidenceCurrent;
+        };
+        const cash = metricCurrent("cash") ? planningAccountTotals.cash : null;
+        const debt = metricCurrent("debt") ? planningAccountTotals.debt : null;
+        const investments = metricCurrent("investment") ? planningAccountTotals.investments : null;
         const cashflowProjection =
-          evidenceCurrent && cash !== null
-            ? forecastCashflow({
-                asOf,
-                cash,
-                horizon: null,
-                income: incomeStreams.map((stream) => ({
-                  amount: stream.expectedAmount / 100,
-                  date: stream.nextExpectedDate,
-                  kind: "income" as const,
-                })),
-                obligations: recurringObligations.map((obligation) => ({
-                  amount: obligation.expectedAmount / 100,
-                  date: obligation.nextExpectedDate,
-                  kind: "obligation" as const,
-                })),
-              })
+          evidenceCurrent && cash !== null && incomeStreams.some((row) => row.setupPayReviewedAt)
+            ? (await readPaydayBasis(db, tx, userId, asOfDate)).forecast
             : null;
         const recurringMonthlyTotal = recurringObligations.reduce(
-          (sum, obligation) => sum + obligation.expectedAmount / 100,
+          (sum, obligation) =>
+            sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
           0,
         );
         const reserveMonthlyOutflow =
@@ -1128,6 +1116,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               blocked: blockedCount,
               current: currentCount,
               items: serializedAccounts,
+              semantics: accountSemantics,
               providerItems: providerItems.map((item) => ({
                 accountIds: (accountIdsByItem.get(item.id) ?? []).toSorted(),
                 id: item.id,
@@ -1149,7 +1138,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             },
             cashFlow: {
               net: evidenceCurrent ? incomeObserved - grossSpending : null,
-              projectedLowestBalance: cashflowProjection?.lowestBalance ?? null,
+              projectedLowestBalance: cashflowProjection
+                ? cashflowProjection.lowestBalance / 100
+                : null,
               projectedLowestBalanceDate: cashflowProjection?.lowestDate ?? null,
               reserveRunwayMonths:
                 cash !== null && reserveMonthlyOutflow !== null && reserveMonthlyOutflow > 0
@@ -1160,7 +1151,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               missingProvenance: scopedTransactions.filter(
                 (row) => row.category !== null && row.categorySource === null,
               ).length,
-              possibleDuplicates: countPossibleDuplicates(possibleDuplicateKeys),
+              possibleDuplicates: duplicateGroups.length,
               ready:
                 legacyEffects.length === 0 &&
                 scopedReviews.length === 0 &&
@@ -1175,8 +1166,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
             },
             evidence: {
-              cutoff: evidenceCurrent ? evidenceCutoff : null,
-              current: evidenceCurrent,
+              cutoff: freshnessState === "current" ? evidenceCutoff : null,
+              current: freshnessState === "current",
             },
             health,
             income: {
@@ -1193,7 +1184,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                 (row) => row.category !== null && row.categorySource === null,
               ).length,
               pendingTransactions: scopedTransactions.filter((row) => row.pending).length,
-              possibleDuplicates: countPossibleDuplicates(possibleDuplicateKeys),
+              possibleDuplicates: duplicateGroups.length,
             },
             month: {
               forecast: evidenceCurrent ? forecast : null,
@@ -1237,7 +1228,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   return payload.question?.actionKind === "reimbursement";
                 }).length,
               outstanding:
-                reimbursementRows.reduce(
+                reportedClaims.reduce(
                   (sum, row) =>
                     row.status === "cancelled" || row.status === "received"
                       ? sum
@@ -1272,10 +1263,10 @@ export function createFinanceStatusService({ db, now }: Options) {
               debt,
               investments,
               netWorth:
-                cash === null || debt === null || investments === null
+                cash === null || debt === null || investments === null || !metricCurrent("other")
                   ? null
                   : planningAccountTotals.netWorth,
-              otherAssets: evidenceCurrent ? planningAccountTotals.otherAssets : null,
+              otherAssets: metricCurrent("other") ? planningAccountTotals.otherAssets : null,
             },
           },
           domain: "finances",

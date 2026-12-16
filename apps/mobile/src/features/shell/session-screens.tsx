@@ -5,13 +5,13 @@ import { type PropsWithChildren, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   type TextInputInstance,
   View,
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Wordmark } from "../../components/wordmark";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
@@ -27,8 +27,7 @@ function SessionFrame({
 }: PropsWithChildren<{ title: string; description?: string }>) {
   const t = useTheme();
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    <KeyboardScrollView
       style={{ flex: 1, backgroundColor: t.canvas }}
       contentContainerStyle={styles.container}
     >
@@ -42,7 +41,7 @@ function SessionFrame({
         ) : null}
         {children}
       </View>
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 

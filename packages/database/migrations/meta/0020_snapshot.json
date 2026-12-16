@@ -1,5 +1,5 @@
 {
-  "id": "2f524bee-290f-4456-a26c-9ef1cdbb5010",
+  "id": "650496bb-3dc6-4468-a6fd-132ddc0424be",
   "prevId": "edb795dd-4f5c-4ffa-aafd-038632f4ffc3",
   "version": "7",
   "dialect": "postgresql",
@@ -3833,260 +3833,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_account_repairs": {
-      "name": "finance_account_repairs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "history_start": {
-          "name": "history_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "history_end": {
-          "name": "history_end",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "next_window_start": {
-          "name": "next_window_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "windows_read": {
-          "name": "windows_read",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "findings": {
-          "name": "findings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "claim_id": {
-          "name": "claim_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim_expires_at": {
-          "name": "claim_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure_code": {
-          "name": "failure_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure_message": {
-          "name": "failure_message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requested_by_actor_type": {
-          "name": "requested_by_actor_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by_actor_id": {
-          "name": "requested_by_actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "applied_at": {
-          "name": "applied_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_account_repairs_active_account_unique": {
-          "name": "finance_account_repairs_active_account_unique",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"finance_account_repairs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_account_repairs_due_idx": {
-          "name": "finance_account_repairs_due_idx",
-          "columns": [
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_account_repairs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_account_repairs_account_idx": {
-          "name": "finance_account_repairs_account_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_account_repairs_user_id_users_id_fk": {
-          "name": "finance_account_repairs_user_id_users_id_fk",
-          "tableFrom": "finance_account_repairs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_account_repairs_account_id_finance_accounts_id_fk": {
-          "name": "finance_account_repairs_account_id_finance_accounts_id_fk",
-          "tableFrom": "finance_account_repairs",
-          "tableTo": "finance_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_account_repairs_status_check": {
-          "name": "finance_account_repairs_status_check",
-          "value": "\"finance_account_repairs\".\"status\" in ('queued', 'running', 'preview_ready', 'applied', 'failed')"
-        },
-        "finance_account_repairs_window_check": {
-          "name": "finance_account_repairs_window_check",
-          "value": "\"finance_account_repairs\".\"history_start\" <= \"finance_account_repairs\".\"history_end\""
-        }
-      },
       "isRLSEnabled": false
     },
     "public.finance_accounts": {
@@ -12323,6 +12069,24 @@
         "account_id": {
           "name": "account_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payroll_job_id": {
+          "name": "payroll_job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_pay_reviewed_at": {
+          "name": "setup_pay_reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payroll_transition": {
+          "name": "payroll_transition",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

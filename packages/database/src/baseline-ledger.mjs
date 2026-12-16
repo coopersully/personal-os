@@ -41,9 +41,9 @@ export function planBaselineMigrations(rows, archive, migrations) {
     count++;
   const order = migrations.map((_, i) => i);
   if (count) {
-    if (migrations[19]?.createdAt !== 1796968302560 || migrations.length < 23)
+    if (migrations[30]?.createdAt !== 1797387546594 || migrations.length < 34)
       throw new Error("Missing canonical waitlist migration history.");
-    const prior = order.splice(19, count);
+    const prior = order.splice(30, count);
     order.splice(16, 0, ...prior);
   }
   for (const [index, row] of applied.entries()) {

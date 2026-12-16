@@ -98,6 +98,7 @@ import {
   jsonb,
   type PgTableExtraConfigValue,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -181,6 +182,18 @@ export const todayDashboardSettings = pgTable(
   {
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
     morningHour: integer("morning_hour").notNull().default(8),
+    /**
+     * The morning briefing time, its only source of truth. Independent of `morning_hour`, which
+     * times the published dashboard and the Mail digest; migration 0187 copied a non-default hour once.
+     */
+    morningMinute: integer("morning_minute").notNull().default(450),
+    /** The daily morning notification. On by default; the person can switch it off. */
+    morningBriefingEnabled: boolean("morning_briefing_enabled").notNull().default(true),
+    /** First time the Today setup sequence opened for this account. It shows once per account. */
+    setupSeenAt: timestamp("setup_seen_at", { withTimezone: true }),
+    setupCompletedAt: timestamp("setup_completed_at", { withTimezone: true }),
+    /** When Today asked "Is this the right order for today?" after an agent was added. */
+    agentOrderAskedAt: timestamp("agent_order_asked_at", { withTimezone: true }),
     userId: uuid("user_id")
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -189,6 +202,10 @@ export const todayDashboardSettings = pgTable(
   },
   (t) => [
     check("today_dashboard_settings_morning_hour_check", sql`${t.morningHour} between 0 and 23`),
+    check(
+      "today_dashboard_settings_morning_minute_check",
+      sql`${t.morningMinute} between 0 and 1439`,
+    ),
   ],
 );
 export const managerSpecialistRequests = pgTable(
@@ -2880,6 +2897,7 @@ export const financeAccounts = pgTable(
     provider: text("provider").$type<FinanceProvider>().notNull(),
     institution: text("institution").notNull(),
     name: text("name").notNull(),
+    userAlias: text("user_alias"),
     kind: text("kind").$type<"cash" | "investment" | "debt" | "other">().notNull().default("cash"),
     kindSource: text("kind_source")
       .$type<"provider" | "user" | "default">()
@@ -3020,6 +3038,31 @@ export const financeAccounts = pgTable(
         (${table.syncState} = 'blocked' AND ${table.syncFailureCount} > 0 AND ${table.syncError} IS NOT NULL AND ${table.syncErrorCode} IS NOT NULL AND ${table.syncErrorCategory} IN ('authorization', 'configuration', 'invalid_response', 'not_found', 'rate_limited', 'rejected', 'temporary', 'transport', 'unknown') AND ${table.syncRecovery} IN ('operator', 'reconnect'))
       )`,
     ),
+  ],
+);
+
+/** A fresh balance ends an omission. It does not certify the omitted ledger interval. */
+export const financeAccountGaps = pgTable(
+  "finance_account_gaps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    itemRecordId: uuid("item_record_id").notNull(),
+    previousCursor: text("previous_cursor"),
+    lastObservedAt: timestamp("last_observed_at", { withTimezone: true }),
+    missingAt: timestamp("missing_at", { withTimezone: true }).notNull(),
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_account_gaps_owner_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    uniqueIndex("finance_account_gaps_open_idx")
+      .on(table.userId, table.accountId)
+      .where(sql`${table.restoredAt} IS NULL`),
   ],
 );
 
@@ -3169,55 +3212,73 @@ export const financeMerchantAliases = pgTable(
   ],
 );
 
+export const financeTransactionColumns = () => ({
+  contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
+  reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
+    mode: "bigint",
+  })
+    .notNull()
+    .default(sql`1`),
+  reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
+    .$type<unknown[]>()
+    .notNull()
+    .default([]),
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => financeAccounts.id, { onDelete: "cascade" }),
+  merchantId: uuid("merchant_id").references(() => financeMerchants.id, { onDelete: "set null" }),
+  categoryId: uuid("category_id").references(() => financeCategories.id, {
+    onDelete: "set null",
+  }),
+  providerTransactionId: text("provider_transaction_id"),
+  pendingTransactionId: text("pending_transaction_id"),
+  providerCategory: text("provider_category"),
+  providerCategoryDetailed: text("provider_category_detailed"),
+  providerCategoryConfidence: text("provider_category_confidence"),
+  providerDirection: text("provider_direction").$type<"expense" | "income">(),
+  merchant: text("merchant").notNull(),
+  amount: integer("amount_cents").notNull(),
+  currencyCode: text("currency_code"),
+  direction: text("direction").$type<TransactionDirection>().notNull(),
+  transactionDate: text("transaction_date").notNull(),
+  category: text("category"),
+  categoryConfidence: integer("category_confidence_basis_points"),
+  categorySource: text("category_source").$type<"agent" | "provider" | "rule" | "user">(),
+  categoryRationale: text("category_rationale"),
+  categoryDecidedAt: timestamp("category_decided_at", { withTimezone: true }),
+  needsReview: boolean("needs_review").notNull().default(true),
+  pending: boolean("pending").notNull().default(false),
+  reconciliationStatus: text("reconciliation_status")
+    .$type<"candidate" | "confirmed" | "matched" | "not_applicable">()
+    .notNull()
+    .default("not_applicable"),
+  transferGroupId: uuid("transfer_group_id"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
 export const financeTransactions = pgTable(
   "finance_transactions",
   {
-    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
-    reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
-      mode: "bigint",
-    })
-      .notNull()
-      .default(sql`1`),
-    reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
-      .$type<unknown[]>()
-      .notNull()
-      .default([]),
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    accountId: uuid("account_id")
-      .notNull()
-      .references(() => financeAccounts.id, { onDelete: "cascade" }),
-    merchantId: uuid("merchant_id").references(() => financeMerchants.id, { onDelete: "set null" }),
-    categoryId: uuid("category_id").references(() => financeCategories.id, {
-      onDelete: "set null",
-    }),
-    providerTransactionId: text("provider_transaction_id"),
-    pendingTransactionId: text("pending_transaction_id"),
-    providerCategory: text("provider_category"),
-    providerCategoryDetailed: text("provider_category_detailed"),
-    providerCategoryConfidence: text("provider_category_confidence"),
-    providerDirection: text("provider_direction").$type<"expense" | "income">(),
-    merchant: text("merchant").notNull(),
-    amount: integer("amount_cents").notNull(),
-    currencyCode: text("currency_code"),
-    direction: text("direction").$type<TransactionDirection>().notNull(),
-    transactionDate: text("transaction_date").notNull(),
-    category: text("category"),
-    categoryConfidence: integer("category_confidence_basis_points"),
-    categorySource: text("category_source").$type<"agent" | "provider" | "rule" | "user">(),
-    categoryRationale: text("category_rationale"),
-    categoryDecidedAt: timestamp("category_decided_at", { withTimezone: true }),
-    needsReview: boolean("needs_review").notNull().default(true),
-    pending: boolean("pending").notNull().default(false),
-    reconciliationStatus: text("reconciliation_status")
-      .$type<"candidate" | "confirmed" | "matched" | "not_applicable">()
-      .notNull()
-      .default("not_applicable"),
-    transferGroupId: uuid("transfer_group_id"),
-    notes: text("notes"),
-    ...timestamps,
+    ...financeTransactionColumns(),
+    // Removed provider evidence remains a stable parent for immutable match events.
+    providerRemoval: jsonb("provider_removal").$type<
+      | {
+          removedAt: string;
+          providerTransactionId: string;
+          receipts: unknown[];
+        }
+      | {
+          kind: "superseded_split_part";
+          removedAt: string;
+          parentId: string;
+          relationshipId: string;
+        }
+    >(),
   },
   (table) => [
     uniqueIndex("finance_transactions_contextual_parent_unique").on(
@@ -3248,6 +3309,12 @@ export const financeTransactions = pgTable(
       sql`${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$'`,
     ),
   ],
+);
+
+// A simple, automatically updatable PostgreSQL view. Existing rows and FKs stay in
+// the base table. Only the bank removal writer needs the private tombstone payload.
+export const financeActiveTransactions = pgView("finance_active_transactions").as((qb) =>
+  qb.select().from(financeTransactions).where(sql`${financeTransactions.providerRemoval} is null`),
 );
 
 export const financeTransactionAllocations = pgTable(
@@ -3427,28 +3494,40 @@ export const financeEconomicEvents = pgTable(
   ],
 );
 
+export const financeMembershipColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  economicEventId: uuid("economic_event_id")
+    .notNull()
+    .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
+  transactionId: uuid("transaction_id")
+    .notNull()
+    .references(() => financeTransactions.id, { onDelete: "cascade" }),
+  ...timestamps,
+});
 export const financeEventTransactions = pgTable(
   "finance_event_transactions",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    economicEventId: uuid("economic_event_id")
-      .notNull()
-      .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
-    transactionId: uuid("transaction_id")
-      .notNull()
-      .references(() => financeTransactions.id, { onDelete: "cascade" }),
-    ...timestamps,
+    ...financeMembershipColumns(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retirementReason: text("retirement_reason"),
   },
   (table) => [
-    uniqueIndex("finance_event_transactions_event_transaction_idx").on(
-      table.economicEventId,
-      table.transactionId,
-    ),
-    uniqueIndex("finance_event_transactions_transaction_idx").on(table.transactionId),
+    uniqueIndex("finance_event_transactions_event_transaction_idx")
+      .on(table.economicEventId, table.transactionId)
+      .where(sql`${table.retiredAt} is null`),
+    uniqueIndex("finance_event_transactions_transaction_idx")
+      .on(table.transactionId)
+      .where(sql`${table.retiredAt} is null`),
   ],
+);
+export const financeActiveEventTransactions = pgView("finance_active_event_transactions").as((qb) =>
+  qb
+    .select()
+    .from(financeEventTransactions)
+    .where(sql`${financeEventTransactions.retiredAt} is null`),
 );
 
 export const financeTransactionRevisions = pgTable(
@@ -3475,25 +3554,38 @@ export const financeTransactionRevisions = pgTable(
   ],
 );
 
+export const financeRelationshipColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  economicEventId: uuid("economic_event_id")
+    .notNull()
+    .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
+  relationship: text("relationship")
+    .$type<"duplicate" | "refund" | "reimbursement" | "reversal" | "split" | "transfer">()
+    .notNull(),
+  transactionIds: jsonb("transaction_ids").$type<string[]>().notNull(),
+  rationale: text("rationale").notNull(),
+  provenance: jsonb("provenance").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 export const financeTransactionRelationships = pgTable(
   "finance_transaction_relationships",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    economicEventId: uuid("economic_event_id")
-      .notNull()
-      .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
-    relationship: text("relationship")
-      .$type<"duplicate" | "refund" | "reimbursement" | "reversal" | "split" | "transfer">()
-      .notNull(),
-    transactionIds: jsonb("transaction_ids").$type<string[]>().notNull(),
-    rationale: text("rationale").notNull(),
-    provenance: jsonb("provenance").$type<Record<string, unknown>>().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    ...financeRelationshipColumns(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retirementReason: text("retirement_reason"),
   },
   (table) => [index("finance_transaction_relationships_event_idx").on(table.economicEventId)],
+);
+export const financeActiveTransactionRelationships = pgView(
+  "finance_active_transaction_relationships",
+).as((qb) =>
+  qb
+    .select()
+    .from(financeTransactionRelationships)
+    .where(sql`${financeTransactionRelationships.retiredAt} is null`),
 );
 
 export const financeClassificationDecisions = pgTable(
@@ -3909,6 +4001,42 @@ export const financeMutationRecords = pgTable(
   ],
 );
 
+// Short-lived direct Link consent. The receipt shares this id but outlives
+// the intent. Keep a consumed fingerprint across sign-out until token expiry.
+export const financePlaidLinkIntents = pgTable(
+  "finance_plaid_link_intents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    linkTokenDigest: text("link_token_digest").notNull(),
+    encryptedLinkToken: jsonb("encrypted_link_token").$type<EncryptedCredentials>(),
+    publicTokenDigest: text("public_token_digest"),
+    duplicateAccounts: boolean("duplicate_accounts").notNull().default(false),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    retainedAt: timestamp("retained_at", { withTimezone: true }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("finance_plaid_link_origin_idx").on(t.linkTokenDigest),
+    uniqueIndex("finance_plaid_link_token_digest_idx").on(t.publicTokenDigest),
+    index("finance_plaid_link_expires_idx").on(t.expiresAt),
+    check(
+      "finance_plaid_link_claim_shape",
+      sql`
+      (${t.encryptedLinkToken} is null) = (${t.claimedAt} is not null)
+      and (${t.publicTokenDigest} is null) = (${t.claimedAt} is null)
+      and (not ${t.duplicateAccounts} or ${t.failedAt} is not null)
+      and (${t.retainedAt} is null or (${t.claimedAt} is not null and ${t.failedAt} is null))
+      and (${t.failedAt} is null or ${t.claimedAt} is not null)
+    `,
+    ),
+  ],
+);
+
 export const financeAccountConnections = pgTable(
   "finance_account_connections",
   {
@@ -3958,6 +4086,9 @@ export const financeBudgets = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
     bucketId: uuid("bucket_id").references(() => financeBudgetBuckets.id, {
       onDelete: "set null",
     }),
@@ -4138,6 +4269,11 @@ export const financeBudgetAllocations = pgTable(
     budgetVersionId: uuid("budget_version_id")
       .notNull()
       .references(() => financeBudgetVersions.id, { onDelete: "cascade" }),
+    /** Set by the server from the durable bill, goal or category and its role. */
+    lineIdentity: text("line_identity"),
+    obligationId: uuid("obligation_id").references(() => financeRecurringObligations.id, {
+      onDelete: "set null",
+    }),
     allocationKey: text("allocation_key").notNull(),
     kind: text("kind").$type<"buffer" | "debt" | "goal" | "savings" | "spending">().notNull(),
     amount: integer("amount_cents").notNull(),
@@ -4324,6 +4460,12 @@ export const financeIncomeStreams = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     accountId: uuid("account_id").references(() => financeAccounts.id, { onDelete: "set null" }),
+    payrollJobId: uuid("payroll_job_id"),
+    payCalendarDays: integer("pay_calendar_days").array(),
+    sourceCurrencyCode: text("source_currency_code"),
+    setupPayReviewedAt: timestamp("setup_pay_reviewed_at", { withTimezone: true }),
+    payrollTransition:
+      jsonb("payroll_transition").$type<import("@personal-os/domain").FinancePayrollTransition>(),
     payer: text("payer").notNull(),
     displayName: text("display_name").notNull(),
     cadence: text("cadence")
@@ -4339,10 +4481,15 @@ export const financeIncomeStreams = pgTable(
       .$type<"active" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    scheduleCarry: jsonb("schedule_carry").$type<{ from: number; through: number }>(),
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
   (table) => [
+    check(
+      "finance_income_calendar_check",
+      sql`${table.payCalendarDays} IS NULL OR (array_ndims(${table.payCalendarDays})=1 AND array_lower(${table.payCalendarDays},1)=1 AND cardinality(${table.payCalendarDays})=CASE WHEN ${table.cadence}='semimonthly' THEN 2 ELSE 1 END AND array_position(${table.payCalendarDays},NULL) IS NULL AND 1<=ALL(${table.payCalendarDays}) AND 31>=ALL(${table.payCalendarDays}) AND (cardinality(${table.payCalendarDays})=1 OR ${table.payCalendarDays}[1]<${table.payCalendarDays}[2]))`,
+    ),
     check("finance_income_revision_check", sql`${table.revision} > 0`),
     uniqueIndex("finance_income_owner_id_idx").on(table.userId, table.id),
     index("finance_income_streams_user_status_idx").on(table.userId, table.status),
@@ -4353,6 +4500,10 @@ export const financeIncomeStreams = pgTable(
 export const financeRecurringObligations = pgTable(
   "finance_recurring_obligations",
   {
+    // Retain the selected identity even after a provider withdrawal. Never
+    // cascade away a confirmed schedule or reassign it to an unrelated debit.
+    anchorTransactionId: uuid("anchor_transaction_id"),
+    sourceCurrencyCode: text("source_currency_code"),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -4375,6 +4526,7 @@ export const financeRecurringObligations = pgTable(
       .$type<"active" | "cancelled" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    scheduleCarry: jsonb("schedule_carry").$type<{ from: number; through: number }>(),
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
@@ -4382,7 +4534,10 @@ export const financeRecurringObligations = pgTable(
     check("finance_recurring_revision_check", sql`${table.revision} > 0`),
     uniqueIndex("finance_recurring_owner_id_idx").on(table.userId, table.id),
     index("finance_recurring_user_status_idx").on(table.userId, table.status),
-    uniqueIndex("finance_recurring_user_merchant_idx").on(table.userId, table.merchant),
+    uniqueIndex("finance_recurring_anchor_idx").on(table.userId, table.anchorTransactionId),
+    uniqueIndex("finance_recurring_inferred_series_idx")
+      .on(table.userId, table.accountId, table.merchant)
+      .where(sql`${table.anchorTransactionId} is null`),
   ],
 );
 
@@ -7172,20 +7327,25 @@ export const financeMaintenanceExecutionReceipts = pgTable(
 );
 
 /** Explicit complete transaction intervals, supplied by a statement/import writer. */
+export const financeCoverageColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull(),
+  fromDate: date("from_date").notNull(),
+  throughDate: date("through_date").notNull(),
+  timezone: text("timezone").notNull(),
+  currencyCode: text("currency_code").notNull(),
+  evidenceRef: text("evidence_ref").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+});
 export const financeTransactionCoverage = pgTable(
   "finance_transaction_coverage",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    accountId: uuid("account_id").notNull(),
-    fromDate: date("from_date").notNull(),
-    throughDate: date("through_date").notNull(),
-    timezone: text("timezone").notNull(),
-    currencyCode: text("currency_code").notNull(),
-    evidenceRef: text("evidence_ref").notNull(),
-    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    ...financeCoverageColumns(),
+    invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+    invalidationReason: text("invalidation_reason"),
   },
   (table) => [
     foreignKey({
@@ -7204,6 +7364,13 @@ export const financeTransactionCoverage = pgTable(
       sql`length(trim(${table.evidenceRef})) > 0 AND length(trim(${table.timezone})) > 0`,
     ),
   ],
+);
+export const financeActiveTransactionCoverage = pgView("finance_active_transaction_coverage").as(
+  (qb) =>
+    qb
+      .select()
+      .from(financeTransactionCoverage)
+      .where(sql`${financeTransactionCoverage.invalidatedAt} is null`),
 );
 
 /** Shared display identity; connection grouping never grants execution authority. */
@@ -7538,6 +7705,8 @@ export const nativePushEvents = pgTable(
         | "contextual_question"
         | "review_case"
         | "action_review"
+        // The daily morning briefing: source is the user, revision is the local date.
+        | "today_briefing"
       >()
       .notNull()
       .default("conversation_message"),

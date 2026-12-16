@@ -3,9 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type DataColumn, DataTable } from "@/components/data-table";
-import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
+import {
+  DataChoice,
+  FilterBar,
+  SearchDataControls,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
-import { SearchIcon } from "@/components/icons";
+import { PageSearch, PageSearchHeader } from "@/components/page-search";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -16,7 +21,7 @@ import {
   ResponsiveDialogBody,
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+
 import { api } from "../../api.js";
 import { workspaceSearchFromParams } from "../../components/workspace-search.js";
 import { formatRelativeTime } from "../../lib/time-format.js";
@@ -29,20 +34,24 @@ export function ActivityTopbarControls() {
 export function ActivityPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const search = workspaceSearchFromParams(searchParams);
-  const [actor, setActor] = useState("all");
-  const [object, setObject] = useState("all");
+  const [actors, setActors] = useState<string[]>([]);
+  const actor = actors[0] ?? "all";
+  const [objects, setObjects] = useState<string[]>([]);
+  const object = objects[0] ?? "all";
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(0);
   const [opened, setOpened] = useState<ActivityRecord | null>(null);
   const activity = useQuery({ queryFn: () => api.listActivity(100), queryKey: ["activity"] });
-  const change = (setter: (value: string) => void) => (value: string) => {
-    setter(value);
-    setPage(0);
-  };
+  const change =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      setPage(0);
+    };
   const entries = filterActivityEvents(activity.data ?? [], search).filter(
     (entry) =>
-      (actor === "all" || entry.actorType === actor) &&
-      (object === "all" || entry.entityType === object),
+      (actor === "all" || actors.includes(entry.actorType)) &&
+      (object === "all" || objects.includes(entry.entityType)),
   );
   const records = Array.from(groupActivityEvents(entries).values())
     .flatMap((entries) => (entries[0] ? [{ first: entries[0], entries }] : []))
@@ -85,83 +94,95 @@ export function ActivityPage() {
     },
     { id: "request", label: "Request", defaultHidden: true, value: (row) => row.first.requestId },
   ];
+  const bubbles = useDesktopFilters();
+  const bubbleControls = (
+    <FilterBar
+      collapsed
+      filters={[
+        {
+          id: "actor",
+          label: "Changed by",
+          active: actor !== "all",
+          all: actor === "all",
+          control: (
+            <DataChoice
+              label="Changed by"
+              value={actor}
+              onChange={(value) => change(setActors)(value === "all" ? [] : [value])}
+              multiple={{ values: actors, change: change(setActors) }}
+              choices={[
+                ["all", "Anyone"],
+                ["user", "You"],
+                ["agent", "Agents"],
+                ["connector", "Connectors"],
+                ["system", "System"],
+              ]}
+            />
+          ),
+        },
+        {
+          id: "object",
+          label: "Object",
+          active: object !== "all",
+          all: object === "all",
+          control: (
+            <DataChoice
+              label="Object"
+              value={object}
+              onChange={(value) => change(setObjects)(value === "all" ? [] : [value])}
+              multiple={{ values: objects, change: change(setObjects) }}
+              choices={[
+                ["all", "All Objects"],
+                ...Array.from(new Set((activity.data ?? []).map((e) => e.entityType)))
+                  .sort()
+                  .map((type) => [type, humanizeAction(type)] as const),
+              ]}
+            />
+          ),
+        },
+      ]}
+    >
+      {records.length ? (
+        <DataChoice
+          label="Sort"
+          sorting
+          compact
+          value={sort}
+          onChange={change(setSort)}
+          choices={[
+            ["newest", "Newest First"],
+            ["oldest", "Oldest First"],
+          ]}
+        />
+      ) : null}
+    </FilterBar>
+  );
+  function updateSearch(value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    setSearchParams(next, { replace: true });
+    setPage(0);
+  }
+  const field = (
+    <PageSearch
+      label="Search activity"
+      placeholder="Search changes…"
+      type="search"
+      value={search}
+      onChange={(event) => updateSearch(event.target.value)}
+      onClear={() => updateSearch("")}
+    >
+      {!bubbles && <SearchDataControls>{bubbleControls}</SearchDataControls>}
+    </PageSearch>
+  );
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label="Activity history">
-      <InputGroup>
-        <InputGroupAddon>
-          <SearchIcon aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupInput
-          aria-label="Search activity"
-          placeholder="Search changes…"
-          type="search"
-          value={search}
-          onChange={(event) => {
-            const next = new URLSearchParams(searchParams);
-            if (event.target.value) next.set("q", event.target.value);
-            else next.delete("q");
-            setSearchParams(next, { replace: true });
-            setPage(0);
-          }}
-        />
-        <SearchDataControls>
-          <FilterBar
-            collapsed
-            filters={[
-              {
-                id: "actor",
-                label: "Changed by",
-                active: actor !== "all",
-                control: (
-                  <DataChoice
-                    label="Changed by"
-                    value={actor}
-                    onChange={change(setActor)}
-                    choices={[
-                      ["all", "Anyone"],
-                      ["user", "You"],
-                      ["agent", "Agents"],
-                      ["connector", "Connectors"],
-                      ["system", "System"],
-                    ]}
-                  />
-                ),
-              },
-              {
-                id: "object",
-                label: "Object",
-                active: object !== "all",
-                control: (
-                  <DataChoice
-                    label="Object"
-                    value={object}
-                    onChange={change(setObject)}
-                    choices={[
-                      ["all", "All Objects"],
-                      ...Array.from(new Set((activity.data ?? []).map((e) => e.entityType)))
-                        .sort()
-                        .map((type) => [type, humanizeAction(type)] as const),
-                    ]}
-                  />
-                ),
-              },
-            ]}
-          >
-            {records.length ? (
-              <DataChoice
-                label="Sort"
-                sorting
-                value={sort}
-                onChange={change(setSort)}
-                choices={[
-                  ["newest", "Newest First"],
-                  ["oldest", "Oldest First"],
-                ]}
-              />
-            ) : null}
-          </FilterBar>
-        </SearchDataControls>
-      </InputGroup>
+      {bubbles ? (
+        <PageSearchHeader label="Activity" search={field} filters={bubbleControls} />
+      ) : (
+        field
+      )}
       <DataViewRecovery
         query={activity}
         title="Couldn’t load activity."
@@ -231,8 +252,8 @@ export function ActivityPage() {
                   const next = new URLSearchParams(searchParams);
                   next.delete("q");
                   setSearchParams(next);
-                  setActor("all");
-                  setObject("all");
+                  setActors([]);
+                  setObjects([]);
                   setPage(0);
                 }}
               >

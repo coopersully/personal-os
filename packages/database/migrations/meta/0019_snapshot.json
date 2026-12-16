@@ -1,5 +1,5 @@
 {
-  "id": "c8b420b7-1f93-4d17-9c46-4b8741865017",
+  "id": "edb795dd-4f5c-4ffa-aafd-038632f4ffc3",
   "prevId": "52e08698-8439-4487-b937-1720d6143c18",
   "version": "7",
   "dialect": "postgresql",
@@ -33454,6 +33454,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33498,6 +33530,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false
@@ -34927,56 +34963,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
-      "schema": "",
-      "columns": {
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

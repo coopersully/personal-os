@@ -138,8 +138,8 @@ function legacyReviewToken(
   const contextual = params.get("contextualQuestion");
   if (item) return `finance-review:${item}`;
   if (contextual) return `finance-contextual:${contextual}`;
-  if (question) return `${workspace === "mail" ? "mail-question" : "finance-action"}:${question}`;
-  if (approval) return `finance-action:${approval}`;
+  if (question) return `${workspace === "mail" ? "mail-question" : "finance-question"}:${question}`;
+  if (approval) return `finance-approval:${approval}`;
   return "open";
 }
 

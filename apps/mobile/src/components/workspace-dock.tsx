@@ -97,7 +97,7 @@ function Dock({ hideDecisions = false }: { hideDecisions?: boolean }) {
                 style={[
                   styles.item,
                   active === page.name && {
-                    backgroundColor: theme.dark ? "#ffffff12" : "#00000009",
+                    backgroundColor: theme.pressed,
                   },
                 ]}
               >

@@ -1,6 +1,6 @@
 {
-  "id": "cc218f2d-4535-443f-a835-92a7a4fdf751",
-  "prevId": "b6e1a912-83d8-4142-94bb-0923485f9896",
+  "id": "5f708745-a9c6-4903-83bf-df7bb09918ee",
+  "prevId": "a481b983-5273-46b2-a95e-1fa6ff394409",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3823,6 +3823,107 @@
             "user_id"
           ],
           "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_account_gaps": {
+      "name": "finance_account_gaps",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_record_id": {
+          "name": "item_record_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_cursor": {
+          "name": "previous_cursor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_observed_at": {
+          "name": "last_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "missing_at": {
+          "name": "missing_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "restored_at": {
+          "name": "restored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "finance_account_gaps_open_idx": {
+          "name": "finance_account_gaps_open_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"finance_account_gaps\".\"restored_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_account_gaps_owner_fk": {
+          "name": "finance_account_gaps_owner_fk",
+          "tableFrom": "finance_account_gaps",
+          "tableTo": "finance_accounts",
+          "columnsFrom": [
+            "user_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "user_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -12072,6 +12173,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "payroll_job_id": {
+          "name": "payroll_job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_pay_reviewed_at": {
+          "name": "setup_pay_reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payroll_transition": {
+          "name": "payroll_transition",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "payer": {
           "name": "payer",
           "type": "text",
@@ -12132,6 +12251,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'needs_review'"
+        },
+        "schedule_carry": {
+          "name": "schedule_carry",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -16422,6 +16547,12 @@
           "notNull": true,
           "default": "'needs_review'"
         },
+        "schedule_carry": {
+          "name": "schedule_carry",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -20307,6 +20438,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "provider_removal": {
+          "name": "provider_removal",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -33454,6 +33591,38 @@
           "notNull": true,
           "default": 8
         },
+        "morning_minute": {
+          "name": "morning_minute",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 450
+        },
+        "morning_briefing_enabled": {
+          "name": "morning_briefing_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "setup_seen_at": {
+          "name": "setup_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_completed_at": {
+          "name": "setup_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_order_asked_at": {
+          "name": "agent_order_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -33498,6 +33667,10 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
+        },
+        "today_dashboard_settings_morning_minute_check": {
+          "name": "today_dashboard_settings_morning_minute_check",
+          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false
@@ -33589,24 +33762,6 @@
         "email_verified_at": {
           "name": "email_verified_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_phone": {
-          "name": "verified_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "encrypted_verified_phone": {
-          "name": "encrypted_verified_phone",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_phone_fingerprint": {
-          "name": "verified_phone_fingerprint",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -33712,20 +33867,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "email"
-          ]
-        },
-        "users_verified_phone_unique": {
-          "name": "users_verified_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "verified_phone"
-          ]
-        },
-        "users_verified_phone_fingerprint_unique": {
-          "name": "users_verified_phone_fingerprint_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "verified_phone_fingerprint"
           ]
         }
       },
@@ -34964,144 +35105,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
-      "schema": "",
-      "columns": {
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "waitlist_entries_phone_unique": {
-          "name": "waitlist_entries_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "phone"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "waitlist_phone_e164": {
-          "name": "waitlist_phone_e164",
-          "value": "\"waitlist_entries\".\"phone\" ~ '^[+][1-9][0-9]{1,14}$'"
-        },
-        "waitlist_email_normalized": {
-          "name": "waitlist_email_normalized",
-          "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.waitlist_email_challenges": {
-      "name": "waitlist_email_challenges",
-      "schema": "",
-      "columns": {
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "waitlist_email_challenges_expiry": {
-          "name": "waitlist_email_challenges_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {},
@@ -35109,7 +35112,218 @@
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
+  "views": {
+    "public.finance_active_transactions": {
+      "columns": {
+        "contextual_revision": {
+          "name": "contextual_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "reimbursement_relationship_revision": {
+          "name": "reimbursement_relationship_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "reimbursement_relationship_state": {
+          "name": "reimbursement_relationship_state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "merchant_id": {
+          "name": "merchant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_transaction_id": {
+          "name": "provider_transaction_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_transaction_id": {
+          "name": "pending_transaction_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_category": {
+          "name": "provider_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_category_detailed": {
+          "name": "provider_category_detailed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_category_confidence": {
+          "name": "provider_category_confidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_direction": {
+          "name": "provider_direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "merchant": {
+          "name": "merchant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "transaction_date": {
+          "name": "transaction_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_confidence_basis_points": {
+          "name": "category_confidence_basis_points",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_source": {
+          "name": "category_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_rationale": {
+          "name": "category_rationale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_decided_at": {
+          "name": "category_decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_review": {
+          "name": "needs_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "pending": {
+          "name": "pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "reconciliation_status": {
+          "name": "reconciliation_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'not_applicable'"
+        },
+        "transfer_group_id": {
+          "name": "transfer_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "provider_removal": {
+          "name": "provider_removal",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "select \"contextual_revision\", \"reimbursement_relationship_revision\", \"reimbursement_relationship_state\", \"id\", \"user_id\", \"account_id\", \"merchant_id\", \"category_id\", \"provider_transaction_id\", \"pending_transaction_id\", \"provider_category\", \"provider_category_detailed\", \"provider_category_confidence\", \"provider_direction\", \"merchant\", \"amount_cents\", \"currency_code\", \"direction\", \"transaction_date\", \"category\", \"category_confidence_basis_points\", \"category_source\", \"category_rationale\", \"category_decided_at\", \"needs_review\", \"pending\", \"reconciliation_status\", \"transfer_group_id\", \"notes\", \"created_at\", \"updated_at\", \"provider_removal\" from \"finance_transactions\" where \"finance_transactions\".\"provider_removal\" is null",
+      "name": "finance_active_transactions",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    }
+  },
   "_meta": {
     "columns": {},
     "schemas": {},

@@ -2,11 +2,15 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
-import { spacing, useTheme } from "../../theme";
+import { spacing, useTheme, workspaceColor } from "../../theme";
 
 /** Finances' setup colours: a mint field behind the Finances green. */
 export const financeSetupAccent = "#a8e3c2";
 export const financeSetupPrimary = "#007f3d";
+export const financeSetupInk = (theme: ReturnType<typeof useTheme>) =>
+  workspaceColor(theme, "finances");
+export const financeSetupTint = (theme: ReturnType<typeof useTheme>) =>
+  theme.dark ? `${financeSetupInk(theme)}1f` : `${financeSetupAccent}55`;
 
 /** The setup flow's shared page and controls. */
 
@@ -71,7 +75,7 @@ export function Line({
         <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>{detail}</Text>
       </View>
       <Text
-        style={{ color: onPress ? financeSetupPrimary : t.ink, fontSize: 16, fontWeight: "600" }}
+        style={{ color: onPress ? financeSetupInk(t) : t.ink, fontSize: 16, fontWeight: "600" }}
       >
         {value}
       </Text>
@@ -124,18 +128,28 @@ export function Choice({
       disabled={disabled}
       onPress={onPress}
       style={{
-        flex: 1,
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
         minHeight: 44,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
         borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
         borderWidth: 1.5,
-        borderColor: selected ? financeSetupPrimary : t.line,
-        backgroundColor: selected ? `${financeSetupAccent}55` : "transparent",
+        borderColor: selected ? financeSetupInk(t) : t.line,
+        backgroundColor: selected ? financeSetupTint(t) : "transparent",
       }}
     >
       <Text
-        style={{ color: selected ? financeSetupPrimary : t.ink, fontSize: 15, fontWeight: "600" }}
+        style={{
+          color: selected ? financeSetupInk(t) : t.ink,
+          textAlign: "center",
+          fontSize: 15,
+          lineHeight: 20,
+          fontWeight: "600",
+        }}
       >
         {label}
       </Text>
@@ -143,13 +157,14 @@ export function Choice({
   );
 }
 export function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
     >
-      <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>{label}</Text>
     </Pressable>
   );
 }

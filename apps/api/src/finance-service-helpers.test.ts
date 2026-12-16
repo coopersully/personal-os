@@ -18,7 +18,6 @@ import {
   isCreditCardPaymentMovement,
   isProviderTransfer,
   isRefundOrReversal,
-  isRentMerchant,
   isSoFiVaultTransfer,
   legacyCategorySlug,
   nextMonth,
@@ -178,8 +177,8 @@ describe("Finance service deterministic helpers", () => {
       confidence: 9_000,
       needsReview: false,
     });
-    expect(categorization("LEE TACHMAN RENT")).toEqual({
-      category: "RENT_AND_UTILITIES",
+    expect(categorization("LEE TACHMAN RENT", "Custom")).toEqual({
+      category: "Custom",
       confidence: 10_000,
       needsReview: false,
     });
@@ -193,8 +192,10 @@ describe("Finance service deterministic helpers", () => {
       confidence: null,
       needsReview: true,
     });
-    expect(isRentMerchant("LEE TACHMAN")).toBe(true);
-    expect(isRentMerchant("Coffee")).toBe(false);
+    expect(categorization("LEE TACHMAN").category).toBeNull();
+    expect(normalizedMerchant("お店")).not.toEqual(normalizedMerchant("ほか"));
+    expect(normalizedMerchant("12345")).toBe("12345");
+    expect(normalizedMerchant("***")).toBe("");
     expect(isSoFiVaultTransfer("SOFI transfer to vault")).toBe(true);
     expect(isSoFiVaultTransfer("SOFI purchase")).toBe(false);
     expect(isSoFiVaultTransfer("FROM VAULT")).toBe(true);

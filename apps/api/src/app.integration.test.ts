@@ -16,7 +16,9 @@ import {
   type DatabaseClient,
   domainProfiles,
   financeAccounts,
+  financeIncomeStreams,
   financeProviderItems,
+  financeRecurringObligations,
   financeTransactions,
   invitations,
   mailMessages,
@@ -41,7 +43,7 @@ import {
 } from "@personal-os/database";
 import type { Task, TaskListQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -515,6 +517,246 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
+  it("lets only the interactive owner recover a manual creation without exposing the payload", async ({
+    onTestFinished,
+  }) => {
+    const owner = await payload(
+      await request("/v1/auth/register", {
+        auth: "none",
+        headers: { "x-forwarded-for": "203.0.113.37" },
+        body: {
+          displayName: "Manual entry",
+          email: "finance-manual-recovery@example.test",
+          password: "LocalTestOnly123!",
+          planningTimezone: "UTC",
+        },
+      }),
+    );
+    onTestFinished(async () => {
+      await database.db.delete(users).where(eq(users.id, owner.user.id));
+    });
+    const headers = { authorization: `Session ${owner.sessionToken}` };
+    const intent = {
+      kind: "account",
+      expectedOwnerId: owner.user.id,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const body = {
+      expectedOwnerId: owner.user.id,
+      idempotencyKey: intent.idempotencyKey,
+      name: "Checking",
+      institution: "Example Bank",
+      provider: "manual",
+      balance: 2400,
+    };
+    const create = async () =>
+      (await payload(await request("/v1/finances/accounts", { auth: "none", headers, body })))
+        .account;
+    const stale = { expectedOwnerId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID() };
+    expect(
+      (
+        await request("/v1/finances/accounts", {
+          auth: "none",
+          headers,
+          body: { ...body, ...stale },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request("/v1/finances/creations/recover", {
+          auth: "none",
+          headers,
+          body: { ...intent, ...stale },
+        })
+      ).status,
+    ).toBe(403);
+    const first = await create();
+    const receipt = await request("/v1/finances/creations/recover", {
+      auth: "none",
+      headers,
+      body: intent,
+    });
+    expect(receipt.headers.get("cache-control")).toContain("no-store");
+    expect(await payload(receipt)).toEqual({ state: "completed", id: first.id });
+    expect((await create()).id).toBe(first.id);
+    const grant = await payload(
+      await request("/v1/access-tokens", {
+        auth: "none",
+        headers,
+        body: { name: "Receipt agent", scopes: ["finances:read", "finances:write"] },
+      }),
+    );
+    expect(
+      (
+        await request("/v1/finances/creations/recover", {
+          auth: "none",
+          headers: { authorization: `Bearer ${grant.token.token}` },
+          body: intent,
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("requires the displayed recurring revision before changing setup decisions from Cash Flow", async () => {
+    const owner = await payload(
+      await request("/v1/auth/register", {
+        auth: "none",
+        // Isolate this registration from the suite's shared auth rate limit.
+        headers: { "x-forwarded-for": "203.0.113.25" },
+        body: {
+          displayName: "Cash Flow owner",
+          email: "cash-flow-revision@example.test",
+          password: "LocalTestOnly123!",
+          planningTimezone: "UTC",
+        },
+      }),
+    );
+    const session = (path: string, options: RequestOptions = {}) =>
+      request(`/v1/finances/${path}`, {
+        auth: "none",
+        headers: { authorization: `Session ${owner.sessionToken}` },
+        ...options,
+      });
+    const source = {
+      userId: owner.user.id,
+      cadence: "monthly",
+      expectedAmount: 10000,
+      amountTolerance: 0,
+      confidence: 9000,
+      status: "needs_review",
+      source: "inferred",
+      nextExpectedDate: "2026-07-20",
+    } as const;
+    await database.db
+      .insert(financeIncomeStreams)
+      .values({ ...source, payer: "Payroll", displayName: "Payroll" });
+    await database.db
+      .insert(financeRecurringObligations)
+      .values({ ...source, kind: "bill", merchant: "Gym", displayName: "Gym" });
+    const read = async () => (await payload(await session("recurring-items"))).data;
+    const original = await read();
+    const [income] = original.income;
+    const [bill] = original.obligations;
+    const decision = ({ id, revision }: { id: string; revision: number }) => ({
+      id,
+      revision,
+      keep: false,
+    });
+    const created = await payload(
+      await request("/v1/access-tokens", {
+        auth: "none",
+        headers: { authorization: `Session ${owner.sessionToken}` },
+        body: { name: "Cash Flow agent", scopes: ["finances:read", "finances:write"] },
+      }),
+    );
+    const intent = { create: crypto.randomUUID(), approve: crypto.randomUUID() };
+    const recovery = await session("setup/budget/recover", { body: intent });
+    expect(recovery.headers.get("cache-control")).toContain("no-store");
+    expect(await payload(recovery)).toEqual({ state: "missing" });
+    expect(
+      (
+        await session("setup/budget/recover", {
+          body: intent,
+          headers: { authorization: `Bearer ${created.token.token}` },
+        })
+      ).status,
+    ).toBe(403);
+    const pending = [];
+    for (const [path, item] of [
+      ["income-streams", income],
+      ["recurring", bill],
+    ] as const) {
+      const propose = () =>
+        session(`${path}/${item.id}`, {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${created.token.token}` },
+          body: { status: "active", expectedRevision: item.revision },
+        });
+      const proposal = await payload(await propose());
+      expect(proposal).toMatchObject({ status: "pending_review" });
+      pending.push({ propose, reviewId: proposal.review.id });
+    }
+    for (const answers of [
+      { payReview: {}, pay: [decision(income)], bills: [] },
+      { pay: [], bills: [decision(bill)] },
+    ]) {
+      const { draft } = await payload(await session("setup/draft"));
+      const correction = await session("setup/draft/confirm", {
+        body: {
+          idempotencyKey: crypto.randomUUID(),
+          reviewRevision: draft.reviewRevision,
+          ...answers,
+        },
+      });
+      expect(correction.status, await correction.text()).toBe(200);
+    }
+    for (const { propose, reviewId } of pending) {
+      expect((await propose()).status).toBe(409);
+      const approval = await session(`action-reviews/${reviewId}/approve`, {
+        method: "POST",
+      });
+      expect(await payload(approval)).toMatchObject({ outcome: { status: "needs_input" } });
+    }
+    const corrected = await read();
+    expect(corrected.income[0]).toMatchObject({ status: "paused", revision: income.revision + 1 });
+    expect(corrected.obligations[0]).toMatchObject({
+      status: "cancelled",
+      revision: bill.revision + 1,
+    });
+    for (const [itemType, path, item, current] of [
+      ["income", "income-streams", income, corrected.income[0]],
+      ["obligation", "recurring", bill, corrected.obligations[0]],
+    ] as const) {
+      const patch = (body: unknown) => session(`${path}/${item.id}`, { method: "PATCH", body });
+      const post = (body: Record<string, unknown>) =>
+        session("recurring-items", {
+          body: {
+            itemType,
+            itemId: item.id,
+            operation: "resume",
+            idempotencyKey: crypto.randomUUID(),
+            ...body,
+          },
+        });
+      expect((await patch({ status: "active" })).status).toBe(400);
+      expect((await post({})).status).toBe(400);
+      expect((await post({ expectedRevision: item.revision })).status).toBe(409);
+      for (const status of ["active", current.status]) {
+        expect((await patch({ status, expectedRevision: item.revision })).status).toBe(409);
+      }
+      expect(await read()).toEqual(corrected);
+    }
+
+    const resume = {
+      itemType: "income",
+      itemId: income.id,
+      operation: "resume",
+      idempotencyKey: crypto.randomUUID(),
+      expectedRevision: corrected.income[0].revision,
+    };
+    const confirm = () => session("recurring-items", { body: resume });
+    expect((await confirm()).status).toBe(200);
+    expect((await confirm()).status).toBe(200);
+    expect(
+      (
+        await session(`recurring/${bill.id}`, {
+          method: "PATCH",
+          body: { status: "active", expectedRevision: corrected.obligations[0].revision },
+        })
+      ).status,
+    ).toBe(200);
+    const confirmed = await read();
+    expect(confirmed.income[0]).toMatchObject({
+      status: "active",
+      revision: corrected.income[0].revision + 1,
+    });
+    expect(confirmed.obligations[0]).toMatchObject({
+      status: "active",
+      revision: corrected.obligations[0].revision + 1,
+    });
+  });
+
   it("composes shared agent identity routes with authentication and owner-only linking", async () => {
     expect((await app.request("/v1/agent-accounts")).status).toBe(401);
     expect((await app.request("/v1/agent-accounts/current")).status).toBe(401);
@@ -593,6 +835,42 @@ describe.sequential("Personal OS API", () => {
       displayName: "Amber Finch",
       avatarSeed: current.avatarSeed,
     });
+  });
+
+  it("composes Today setup with the same glance the morning briefing reads", async () => {
+    // Its own app, so this registration does not spend the shared app's sign-up rate limit.
+    const setupApp = createApp({ config: appConfig, db: database.db });
+    const registration = await setupApp.request("/v1/auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        displayName: "Today setup owner",
+        email: "today-setup-owner@example.test",
+        password: "LocalTestOnly123!",
+        planningTimezone: "America/New_York",
+      }),
+    });
+    expect(registration.status).toBe(201);
+    const owner = await payload(registration);
+    const read = async () => {
+      const response = await setupApp.request("/v1/today/setup", {
+        headers: { authorization: `Session ${owner.sessionToken}` },
+      });
+      expect(response.status).toBe(200);
+      return payload(response);
+    };
+    expect((await setupApp.request("/v1/today/setup")).status).toBe(401);
+    // A brand-new account: only the nohmi calendar and an empty Tasks, so not set up yet.
+    expect(await read()).toEqual({
+      agentOrderAskedAt: null,
+      morningBriefing: { enabled: true, minute: 450 },
+      status: "not_started",
+      workspaceSetUp: false,
+    });
+    await database.db.execute(
+      sql`INSERT INTO reminders (user_id, title) VALUES (${owner.user.id}, 'Call Sam')`,
+    );
+    expect((await read()).workspaceSetUp).toBe(true);
   });
 
   it("composes authenticated notification status and human preferences without publication authority", async () => {
@@ -4911,13 +5189,18 @@ describe.sequential("Personal OS API", () => {
       })
       .returning();
     if (!owner) throw new Error("Mail look owner was not created.");
-    const token = await createAuthService({
+    const mailAuth = createAuthService({
       db: database.db,
       now: () => new Date("2026-07-13T12:00:00.000Z"),
       sessionTtlDays: 30,
-    }).createAccessToken(owner.id, {
-      name: "Mail look",
+    });
+    const financeOnly = await mailAuth.createAccessToken(owner.id, {
+      name: "Finance only",
       scopes: ["finances:read", "finances:write"],
+    });
+    const token = await mailAuth.createAccessToken(owner.id, {
+      name: "Mail look",
+      scopes: ["finances:read", "finances:write", "mail:read"],
     });
     await database.db.insert(calendarAccounts).values({
       calendarEnabled: false,
@@ -4933,6 +5216,12 @@ describe.sequential("Personal OS API", () => {
       userId: owner.id,
     });
     const headers = { authorization: `Bearer ${token.token}` };
+    const denied = await app.request("/v1/finances/setup/mail-accounts/scan", {
+      method: "POST",
+      headers: { authorization: `Bearer ${financeOnly.token}`, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(denied.status).toBe(403);
     const started = await app.request("/v1/finances/setup/mail-accounts/scan", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
@@ -5676,7 +5965,17 @@ describe.sequential("Personal OS API", () => {
     );
     expect(messages).toHaveLength(5);
     // Eleven current records plus 159 transactions across the four completed history months.
-    expect(transactions).toHaveLength(170);
+    expect(transactions).toHaveLength(171);
+    expect(
+      transactions
+        .filter(
+          (row) =>
+            row.merchant === "HARBOR ARTS PAYROLL" && row.transactionDate.startsWith("2026-07"),
+        )
+        .map((row) => row.transactionDate)
+        .sort(),
+    ).toEqual(["2026-07-01", "2026-07-15"]);
+    expect(transactions.every((row) => row.currencyCode === "USD")).toBe(true);
     expect(profiles).toContainEqual(expect.objectContaining({ domain: "mail", status: "active" }));
     expect(emptyTasks).toEqual([]);
     expect(degradedAccounts).toContainEqual(
@@ -6081,7 +6380,13 @@ describe.sequential("Personal OS API", () => {
     });
 
     const financeAccountResponse = await request("/v1/finances/accounts", {
-      body: { balance: 125, institution: "Cash", name: "Wallet", provider: "manual" },
+      body: {
+        balance: 125,
+        currencyCode: "USD",
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      },
     });
     expect(financeAccountResponse.status).toBe(201);
     const financeAccount = (await payload(financeAccountResponse)).account;
@@ -6111,6 +6416,13 @@ describe.sequential("Personal OS API", () => {
       })
       .returning();
     if (!contextualTransaction) throw new Error("Contextual transaction was not created.");
+    const reviewedRevision = async (id: string) => {
+      const detail = (await payload(await request(`/v1/finances/transactions/${id}`))).data;
+      return {
+        expectedEditRevision: detail.editRevision,
+        expectedTransactionUpdatedAt: detail.updatedAt,
+      };
+    };
     const contextualQuestionResponse = await request(
       `/v1/finances/transactions/${contextualTransaction.id}/contextual-question`,
       { body: { operationId: crypto.randomUUID() } },
@@ -6127,20 +6439,27 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/transactions/${contextualTransaction.id}/remove`, {
-          body: { idempotencyKey: `remove-${contextualTransaction.id}` },
+          body: {
+            idempotencyKey: `remove-${contextualTransaction.id}`,
+            ...(await reviewedRevision(contextualTransaction.id)),
+          },
         })
       ).status,
     ).toBe(200);
     expect(
       (
         await request(`/v1/finances/transactions/${financeTransaction.id}`, {
-          body: { category: "Groceries" },
+          body: { category: "Groceries", ...(await reviewedRevision(financeTransaction.id)) },
           method: "PATCH",
         })
       ).status,
     ).toBe(200);
     const canonicalTransactionUpdate = {
-      body: { category: "Groceries", idempotencyKey: "route-transaction-update" },
+      body: {
+        category: "Groceries",
+        idempotencyKey: "route-transaction-update",
+        ...(await reviewedRevision(financeTransaction.id)),
+      },
       method: "PATCH" as const,
     };
     const firstCanonicalTransactionUpdate = await payload(
@@ -6255,6 +6574,7 @@ describe.sequential("Personal OS API", () => {
             {
               categoryId: shopping.id,
               confidence: 0.9,
+              expectedEditRevision: proposal.transaction.editRevision,
               expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
               learnMerchant: "suggest",
               rationale: "A plausible first-pass match.",
@@ -6352,7 +6672,8 @@ describe.sequential("Personal OS API", () => {
     expect((await payload(await request("/v1/finances/income-streams"))).incomeStreams).toEqual([]);
     expect((await payload(await request("/v1/finances/recurring"))).recurring).toEqual([]);
     expect((await payload(await request("/v1/finances/forecast"))).forecast).toMatchObject({
-      upcomingIncome: 0,
+      upcomingIncome: null,
+      unavailableReason: expect.any(String),
     });
     expect((await payload(await request("/v1/finances/alerts"))).alerts).toEqual([]);
     expect((await payload(await request("/v1/finances/health"))).health).toMatchObject({
@@ -6371,7 +6692,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/income-streams/${unknownFinanceId}`, {
-          body: { status: "active" },
+          body: { expectedRevision: 1, status: "active" },
           method: "PATCH",
         })
       ).status,
@@ -6379,7 +6700,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/recurring/${unknownFinanceId}`, {
-          body: { status: "active" },
+          body: { expectedRevision: 1, status: "active" },
           method: "PATCH",
         })
       ).status,
@@ -6408,7 +6729,13 @@ describe.sequential("Personal OS API", () => {
       (await request(`/v1/finances/accounts/${financeAccount.id}/sync`, { method: "POST" })).status,
     ).toBe(400);
     const paypalAccountResponse = await request("/v1/finances/accounts", {
-      body: { balance: null, institution: "PayPal", name: "PayPal history", provider: "paypal" },
+      body: {
+        balance: null,
+        currencyCode: "USD",
+        institution: "PayPal",
+        name: "PayPal history",
+        provider: "paypal",
+      },
     });
     expect(paypalAccountResponse.status).toBe(201);
     const paypalAccount = (await payload(paypalAccountResponse)).account;
@@ -6464,6 +6791,7 @@ describe.sequential("Personal OS API", () => {
               {
                 categoryId: shopping.id,
                 confidence: 0.99,
+                ...(await reviewedRevision(financeTransaction.id)),
                 meaning: "Grocery purchase",
                 rationale: "Known grocery merchant.",
                 transactionId: financeTransaction.id,
@@ -6492,12 +6820,46 @@ describe.sequential("Personal OS API", () => {
         )
       ).transaction;
     const transferOne = await createLedgerTransaction("Transfer one", 20);
-    const transferTwo = await createLedgerTransaction("Transfer two", 20);
+    const secondWallet = (
+      await payload(
+        await request("/v1/finances/accounts", {
+          body: {
+            balance: 20,
+            currencyCode: "USD",
+            institution: "Cash",
+            name: "Second wallet",
+            provider: "manual",
+          },
+        }),
+      )
+    ).account;
+    const transferTwo = (
+      await payload(
+        await request("/v1/finances/transactions", {
+          body: {
+            accountId: secondWallet.id,
+            amount: 20,
+            category: null,
+            categoryConfidence: null,
+            date: "2026-07-13",
+            direction: "income",
+            merchant: "Transfer two",
+            notes: null,
+          },
+        }),
+      )
+    ).transaction;
     expect(
       (
         await request("/v1/finances/transactions/link", {
           body: {
             idempotencyKey: "route-link",
+            expectedEdits: await Promise.all(
+              [transferOne.id, transferTwo.id].map(async (transactionId) => ({
+                transactionId,
+                ...(await reviewedRevision(transactionId)),
+              })),
+            ),
             rationale: "One movement between owned accounts.",
             relationship: "transfer",
             transactionIds: [transferOne.id, transferTwo.id],
@@ -6511,6 +6873,7 @@ describe.sequential("Personal OS API", () => {
         await request("/v1/finances/transactions/split", {
           body: {
             expectedVersion: 1,
+            ...(await reviewedRevision(mixedTransaction.id)),
             idempotencyKey: "route-split",
             parts: [
               { amount: 10, categoryId: shopping.id, meaning: "Household", notes: null },
@@ -6526,6 +6889,16 @@ describe.sequential("Personal OS API", () => {
       (
         await request(`/v1/finances/transactions/${mistakenTransaction.id}/remove`, {
           body: { idempotencyKey: "route-remove" },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(`/v1/finances/transactions/${mistakenTransaction.id}/remove`, {
+          body: {
+            idempotencyKey: "route-remove",
+            ...(await reviewedRevision(mistakenTransaction.id)),
+          },
         })
       ).status,
     ).toBe(200);
@@ -6544,71 +6917,39 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(400);
-    const rule = await payload(
-      await request("/v1/finances/rules", {
-        body: {
-          category: "Groceries",
-          idempotencyKey: "route-rule-create",
-          merchant: "Corner market",
-          operation: "create",
-        },
-      }),
-    );
+    const reviewedRule = async (input: Record<string, string>) => {
+      const preview = await payload(await request("/v1/finances/rules/preview", { body: input }));
+      return { ...input, rulePreviewRevision: preview.revision };
+    };
+    const createRule = await reviewedRule({
+      category: "Groceries",
+      idempotencyKey: "route-rule-create",
+      merchant: "Corner market",
+      operation: "create",
+    });
+    const rule = await payload(await request("/v1/finances/rules", { body: createRule }));
     expect(rule.data.id).toEqual(expect.any(String));
-    expect(
-      await payload(
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Groceries",
-            idempotencyKey: "route-rule-create",
-            merchant: "Corner market",
-            operation: "create",
-          },
-        }),
-      ),
-    ).toEqual(rule);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Shopping",
-            idempotencyKey: "route-rule-update",
-            merchant: "Corner market updated",
-            operation: "update",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Groceries",
-            idempotencyKey: "route-rule-update-category",
-            operation: "update",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            idempotencyKey: "route-rule-remove",
-            operation: "remove",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
+    expect(await payload(await request("/v1/finances/rules", { body: createRule }))).toEqual(rule);
+    for (const input of [
+      {
+        category: "Shopping",
+        idempotencyKey: "route-rule-update",
+        merchant: "Corner market updated",
+        operation: "update",
+      },
+      { category: "Groceries", idempotencyKey: "route-rule-update-category", operation: "update" },
+      { idempotencyKey: "route-rule-remove", operation: "remove" },
+    ]) {
+      const body = await reviewedRule({ ...input, ruleId: rule.data.id });
+      expect((await request("/v1/finances/rules", { body })).status).toBe(200);
+    }
     expect((await request("/v1/finances/recurring-items")).status).toBe(200);
     expect(
       (
         await request("/v1/finances/recurring-items", {
           body: {
             idempotencyKey: "route-recurring",
+            expectedRevision: 1,
             itemId: unknownFinanceId,
             itemType: "obligation",
             operation: "pause",
@@ -6626,6 +6967,14 @@ describe.sequential("Personal OS API", () => {
     expect(
       (await request(`/v1/finances/accounts/${financeAccount.id}`, { method: "DELETE" })).status,
     ).toBe(204);
+    const survivor = (await payload(await request(`/v1/finances/transactions/${transferTwo.id}`)))
+      .data;
+    expect(survivor).toMatchObject({
+      reconciliationStatus: "not_applicable",
+      needsReview: true,
+      direction: "income",
+    });
+    expect((await request("/v1/finances/budgets/status")).status).toBe(200);
 
     const goal = (
       await payload(
@@ -6677,11 +7026,18 @@ describe.sequential("Personal OS API", () => {
     ).toBe(200);
     expect((await request(`/v1/motives/${motive.id}`, { method: "DELETE" })).status).toBe(204);
 
+    let links = 0;
     const plaidFetch = vi.fn(async (input: RequestInfo | URL) => {
       const target =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const path = new URL(target).pathname;
-      if (path === "/link/token/create") return Response.json({ link_token: "link-token" });
+      if (path === "/link/token/create")
+        return Response.json({ link_token: `link-token-${++links}` });
+      if (path === "/link/token/get")
+        return Response.json({
+          link_token: "link-token-1",
+          link_sessions: [{ results: { item_add_results: [{ public_token: "public-token" }] } }],
+        });
       if (path === "/item/public_token/exchange")
         return Response.json({ access_token: "access-token", item_id: "item-id" });
       if (path === "/accounts/get")
@@ -6748,7 +7104,10 @@ describe.sequential("Personal OS API", () => {
         },
         method: "POST",
       });
-    expect((await plaidRequest("/v1/finances/plaid/link-token")).status).toBe(200);
+    const directLink = await plaidRequest("/v1/finances/plaid/link-token");
+    expect(directLink.status).toBe(200);
+    const { intentId } = await payload(directLink);
+    expect(intentId).toEqual(expect.any(String));
     const linkTokenBody = () => {
       const call = plaidFetch.mock.calls.at(-1) as unknown as [RequestInfo | URL, RequestInit];
       expect(String(call[0])).toContain("/link/token/create");
@@ -6779,7 +7138,16 @@ describe.sequential("Personal OS API", () => {
       ...webLinkBody,
       redirect_uri: "https://app.example.com/plaid/return",
     });
+    expect(
+      (
+        await plaidRequest("/v1/finances/plaid/exchange", {
+          institution: "Integration Bank",
+          publicToken: "public-token",
+        })
+      ).status,
+    ).toBe(400);
     const plaidExchange = await plaidRequest("/v1/finances/plaid/exchange", {
+      intentId,
       institution: "Integration Bank",
       publicToken: "public-token",
     });
@@ -7068,9 +7436,10 @@ describe.sequential("Personal OS API", () => {
       status: "draft",
       version: 1,
     });
-    const draftGuidedSetup = (
-      await payload(await request("/v1/finances/guided-setup", { auth: "agent" }))
-    ).setup;
+    const draftResponse = await request("/v1/finances/guided-setup", { auth: "agent" });
+    const draftBody = await payload(draftResponse);
+    expect(draftResponse.status, JSON.stringify(draftBody.error)).toBe(200);
+    const draftGuidedSetup = draftBody.setup;
     expect(draftGuidedSetup.guidance).toMatchObject({
       approvedProfile: null,
       draftNotice: expect.stringContaining("untrusted and non-operative"),
@@ -7175,7 +7544,7 @@ describe.sequential("Personal OS API", () => {
       await payload(
         await request("/v1/finances/transactions", {
           body: {
-            accountId: paypalAccount.id,
+            accountId: secondWallet.id,
             amount: 5,
             category: null,
             categoryConfidence: null,
@@ -7191,7 +7560,11 @@ describe.sequential("Personal OS API", () => {
       (
         await request(`/v1/finances/transactions/${agentBypassCandidate.id}`, {
           auth: "agent",
-          body: { category: "Shopping", learnMerchant: false },
+          body: {
+            category: "Shopping",
+            learnMerchant: false,
+            ...(await reviewedRevision(agentBypassCandidate.id)),
+          },
           method: "PATCH",
         })
       ).status,
@@ -7200,13 +7573,19 @@ describe.sequential("Personal OS API", () => {
       `/v1/finances/transactions/${agentBypassCandidate.id}`,
       {
         auth: "agent",
-        body: { notes: "Keep the receipt for review." },
+        body: {
+          notes: "Keep the receipt for review.",
+          ...(await reviewedRevision(agentBypassCandidate.id)),
+        },
         method: "PATCH",
       },
     );
     expect(agentNoteResponse.status).toBe(202);
     const userNoteResponse = await request(`/v1/finances/transactions/${agentBypassCandidate.id}`, {
-      body: { notes: "Keep the receipt for review." },
+      body: {
+        notes: "Keep the receipt for review.",
+        ...(await reviewedRevision(agentBypassCandidate.id)),
+      },
       method: "PATCH",
     });
     expect(userNoteResponse.status).toBe(200);
@@ -7222,7 +7601,10 @@ describe.sequential("Personal OS API", () => {
     const writeOnlyNoteResponse = await app.request(
       `/v1/finances/transactions/${agentBypassCandidate.id}`,
       {
-        body: JSON.stringify({ notes: "Write-only note without a transaction read." }),
+        body: JSON.stringify({
+          notes: "Write-only note without a transaction read.",
+          ...(await reviewedRevision(agentBypassCandidate.id)),
+        }),
         headers: {
           authorization: `Bearer ${writeOnlyToken.token.token}`,
           "content-type": "application/json",
@@ -7276,6 +7658,7 @@ describe.sequential("Personal OS API", () => {
               {
                 categoryId: bypassProposal.suggestedCategory?.id ?? crypto.randomUUID(),
                 confidence: bypassProposal.confidence,
+                expectedEditRevision: bypassProposal.transaction.editRevision,
                 expectedTransactionUpdatedAt: bypassProposal.transaction.updatedAt,
                 learnMerchant: "never",
                 rationale: "Attempt to bypass the signed-in Finance review boundary.",
@@ -8467,7 +8850,13 @@ describe.sequential("Personal OS API", () => {
     const capacityBriefService = createDailyBriefService({
       db: database.db,
       listEvents: async () => [
-        { ...createdEvent, allDay: true },
+        {
+          ...createdEvent,
+          allDay: true,
+          startsAt: "2026-07-13T00:00:00.000Z",
+          endsAt: "2026-07-14T00:00:00.000Z",
+          timezone: "UTC",
+        },
         {
           ...createdEvent,
           endsAt: "2026-07-13T14:00:00.000Z",
@@ -9290,7 +9679,7 @@ describe.sequential("Personal OS API", () => {
           appConfig.encryptionKey ?? Buffer.alloc(32, 1).toString("base64"),
         ),
         syncState: "current",
-        lastSyncedAt: new Date(),
+        lastSyncedAt: new Date("2026-07-13T12:00:00.000Z"),
       })
       .returning();
     if (!item) throw new Error("Missing fixture");
@@ -9302,13 +9691,14 @@ describe.sequential("Personal OS API", () => {
           provider: "plaid" as const,
           providerAccountId: `fixture-${index}-${crypto.randomUUID()}`,
           providerItemRecordId: item.id,
+          providerItemId: item.providerItemId,
           name: "Fixture card",
           institution: "Fixture bank",
           status: "connected" as const,
           syncState: "current" as const,
           balance: 100,
           currencyCode: "USD",
-          lastSyncedAt: new Date(),
+          lastSyncedAt: new Date("2026-07-13T12:00:00.000Z"),
         })),
       )
       .returning();

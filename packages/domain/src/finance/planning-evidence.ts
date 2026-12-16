@@ -135,15 +135,19 @@ export type FinanceGoalPlanningSource = {
   currencyCode: string | null;
   status: "active" | "completed" | "paused" | "removed";
 };
-export type FinancePlanningEvidenceUnknownReason =
-  | "missing_evidence"
-  | "invalid_evidence"
-  | "owner_mismatch"
-  | "source_mismatch"
-  | "source_changed"
-  | "ineligible_source"
-  | "future_as_of"
-  | "currency_mismatch";
+export const financePlanningEvidenceUnknownReasonSchema = z.enum([
+  "missing_evidence",
+  "invalid_evidence",
+  "owner_mismatch",
+  "source_mismatch",
+  "source_changed",
+  "ineligible_source",
+  "future_as_of",
+  "currency_mismatch",
+]);
+export type FinancePlanningEvidenceUnknownReason = z.infer<
+  typeof financePlanningEvidenceUnknownReasonSchema
+>;
 export type FinancePlanningEvidenceApplicability =
   | { state: "applicable"; evidence: FinancePlanningEvidence }
   | { state: "unknown"; reason: FinancePlanningEvidenceUnknownReason };
@@ -171,7 +175,21 @@ export function financePlanningEvidenceApplicability(input: {
   if (input.evidence === null || input.evidence === undefined) return unknown("missing_evidence");
   const parsed = financePlanningEvidenceSchema.safeParse(input.evidence);
   if (!parsed.success) return unknown("invalid_evidence");
-  const evidence = parsed.data;
+  return financeRecordedEvidenceApplicability({ ...input, today, evidence: parsed.data });
+}
+
+/** Recheck a server-validated statement on display without requiring currency ICU data on the device. */
+export function financeRecordedEvidenceApplicability(input: {
+  ownerUserId: string;
+  today: string;
+  source: FinanceObligationPlanningSource | FinanceGoalPlanningSource;
+  evidence: FinancePlanningEvidence;
+}): FinancePlanningEvidenceApplicability {
+  const { today, evidence } = input;
+  const unknown = (
+    reason: FinancePlanningEvidenceUnknownReason,
+  ): FinancePlanningEvidenceApplicability => ({ state: "unknown", reason });
+  if (input.source.ownerUserId !== input.ownerUserId) return unknown("owner_mismatch");
   const source = input.source;
   if (evidence.ownerUserId !== input.ownerUserId || evidence.actor.userId !== input.ownerUserId)
     return unknown("owner_mismatch");

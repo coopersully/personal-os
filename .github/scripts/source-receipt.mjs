@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { classifyGitChanges, expectedJobs } from "./ci-scope.mjs";
+import { classifyGitChanges, expectedJobs, laneJobs } from "./ci-scope.mjs";
 
 export const MAX_RECEIPT_BYTES = 16384;
 export const MAX_ARCHIVE_BYTES = 65536;
@@ -9,14 +9,15 @@ export const sha256 = (value) => createHash("sha256").update(value).digest("hex"
 export const digestPattern = /^[a-f0-9]{64}$/u;
 export const shaPattern = /^[a-f0-9]{40}$/u;
 
-export function selectedJobNames(scope) {
-  const ids = expectedJobs(scope);
+export function selectedJobNames(scope, lane = "full") {
+  const ids = lane === "full" ? expectedJobs(scope) : laneJobs(scope, lane);
   if (!ids) throw new Error("Invalid canonical source scope");
   const names = {
     changes: ["Classify changes"],
     repository: ["Repository contracts"],
     "lint-and-format": ["Lint and format"],
     quality: ["Node quality"],
+    focused: ["Feature tests and types"],
     browser: ["desktop-chromium", "mobile-chromium"].flatMap((project) =>
       [1, 2, 3, 4, 5, 6].map((shard) => `Browser acceptance (${project}, ${shard}/6)`),
     ),

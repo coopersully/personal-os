@@ -6,6 +6,11 @@ of `.github/workflows/ci.yml` on `main`. It needs no GitHub token, paid runner,
 inbound port or additional service. Main is checked again after the build and
 after backup. A force-pushed ancestor or divergent history is never deployed.
 
+The [delivery policy](../../docs/engineering/delivery-verification.md#main-and-background-checks)
+defines the checks on that push, including builds and smoke tests for normal feature changes.
+Scheduled regression results cannot substitute for a push. A failed regression escalates the next
+push to full verification. No controller replacement or production credential change is needed.
+
 Stable controller code lives outside the user's checkout and the source it
 builds. Merges update API/MCP/web images only; controller upgrades remain an
 attended installation. The existing dedicated Colima socket, PostgreSQL volume,

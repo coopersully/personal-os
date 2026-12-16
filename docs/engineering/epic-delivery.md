@@ -20,13 +20,11 @@ orchestrators may maintain coordination records, but tracked product-doc repairs
 ## Plan from the product outcome
 
 Read canonical product documents through `agent-context.md` before fitting branches into a plan.
-Resolve the unique live Nohmi Linear Project before every write. Search for existing parent issues,
-children, completed work, active PRs and owners. An epic is a parent issue with children in Nohmi,
-not a new Project or invented taxonomy. Use `linear-context` and `linear-work-sync` for live metadata,
-bounded writes and readback. Their ambiguity and batch limits apply unless the user explicitly
-approves the concrete batch. Preserve existing assignees, priorities and cycles.
+Use the [tracking lifecycle](work-context.md). A checklist can own the whole epic and
+its named sections can identify assigned child outcomes. Reuse existing owners and PRs.
+Use short subject names when there is no issue key. Linear is optional.
 
-Keep planning in the parent issue linked to child outcomes; host IDs, claims, dispatches and grants
+Keep planning in the parent checklist linked to child outcomes; host IDs, claims, dispatches and grants
 belong in the existing private network registry. A proposal may remain in the current chat until
 tracker writes are authorized. Do not create a parallel task ledger.
 
@@ -67,11 +65,11 @@ never add either as launch ceremony. Preserve one owner for shared paths and con
    actual dispatch base; uncommitted guidance elsewhere is not inherited.
 3. Complete the [mandatory oversight kickoff/adoption gate](../../.agents/skills/oversight/SKILL.md#mandatory-kickoff-and-adoption-gate)
    before implementation dispatch. Inspect context/current owners; reuse or create the outcome
-   section, resolve/link direct Nohmi issues and dependencies, name/place dedicated existing chats,
+   section, link assigned checklist sections and dependencies, name/place dedicated existing chats,
    and retain verified receipts/IDs in the outcome entry of the existing private network registry;
-   direct issues reference it as defined by the gate. Preserve explicit user titles
+   keep private receipts out of public checklists. Preserve explicit user titles
    and unrelated/shared chats; subagents do not get sidebar rows. Resumes repair only missing setup.
-   UI/tracker failure leaves setup incomplete and blocks new implementation dispatch and an
+   Missing required UI or Markdown evidence leaves setup incomplete and blocks new implementation dispatch and an
    established-oversight claim. Continue read-only context gathering; do not interrupt already-running
    authorized owners or duplicate them. Reconcile partial effects before retrying.
 4. Reserve each dispatch and claim before creation. Persistent head/outcome and one-per-issue implementation chats use app task tools;
@@ -118,8 +116,8 @@ notification intent. A configured monitor is not proof a scheduled pass has exec
 Every oversight heartbeat performs the repository oversight skill’s
 [tracking and presentation check](../../.agents/skills/oversight/SKILL.md#every-oversight-heartbeat-tracking-and-presentation):
 live section name/membership/order, exact `👀 - <epic name>` oversight titles against the
-verified Nohmi epic parent, and `ISSUE-ID - Issue name` child titles against the
-verified direct Nohmi issue. Preserve
+verified epic parent, and short child titles against assigned checklist sections. Use
+`ISSUE-ID - Issue name` for children with a verified key. Preserve
 durable subjects across phases, the exact `Nohmi project manager` exception and later explicit choices.
 Repair only bounded drift and save readback in the existing setup record. Do this even when source revisions
 are unchanged; broader reconciliation deadlines do not defer it. Preserve protected/shared chats and

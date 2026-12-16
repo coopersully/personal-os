@@ -10,6 +10,7 @@ import type {
   AutomationHostScheduleObservationInput,
   AutomationHostScheduleRevokeInput,
   AutomationHostScheduleUpdateInput,
+  FinanceAnswerBindingInput,
   FinanceConversationReadiness,
   FinanceHostInstructionDelivery,
   FinanceHostInstructionReceipt,
@@ -98,7 +99,9 @@ export function createAutomationHostApi(request: Request) {
         { id: string; label: string; scopes: AccessScope[]; agentAccount?: AgentAccount | null }[]
       >("/v1/automation-hosts/connections"),
     listAutomationHostSchedules: () => request<HostScheduleStatus[]>("/v1/automation-hosts"),
-    createAutomationHostSchedule: (input: AutomationHostScheduleCreateInput) =>
+    createAutomationHostSchedule: (
+      input: AutomationHostScheduleCreateInput & { registrationId: string },
+    ) =>
       request<HostScheduleStatus>("/v1/automation-hosts", {
         method: "POST",
         body: JSON.stringify(input),
@@ -165,10 +168,10 @@ export function createAutomationHostApi(request: Request) {
       } while (cursor);
       return answers;
     },
-    bindFinanceAnswerContinuation: (id: string, scheduleId: string) =>
+    bindFinanceAnswerContinuation: (id: string, input: FinanceAnswerBindingInput) =>
       request<{ id: string }>(`/v1/automation-hosts/answers/${encodeURIComponent(id)}/bind`, {
         method: "POST",
-        body: JSON.stringify({ scheduleId }),
+        body: JSON.stringify(input),
       }),
     listFinanceHostRuns: () =>
       request<

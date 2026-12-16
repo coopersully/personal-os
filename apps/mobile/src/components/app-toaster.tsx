@@ -1,3 +1,4 @@
+import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toaster } from "sonner-native";
@@ -15,8 +16,10 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
     pathname === "/finance-transaction-edit" ||
     pathname === "/finance-budget-edit";
   if (editor !== inEditor) return null;
-  const background = t.dark ? "#fafafa" : "#202024";
-  const foreground = t.dark ? "#202024" : "#fafafa";
+  // The toast is drawn in the opposite theme so it stands apart from the screen beneath it.
+  const inverse = colorRoles[t.dark ? "light" : "dark"];
+  const background = inverse.canvas;
+  const foreground = inverse.foreground;
   return (
     <Toaster
       fullWindowOverlay={
@@ -33,7 +36,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       autoWiggleOnUpdate="never"
       icons={{
         success: <Icon name="save" size={22} color={foreground} />,
-        error: <Icon name="attention" size={22} color={t.dark ? "#ba2944" : "#ff8190"} />,
+        error: <Icon name="attention" size={22} color={inverse.destructive} />,
         warning: <Icon name="attention" size={22} color={foreground} />,
         info: <Icon name="attention" size={22} color={foreground} />,
       }}
@@ -42,7 +45,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           backgroundColor: background,
           borderRadius: radius.panel,
           borderWidth: 1,
-          borderColor: t.dark ? "#dad8d3" : "#626268",
+          borderColor: inverse.separator,
           padding: spacing.lg,
           shadowColor: "#000000",
           shadowOpacity: 0.2,

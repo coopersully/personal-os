@@ -40,8 +40,8 @@ contribution chats may implement under the existing ship-it scope, but need inde
 Do not adopt an automation-head/network role merely because this skill is invoked.
 
 The receiving owner executes the ship-it convergence/final-merge gates unchanged, using repository
-deep-review for AC-02/03 and focused verification while repairing. Reuse valid evidence; run the
-complete final verification once per stable candidate. No admin bypass, deferred auto-merge,
+deep-review for AC-02/03 and focused verification while repairing. Reuse valid evidence and run
+the selected verification once per stable candidate. No admin bypass, deferred auto-merge,
 self-approval, waived independent deep-review acceptance, or relaxed conversation resolution.
 
 After verified merge, keep the claim and wakeup active. Follow

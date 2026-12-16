@@ -13,6 +13,7 @@ import {
 import type { MaintenanceScope } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { ownerPostingDay } from "./posting-day.js";
 import { readProjectionRows } from "./search-projection-bounds.js";
 
 type ReadExecutor = Pick<Database, "select">;
@@ -102,7 +103,7 @@ export async function findUnverifiedLegacyFinanceEffects(
                     AND canonical_run.id::text = candidate_revision.provenance ->> 'maintenanceRunId'
                 )
             ) OR EXISTS (
-              SELECT 1 FROM finance_transaction_relationships candidate_relationship
+              SELECT 1 FROM finance_active_transaction_relationships candidate_relationship
               WHERE candidate_relationship.user_id = ${userId}
                 AND candidate_relationship.transaction_ids ? ${financeTransactions.id}::text
                 AND jsonb_typeof(candidate_relationship.provenance -> 'maintenanceRunId') = 'string'
@@ -118,10 +119,8 @@ export async function findUnverifiedLegacyFinanceEffects(
           scope.type === "target" && scope.entityType === "finance_account"
             ? eq(financeTransactions.accountId, scope.id)
             : undefined,
-          scope.type === "window"
-            ? gte(financeTransactions.transactionDate, scope.start)
-            : undefined,
-          scope.type === "window" ? lte(financeTransactions.transactionDate, scope.end) : undefined,
+          scope.type === "window" ? gte(ownerPostingDay(userId), scope.start) : undefined,
+          scope.type === "window" ? lte(ownerPostingDay(userId), scope.end) : undefined,
         ),
       ),
     searchLimit,

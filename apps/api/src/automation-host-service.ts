@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   accessTokens,
   auditEvents,
@@ -25,6 +25,7 @@ import {
   automationHostScheduleRevokeInputSchema,
   automationHostScheduleSchema,
   automationHostScheduleUpdateInputSchema,
+  financeAnswerBindingInputSchema,
   nextScheduledAutomationHostSlot,
   observeAutomationHostScheduleHealth,
   utcIsoDateTimeSchema,
@@ -676,7 +677,9 @@ export function createAutomationHostService(options: {
         return { id };
       });
     },
-    async bindAnswer(principal: Principal, id: string, scheduleId: string) {
+    async bindAnswer(principal: Principal, id: string, raw: unknown) {
+      const input = financeAnswerBindingInputSchema.parse(raw);
+      const { scheduleId } = input;
       await authorizeHost(principal, true);
       return db.transaction(async (tx) => {
         await guardFinanceExecutionTransaction(tx, principal.userId, {
@@ -707,9 +710,32 @@ export function createAutomationHostService(options: {
           await owned(tx, principal, existing.automationScheduleId);
           await requireWorkspaceExecution(tx, principal, "finances", now());
         }
+        if (
+          !existing ||
+          existing.state !== "pending" ||
+          existing.maintenanceRunId ||
+          !["pending", "unavailable"].includes(existing.fireState)
+        ) {
+          throw new AppError("conflict", "This answer has been submitted or is no longer pending.");
+        }
+        // An identical retry after a lost response cannot fire twice or create a second audit.
+        if (existing.automationScheduleId === scheduleId && existing.fireState === "pending")
+          return { id };
+        if (
+          existing.automationScheduleId !== input.expectedScheduleId ||
+          existing.fireState !== input.expectedFireState ||
+          existing.updatedAt.getTime() !== Date.parse(input.expectedUpdatedAt)
+        ) {
+          throw new AppError(
+            "conflict",
+            "The answer or receiving host changed. Check the current host before assigning it.",
+          );
+        }
+        // Keep the revision distinct even if two bindings share a clock tick.
+        const updatedAt = new Date(Math.max(now().getTime(), existing.updatedAt.getTime() + 1));
         const [answer] = await tx
           .update(financeAnswerContinuations)
-          .set({ automationScheduleId: scheduleId, fireState: "pending", updatedAt: now() })
+          .set({ automationScheduleId: scheduleId, fireState: "pending", updatedAt })
           .where(
             and(
               eq(financeAnswerContinuations.userId, principal.userId),
@@ -961,6 +987,38 @@ export function createAutomationHostService(options: {
           )
         )
           throw new AppError("forbidden", "The host connection does not grant these scopes.");
+        await requireWorkspaceExecution(tx, principal, "finances", now());
+        // The owner guard serializes even identical creates that arrive before the
+        // first transaction commits. Compare the original input, not an edited schedule.
+        const registration = input.registrationId
+          ? {
+              id: input.registrationId,
+              digest: createHash("sha256")
+                .update(
+                  JSON.stringify({ ...input, requestedScopes: [...input.requestedScopes].sort() }),
+                )
+                .digest("hex"),
+            }
+          : undefined;
+        if (registration) {
+          const [prior] = await tx
+            .select()
+            .from(automationHostSchedules)
+            .where(
+              and(
+                eq(automationHostSchedules.userId, principal.userId),
+                financeHostSchedule,
+                sql`${automationHostSchedules.schedule}->'registration'->>'id' = ${registration.id}`,
+              ),
+            )
+            .limit(1);
+          if (prior) {
+            if (prior.schedule.registration?.digest !== registration.digest)
+              throw new AppError("conflict", "That registration ID belongs to another request.");
+            requireConnection(principal, prior.authorizationConnectionId);
+            return result(prior.schedule, principal.userId, tx);
+          }
+        }
         await ensureAgentAccount(
           tx,
           { principal, requestId },
@@ -974,6 +1032,7 @@ export function createAutomationHostService(options: {
         );
         const schedule = automationHostScheduleSchema.parse({
           id: randomUUID(),
+          ...(registration ? { registration } : {}),
           tenantAuthorizationConnectionId: input.tenantAuthorizationConnectionId,
           label: input.label,
           effectiveScopes: input.requestedScopes,
@@ -987,7 +1046,7 @@ export function createAutomationHostService(options: {
           createdAt: now().toISOString(),
           updatedAt: now().toISOString(),
         });
-        await requireWorkspaceExecution(tx, principal, "finances", now());
+
         await tx.insert(automationHostSchedules).values({
           id: schedule.id,
           userId: principal.userId,

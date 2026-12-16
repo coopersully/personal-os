@@ -222,6 +222,27 @@ uncertain disconnect, refresh its state before offering another action.
   revocations that return “not found” on a repeat also require uncertainty
   guidance; the HTTP verb alone does not establish a safe retry.
 
+## Undo
+
+In Expo, `confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` offers ten seconds
+to reverse a confirmed save when one write restores every field the person changed.
+
+- **Whole save.** Restore the prior note, manual date or both in one edit. Restore ownership type
+  and share together, or the previous planning preference. A category change can resolve a deferred
+  review, replace allocations or clear a merchant rule. Writing back the old name cannot restore
+  those effects. Show plain success for category changes, including edits that also changed notes
+  or dates. Never offer Undo for a pending review.
+- **Revision.** Send the revision returned by the save as `expectedTransactionUpdatedAt` or
+  `expectedUpdatedAt`. Only a confirmed revision mismatch warrants “It changed again since.”
+  Other definitive refusals say nothing changed. A lost response leaves the outcome uncertain.
+- **Session.** Leaving the editor keeps Undo available. Signing out or switching sessions
+  invalidates it, even for the same account. Dismiss late results from a previous session.
+- **Feedback.** Consume the action once and clear its button. Update the same toast while restoring
+  and report “Change undone.” only after confirmation. Do not repeat feedback inline.
+
+Undo for task completion predates this helper and follows the same rules in
+`apps/mobile/src/features/tasks/task-completion.ts`.
+
 ## Review rubric
 
 A feedback change passes only when every applicable check passes:

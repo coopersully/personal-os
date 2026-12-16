@@ -47,3 +47,11 @@ it("opens source links separately and presents image descriptions without loadin
   expect(container.querySelector("strong")).toHaveTextContent("Summary");
   expect(container.querySelector("img,script")).toBeNull();
 });
+
+it("keeps a narrow table unmarked as wide", () => {
+  const { container } = render(
+    <MessageMarkdown text={"| Task | Day |\n|---|---|\n| Book | Tue |"} />,
+  );
+  expect(container.querySelector(".chat-table")).not.toHaveAttribute("data-wide");
+  expect(within(screen.getByRole("table")).getByRole("cell", { name: "Tue" })).toBeVisible();
+});

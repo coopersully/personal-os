@@ -418,6 +418,28 @@ describe("Qualified category room", () => {
     expect(room.reasons).toContain("unsupported_currency");
     expect(room.categories[0]?.estimatedUsableCents).toBeNull();
   });
+  it("caps observed activity at the month end once the month has passed", () => {
+    const input = fixture();
+    input.asOf = "2026-12-03T16:00:00.000Z";
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.observedThrough).toBe("2026-11-30");
+    expect(room.reasons).toContain("current_approved_budget_required");
+    expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+  });
+  it("refuses an allocation amount that cannot be represented as safe cents", () => {
+    const input = fixture();
+    required(input.budget.allocations[0]).amount = Number.MAX_SAFE_INTEGER;
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.reasons).toContain("invalid_money");
+    expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+  });
+  it("reports a missing category budget when no allocation is for spending", () => {
+    const input = fixture();
+    input.budget.allocations = [{ key: "buffer", kind: "buffer", amount: 100 }];
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.categories).toEqual([]);
+    expect(room.reasons).toContain("category_budget_missing");
+  });
 });
 
 describe("budget room funding", () => {

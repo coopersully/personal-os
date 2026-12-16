@@ -26,7 +26,7 @@ The linked plan records the desktop foundation dependency, six implementation un
    become active automatically, while promotion to Rule-authorized behavior requires the applicable
    domain policy, evidence, review, and immediate revoke or recovery path.
 6. A unified view is built with typed links and projections over native domain records, never by collapsing provider events, mail threads, finance transactions, and local commitments into one generic mutable row.
-7. The repository coverage floor (95% statements/functions/lines and 91.5% branches) is a required signal, not a substitute for release evidence. High-risk work also requires contract, deterministic connector-simulator, migration/recovery, accessibility, visual, offline, and adversarial-policy tests.
+7. The repository coverage floor (95% statements/functions/lines and 94% branches) is a required signal, not a substitute for release evidence. High-risk work also requires contract, deterministic connector-simulator, migration/recovery, accessibility, visual, offline, and adversarial-policy tests.
 
 ## 2. Cross-cutting workstreams
 
@@ -421,7 +421,7 @@ primary response mechanism.
 
 **Done when**
 
-- `pnpm verify` is deterministic and covers all enabled product capabilities while meeting the repository coverage floor (95% statements/functions/lines and 91.5% branches), with focused tests for each new user-facing behavior.
+- `pnpm verify` is deterministic and covers all enabled product capabilities while meeting the repository coverage floor (95% statements/functions/lines and 94% branches), with focused tests for each new user-facing behavior.
 - Production readiness review signs off on disaster recovery, privacy deletion, emergency stop, and connector outage behavior.
 - Accessibility audit reaches WCAG 2.2 AA and usability tests meet the measures in the master design.
 

@@ -168,3 +168,26 @@ it("preserves fixed-batch cursors, exact acknowledgments, causal replies and cha
     await server.close();
   }
 });
+
+it("pages instruction history from a cursor without inventing a page size", async () => {
+  const api = {
+    getFinanceHostInstructionHistory: vi.fn(async () => ({ receipts: [], nextCursor: null })),
+  };
+  const server = new McpServer({ name: "instruction-history", version: "1" });
+  registerFinanceTools(server, api as unknown as PersonalOsApiClient);
+  const client = new Client({ name: "test", version: "1" });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  try {
+    const result = await client.callTool({
+      name: "get_finance_host_instruction_history",
+      arguments: { scheduleId: id, before: source },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({ result: { receipts: [], nextCursor: null } });
+    expect(api.getFinanceHostInstructionHistory).toHaveBeenCalledWith(id, { before: source });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

@@ -400,6 +400,37 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         automationScheduleId: schedule.schedule.id,
       })
       .where(eq(workspaceMaintenanceRuns.id, existingRun.id));
+    // A contextual answer that drifted after acceptance cannot continue, and its
+    // continuation is retired so no later host invocation replays stale work.
+    const [savedContinuation] = await database.db
+      .select()
+      .from(financeAnswerContinuations)
+      .where(eq(financeAnswerContinuations.id, outbox.id));
+    if (!savedContinuation) throw new Error("saved continuation");
+    await database.db
+      .update(financeAnswerContinuations)
+      .set({ resultingWorkRevision: savedContinuation.resultingWorkRevision + 1n })
+      .where(eq(financeAnswerContinuations.id, outbox.id));
+    await expect(f.service.maintainFinances(input, agent)).rejects.toMatchObject({
+      code: "conflict",
+      message: "The accepted contextual answer is no longer current.",
+    });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeAnswerContinuations)
+          .where(eq(financeAnswerContinuations.id, outbox.id))
+      )[0],
+    ).toMatchObject({ state: "unavailable", maintenanceRunId: null });
+    await expect(f.service.maintainFinances(input, agent)).rejects.toMatchObject({
+      code: "conflict",
+      message: "The answer's source is no longer current.",
+    });
+    await database.db
+      .update(financeAnswerContinuations)
+      .set({ resultingWorkRevision: savedContinuation.resultingWorkRevision, state: "pending" })
+      .where(eq(financeAnswerContinuations.id, outbox.id));
     const first = await f.service.maintainFinances(input, agent),
       replay = await f.service.maintainFinances(input, agent);
     expect(first.data.run?.scope).toEqual({
@@ -905,6 +936,75 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
     await expect(f.service.getRun(f.userId, activeRunId)).resolves.toMatchObject({
       run: { id: activeRunId, scope: { type: "all_outstanding" } },
     });
+  });
+  it("fails closed on a missing adopted lineage and blocks malformed saved account lists", async () => {
+    const f = await fixture();
+    // The saved lineage points at a run that is not a Finance run.
+    const [foreignRun] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: f.userId,
+        domain: "mail",
+        rulebookVersion: "test-v1",
+        scope: { type: "all_outstanding" },
+        status: "queued",
+      })
+      .returning();
+    const orphanedId = randomUUID();
+    const unadoptedId = randomUUID();
+    const recovery = {
+      legacyRunId: orphanedId,
+      state: "adopted",
+      originalScope: { type: "all" },
+      originalStage: "agent_audit",
+      throughDate: null,
+      reason: null,
+    };
+    const [orphaned] = await database.db
+      .insert(financeMaintenanceRuns)
+      .values({
+        id: orphanedId,
+        userId: f.userId,
+        scope: { type: "all" },
+        stage: "superseded",
+        canonicalRunId: required(foreignRun).id,
+        recovery: recovery as never,
+      })
+      .returning();
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: required(orphaned).id },
+        f.principal,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The adopted Finance run is unavailable; inspect the saved lineage.",
+    });
+    const [unadopted] = await database.db
+      .insert(financeMaintenanceRuns)
+      .values({
+        id: unadoptedId,
+        userId: f.userId,
+        scope: { type: "all" },
+        stage: "superseded",
+        recovery: { ...recovery, legacyRunId: unadoptedId, state: "blocked" } as never,
+      })
+      .returning();
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: required(unadopted).id },
+        f.principal,
+      ),
+    ).resolves.toMatchObject({ data: { run: null, recovery: { state: "blocked" } } });
+
+    const malformed = await legacy(f.userId, { accountIds: "not-a-list", type: "accounts" });
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: malformed.id }, f.principal),
+    ).resolves.toMatchObject({
+      data: { recovery: { originalScope: malformed.scope, state: "blocked" }, run: null },
+      outcome: "user_input_required",
+    });
+    expect(f.dispatchRun).not.toHaveBeenCalled();
   });
   it("keeps setup unsettled when period-review step evidence is missing or stale", async () => {
     const f = await fixture();

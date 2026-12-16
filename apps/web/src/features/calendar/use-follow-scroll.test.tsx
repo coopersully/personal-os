@@ -104,3 +104,59 @@ it("does not snap when disabled", () => {
   act(() => vi.advanceTimersByTime(200));
   expect(onEnter).not.toHaveBeenCalled();
 });
+
+function mountWith(programmatic: { current: { left: number; top: number } | null }, week = false) {
+  const onEnter = vi.fn();
+  const onExit = vi.fn();
+  function View() {
+    const onScroll = useFollowScroll({
+      eligible: true,
+      following: true,
+      minute: 600,
+      week,
+      programmatic,
+      onEnter,
+      onExit,
+    });
+    return <div data-testid="scroll" onScroll={onScroll} />;
+  }
+  render(<View />);
+  const container = screen.getByTestId("scroll");
+  Object.defineProperties(container, {
+    clientHeight: { value: 400 },
+    scrollHeight: { value: 1200 },
+    clientWidth: { value: 700 },
+    scrollWidth: { value: 700 },
+  });
+  return { container, onEnter, onExit };
+}
+
+it("ignores the scroll event caused by its own snap", () => {
+  const programmatic = { current: { left: 0, top: 900 } as { left: number; top: number } | null };
+  const { container, onExit } = mountWith(programmatic);
+  container.scrollTop = 900;
+  fireEvent.scroll(container);
+  expect(onExit).not.toHaveBeenCalled();
+  expect(programmatic.current).toBeNull();
+  fireEvent.scroll(container);
+  expect(onExit).toHaveBeenCalledOnce();
+});
+
+it("does not follow a week that does not show Today", () => {
+  const { container, onExit } = mountWith({ current: null }, true);
+  expect(calendarFollowPosition(container, 600, true)).toBeNull();
+  container.scrollTop = 900;
+  fireEvent.scroll(container);
+  expect(onExit).not.toHaveBeenCalled();
+});
+
+it("cancels a pending snap when the reader keeps scrolling away", () => {
+  vi.useFakeTimers();
+  const { container, onEnter } = mount();
+  container.scrollTop = 290;
+  fireEvent.scroll(container);
+  container.scrollTop = 600;
+  act(() => vi.advanceTimersByTime(200));
+  expect(onEnter).not.toHaveBeenCalled();
+  expect(container.scrollTop).toBe(600);
+});

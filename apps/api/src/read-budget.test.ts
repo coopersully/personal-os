@@ -161,3 +161,33 @@ it("rejects pre-aborted and rate-limited searches before starting work", async (
   await expect(run("one", operation)).rejects.toMatchObject({ status: 429 });
   expect(operation).toHaveBeenCalledOnce();
 });
+it("starts only as many queued users as there is capacity, in arrival order", async () => {
+  const run = createQueuedReadBudget({
+    concurrent: 1,
+    maxQueued: 4,
+    perMinute: 20,
+    maxWaitMs: 6000,
+  });
+  const first = deferred<void>();
+  const second = deferred<void>();
+  const order: string[] = [];
+  const a = run("a", async () => {
+    order.push("a");
+    await first.promise;
+  });
+  const b = run("b", async () => {
+    order.push("b");
+    await second.promise;
+  });
+  const c = run("c", async () => {
+    order.push("c");
+  });
+  await Promise.resolve();
+  expect(order).toEqual(["a"]);
+  first.resolve();
+  await a;
+  await vi.waitFor(() => expect(order).toEqual(["a", "b"]));
+  second.resolve();
+  await Promise.all([b, c]);
+  expect(order).toEqual(["a", "b", "c"]);
+});

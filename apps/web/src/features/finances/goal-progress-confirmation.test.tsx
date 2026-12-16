@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal, FinanceGoalPlanningEvidence } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, toast } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -259,4 +259,44 @@ it("updates one real Sonner toast from pending to confirmed success without inli
   expect(
     within(screen.getByRole("dialog")).queryByText("Goal progress confirmed."),
   ).not.toBeInTheDocument();
+});
+
+it("treats an unreadable current amount as a changed source", () => {
+  expect(goalProgressApplicability({ ...goal, currentAmount: 1.234 }, owner, "2026-10-18")).toEqual(
+    { state: "unknown", reason: "source_changed" },
+  );
+  expect(
+    goalProgressApplicability(
+      { ...goal, currentAmount: Number.MAX_SAFE_INTEGER },
+      owner,
+      "2026-10-18",
+    ),
+  ).toEqual({ state: "unknown", reason: "source_changed" });
+});
+
+it("closes on Escape when idle but not while the statement is being recorded", async () => {
+  let finish!: (value: ReturnType<typeof envelope>) => void;
+  api.manageFinanceGoal.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  // Earlier dialogs in this file stay mounted; start from an empty document.
+  cleanup();
+  const { close } = mount();
+  statement();
+  submit();
+  await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledOnce());
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => finish(envelope()));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("closes on Escape before anything is recorded", () => {
+  cleanup();
+  const { close } = mount();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+  expect(api.manageFinanceGoal).not.toHaveBeenCalled();
 });

@@ -452,6 +452,58 @@ it("does not round sub-cent amounts into a saveable split", async () => {
   expect(screen.getByRole("button", { name: "Save breakdown" })).toBeDisabled();
 });
 
+it("flags over-assignment and duplicate rows, then saves edited categories and treatments", async () => {
+  setFinanceTransactionBreakdown.mockResolvedValue(transaction);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TransactionBreakdownDialog
+        categories={categories}
+        onOpenChange={vi.fn()}
+        open
+        transaction={transaction}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  const amounts = await screen.findAllByLabelText("Amount");
+  await user.type(amounts[1] as HTMLInputElement, "10");
+  expect(screen.getByText("$10.00 over-assigned")).toBeInTheDocument();
+  await user.clear(amounts[0] as HTMLInputElement);
+  await user.type(amounts[0] as HTMLInputElement, "300");
+  const treatments = screen.getAllByLabelText("Treatment");
+  await user.selectOptions(treatments[1] as HTMLSelectElement, "personal");
+  expect(
+    screen.getByText("Combine rows that use the same category and treatment."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save breakdown" })).toBeDisabled();
+  const categoryFields = screen.getAllByLabelText("Category");
+  await user.selectOptions(categoryFields[1] as HTMLSelectElement, "Medical");
+  expect(
+    screen.getByText("The personal total will update immediately after this saves."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add split" }));
+  expect(screen.getAllByLabelText("Amount")).toHaveLength(3);
+  expect((screen.getAllByLabelText("Category")[2] as HTMLSelectElement).value).toBe(categoryId);
+  await user.click(screen.getByRole("button", { name: "Save breakdown" }));
+  await waitFor(() =>
+    expect(setFinanceTransactionBreakdown).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({
+        allocations: [
+          expect.objectContaining({ amount: 300, categoryId, treatment: "personal" }),
+          expect.objectContaining({
+            amount: 10,
+            categoryId: "33333333-3333-4333-8333-333333333333",
+            treatment: "personal",
+          }),
+        ],
+      }),
+    ),
+  );
+});
+
 it("keeps split rows across a revision conflict and reconciles the reviewed total before resaving", async () => {
   const onOpenChange = vi.fn();
   const initial = { ...transaction, editRevision: "a".repeat(64) };

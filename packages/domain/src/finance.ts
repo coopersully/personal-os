@@ -1251,6 +1251,24 @@ export const financeLedgerHealthSchema = z.object({
   possibleDuplicates: z.number().int().nonnegative(),
   staleAccounts: z.number().int().nonnegative(),
   unresolvedReviews: z.number().int().nonnegative(),
+  /** Connected accounts whose ledger likely drifted from the bank; each can run Repair account. */
+  repairSuggestions: z
+    .array(
+      z.object({
+        accountId: z.uuid(),
+        name: z.string(),
+        reason: z.enum([
+          "missing_source_facts",
+          "stale_source",
+          "history_gap",
+          /** A repair is reading the bank, or its preview is waiting to be applied. */
+          "repair_running",
+          "repair_ready",
+        ]),
+        message: z.string(),
+      }),
+    )
+    .default([]),
 });
 export type FinanceLedgerHealth = z.infer<typeof financeLedgerHealthSchema>;
 

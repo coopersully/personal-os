@@ -44,7 +44,7 @@ import { z } from "zod";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
-import { decodeCursor, encodeCursor } from "./pagination.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
 import { memberProjectIds, projectIsShared, sharedProjectOwner } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
@@ -927,13 +927,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ),
               );
             })()
-          : (() => {
-              const cursor = decodeCursor(query.cursor);
-              return or(
-                lt(reminders.createdAt, cursor.createdAt),
-                and(eq(reminders.createdAt, cursor.createdAt), lt(reminders.id, cursor.id)),
-              );
-            })();
+          : // Personal views (today, upcoming, scheduled) always have an ordering, so this
+            // createdAt path lists only the tenant's rows; its anchor is read from them alone.
+            createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor), {
+              userId: tenantUserId,
+            });
         if (cursorCondition) conditions.push(cursorCondition);
       }
       const rows = ordering

@@ -81,6 +81,12 @@ describe("Finance action deterministic helpers", () => {
     expect(semanticTargetKeys("merchant", { id: "merchant", targetMerchantId: "ignored" })).toEqual(
       ["merchant:merchant"],
     );
+    // An owner-scoped bucket mutation without a resolved owner still serializes on one key.
+    expect(semanticTargetKeys("budget_plan", {})).toEqual(["finance-budget-buckets:"]);
+    // Malformed provider source admissions name no transaction targets to lock.
+    expect(
+      semanticTargetKeys("transaction", { operation: "admit_source_facts", targets: "invalid" }),
+    ).toEqual([]);
   });
 
   it("reports only material profile changes without exposing private values", () => {

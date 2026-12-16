@@ -912,3 +912,29 @@ describe("collectPages", () => {
     ).rejects.toThrow("exceeded 20 pages");
   });
 });
+
+describe("today glance edge details", () => {
+  it("titles a blank-subject thread plainly and drops a blank agent reason", async () => {
+    const thread = { ...mailThread(31, "2026-12-06T12:00:00.000Z", "   \n "), subject: "  " };
+    const result = await glance({
+      agentConnected: async () => true,
+      listMailAccounts: async () => [
+        { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
+      ],
+      mailGlance: mailGlance([thread], { handledToday: 0, needReply: 1 }),
+    });
+    expect(result.needsYou).toEqual([
+      expect.objectContaining({ kind: "mail_thread", reason: null, title: "(No subject)" }),
+    ]);
+  });
+
+  it("treats a provider calendar without source health as ready and judges it by its sync", async () => {
+    const { source: _source, ...calendar } = providerCalendar("2026-12-07T14:50:00.000Z");
+    const result = await glance({ listCalendars: async () => [calendar] });
+    expect(result.sources.find((source) => source.workspace === "calendar")).toEqual({
+      checkedAt: "2026-12-07T14:50:00.000Z",
+      coverage: "covered",
+      workspace: "calendar",
+    });
+  });
+});

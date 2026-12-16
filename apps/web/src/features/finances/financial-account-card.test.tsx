@@ -58,3 +58,23 @@ it("selects readable contrast and rejects CSS input", () => {
   expect(institutionCardStyle("#000000")).toEqual({ backgroundColor: "#000000", color: "#ffffff" });
   expect(institutionCardStyle("url(https://evil.example)")).toBeUndefined();
 });
+
+it("renders a compact decorative identity in the institution colors", () => {
+  const { container } = render(
+    <FinancialAccountCard
+      compact
+      account={
+        {
+          ...account,
+          institutionBranding: { ...account.institutionBranding, primaryColor: "#f5f5f5" },
+        } as FinanceAccount
+      }
+    />,
+  );
+  const card = container.querySelector('[data-slot="financial-account-card"]');
+  expect(card).toHaveClass("financial-account-card--compact");
+  expect(card).toHaveAttribute("aria-hidden", "true");
+  expect(card).toHaveStyle({ backgroundColor: "#f5f5f5", color: "#000000" });
+  expect(screen.queryByText("Rewards Platinum")).not.toBeInTheDocument();
+  expect(screen.queryByText("$123.45")).not.toBeInTheDocument();
+});

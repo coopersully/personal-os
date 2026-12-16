@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  ActivityVolume,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
@@ -406,9 +407,24 @@ export function createApiClient(options: ClientOptions) {
       return response.clients;
     },
 
+    /** Activity counts by action over recent days, to catch routine noise early. */
+    async getActivityVolume(days = 7): Promise<ActivityVolume> {
+      const response = await request<{ volume: ActivityVolume }>(`/v1/audit/volume?days=${days}`);
+      return response.volume;
+    },
+
     async listActivity(limit = 50): Promise<AuditEvent[]> {
       const response = await request<{ events: AuditEvent[] }>(`/v1/audit?limit=${limit}`);
       return response.events;
+    },
+
+    /** One page of activity, newest first; pass nextCursor back for older events. */
+    listActivityPage(
+      query: { cursor?: string | undefined; limit?: number } = {},
+    ): Promise<{ events: AuditEvent[]; nextCursor: string | null }> {
+      const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
+      if (query.cursor) params.set("cursor", query.cursor);
+      return request(`/v1/audit?${params.toString()}`);
     },
 
     async listInvitations(): Promise<Invitation[]> {

@@ -38,3 +38,28 @@ it("uses the authenticated owner for reads and rejects preparation without write
   expect(rejected.status).toBe(403);
   expect(prepare).not.toHaveBeenCalled();
 });
+
+it("fails closed when the baseline qualification service is not registered", async () => {
+  const userId = crypto.randomUUID();
+  const app = new Hono<AppEnv>();
+  app.onError((error, context) => context.json({ error: error.message }, 500));
+  app.use("*", async (c, next) => {
+    c.set("principal", {
+      actorType: "user",
+      actorId: userId,
+      userId,
+      scopes: new Set<AccessScope>(["finances:read"]),
+    });
+    await next();
+  });
+  registerFinanceBaselineQualificationRoutes({
+    app,
+    service: undefined,
+    financeContext: vi.fn() as never,
+  });
+  const response = await app.request("/v1/finances/budget-baselines/qualification?month=2026-09");
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toEqual({
+    error: "Finance budget baseline qualification service is unavailable.",
+  });
+});

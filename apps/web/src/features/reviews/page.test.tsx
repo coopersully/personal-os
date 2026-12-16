@@ -10,7 +10,8 @@ import { renderWithFeedback as render } from "../../test-utils/feedback";
 import { ReviewsPage } from "./page.js";
 
 const now = "2026-08-12T12:00:00.000Z";
-const mocks = vi.hoisted(() => ({ listAgentAccessWorkItems: vi.fn() }));
+const mocks = vi.hoisted(() => ({ listAgentAccessWorkItems: vi.fn(), glass: false }));
+vi.mock("@/features/desktop/glass", () => ({ hasGlass: () => mocks.glass }));
 
 vi.mock("../../api.js", () => ({
   api: mocks,
@@ -74,6 +75,7 @@ describe("Reviews", () => {
   });
 
   beforeEach(() => {
+    mocks.glass = false;
     mocks.listAgentAccessWorkItems.mockReset();
     mocks.listAgentAccessWorkItems.mockResolvedValue({
       filteredTotal: 1,
@@ -392,5 +394,36 @@ describe("Reviews", () => {
     expect(await screen.findByText("Sender contains news")).toBeInTheDocument();
     expect(screen.getByText("Mark read immediately")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review rule" })).toBeInTheDocument();
+  });
+
+  it("sorts matching reviews newest first without a count when a workspace is unavailable", async () => {
+    const base = await mocks.listAgentAccessWorkItems();
+    const item = base.items[0];
+    mocks.listAgentAccessWorkItems.mockResolvedValue({
+      ...base,
+      filteredTotal: 3,
+      unavailableDomains: ["calendar"],
+      items: [
+        { ...item, id: "a", title: "Plain match", preview: undefined },
+        { ...item, id: "c", title: "Same time match", updatedAt: "2026-09-01T00:00:00.000Z" },
+        { ...item, id: "b", title: "Tie match", updatedAt: "2026-09-01T00:00:00.000Z" },
+      ],
+    });
+    renderPage("/reviews?q=match&sort=newest");
+    expect(await screen.findByText("Plain match")).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .filter((element) => element.hasAttribute("data-work-item-id"))
+        .map((element) => element.getAttribute("data-work-item-id")),
+    ).toEqual(["b", "c", "a"]);
+  });
+
+  it("puts search and filters in the Mac page header", async () => {
+    mocks.glass = true;
+    renderPage();
+    expect(await screen.findByText("Review newsletters")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Review filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search reviews" })).toBeInTheDocument();
   });
 });

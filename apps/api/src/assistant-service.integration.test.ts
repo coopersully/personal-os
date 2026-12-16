@@ -1150,6 +1150,22 @@ describe.sequential("assistant setup service", () => {
     await expect(
       service.listAttentionItems(userId, { domain: "mail", id: item.id, limit: 1, status: "open" }),
     ).resolves.toEqual([expect.objectContaining({ id: item.id })]);
+    // 102 open items exceed the 100 cap: the page says so and continues to the last one.
+    const firstPage = await service.listAttentionItemPage(userId, {
+      domain: "mail",
+      limit: 100,
+      status: "open",
+    });
+    expect(firstPage).toMatchObject({ nextOffset: 100, total: 102 });
+    expect(firstPage.items).toHaveLength(100);
+    const lastPage = await service.listAttentionItemPage(userId, {
+      domain: "mail",
+      limit: 100,
+      offset: 100,
+      status: "open",
+    });
+    expect(lastPage).toMatchObject({ nextOffset: null, total: 102 });
+    expect(lastPage.items.map((row) => row.id)).toContain(item.id);
     await expect(
       service.listAttentionItems(crypto.randomUUID(), {
         domain: "mail",

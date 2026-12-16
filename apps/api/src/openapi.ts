@@ -30,6 +30,8 @@ import {
   financeReviewBatchContinuationSchema,
   financeReviewBatchRunSchema,
   financeReviewBatchUndoSchema,
+  financeStatedDecisionsResultSchema,
+  financeStatedDecisionUndoSchema,
   financeToolResultSchema,
   idSchema,
   loadManagedMailHostSchema,
@@ -47,6 +49,7 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
   resetFinanceNotificationPreferencesSchema,
@@ -64,6 +67,7 @@ import {
   todayPublicationSchema,
   todaySetupSchema,
   todaySetupStepSchema,
+  undoFinanceStatedDecisionInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -299,6 +303,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceDecisionDecline: z.toJSONSchema(financeDecisionDeclineSchema, { io: "input" }),
+        RecordFinanceStatedDecisions: z.toJSONSchema(recordFinanceStatedDecisionsInputSchema, {
+          io: "input",
+        }),
+        FinanceStatedDecisions: z.toJSONSchema(financeStatedDecisionsResultSchema, { io: "input" }),
+        FinanceStatedDecisionUndo: z.toJSONSchema(financeStatedDecisionUndoSchema, { io: "input" }),
+        UndoFinanceStatedDecision: z.toJSONSchema(undoFinanceStatedDecisionInputSchema, {
+          io: "input",
+        }),
         FinanceAgentCardInput: z.toJSONSchema(financeConversationAgentCardInputSchema, {
           io: "input",
         }),
@@ -579,6 +591,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceBudgetStart",
           ["finances:write"],
           "ApplyFinanceBudgetStart",
+        ),
+      },
+      "/v1/finances/stated-decisions": {
+        post: {
+          ...workspaceOperation(
+            "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
+            "FinanceStatedDecisions",
+            ["finances:read", "finances:write", "finances:execute"],
+            "RecordFinanceStatedDecisions",
+            201,
+          ),
+          // Agent credentials only: a signed-in session confirms in Finances Review instead.
+          security: [{ bearerAuth: [] }],
+        },
+      },
+      "/v1/finances/stated-decisions/{id}/undo": {
+        post: workspaceOperation(
+          "Agent or the signed-in owner retracts a stated decision exactly; refused if the transaction changed since; the historical change becomes unverified again",
+          "FinanceStatedDecisionUndo",
+          ["finances:read", "finances:write", "finances:execute"],
+          "UndoFinanceStatedDecision",
+          200,
+          true,
         ),
       },
       "/v1/finances/budget-start/previews/{id}/decline": {
@@ -1753,6 +1788,32 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Owned Mail maintenance run" } },
         },
       },
+      "/v1/mail/questions": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("status", { enum: ["open", "answered", "dismissed"], type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Stored Mail questions, oldest first, with total and nextCursor" },
+          },
+        },
+      },
+      "/v1/mail/obligations": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("states", { type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Mail obligations, oldest first, with total and nextCursor" },
+          },
+        },
+      },
       "/v1/mail/reviews/{id}": {
         get: {
           parameters: [taskIdParameter],
@@ -2538,7 +2599,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
-      "/v1/audit": { get: { security, responses: { 200: { description: "Activity history" } } } },
+      "/v1/audit": {
+        get: {
+          security,
+          parameters: paginationParameters,
+          responses: {
+            200: {
+              description: "Activity history, newest first, with nextCursor for older events",
+            },
+          },
+        },
+      },
     },
     servers: [{ url: apiBaseUrl }],
   } as const;

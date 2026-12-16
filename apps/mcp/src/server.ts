@@ -14,6 +14,7 @@ import { registerFinanceReviewBacklogTools } from "./tools/finance-review-backlo
 import { registerFinanceTools } from "./tools/finances.js";
 import { registerFinanceManagementTools } from "./tools/finances-management.js";
 import { registerFinancePolicyManagementTools } from "./tools/finances-policy-management.js";
+import { registerFinanceRepairTools } from "./tools/finances-repair.js";
 import { registerFinanceStewardshipTools } from "./tools/finances-stewardship.js";
 import { registerKnowledgeTools } from "./tools/knowledge.js";
 import { registerMailTools } from "./tools/mail.js";
@@ -93,6 +94,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerFinanceAttentionTools(tools, options.api);
   registerFinanceAgentChatTools(tools, options.api);
   registerFinanceManagementTools(tools, options.api);
+  registerFinanceRepairTools(tools, options.api);
   registerWorkspaceRecoveryTools(tools, options.api);
   registerWorkspaceNotificationTools(tools, options.api);
   registerWorkspaceSourceTools(tools, options.api);

@@ -206,6 +206,13 @@ describe("auditSnapshot", () => {
     expect(serializeEvent({ ...localEvent, provider: "google" })).toMatchObject({
       source: { provider: "google", remoteId: null },
     });
+    const conference = (conferenceData: unknown) =>
+      serializeEvent({ ...localEvent, provider: "google", raw: { conferenceData } })
+        .conferenceStatus;
+    expect(conference({})).toBeNull();
+    expect(conference({ createRequest: {} })).toBeNull();
+    expect(conference({ createRequest: { status: { statusCode: "unknown" } } })).toBeNull();
+    expect(conference({ createRequest: { status: { statusCode: "pending" } } })).toBe("pending");
   });
 
   it("reduces Mail rules to content- and topology-safe metadata", () => {

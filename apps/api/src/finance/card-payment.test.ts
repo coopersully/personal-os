@@ -12,6 +12,7 @@ const row = (
 ) => ({
   accountId,
   amount,
+  currencyCode: "USD",
   category: "LOAN_PAYMENTS",
   categorySource: "provider",
   direction,
@@ -38,7 +39,7 @@ describe("settled card payments", () => {
     expect([...settled].sort()).toEqual(["late-receipt", "paid", "receipt"]);
   });
 
-  it("lets one receipt settle one payment, nearest date first", () => {
+  it("leaves two plausible funding legs ambiguous", () => {
     const settled = settledCardPaymentIds(
       [
         row("far", "checking", "expense", 10_000, "2026-11-01"),
@@ -50,8 +51,7 @@ describe("settled card payments", () => {
       ],
       cards,
     );
-    // The earlier payment claims the only receipt; the unlabelled receipt is not itself a payment row.
-    expect([...settled]).toEqual(["far"]);
+    expect([...settled]).toEqual([]);
   });
 
   it("ignores card purchases, refunds, income on the funding side and people with no card", () => {
@@ -70,6 +70,23 @@ describe("settled card payments", () => {
     ).toBe(0);
   });
 
+  it("requires settled same-currency evidence and a unique recipient", () => {
+    const paid = row("paid", "cash", "expense", 100, "2026-11-01");
+    const receipt = row("receipt", "card", "income", 100, "2026-11-01");
+    for (const other of [
+      { ...receipt, currencyCode: "EUR" },
+      { ...receipt, currencyCode: null },
+      { ...receipt, pending: true },
+    ]) {
+      expect(settledCardPaymentIds([paid, other], cards).has("paid")).toBe(false);
+    }
+    expect(
+      settledCardPaymentIds(
+        [paid, receipt, { ...receipt, id: "second", accountId: "card2" }],
+        new Set(["card", "card2"]),
+      ).has("paid"),
+    ).toBe(false);
+  });
   it("observes purchases only on a connected, planning-included credit card", () => {
     const card = {
       includeInPlanning: true,

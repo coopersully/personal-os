@@ -11,7 +11,7 @@ import {
 describe("native Settings navigation", () => {
   const available = settingsDestinations.map((destination) => destination.id);
   it("resolves every planned destination to a stable detail route", () => {
-    expect(new Set(available).size).toBe(17);
+    expect(new Set(available).size).toBe(16);
     for (const destination of settingsDestinations) {
       expect(findSettingsDestination(destination.id)).toBe(destination);
       // Memory is a full page of its own, reached from Settings but routed outside it.
@@ -31,6 +31,7 @@ describe("native Settings navigation", () => {
     expect(searchSettings("account email", available).map((row) => row.id)).toEqual(["profile"]);
     expect(searchSettings("memory tags", available).map((row) => row.id)).toEqual(["memory"]);
     expect(searchSettings("conflicts", available).map((row) => row.id)).toEqual(["memory"]);
+    expect(searchSettings("appearance", available)).toEqual([]);
     expect(searchSettings("unmatched", available)).toEqual([]);
     expect(JSON.stringify(settingsDestinations)).toBe(before);
   });

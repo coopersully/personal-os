@@ -1,4 +1,6 @@
+import { financeActionTarget } from "@personal-os/client-features/navigation";
 import { idSchema } from "@personal-os/domain";
+import { readSpendingOrigin } from "./spending-origin";
 
 /**
  * Accepted values per query key: a fixed list, any single value (`true`), or a record id (`"id"`).
@@ -11,12 +13,16 @@ const views: Record<string, View> = {
   "/finances": { fields: {} },
   "/finances/accounts": { fields: { accountSearch: true } },
   "/finances/spending": {
-    fields: { period: ["today", "week", "month", "custom"], mode: ["Summary", "Transactions"] },
+    fields: {
+      origin: true,
+      period: ["today", "week", "month", "custom"],
+      mode: ["Summary", "Transactions"],
+    },
   },
   "/finances/plan": { fields: { view: ["Budget", "Cash flow", "Wealth"] } },
   // `transactionId` attaches a transaction to the next message (a transaction's "Message nohmi").
   "/finances/assistant": {
-    fields: { view: ["For you", "Conversation", "Activity"], transactionId: "id" },
+    fields: { view: ["For you", "Conversation", "Activity"], transactionId: "id", review: true },
   },
   // `message` is the referenced source message the transcript opens at.
   "/finances/chat": { fields: { message: "id" } },
@@ -24,6 +30,30 @@ const views: Record<string, View> = {
   // ledger itself, with its filters, imports and checks, stays with the compatibility renderer.
   "/finances/transactions": { fields: { transactionId: "id" }, required: ["transactionId"] },
 };
+
+/** Keep the active section when opening the browser's expanded Finance tools. */
+export function expandedFinanceRoute(pathname: string, search: string) {
+  let path = pathname.replace(/\/+$/, "");
+  if (
+    ![
+      "/finances",
+      "/finances/accounts",
+      "/finances/spending",
+      "/finances/plan",
+      "/finances/transactions",
+    ].includes(path)
+  )
+    return null;
+  const params = new URLSearchParams(search);
+  if (path === "/finances/plan") {
+    const view = params.get("view");
+    if (view === "Cash flow") path = "/finances/cashflow";
+    if (view === "Wealth") path = "/finances/wealth";
+    params.delete("view");
+  }
+  params.set("layout", "expanded");
+  return `${path}?${params}`;
+}
 
 const accepts = (field: Field | undefined, value: string) =>
   field === true ||
@@ -33,6 +63,8 @@ export function isExpoFinanceRoute(path: string, search: string) {
   const view = views[path];
   if (!view) return false;
   const params = new URLSearchParams(search);
+  if (params.has("origin") && !readSpendingOrigin(params.get("origin"))) return false;
+  if (params.has("review") && !financeActionTarget(params.get("review") ?? undefined)) return false;
   return (
     (view.required ?? []).every((field) => params.has(field)) &&
     [...params].every(
@@ -77,6 +109,7 @@ export function expoFinanceAlias(path: string, search: string): string | undefin
     return `/finance-chat-reference?${new URLSearchParams({ id, kind: "contextual_question" })}`;
   if (kind === "finance-review")
     return `/finance-chat-reference?${new URLSearchParams({ id, kind: "review_case" })}`;
-  if (kind === "finance-action") return "/finances/assistant?view=For+you";
+  if (financeActionTarget(review))
+    return `/finances/assistant?${new URLSearchParams({ view: "For you", review })}`;
   return undefined;
 }

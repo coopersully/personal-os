@@ -2,9 +2,10 @@ import { type AgentAccessDomain, nextAgentCheckLabel, type TextMessage } from "@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
-import { ArrowUpIcon, ChevronDownIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { hasChatContent } from "@/features/agent-chat/chat-message";
+import { ChatComposer, DecisionTab } from "@/features/agent-chat/composer";
+import { useChatScroll } from "@/features/agent-chat/use-chat-scroll";
+import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { type ChatDecision, decisionReply } from "@/features/reviews/decision-reply";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
@@ -17,7 +18,15 @@ export function isLocalChatDemo(email: string) {
   );
 }
 
-export function DemoConversation({ userId, timeZone }: { userId: string; timeZone: string }) {
+export function DemoConversation({
+  userId,
+  timeZone,
+  embedded = false,
+}: {
+  userId: string;
+  timeZone: string;
+  embedded?: boolean;
+}) {
   const [rows, setRows] = useState<TextMessage[]>([]);
   const [thinking, setThinking] = useState(false);
   const [nextCheckAt, setNextCheckAt] = useState<string>();
@@ -29,13 +38,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
   const prefix = decisionTagPrefix(tag);
   const [draft, setDraft] = useState("");
   const [online, setOnline] = useState(false);
-  const [domain, setDomain] = useState<AgentAccessDomain | null>(null);
-  const [count, setCount] = useState(0);
-  const updateDecision = useCallback((value: AgentAccessDomain | null, size: number) => {
-    setDomain(value);
-    setCount(size);
-  }, []);
-  const [linked, setLinked] = useState(true);
+  const [linked, setLinked] = useState(() => !(embedded && hasGlass()));
   const [sending, setSending] = useState(false);
   useEffect(() => {
     let active = true;
@@ -44,7 +47,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
       try {
         const page = await api.getManagerConversation(timeZone);
         if (active) {
-          setRows(page.messages);
+          setRows(page.messages.filter(hasChatContent));
           setThinking(page.thinking);
           setQueued(page.queued > 0);
           setNextCheckAt(page.nextCheckAt);
@@ -62,11 +65,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
       window.clearTimeout(timer);
     };
   }, [timeZone]);
-  const history = useRef<HTMLDivElement>(null);
-  const tail = rows.at(-1)?.id;
-  useEffect(() => {
-    if (tail && history.current) history.current.scrollTop = history.current.scrollHeight;
-  }, [tail]);
+  const history = useChatScroll<HTMLDivElement>(rows[0]?.id, rows.at(-1)?.id, thinking || sending);
   async function submit() {
     if (!online || sending || !draft.trim()) return;
     const message = draft.trim();
@@ -117,7 +116,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
     }
   }
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 pb-3">
+    <div className="demo-conversation mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-3">
       <p className="text-xs text-muted-foreground">
         {online ? "Local demo · Claude" : "Local demo · Claude disconnected"}
       </p>
@@ -125,96 +124,92 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
         <ConversationView messages={rows} timeZone={timeZone} workspace={undefined} />
         {(queued || thinking) && (
           <AgentWaitStatus
+            active={thinking}
             label={thinking ? "Agent is thinking…" : "Waiting for your agent…"}
             nextCheck={thinking ? null : nextAgentCheckLabel(nextCheckAt, timeZone)}
           />
         )}
       </div>
-      <div
-        className="flex max-h-[65%] min-h-0 flex-col rounded-xl"
-        style={
-          domain && linked ? { border: `1px solid var(--workspace-${domain}-accent)` } : undefined
+      <ChatComposer
+        text={draft}
+        maxLength={1600 - prefix.length}
+        onSubmit={() => void submit()}
+        disabled={!online || !draft.trim()}
+        sending={sending}
+        attachment={
+          tag ? { title: tag.title, label: `Unlink ${tag.title}`, remove: clearTag } : undefined
         }
+        onChange={(value) => {
+          attempt.current = null;
+          if (!draft.trim()) draftDecision.current = linked ? visibleDecision.current : null;
+          setDraft(value);
+        }}
       >
-        {domain && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-between text-muted-foreground"
-            disabled={sending || !!attempt.current}
-            aria-expanded={linked}
-            onClick={() => {
-              draftDecision.current = linked ? null : visibleDecision.current;
-              setLinked(!linked);
-            }}
-          >
-            {count === 1 ? "1 item needs your decision" : count + " items need your decision"}
-            <ChevronDownIcon className={linked ? "rotate-180" : undefined} />
-          </Button>
-        )}
-        <div
-          hidden={!!domain && !linked}
-          data-fading-scroll=""
-          className={`min-h-0 overflow-y-auto ${domain && linked ? "[&_.decision-card]:border-0" : ""}`}
-        >
-          <DemoDecisions
-            replyRef={visibleDecision}
-            onDecision={updateDecision}
-            stack
-            chat
-            userId={userId}
-            timeZone={timeZone}
-          />
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
+        <DemoChatReviews
+          userId={userId}
+          timeZone={timeZone}
+          replyRef={visibleDecision}
+          expanded={linked}
+          disabled={sending || !!attempt.current}
+          toggle={() => {
+            draftDecision.current = linked ? null : visibleDecision.current;
+            setLinked(!linked);
           }}
-        >
-          {tag && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={clearTag}
-              aria-label={`Unlink ${tag.title}`}
-            >
-              {tag.title} ×
-            </Button>
-          )}
-          <InputGroup className="chat-composer">
-            <InputGroupTextarea
-              aria-label="Reply to your agent"
-              maxLength={1600 - prefix.length}
-              placeholder="Reply to your agent…"
-              value={draft}
-              disabled={sending}
-              onChange={(e) => {
-                attempt.current = null;
-                if (!draft.trim()) draftDecision.current = linked ? visibleDecision.current : null;
-                setDraft(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-            <InputGroupAddon align="block-end" className="justify-end">
-              <Button
-                type="submit"
-                size="icon-sm"
-                aria-label="Send message"
-                disabled={!online || sending || !draft.trim()}
-              >
-                <ArrowUpIcon />
-              </Button>
-            </InputGroupAddon>
-          </InputGroup>
-        </form>
-      </div>
+        />
+      </ChatComposer>
     </div>
+  );
+}
+
+export function DemoChatReviews({
+  userId,
+  timeZone,
+  expanded,
+  toggle,
+  replyRef,
+  disabled = false,
+}: {
+  userId: string;
+  timeZone: string;
+  expanded?: boolean;
+  toggle?: () => void;
+  replyRef?: React.Ref<ChatDecision>;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const linked = expanded ?? open;
+  const [domain, setDomain] = useState<AgentAccessDomain | null>(null);
+  const [count, setCount] = useState(0);
+  const updateDecision = useCallback((value: AgentAccessDomain | null, size: number) => {
+    setDomain(value);
+    setCount(size);
+  }, []);
+  return (
+    <>
+      {domain && (
+        <DecisionTab
+          disabled={disabled}
+          expanded={linked}
+          onClick={toggle ?? (() => setOpen(!open))}
+        >
+          {count === 1 ? "1 item needs your decision" : `${count} items need your decision`}
+        </DecisionTab>
+      )}
+      <div
+        data-chat-decisions=""
+        hidden={!!domain && !linked}
+        data-fading-scroll=""
+        className={`min-h-0 overflow-y-auto ${domain && linked ? "[&_.decision-card]:border-0" : ""}`}
+      >
+        <DemoDecisions
+          {...(replyRef ? { replyRef } : {})}
+          onDecision={updateDecision}
+          stack
+          chat
+          userId={userId}
+          timeZone={timeZone}
+        />
+      </div>
+    </>
   );
 }

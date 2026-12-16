@@ -652,6 +652,30 @@ describe.sequential("trusted Finance mutation context", () => {
       requireFinanceMutation(userContext, { approvalSource: "agent_self_approval" }),
     ).toThrow("self-approval");
 
+    const key = "sensitive-db-error";
+    await expect(
+      executeFinanceIdempotently(
+        database.db,
+        userContext,
+        {
+          operation: "finance.transaction.create",
+          idempotencyKey: key,
+          payload: { notes: "private note" },
+        },
+        async (tx) => {
+          await tx.execute(sql`select ${"private note"}::integer`);
+          return { ok: true };
+        },
+      ),
+    ).rejects.toThrow();
+    const receipt = await database.db.query.financeMutationRecords.findFirst({
+      where: eq(financeMutationRecords.idempotencyKey, key),
+    });
+    expect(receipt).toMatchObject({
+      status: "failed",
+      error: { message: "Finance operation failed." },
+    });
+    expect(JSON.stringify(receipt)).not.toMatch(/private note|select |params:/i);
     const failed = {
       idempotencyKey: "failed-operation",
       operation: "finance.failure",

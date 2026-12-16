@@ -18,6 +18,7 @@ import {
   financeReviewBatchEffects,
   financeReviewBatchRuns,
   financeReviewCases,
+  financeTransactionAllocations,
   financeTransactions,
   migrateDatabase,
   nativePushEvents,
@@ -32,6 +33,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
+import { createFinanceReimbursementService } from "../finance-reimbursement-service.js";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
@@ -267,7 +269,13 @@ describe.sequential("durable Finance review batches", () => {
     await database.db.delete(financeReviewCases).where(eq(financeReviewCases.userId, f.userId));
     await database.db
       .update(financeAccounts)
-      .set({ status: "manual", ownershipType: "individual", ownershipShareBps: 10000 })
+      .set({
+        status: "manual",
+        currencyCode: "USD",
+        syncState: "current",
+        ownershipType: "individual",
+        ownershipShareBps: 10000,
+      })
       .where(eq(financeAccounts.userId, f.userId));
     for (const id of [f.decision.transactionId, f.counterpart.id].slice(0, caseCount)) {
       await database.db
@@ -291,6 +299,169 @@ describe.sequential("durable Finance review batches", () => {
     };
     return { ...f, left, right, pairDecision: decision };
   }
+  async function reimbursementPair() {
+    const f = await pairFixture();
+    await database.db
+      .update(financeTransactions)
+      .set({
+        direction: "income",
+        reconciliationStatus: "not_applicable",
+        needsReview: false,
+      })
+      .where(eq(financeTransactions.id, f.right.id));
+    const credit = required(await transaction(f.right.id));
+    f.pairDecision.expectedCounterpartRevision = credit.contextualRevision.toString();
+    f.pairDecision.expectedCounterpartUpdatedAt = credit.updatedAt.toISOString();
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        allocationOrder: 0,
+        amount: 1500,
+        categoryId: required(f.following.categoryId),
+        rationale: "Shared lunch",
+        transactionId: f.following.transactionId,
+        treatment: "reimbursable",
+        userId: f.userId,
+      })
+      .returning();
+    const reimbursements = createFinanceReimbursementService({ db: database.db, now });
+    const evidence = {
+      sourceRefs: [
+        {
+          accountId: null,
+          provider: "local" as const,
+          remoteId: "receipt",
+          revision: null,
+          sourceType: "local" as const,
+        },
+      ],
+      summary: "Shared lunch receipt",
+    };
+    const claim = await reimbursements.reconcile(
+      {
+        allocationId: required(allocation).id,
+        dueDate: "2026-10-25",
+        evidence,
+        expectedAmount: 15,
+        operation: "create",
+        payer: "Alex",
+        rationale: "Alex owes lunch",
+      },
+      f.context,
+    );
+    const match = () =>
+      reimbursements.reconcile(
+        {
+          amount: 5,
+          creditTransactionId: credit.id,
+          evidence,
+          expectedRevision: claim.revision,
+          operation: "match_credit",
+          rationale: "Alex sent a partial payment",
+          reimbursementId: claim.id,
+        },
+        f.context,
+      );
+    const preview = await f.service.preview(
+      { idempotencyKey: randomUUID(), decisions: [f.pairDecision] },
+      f.context,
+    );
+    const confirm = () =>
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      );
+    return { ...f, credit, match, confirm, reimbursements };
+  }
+  it("reserves a partially matched credit against maintenance and an already previewed transfer", async () => {
+    const f = await reimbursementPair();
+    await expect(f.match()).resolves.toMatchObject({ receivedAmount: 5 });
+    const matched = required(await transaction(f.credit.id));
+    await expect(
+      f.finance.reconcileExactTransfersForUser(f.userId, { type: "all_outstanding" }),
+    ).resolves.toEqual({ paired: 0, transfers: 0 });
+    expect(await transaction(f.credit.id)).toEqual(matched);
+    expect(
+      await database.db.query.financeReviewCases.findMany({
+        where: eq(financeReviewCases.userId, f.userId),
+      }),
+    ).toEqual([]);
+    await expect(f.confirm()).resolves.toMatchObject({
+      outcomes: [{ status: "failed", recovery: "new_preview", error: { code: "conflict" } }],
+    });
+    await f.finance.reconcileTransfers(f.userId);
+    expect(await transaction(f.credit.id)).toEqual(matched);
+    expect(await transaction(f.left.id)).toMatchObject({ transferGroupId: null });
+    expect(await f.reimbursements.list(f.userId)).toMatchObject({
+      reimbursements: [{ receivedAmount: 5 }],
+    });
+  });
+  it("rejects a receipt after the owner confirmed the same credit as a transfer", async () => {
+    const f = await reimbursementPair();
+    await expect(f.confirm()).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }],
+    });
+    await expect(f.match()).rejects.toMatchObject({ code: "invalid_request" });
+    expect(await f.reimbursements.list(f.userId)).toMatchObject({
+      reimbursements: [{ receivedAmount: 0 }],
+    });
+  });
+  it("checks both sides outside the maintenance window and preserves separate questions", async () => {
+    const f = await pairFixture();
+    const [other] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: f.right.accountId,
+        amount: f.right.amount,
+        direction: "income",
+        currencyCode: "USD",
+        merchant: "Second plausible receipt",
+        providerCategory: "TRANSFER_IN",
+        providerDirection: "income",
+        transactionDate: "2026-10-25",
+        userId: f.userId,
+      })
+      .returning();
+    const window = { type: "window" as const, start: "2026-10-24", end: "2026-10-24" };
+    await f.finance.reconcileExactTransfersForUser(f.userId, window);
+    const reviews = () =>
+      database.db.query.financeReviewCases.findMany({
+        where: eq(financeReviewCases.userId, f.userId),
+      });
+    expect(await reviews()).toEqual([]);
+    expect(await transaction(required(other).id)).toEqual(other);
+    await database.db
+      .delete(financeTransactions)
+      .where(eq(financeTransactions.id, required(other).id));
+    await database.db.insert(financeReviewCases).values({
+      userId: f.userId,
+      transactionId: f.left.id,
+      reason: "possible_duplicate",
+      status: "deferred",
+    });
+    await f.finance.reconcileExactTransfersForUser(f.userId, window);
+    expect(await reviews()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          transactionId: f.left.id,
+          reason: "possible_duplicate",
+          status: "deferred",
+        }),
+        expect.objectContaining({
+          transactionId: f.left.id,
+          reason: "possible_transfer",
+          status: "open",
+        }),
+        expect.objectContaining({
+          transactionId: f.right.id,
+          reason: "possible_transfer",
+          status: "open",
+        }),
+      ]),
+    );
+  });
   it("does not treat a unique heuristic transfer candidate as authority to exclude spending", async () => {
     const f = await pairFixture();
     const preview = await f.service.preview(
@@ -313,6 +484,45 @@ describe.sequential("durable Finance review batches", () => {
       f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.context),
     ).rejects.toMatchObject({ code: "forbidden" });
     expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
+  });
+  it("reviews a three-calendar-day transfer across the fall clock change and rejects a fourth day", async () => {
+    const f = await pairFixture();
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, f.userId));
+    const change = async (id: string, transactionDate: string) =>
+      required(
+        (
+          await database.db
+            .update(financeTransactions)
+            .set({ transactionDate })
+            .where(eq(financeTransactions.id, id))
+            .returning()
+        )[0],
+      );
+    const left = await change(f.left.id, "2026-10-31T04:30:00Z");
+    const preview = async (stamp: string) => {
+      const right = await change(f.right.id, stamp);
+      return f.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [
+            {
+              ...f.pairDecision,
+              expectedTransactionRevision: left.contextualRevision.toString(),
+              expectedTransactionUpdatedAt: left.updatedAt.toISOString(),
+              expectedCounterpartRevision: right.contextualRevision.toString(),
+              expectedCounterpartUpdatedAt: right.updatedAt.toISOString(),
+            },
+          ],
+        },
+        f.context,
+      );
+    };
+    // 96 hours apart, but the actual posting days are October 31 and November 3.
+    expect(await preview("2026-11-04T04:30:00Z")).toMatchObject({ pendingCount: 1 });
+    await expect(preview("2026-11-04T05:00:00Z")).rejects.toThrow(/unique/);
   });
   it("accepts sign-consistent detailed provider transfer categories as candidates", async () => {
     const f = await pairFixture();

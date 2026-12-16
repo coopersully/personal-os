@@ -16,9 +16,6 @@ vi.mock("./features/tracking/ritual-overlay.js", () => ({
 vi.mock("./features/desktop/updates.js", () => ({
   DesktopStartupGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("./components/portfolio-cursor/portfolio-cursor.js", () => ({
-  PortfolioCursor: () => null,
-}));
 
 const { createWebQueryClient, isDesktopShell, prepareWebDocument, WebRoot } = await import(
   "./web-root.js"

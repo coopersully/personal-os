@@ -414,3 +414,59 @@ describe("historical provider read data contracts (no runtime admission)", () =>
     expect(historicalReadHeldReasonSchema.safeParse("assume_usd").success).toBe(false);
   });
 });
+
+describe("historical provider recovery boundaries", () => {
+  it("requires a reason for every contradiction of immutable native evidence", () => {
+    for (const [native, reason] of [
+      [{ date: "2026-01-16" }, "date_mismatch"],
+      [{ currencyCode: "CAD", missingFields: ["providerDirection"] }, "non_null_conflict"],
+      [{ providerDirection: "expense", missingFields: ["currencyCode"] }, "non_null_conflict"],
+    ] as const) {
+      const source = binding();
+      const candidate = {
+        ...source,
+        manifest: { ...source.manifest, targets: [{ ...source.manifest.targets[0], ...native }] },
+      };
+      expect(historicalReadObservationBindingSchema.safeParse(candidate).success).toBe(false);
+      expect(
+        historicalReadObservationBindingSchema.safeParse({
+          ...candidate,
+          observation: {
+            ...source.observation,
+            held: [{ transactionId: transaction, reason }],
+          },
+        }).success,
+      ).toBe(true);
+    }
+  });
+  it("rejects unbound accounts, unrelated holds, stalled pages and duplicate observed identities", () => {
+    const source = binding();
+    const observed = source.observation;
+    expect(() =>
+      historicalReadManifestSnapshotSchema.parse({
+        ...source.manifest,
+        groups: [{ localAccountIds: [account, other], startDate, endDate }],
+      }),
+    ).toThrow(/unbound account/);
+    expect(() =>
+      historicalReadObservationBindingSchema.parse({
+        ...source,
+        observation: { ...observed, held: [{ transactionId: other, reason: "date_mismatch" }] },
+      }),
+    ).toThrow(/unbound target/);
+    expect(() =>
+      historicalReadObservationSchema.parse({
+        ...observed,
+        targets: [],
+        page: { ...observed.page, hasMore: true, returnedCount: 0 },
+      }),
+    ).toThrow(/page bounds/);
+    expect(() =>
+      historicalReadObservationSchema.parse({
+        ...observed,
+        targets: [...observed.targets, ...observed.targets],
+        page: { ...observed.page, returnedCount: 2, totalTransactions: 2 },
+      }),
+    ).toThrow(/target set/);
+  });
+});

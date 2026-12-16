@@ -1,15 +1,23 @@
 import type { FinanceAccount } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { type ReactNode, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { type DataColumn, DataTable, DataTableActions } from "@/components/data-table";
-import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
+import {
+  DataChoice,
+  FilterBar,
+  SearchDataControls,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DataViewEmpty } from "@/components/data-view-state";
-import { CopyIcon, EditIcon, ReceiptIcon, SearchIcon } from "@/components/icons";
+import { setChoices } from "@/components/filter-options";
+import { CopyIcon, EditIcon, ReceiptIcon } from "@/components/icons";
 import { KeyMetrics } from "@/components/key-metrics";
+import { PageSearch } from "@/components/page-search";
 import { Badge } from "@/components/ui/badge";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   accountTypeLabels,
   financeAccountBalance,
@@ -31,6 +39,7 @@ const viewParams = [
   "accountSort",
 ] as const;
 function stateLabel(account: FinanceAccount) {
+  if (account.provider !== "plaid" && account.provider !== "manual") return "CSV imports";
   if (account.status === "needs_reauth") return "Reconnect required";
   if (account.provider === "manual" || account.status === "manual") return "Manually tracked";
   return { current: "Current", stale: "Stale", retrying: "Retrying", blocked: "Blocked" }[
@@ -76,20 +85,24 @@ export function FinanceAccountsView({
       },
       { replace: true },
     );
+  const ordered = byDisplayName(accounts, (account) => account.name);
   const duplicateNames = (account: FinanceAccount) => {
     const ids = new Set(
       duplicateGroups
         .filter((group) => group.accountIds.includes(account.id))
         .flatMap((group) => group.accountIds),
     );
-    return accounts
+    return ordered
       .filter((other) => other.id !== account.id && ids.has(other.id))
       .map((other) => other.name);
   };
   const attention = (account: FinanceAccount) =>
     financeAccountNeedsAttention(account, duplicateNames(account).length > 0);
   const search = value("accountSearch").trim().toLocaleLowerCase();
-  const matches = accounts.filter((account) => {
+  const selections = (key: string) => params.getAll(key).filter(Boolean);
+  const allows = (key: (typeof viewParams)[number], text: string) =>
+    !value(key) || selections(key).includes(text);
+  const matches = ordered.filter((account) => {
     const haystack = [
       account.name,
       account.institution,
@@ -104,44 +117,43 @@ export function FinanceAccountsView({
       .toLocaleLowerCase();
     return (
       (!search || haystack.includes(search)) &&
-      (!value("accountType") || financeAccountType(account) === value("accountType")) &&
-      (!value("institution") || account.institution === value("institution")) &&
+      allows("accountType", financeAccountType(account)) &&
+      allows("institution", account.institution) &&
       (!value("accountState") ||
-        (value("accountState") === "attention"
-          ? attention(account)
-          : value("accountState") === "manual"
-            ? account.provider === "manual"
-            : account.provider !== "manual" &&
-              account.status !== "manual" &&
-              account.synchronization.state === "current" &&
-              !financeAccountNeedsConnectionAttention(account))) &&
+        selections("accountState").some((state) =>
+          state === "attention"
+            ? attention(account)
+            : state === "manual"
+              ? account.provider !== "plaid"
+              : account.provider === "plaid" &&
+                account.status !== "manual" &&
+                account.synchronization.state === "current" &&
+                !financeAccountNeedsConnectionAttention(account),
+        )) &&
       (!value("planning") || account.includeInPlanning === (value("planning") === "included"))
     );
   });
   const sort = value("accountSort");
-  matches.sort((a, b) => {
-    if (sort === "institution")
-      return a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name);
-    if (sort === "type")
-      return (
-        financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b)) ||
-        a.name.localeCompare(b.name)
-      );
-    if (sort === "balance") {
-      if (a.balance === null || b.balance === null)
-        return a.balance === b.balance ? a.name.localeCompare(b.name) : a.balance === null ? 1 : -1;
-      return (
-        (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") ||
-        b.balance - a.balance ||
-        a.name.localeCompare(b.name)
-      );
-    }
-    return a.name.localeCompare(b.name);
-  });
+  // Stable primary sorting keeps alphabetical order within each explicit sort group.
+  if (sort)
+    matches.sort((a, b) => {
+      if (sort === "institution") return a.institution.localeCompare(b.institution);
+      if (sort === "type")
+        return financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b));
+      if (sort === "balance") {
+        if (a.balance === null || b.balance === null)
+          return a.balance === b.balance ? 0 : a.balance === null ? 1 : -1;
+        return (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") || b.balance - a.balance;
+      }
+      return 0;
+    });
   const cards = matches.filter((account) =>
     ["credit_card", "debit_card"].includes(financeAccountType(account)),
   );
-  const institutions = [...new Set(accounts.map((account) => account.institution))].sort();
+  const institutions = byDisplayName(
+    [...new Set(accounts.map((account) => account.institution))],
+    (name) => name,
+  );
   const filters = [
     {
       id: "accountType",
@@ -354,53 +366,85 @@ export function FinanceAccountsView({
       ),
     },
   ];
+  const bubbles = useDesktopFilters();
+  const controls = (
+    <FilterBar
+      collapsed
+      filters={filters.map((filter) => ({
+        id: filter.id,
+        label: filter.label,
+        active: !!value(filter.id),
+        all: !value(filter.id),
+        control: (
+          <DataChoice
+            label={filter.label}
+            multiple={
+              filter.id === "planning"
+                ? undefined
+                : {
+                    values: selections(filter.id),
+                    change: (values) =>
+                      setParams(
+                        (current) => {
+                          const next = new URLSearchParams(current);
+                          setChoices(next, filter.id, values);
+                          return next;
+                        },
+                        { replace: true },
+                      ),
+                  }
+            }
+            value={value(filter.id)}
+            choices={filter.choices}
+            onChange={(next) => change(filter.id, next)}
+            active={!!value(filter.id)}
+          />
+        ),
+      }))}
+    >
+      <DataChoice
+        label="Sort accounts"
+        ariaLabel="Sort accounts"
+        sorting
+        compact
+        value={sort}
+        choices={[
+          ["", "Name"],
+          ["institution", "Institution"],
+          ["type", "Account type"],
+          ["balance", "Balance (by currency)"],
+        ]}
+        onChange={(next) => change("accountSort", next)}
+      />
+    </FilterBar>
+  );
+  const compactHeader = useMediaQuery("(max-width: 767px)");
+  const searchControls = (
+    <PageSearch
+      label="Search accounts"
+      onClear={() => change("accountSearch", "")}
+      value={value("accountSearch")}
+      onChange={(event) => change("accountSearch", event.target.value)}
+    >
+      {!bubbles && <SearchDataControls>{controls}</SearchDataControls>}
+    </PageSearch>
+  );
   return (
     <>
-      <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
-        <InputGroup className="w-full min-w-0">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search accounts"
-            placeholder="Search accounts…"
-            value={value("accountSearch")}
-            onChange={(event) => change("accountSearch", event.target.value)}
-          />
-          <SearchDataControls>
-            <FilterBar
-              collapsed
-              filters={filters.map((filter) => ({
-                id: filter.id,
-                label: filter.label,
-                active: !!value(filter.id),
-                control: (
-                  <DataChoice
-                    label={filter.label}
-                    value={value(filter.id)}
-                    choices={filter.choices}
-                    onChange={(next) => change(filter.id, next)}
-                    active={!!value(filter.id)}
-                  />
-                ),
-              }))}
-            />
-            <DataChoice
-              label="Sort accounts"
-              ariaLabel="Sort accounts"
-              sorting
-              value={sort}
-              choices={[
-                ["", "Name"],
-                ["institution", "Institution"],
-                ["type", "Account type"],
-                ["balance", "Balance (by currency)"],
-              ]}
-              onChange={(next) => change("accountSort", next)}
-            />
-          </SearchDataControls>
-        </InputGroup>
-      </WorkspaceHeaderControls>
+      {compactHeader ? (
+        <fieldset aria-label="Account search and filters" className="min-w-0">
+          {searchControls}
+        </fieldset>
+      ) : (
+        <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
+          {searchControls}
+        </WorkspaceHeaderControls>
+      )}
+      {bubbles && (
+        <WorkspaceHeaderControls placement="filters" label="Account filters">
+          {controls}
+        </WorkspaceHeaderControls>
+      )}
       {cards.length ? (
         <FinanceSection title="Cards" label="Card accounts">
           <div className="credit-account-rail min-w-0">

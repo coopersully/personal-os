@@ -15,6 +15,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
+import { ownerTransactionColumns } from "./posting-day.js";
 
 type Executor = Pick<Database, "select" | "update" | "insert" | "execute">;
 const fingerprint = (value: unknown) =>
@@ -91,16 +92,16 @@ export async function captureFinanceBatchEffect(
   if (!ids.length || ids.length > 2 || new Set(ids).size !== ids.length)
     throw new AppError("invalid_request", "Choose one effect or one transfer pair.");
   if (lock) {
+    await lockReimbursementTopology(tx, userId);
     await tx
       .select({ id: financeAccounts.id })
       .from(financeAccounts)
       .where(eq(financeAccounts.userId, userId))
       .orderBy(financeAccounts.id)
       .for("update");
-    await lockReimbursementTopology(tx, userId);
   }
   const query = tx
-    .select()
+    .select(ownerTransactionColumns(userId))
     .from(financeTransactions)
     .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)))
     .orderBy(financeTransactions.id);

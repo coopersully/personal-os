@@ -12,12 +12,18 @@ import zlib
 from unittest.mock import patch
 from pathlib import Path
 
-from checkpoint import operate, locked
+from checkpoint import operate, locked, compressed_retention
+from acceptance import POLICY
 
 
 class CheckpointTest(unittest.TestCase):
     policy_version = int((Path(__file__).resolve().parents[1] / "VERSION").read_text().strip())
     recovery_key = "https://github.com/owner/repo/pull/1"
+
+    def test_previous_compressed_history_survives_policy_reload(self):
+        self.assertTrue(compressed_retention(
+            {"policyVersion": 9, "retentionEncodingVersion": 1}, historical=True
+        ))
 
     def compressed_fixture(self, contents=None):
         old, payload, _ = self.typed_recovery_fixture()
@@ -109,7 +115,7 @@ class CheckpointTest(unittest.TestCase):
         for version in [None, True, False, 0, 2, "1", 1.0, {}, []]:
             with self.subTest(version=version):
                 self.reject_recovery_unchanged({**payload, "retentionEncodingVersion": version})
-        for policy in [8, 10, True]:
+        for policy in [8, 9, self.policy_version + 1, True]:
             self.reject_recovery_unchanged({**payload, "policyVersion": policy})
 
     def test_compressed_replay_rejects_malformed_streams_sizes_and_base64(self):
@@ -242,7 +248,7 @@ class CheckpointTest(unittest.TestCase):
         record = self.call("save", {"phase": "repair"}, key=self.recovery_key)
         payload = {"expectedCheckpointDigest": self.digest(record), "expectedPlanDigest": self.digest(plan),
                    "expectedHeadSha": record["headSha"], "expectedBaseSha": record["baseSha"],
-                   "headSha": "c" * 40, "baseSha": "b" * 40, "policyVersion": self.policy_version, "acceptanceRevision": 4,
+                   "headSha": "c" * 40, "baseSha": "b" * 40, "policyVersion": self.policy_version, "acceptanceRevision": POLICY["revision"],
                    "reviewedProductionPlan": {**plan, "reason": "reviewed corrective distribution"},
                    "livePr": {"url": self.recovery_key, "number": 1, "state": "OPEN", "merged": False,
                               "headSha": "c" * 40, "baseSha": "b" * 40, "evidence": ["live-pr.json"]},

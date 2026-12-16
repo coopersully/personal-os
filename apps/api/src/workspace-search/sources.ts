@@ -112,7 +112,7 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
   ],
   finances: [
     source({
-      from: "finance_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id",
+      from: "finance_active_transactions t JOIN finance_accounts a ON a.id = t.account_id AND a.user_id = t.user_id",
       kind: "Transaction",
       title: "t.merchant",
       preview:

@@ -9,6 +9,7 @@ export const publicDocumentSlugs = [
   "about",
   "manifesto",
   "docs",
+  "docs/guide",
   "privacy",
   "terms",
   "data-use",
@@ -19,7 +20,10 @@ export const publicDocumentSlugs = [
 /** Former per-workspace guide addresses; each is a static redirect page into the one guide. */
 export const legacyGuidePaths = legacyGuideChapters.map((chapter) => `docs/${chapter}`);
 
-/** Every directory page the generator writes, documents and legacy redirects together. */
+/**
+ * Every fixed directory page the generator writes, documents and legacy redirects together.
+ * Design research essays (`docs/research/<slug>`) are added from content/public/research.json.
+ */
 export const publicDirectoryPaths = [...publicDocumentSlugs, ...legacyGuidePaths];
 
 export const immutableCacheControl = "public, max-age=31536000, immutable";
@@ -182,10 +186,15 @@ export function ownerOf(path: string): StaticOwner | null {
   )
     return "pwa";
   const directory = path.replace(/^\/|\/index\.html$/g, "");
-  if (path.endsWith("/index.html") && publicDirectoryPaths.includes(directory))
+  if (
+    path.endsWith("/index.html") &&
+    (publicDirectoryPaths.includes(directory) || researchDirectory.test(directory))
+  )
     return "public-document";
   return null;
 }
+
+const researchDirectory = /^docs\/research\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type StaticFile = { path: string; bytes: number; sha256: string };
 
@@ -233,6 +242,11 @@ export function canonicalRoutes(files: readonly string[]): string[] {
   }
   for (const path of files) {
     if (path.startsWith("/skills/")) routes.add(path);
+    const directory = path.replace(/^\/|\/index\.html$/g, "");
+    if (path.endsWith("/index.html") && researchDirectory.test(directory)) {
+      routes.add(`/${directory}/`);
+      routes.add(`/${directory}`);
+    }
     if (/^\/(?:manifest\.webmanifest|expo-sw\.js|sw\.js)$/.test(path)) routes.add(path);
   }
   return [...routes].sort();

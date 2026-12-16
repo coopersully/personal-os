@@ -6,7 +6,7 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -91,24 +91,23 @@ export function SetupMaintenance() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Checking maintenance…");
+    const id = actionToast("Checking maintenance…").loading();
     try {
       const result = await api.maintainFinances(input);
-      if (!current()) return void toast.dismiss(id);
-      if (result.outcome === "failed") toast.error(result.communication.headline, { id });
+      if (!current()) return void dismissToast(id);
+      if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
       else {
         setResponse({ result, at: Date.now() });
-        toast.success("Maintenance status updated", { id });
+        actionToast("Maintenance status updated").success({ id });
       }
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
-      toast.error(
+      actionToast(
         rejected
           ? `Maintenance didn’t run.${rejectionReason(error)}`
           : "Couldn’t confirm maintenance ran. Check the latest run before starting again.",
-        { id },
-      );
+      ).error({ id });
       // An unconfirmed request is never sent again here. The run it may have started is read
       // before another request is allowed, so a start that landed is resumed, not repeated.
       if (!rejected) {
@@ -128,15 +127,15 @@ export function SetupMaintenance() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Checking the latest run…");
+    const id = actionToast("Checking the latest run…").loading();
     try {
       const read = await latest.refetch();
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (read.isError)
-        toast.error("Couldn’t read the latest run. Check again before starting.", { id });
+        actionToast("Couldn’t read the latest run. Check again before starting.").error({ id });
       else {
         setUnchecked(false);
-        toast.success("Latest run checked", { id });
+        actionToast("Latest run checked").success({ id });
       }
     } finally {
       busy.current = false;

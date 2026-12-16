@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { spacing, useTheme } from "../../theme";
 import { Icon, type IconName } from "../icons";
+import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { SettingLabel } from "../settings-row-content";
 import { SheetHeader } from "../sheet-header";
 import { formRow } from "./form-row";
@@ -49,11 +50,7 @@ export function EntityPicker({
           placeholder={`Search ${title.toLowerCase()}`}
           style={{ marginTop: spacing.md }}
         />
-        <ScrollView
-          automaticallyAdjustKeyboardInsets
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-        >
+        <KeyboardScrollView>
           <Group>
             {matches.map((option) => (
               <Pressable
@@ -74,7 +71,7 @@ export function EntityPicker({
             ))}
             {matches.length === 0 && <SectionNote>No matching {title.toLowerCase()}.</SectionNote>}
           </Group>
-        </ScrollView>
+        </KeyboardScrollView>
       </View>
     </Modal>
   );

@@ -23,8 +23,10 @@ export function worktreeOrigin(overlay) {
 
 /**
  * Build environment. `VITE_API_BASE_URL` seeds the debug host's first-run server (desktop.rs);
- * `PERSONAL_OS_EXPO_DESKTOP` keeps the browser service worker out of the export. The renderer
- * itself always talks through the native bridge, which owns the server and credentials.
+ * `PERSONAL_OS_EXPO_DESKTOP` keeps the browser service worker out of the export, and
+ * `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL` opens the Expo-native desktop shell (NOH-300) instead of the
+ * compatibility web host. The renderer always talks through the native bridge, which owns the
+ * server and credentials.
  */
 export function candidateEnvironment(origin, base = process.env) {
   return {
@@ -32,6 +34,7 @@ export function candidateEnvironment(origin, base = process.env) {
     CARGO_BUILD_JOBS: base.CARGO_BUILD_JOBS ?? "3",
     VITE_API_BASE_URL: origin,
     PERSONAL_OS_EXPO_DESKTOP: "1",
+    EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1",
     EXPO_PUBLIC_API_BASE_URL: "",
     EXPO_PUBLIC_API_URL: origin,
     EXPO_PUBLIC_APP_URL: origin,

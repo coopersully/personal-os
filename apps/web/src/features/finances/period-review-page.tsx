@@ -48,6 +48,23 @@ export function FinancePeriodReviewPage({ id }: { id: string }) {
           <Badge variant="secondary">
             {review.status === "completed" ? "Completed" : "Completed with questions"}
           </Badge>
+          {review.basis && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {review.basis.qualified ? "Provisional" : "Posted"} USD activity through{" "}
+              {review.basis.through} ({review.basis.timezone}).
+              {review.basis.supersedesReviewId && (
+                <>
+                  {" "}
+                  <Link
+                    className="underline"
+                    to={`/finances/reviews/${review.basis.supersedesReviewId}`}
+                  >
+                    Open previous review
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
           <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
             {[
               ["Income", review.income],
@@ -63,6 +80,12 @@ export function FinancePeriodReviewPage({ id }: { id: string }) {
               </div>
             ))}
           </dl>
+          {review.proposed && (
+            <p className="mt-4 text-sm">
+              Proposed personal spending {financeAmount(review.proposed.personal)} (
+              {financeAmount(review.proposed.personalDelta)} change). These changes are not applied.
+            </p>
+          )}
         </CardContent>
       </Card>
       <section className="space-y-3">

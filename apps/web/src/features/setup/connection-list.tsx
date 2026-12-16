@@ -1,3 +1,4 @@
+import { byDisplayName } from "@personal-os/domain";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand-marks";
 import { ConnectedAccount, type ConnectedAccountProfile } from "@/components/connected-account";
@@ -39,7 +40,7 @@ export function ConnectionList({
     <div className="setup-connection-list">
       {connections.length ? (
         <ItemGroup aria-label="Connected accounts">
-          {connections.map((connection) => (
+          {byDisplayName(connections, (connection) => connection.label).map((connection) => (
             <Item className="setup-connection-item" key={connection.id}>
               {connection.identity ??
                 (connection.account ? (

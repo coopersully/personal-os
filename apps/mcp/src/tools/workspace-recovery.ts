@@ -1,11 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  automationHostRegistrationInputSchema,
   automationHostScheduleBindInputSchema,
   automationHostScheduleCancelInputSchema,
-  automationHostScheduleCreateInputSchema,
   automationHostScheduleRevokeInputSchema,
   automationHostScheduleUpdateInputSchema,
+  financeAnswerBindingInputSchema,
   idSchema,
   utcIsoDateTimeSchema,
 } from "@personal-os/domain";
@@ -38,10 +39,16 @@ export function registerWorkspaceRecoveryTools(server: McpServer, api: PersonalO
     {
       title: "Create automation host schedule",
       description:
-        "Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.",
-      inputSchema: automationHostScheduleCreateInputSchema,
+        "Choose a fresh UUID registrationId per intent and reuse it only for identical retries. Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.",
+      inputSchema: automationHostRegistrationInputSchema,
     },
-    async (input) => apiResult(() => api.createAutomationHostSchedule(input)),
+    async (input) =>
+      apiResult(() =>
+        api.createAutomationHostSchedule({
+          ...input,
+          registrationId: idSchema.parse(input.registrationId),
+        }),
+      ),
   );
   server.registerTool(
     "bind_automation_host_schedule",
@@ -115,11 +122,11 @@ export function registerWorkspaceRecoveryTools(server: McpServer, api: PersonalO
     {
       title: "Bind finance answer continuation",
       description:
-        "Rebind an already assigned pending answer within its original connection. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass. Cannot claim an unbound or other-connection answer.",
-      inputSchema: { continuationId: idSchema, scheduleId: idSchema },
+        "Rebind an already assigned pending answer within its original connection. Supply the automationScheduleId, updatedAt and fireState observed in list_finance_answer_continuations as expected values. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass. Cannot claim an unbound or other-connection answer.",
+      inputSchema: { continuationId: idSchema, ...financeAnswerBindingInputSchema.shape },
     },
-    async ({ continuationId, scheduleId }) =>
-      apiResult(() => api.bindFinanceAnswerContinuation(continuationId, scheduleId)),
+    async ({ continuationId, ...input }) =>
+      apiResult(() => api.bindFinanceAnswerContinuation(continuationId, input)),
   );
   server.registerTool(
     "recover_finance_host_run",

@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
+import { installGlass } from "@/features/desktop/glass";
 import { parseCalendarDateQuery } from "../calendar/search-date";
 import { workspaceCatalog } from "./catalog";
 import { WorkspaceFinder } from "./search";
@@ -28,7 +29,9 @@ function renderSearch(
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/${workspace}?view=week`]}>
-        <WorkspaceFinder workspace={workspace} timeZone="America/New_York" onAction={onAction} />
+        <div className="workspace-app-bar">
+          <WorkspaceFinder workspace={workspace} timeZone="America/New_York" onAction={onAction} />
+        </div>
         <Route />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -215,6 +218,32 @@ it("opens compact mobile search from a named button and restores keyboard focus"
     expect(screen.getByLabelText("Current route")).toHaveTextContent("/tasks?review=open");
   } finally {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+  }
+});
+
+it("opens compact Mac search with Command-F and returns to its visible trigger on Escape", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const dispose = installGlass();
+  try {
+    const user = userEvent.setup();
+    renderSearch("tasks");
+    const trigger = screen.getByRole("button", { name: "Search Tasks" });
+    await screen.findByText("Search tasks and reminders");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    vi.spyOn(trigger, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 40, 40),
+    ] as unknown as DOMRectList);
+    expect(fireEvent.keyDown(window, { key: "f", metaKey: true })).toBe(false);
+    const field = await screen.findByRole("combobox", { name: "Search Tasks" });
+    await waitFor(() => expect(field).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByLabelText("Current route")).toHaveTextContent("/tasks?view=week");
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
   }
 });
 

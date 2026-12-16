@@ -12,7 +12,7 @@ Before dispatch, verify the epic → oversight chat and direct issue → impleme
 
 - Section: `<repo> - <epic>` using the verified repository's established readable name and concise epic name.
 - Oversight chat: `👀 - <epic>`, mapped to that epic parent.
-- Issue chat: `<issue #> - <issue name>`, mapped to its one direct issue.
+- Issue chat: short subject for a checklist section, `<issue #> - <issue name>` for a verified key.
 - PR title: the direct issue's concise name. Keep tracker keys and traceability in structured links, the branch and required Work map rather than inflating the title; retain any mandatory repository title syntax.
 - Issue and PR names: aim for 2–5 words that immediately identify the change and relevant context. Prefer a concrete action/capability over generic labels, phase names, or internal implementation jargon. Keep detailed requirements in the issue body. Rename linked titles coherently under existing tracking authority and read back results.
 

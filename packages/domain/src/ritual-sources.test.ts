@@ -73,7 +73,13 @@ const finance = {
   currencyCode: "USD",
   leftToSpend: { amountCents: 42000, untilDate: "2026-12-15" },
   categories: [],
-  nextBill: { name: "Rent", amountCents: 150000, dueDate: "2026-12-14", coveredBeforePayday: true },
+  nextBill: {
+    currencyCode: "USD",
+    name: "Rent",
+    amountCents: 150000,
+    dueDate: "2026-12-14",
+    coveredBeforePayday: true,
+  },
   openQuestions: 3,
   goal: null,
   computedAt: "2026-12-11T12:00:00Z",
@@ -207,6 +213,21 @@ describe("ritual sources", () => {
     });
     expect(none?.items).toEqual([]);
     expect(none?.empty).toBe("Nothing to decide in Finances");
+  });
+
+  it("never borrows the spending currency for a bill", () => {
+    const bill = finance.nextBill;
+    if (!bill) throw new Error("Expected the test bill");
+    const titles = (currencyCode?: string) =>
+      ritualSourceView("finances.left_to_spend", {
+        finance: {
+          ...finance,
+          currencyCode: null,
+          nextBill: { ...bill, currencyCode },
+        },
+      })?.items.map((i) => i.title);
+    expect(titles("EUR")).toEqual(["You’re okay", "Rent · €1,500.00"]);
+    expect(titles()).toEqual(["You’re okay"]);
   });
 
   it("shows what is left to spend and the next bill", () => {

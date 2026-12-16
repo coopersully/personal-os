@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
 import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
-import { classifyFinanceSpendingAccounts } from "./spending-accounts.js";
+import { classifyFinanceSpendingAccounts, financeSpendingAccount } from "./spending-accounts.js";
 
 /**
  * The guided Finances setup draft: what nohmi found in synced accounts, offered back to the
@@ -27,6 +27,24 @@ export const financeSetupBillCadenceSchema = z.enum([
   "irregular",
 ]);
 
+export const financePayrollChangeSchema = z.enum([
+  "payroll_switch",
+  "job_change",
+  "concurrent",
+  "split_deposit",
+]);
+export type FinancePayrollChange = z.infer<typeof financePayrollChangeSchema>;
+
+const payrollTransitionSchema = z
+  .object({
+    previousId: idSchema,
+    currentId: idSchema,
+    kind: financePayrollChangeSchema,
+    effectiveDate: isoDateSchema.optional(),
+  })
+  .strict();
+export type FinancePayrollTransition = z.infer<typeof payrollTransitionSchema>;
+
 export const financeSetupPaySchema = z.object({
   id: idSchema,
   revision: z.number().int().positive(),
@@ -34,17 +52,73 @@ export const financeSetupPaySchema = z.object({
   amountCents: centsSchema,
   cadence: financeSetupPayCadenceSchema,
   nextDate: isoDateSchema.nullable(),
+  payCalendarDays: z.array(z.number().int().min(1).max(31)).max(2).nullish(),
   /** Regular cadence observed with high confidence; irregular pay never counts as steady. */
   steady: z.boolean(),
-  status: z.enum(["active", "needs_review"]),
+  status: z.enum(["active", "needs_review", "paused"]),
+  reviewed: z.boolean().optional(),
+  lastDate: isoDateSchema.nullable().optional(),
+  accountLabel: z.string().nullable().optional(),
+  accountId: idSchema.nullable().optional(),
+  currencyCode: z.string().nullable().optional(),
+  jobId: idSchema.nullable().optional(),
+  transition: payrollTransitionSchema.nullable().optional(),
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
+/** Only an unresolved current payroll candidate can supersede the old payday.
+ * A paused payer, an expired schedule or an uncertain one-off deposit cannot. */
+export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
+  return (
+    row.status !== "paused" &&
+    (!row.reviewed || row.status === "needs_review") &&
+    row.cadence !== "irregular" &&
+    row.nextDate !== null &&
+    row.nextDate > asOf
+  );
+}
+
+/** A partial sum of current jobs must not become the owner's total take-home. */
+export function reviewedMonthlyIncome(pay: readonly FinanceSetupPay[], asOf: string) {
+  const current = pay.filter((row) => row.reviewed && row.status === "active");
+  if (!current.length || pay.some((row) => needsCurrentPayReview(row, asOf))) return null;
+  let total = 0;
+  for (const row of current) {
+    if (!row.steady || !row.nextDate || row.nextDate <= asOf) return null;
+    const monthly = financeSetupMonthlyCents(row.amountCents, row.cadence);
+    if (monthly === null) return null;
+    total += monthly;
+  }
+  return total;
+}
+
+/** Split components retire together. A payroll switch is a boundary between
+ * two pay events even when both events belong to the same job. */
+export function splitPayComponents(
+  rows: readonly Pick<FinanceSetupPay, "id" | "transition">[],
+  sourceId: string,
+) {
+  const links = new Map<string, string[]>();
+  for (const row of rows) {
+    const link = row.transition;
+    if (link?.kind !== "split_deposit") continue;
+    for (const [a, b] of [
+      [row.id, link.previousId],
+      [link.previousId, row.id],
+    ] as const)
+      links.set(a, [...(links.get(a) ?? []), b]);
+  }
+  const ids = new Set([sourceId]);
+  for (const id of ids) for (const peer of links.get(id) ?? []) ids.add(peer);
+  return ids;
+}
 export const financeSetupBillSchema = z.object({
   id: idSchema,
   revision: z.number().int().positive(),
   name: z.string(),
   kind: z.enum(["bill", "savings", "subscription"]),
+  accountId: idSchema.nullable().optional(),
+  currencyCode: z.string().nullable().optional(),
   amountCents: centsSchema,
   cadence: financeSetupBillCadenceSchema,
   nextDate: isoDateSchema.nullable(),
@@ -76,20 +150,56 @@ export type FinanceSetupAccountAssumption = z.infer<typeof financeSetupAccountAs
 export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
   z.object({
     state: z.literal("estimate"),
-    /** Synced cash balance less bills expected before the next payday. May be negative. */
+    /** Lowest projected spending balance through payday. May be negative. */
     amountCents: centsSchema,
     untilDate: isoDateSchema,
     balanceCents: centsSchema,
     billsBeforePaydayCents: centsSchema,
     billsBeforePaydayCount: z.number().int().nonnegative(),
+    /** A setup-only preview includes pending bills that still need the owner’s review. */
+    billReviewRequired: z.literal(true).optional(),
+    pendingCents: centsSchema.optional(),
+    reflectedCents: centsSchema.optional(),
+    spendingAccounts: z
+      .array(
+        z.object({
+          id: idSchema,
+          name: z.string(),
+          shareBps: z.number().int(),
+          amountCents: centsSchema,
+          asOf: z.iso.datetime(),
+        }),
+      )
+      .optional(),
+    remainingBills: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          date: isoDateSchema,
+          amountCents: centsSchema,
+        }),
+      )
+      .optional(),
     /** Connected credit cards whose balances this estimate does not subtract. */
     cardBalancesExcluded: z.boolean(),
-    assumptions: z.array(financeSetupAccountAssumptionSchema).max(50),
+    assumptions: z.array(financeSetupAccountAssumptionSchema).max(1000),
   }),
   z.object({
     state: z.literal("unknown"),
     /** `no_spending_account`: no cash account nohmi can tell is spent from. */
-    reason: z.enum(["no_payday", "no_balance", "no_spending_account", "mixed_currency"]),
+    reason: z.enum([
+      "no_payday",
+      "no_balance",
+      "no_spending_account",
+      "mixed_currency",
+      "unsupported_currency",
+      "stale_source",
+      "missing_source",
+      "unconfirmed_schedule",
+      "incomplete_history",
+      "balance_review",
+    ]),
   }),
 ]);
 export type FinanceSetupVerdict = z.infer<typeof financeSetupVerdictSchema>;
@@ -101,14 +211,31 @@ export const financeSetupDraftSchema = z.object({
   asOf: isoDateSchema,
   currencyCode: z.string().nullable(),
   source: z.enum(["none", "syncing", "ready"]),
+  reviewRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  fundingAccounts: z
+    .array(z.object({ id: idSchema, name: z.string(), currencyCode: z.string() }))
+    .optional(),
+  unavailableReason: z
+    .enum([
+      "mixed_currency",
+      "unsupported_currency",
+      "stale_source",
+      "missing_source",
+      "incomplete_history",
+      "unconfirmed_schedule",
+    ])
+    .optional(),
   /**
-   * How much of the last year nohmi has read: whole months between the earliest synced
-   * transaction and today, at most 12. Zero before any transaction arrives.
+   * Consecutive fully covered months immediately before the current month.
    */
   history: z.object({ months: z.number().int().min(0).max(financeSetupHistoryMonths) }),
   verdict: financeSetupVerdictSchema,
   pay: z.array(financeSetupPaySchema),
   bills: z.array(financeSetupBillSchema),
+  pastPay: z.array(financeSetupPaySchema).optional(),
   notSpending: z.object({
     items: z.array(financeSetupNotSpendingSchema),
     transferCount: z.number().int().nonnegative(),
@@ -117,9 +244,9 @@ export const financeSetupDraftSchema = z.object({
   }),
   plan: z.object({
     period: z.literal("monthly"),
-    /** Sum of steady pay converted to a month; null when no steady pay was found. */
+    /** Complete monthly take-home, or null until every current source has a usable schedule. */
     incomeMonthlyCents: centsSchema.nullable(),
-    billsMonthlyCents: centsSchema,
+    billsMonthlyCents: centsSchema.nullable(),
     /** Average monthly spending outside bills over `basisMonths` full months. */
     flexibleMonthlyCents: centsSchema.nullable(),
     basisMonths: z.number().int().nonnegative(),
@@ -128,35 +255,31 @@ export const financeSetupDraftSchema = z.object({
      * and everything else. A budget allocation needs a category, so these weights decide how
      * the confirmed totals are spread. Uncategorized spending has no row here.
      */
-    categories: z
-      .array(
-        z.object({
-          categoryId: idSchema,
-          name: z.string().min(1).max(240),
-          billsMonthlyCents: centsSchema,
-          flexibleMonthlyCents: centsSchema,
-        }),
-      )
-      .max(200),
+    categories: z.array(
+      z.object({
+        categoryId: idSchema,
+        name: z.string().min(1).max(240),
+        billsMonthlyCents: centsSchema,
+        flexibleMonthlyCents: centsSchema,
+      }),
+    ),
     /**
      * Bills that come every 3 months or once a year, so the budget sets a share aside each
      * month instead of being surprised when one lands. Included in `billsMonthlyCents`; their
      * charges are left out of the category bill weights so they aren't counted twice.
      */
-    setAsides: z
-      .array(
-        z.object({
-          billId: idSchema,
-          name: z.string().min(1).max(240),
-          cadence: z.enum(["quarterly", "yearly"]),
-          amountCents: centsSchema,
-          nextDate: isoDateSchema.nullable(),
-          monthlyCents: centsSchema,
-          /** The category of its latest charge, when one is in the spending window. */
-          categoryId: idSchema.nullable(),
-        }),
-      )
-      .max(200),
+    setAsides: z.array(
+      z.object({
+        billId: idSchema,
+        name: z.string().min(1).max(240),
+        cadence: z.enum(["quarterly", "yearly"]),
+        amountCents: centsSchema,
+        nextDate: isoDateSchema.nullable(),
+        monthlyCents: centsSchema,
+        /** The category of its latest charge, when one is in the spending window. */
+        categoryId: idSchema.nullable(),
+      }),
+    ),
   }),
 });
 export type FinanceSetupDraft = z.infer<typeof financeSetupDraftSchema>;
@@ -182,7 +305,7 @@ export const financeSetupDraftResponseSchema = z.object({ draft: financeSetupDra
 
 const fixSchema = z
   .object({
-    amountCents: z.number().int().positive().max(10_000_000_000).optional(),
+    amountCents: z.number().int().positive().max(2_147_483_647).optional(),
     nextDate: isoDateSchema.optional(),
   })
   .strict();
@@ -191,15 +314,120 @@ const decisionSchema = z
   .extend(fixSchema.shape)
   .strict();
 
+export function nextPayCalendarDate(
+  date: string,
+  cadence: string,
+  days: readonly number[] | null,
+): string | null {
+  if (cadence === "weekly" || cadence === "biweekly") return nextOccurrence(date, cadence, 1);
+  if (cadence !== "monthly" && cadence !== "semimonthly") return null;
+  const anchors = days ?? [Number(date.slice(8))];
+  if (anchors.length !== (cadence === "monthly" ? 1 : 2)) return null;
+  for (const offset of [0, 1]) {
+    const start = addMonths(`${date.slice(0, 8)}01`, offset);
+    const last = Number(fromDay(toDay(addMonths(start, 1)) - 1).slice(8));
+    const dates = anchors.map(
+      (day) => start.slice(0, 8) + String(Math.min(day, last)).padStart(2, "0"),
+    );
+    if (offset === 0 && !dates.includes(date)) return null;
+    const next = dates.find((value) => value > date);
+    if (next) return next;
+  }
+  return null;
+}
+
+const semimonthlyDaysSchema = z
+  .tuple([z.number().int().min(1).max(27), z.number().int().min(2).max(31)])
+  .refine(([first, second]) => first < second, "Enter two different days in order.");
+const manualSetupPaySchema = z
+  .object({
+    accountId: idSchema.optional(),
+    name: z.string().trim().min(1).max(160),
+    amountCents: z.number().int().positive().max(2_147_483_647),
+    cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
+    semimonthlyDays: semimonthlyDaysSchema.optional(),
+    nextDate: isoDateSchema,
+  })
+  .strict();
+export type ManualFinanceSetupPay = z.infer<typeof manualSetupPaySchema>;
+
 /** The person's answers to the draft: keep or remove each found item, with optional fixes. */
 export const confirmFinanceSetupDraftInputSchema = z
   .object({
     idempotencyKey: z.string().min(8).max(200),
-    pay: z.array(decisionSchema).max(50),
-    bills: z.array(decisionSchema).max(200),
+    reviewRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    pay: z
+      .array(
+        decisionSchema.extend({
+          // A deferred source still participates in the reviewed snapshot.
+          keep: z.boolean().nullable(),
+          semimonthlyDays: semimonthlyDaysSchema.optional(),
+        }),
+      )
+      .max(1000),
+    payReview: z
+      .object({
+        transition: payrollTransitionSchema.optional(),
+        unlinkId: idSchema.optional(),
+        manual: manualSetupPaySchema.optional(),
+      })
+      .strict()
+      .optional(),
+    bills: z.array(decisionSchema).max(1000),
   })
   .strict()
   .superRefine((value, context) => {
+    const manual = value.payReview?.manual;
+    if (manual) {
+      const days = manual.semimonthlyDays;
+      if (
+        manual.cadence === "semimonthly"
+          ? !days ||
+            days[0] >= days[1] ||
+            !nextPayCalendarDate(manual.nextDate, manual.cadence, days)
+          : days !== undefined
+      )
+        context.addIssue({
+          code: "custom",
+          message: "Enter two payday numbers including the upcoming date.",
+          path: ["payReview", "manual", "semimonthlyDays"],
+        });
+    }
+    const change = value.payReview?.transition;
+    const unlink = value.payReview?.unlinkId;
+    for (const [index, row] of value.pay.entries()) {
+      if (
+        row.keep === null &&
+        (!value.payReview || !value.reviewRevision || row.id === unlink || row.semimonthlyDays)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Defer only unchanged deposits in a current pay review.",
+          path: ["pay", index],
+        });
+      }
+    }
+    if (unlink && (change || !value.pay.some((row) => row.id === unlink)))
+      context.addIssue({
+        code: "custom",
+        message: "Review the pay source before unlinking it.",
+        path: ["payReview", "unlinkId"],
+      });
+    if (change) {
+      const from = value.pay.find((row) => row.id === change.previousId);
+      const to = value.pay.find((row) => row.id === change.currentId);
+      const both = change.kind === "concurrent" || change.kind === "split_deposit";
+      if (!from || !to?.keep || from.keep !== both || from.id === to.id)
+        context.addIssue({
+          code: "custom",
+          message: "Review both pay sources for this change.",
+          path: ["payReview", "transition"],
+        });
+    }
+
     for (const [field, rows] of [
       ["pay", value.pay],
       ["bills", value.bills],
@@ -260,16 +488,27 @@ export type AddFinanceSetupBillResult = z.infer<typeof addFinanceSetupBillResult
 export interface FinanceSetupDraftInput {
   asOf: string;
   incomeStreams: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
     id: string;
     revision: number;
     displayName: string;
+    payCalendarDays?: number[] | null;
     cadence: z.infer<typeof financeSetupPayCadenceSchema>;
     expectedAmountCents: number;
     nextExpectedDate: string | null;
+    lastObservedDate?: string | null;
+    accountLabel?: string | null;
+    reviewed?: boolean;
+    jobId?: string | null;
+    transition?: FinancePayrollTransition | null;
     confidenceBasisPoints: number;
     status: "active" | "needs_review" | "paused";
   }[];
   obligations: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
+    anchorDate?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -300,17 +539,22 @@ export interface FinanceSetupDraftInput {
     /** What the person said the account is; it overrides the provider subtype. */
     confirmedRole?: FinanceAccountRole | null;
     name?: string;
+    provider?: string;
     connected: boolean;
     syncCurrent: boolean;
+    ownershipKnown?: boolean;
     includeInPlanning: boolean;
     balanceCents: number | null;
     currencyCode: string | null;
   }[];
   /** Posted expense rows from synced accounts over the spending window. */
   expenses: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
     id: string;
     date: string;
     amountCents: number;
+    sourceAmountCents?: number;
     merchant: string;
     merchantId: string | null;
     categoryId?: string | null;
@@ -318,8 +562,9 @@ export interface FinanceSetupDraftInput {
     notSpending: boolean;
   }[];
   notSpending: readonly z.infer<typeof financeSetupNotSpendingSchema>[];
-  /** The earliest transaction date on a synced, planning-included account, if any. */
-  earliestTransactionDate?: string | null;
+  /** Explicit complete calendar months (YYYY-MM), including verified zero months. */
+  coveredMonths?: readonly string[];
+  spendingBlocker?: FinanceSetupDraft["unavailableReason"];
 }
 
 /** Whole calendar months from `from` to `to` (ISO dates), counting a month once its day passes. */
@@ -341,27 +586,18 @@ type FinanceSetupAccount = FinanceSetupDraftInput["accounts"][number];
  */
 function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
   // What the person confirmed wins over the synced kind and type.
-  const deposits = accounts.filter(
-    (account) =>
-      account.connected &&
-      (account.confirmedRole
-        ? financeAccountRoleKind(account.confirmedRole) === "cash"
-        : account.kind === "cash" &&
-          (account.providerType === "depository" || account.providerType === null)),
+  const deposits = accounts.filter((account) =>
+    account.confirmedRole
+      ? financeAccountRoleKind(account.confirmedRole) === "cash"
+      : account.kind === "cash" &&
+        (account.providerType === "depository" || account.providerType === null),
   );
   const split = classifyFinanceSpendingAccounts(
-    deposits.map((account) => ({
-      id: account.id,
-      name: account.name ?? null,
-      kind: account.kind,
-      provider: "synced",
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.connectionId ?? null,
-      includeInPlanning: account.includeInPlanning,
-      confirmedRole: account.confirmedRole ?? null,
-    })),
+    deposits.map((account) =>
+      financeSpendingAccount({ ...account, provider: account.provider ?? "synced" }),
+    ),
   );
-  return { deposits, split };
+  return { deposits: deposits.filter((row) => row.connected), split };
 }
 
 /**
@@ -373,7 +609,17 @@ export function financeSetupReserveCents(accounts: readonly FinanceSetupAccount[
   const { deposits, split } = classifySetupDeposits(accounts);
   const reserveIds = new Set(split.reserveIds);
   const reserves = deposits.filter((account) => reserveIds.has(account.id));
-  if (!reserves.length || reserves.some((account) => account.balanceCents === null)) return null;
+  if (
+    !reserves.length ||
+    reserves.some(
+      (account) =>
+        account.balanceCents === null ||
+        account.currencyCode !== "USD" ||
+        !account.syncCurrent ||
+        account.ownershipKnown === false,
+    )
+  )
+    return null;
   if (new Set(reserves.map((account) => account.currencyCode)).size !== 1) return null;
   return reserves.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
 }
@@ -404,29 +650,77 @@ export function financeSetupBillTolerance(bill: {
  */
 export function financeSetupChargeIsBill(
   bill: {
+    accountId?: string | null;
+    currencyCode?: string | null;
+    cadence?: string;
+    anchorDate?: string | null;
     merchant: string;
     merchantId: string | null;
     expectedAmountCents: number;
     amountToleranceCents?: number;
   },
-  charge: { merchant: string; merchantId: string | null; amountCents: number },
+  charge: {
+    merchant: string;
+    merchantId: string | null;
+    amountCents: number;
+    sourceAmountCents?: number;
+    accountId?: string | null;
+    currencyCode?: string | null;
+    date?: string;
+  },
 ): boolean {
+  if (bill.accountId && bill.accountId !== charge.accountId) return false;
+  if (bill.currencyCode && bill.currencyCode !== charge.currencyCode) return false;
+  if (
+    bill.anchorDate &&
+    bill.cadence &&
+    charge.date &&
+    !matchesFinanceBillDate(bill.anchorDate, bill.cadence, charge.date)
+  )
+    return false;
   const sameMerchant =
     (bill.merchantId !== null && charge.merchantId === bill.merchantId) ||
     merchantKey(charge.merchant) === merchantKey(bill.merchant);
   return (
     sameMerchant &&
-    Math.abs(charge.amountCents - bill.expectedAmountCents) <= financeSetupBillTolerance(bill)
+    Math.abs((charge.sourceAmountCents ?? charge.amountCents) - bill.expectedAmountCents) <=
+      financeSetupBillTolerance(bill)
   );
 }
 
-const merchantKey = (merchant: string) =>
-  merchant
+export function financeBillMerchantKey(merchant: string) {
+  return merchant
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+}
+const merchantKey = financeBillMerchantKey;
+
+const monthsBetween = (anchor: string, date: string) =>
+  (Number(date.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+  Number(date.slice(5, 7)) -
+  Number(anchor.slice(5, 7));
+const cadenceMonths = (cadence: string) =>
+  cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+
+/** Short posting delays should not move the recurrence anchor. A second
+ * charge within the same slot needs a separate decision. */
+export function matchesFinanceBillDate(anchor: string, cadence: string, date: string) {
+  if (date === anchor) return true;
+  const diff = toDay(date) - toDay(anchor);
+  const days = stepDays[cadence];
+  const months = monthsBetween(anchor, date);
+  const interval = cadenceMonths(cadence);
+  if (!days && !interval) return false;
+  const index = days ? Math.round(diff / days) : Math.round(months / (interval as number));
+  return [index - 1, index, index + 1].some((i) => {
+    if (!i) return false;
+    const expected = nextOccurrence(anchor, cadence, i);
+    return expected !== null && Math.abs(toDay(expected) - toDay(date)) <= (days === 7 ? 2 : 3);
+  });
+}
 const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
@@ -441,10 +735,22 @@ function addMonths(value: string, months: number) {
 function nextOccurrence(date: string, cadence: string, index: number): string | null {
   const step = stepDays[cadence];
   if (step) return fromDay(toDay(date) + step * index);
-  if (cadence === "semimonthly") return fromDay(toDay(date) + Math.round(365 / 24) * index);
-  const months =
-    cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+  // A single date cannot tell us the second day of a twice-monthly schedule.
+  if (cadence === "semimonthly") return index === 0 ? date : null;
+  const months = cadenceMonths(cadence);
   return months === null ? (index === 0 ? date : null) : addMonths(date, months * index);
+}
+
+/** February's shorter month does not move a bill to the 28th forever.
+ * A deliberately edited date starts a new cadence instead of being overridden. */
+function billCalendar(date: string, cadence: string, anchor?: string | null) {
+  const step = cadenceMonths(cadence);
+  if (step && anchor && anchor < date) {
+    const months = monthsBetween(anchor, date);
+    if (months % step === 0 && addMonths(anchor, months) === date)
+      return { start: anchor, offset: months / step };
+  }
+  return { start: date, offset: 0 };
 }
 
 /**
@@ -455,9 +761,11 @@ export function financeSetupNextDateAfter(
   last: string,
   cadence: FinanceSetupAddBillCadence,
   asOf: string,
+  anchor?: string | null,
 ): string {
+  const calendar = billCalendar(last, cadence, anchor);
   for (let index = 1; index < 1_000; index += 1) {
-    const date = nextOccurrence(last, cadence, index) as string;
+    const date = nextOccurrence(calendar.start, cadence, calendar.offset + index) as string;
     if (date >= asOf) return date;
   }
   return asOf;
@@ -469,11 +777,13 @@ export function financeSetupOccurrencesBetween(
   cadence: string,
   from: string,
   until: string,
+  anchor?: string | null,
 ): string[] {
   if (!nextDate) return [];
+  const calendar = billCalendar(nextDate, cadence, anchor);
   const dates: string[] = [];
   for (let index = 0; index < 60; index += 1) {
-    const date = nextOccurrence(nextDate, cadence, index);
+    const date = nextOccurrence(calendar.start, cadence, calendar.offset + index);
     if (date === null || date >= until) break;
     if (date >= from) dates.push(date);
   }
@@ -497,7 +807,9 @@ export interface FinanceLeftToSpend {
   source: FinanceSetupDraft["source"];
   currencyCode: string | null;
   pay: FinanceSetupPay[];
-  bills: FinanceSetupBill[];
+  pastPay: FinanceSetupPay[];
+  /** An explicit unpaid occurrence retains its original date, even when overdue. */
+  bills: (FinanceSetupBill & { outstanding?: boolean })[];
   verdict: FinanceSetupVerdict;
 }
 
@@ -510,11 +822,10 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   const synced = input.accounts.filter((account) => account.connected && account.includeInPlanning);
   const source = !synced.length
     ? "none"
-    : synced.some((account) => account.syncCurrent)
+    : synced.every((account) => account.syncCurrent)
       ? "ready"
       : "syncing";
-  const pay: FinanceSetupPay[] = input.incomeStreams
-    .filter((row) => row.status !== "paused")
+  const payRows: FinanceSetupPay[] = input.incomeStreams
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -522,10 +833,20 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       amountCents: row.expectedAmountCents,
       cadence: row.cadence,
       nextDate: row.nextExpectedDate,
+      payCalendarDays: row.payCalendarDays,
       steady: row.cadence !== "irregular" && row.confidenceBasisPoints >= steadyConfidence,
-      status: row.status === "active" ? ("active" as const) : ("needs_review" as const),
+      status: row.status,
+      reviewed: row.reviewed,
+      lastDate: row.lastObservedDate,
+      accountLabel: row.accountLabel,
+      accountId: row.accountId,
+      currencyCode: row.currencyCode,
+      jobId: row.jobId,
+      transition: row.transition,
     }))
     .sort((a, b) => b.amountCents - a.amountCents || a.name.localeCompare(b.name));
+  const pay = payRows.filter((row) => row.status !== "paused");
+  const pastPay = payRows.filter((row) => row.status === "paused");
   const bills: FinanceSetupBill[] = input.obligations
     .filter((row) => row.status === "active" || row.status === "needs_review")
     .map((row) => ({
@@ -533,6 +854,8 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       revision: row.revision,
       name: row.displayName,
       kind: row.kind,
+      accountId: row.accountId,
+      currencyCode: row.currencyCode,
       amountCents: row.expectedAmountCents,
       cadence: row.cadence,
       nextDate: row.nextExpectedDate,
@@ -553,17 +876,26 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       row.name ?? (row.assumption === "counted_as_spending" ? "Cash management" : "Cash account"),
     assumption: row.assumption,
   }));
-  const currencies = new Set(
-    [...cash, ...synced].map((account) => account.currencyCode).filter(Boolean),
-  );
+  const currencies = new Set(synced.map((account) => account.currencyCode));
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
+  const unavailableReason = financeSetupBlocker(input);
   const payday = pay
-    .filter((row) => row.cadence !== "irregular" && row.nextDate && row.nextDate > input.asOf)
+    .filter(
+      (row) =>
+        row.reviewed &&
+        row.status === "active" &&
+        (row.accountId === undefined || (row.accountId && spendingIds.has(row.accountId))) &&
+        row.cadence !== "irregular" &&
+        row.nextDate &&
+        row.nextDate > input.asOf,
+    )
     .map((row) => row.nextDate as string)
     .sort()[0];
   let verdict: FinanceSetupVerdict;
-  if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
+  if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
+  else if (pay.some((row) => needsCurrentPayReview(row, input.asOf)))
+    verdict = { state: "unknown", reason: "unconfirmed_schedule" };
   else if (!cash.length)
     verdict = {
       state: "unknown",
@@ -575,8 +907,15 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
+    const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
     for (const bill of bills) {
-      const dates = financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, input.asOf, payday);
+      const dates = financeSetupOccurrencesBetween(
+        bill.nextDate,
+        bill.cadence,
+        input.asOf,
+        fromDay(toDay(payday) + 1),
+        anchors.get(bill.id),
+      );
       billsBeforePaydayCents += dates.length * bill.amountCents;
       billsBeforePaydayCount += dates.length;
     }
@@ -593,51 +932,92 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       assumptions,
     };
   }
-  return { source, currencyCode, pay, bills, verdict };
+  return { source, currencyCode, pay, pastPay, bills, verdict };
+}
+
+/** A source can be shown for correction while its amounts remain ineligible.
+ * Never let a filtered balance silently certify other units or missing accounts. */
+export function financeSetupBlocker(
+  input: FinanceLeftToSpendInput & { expenses?: FinanceSetupDraftInput["expenses"] },
+): FinanceSetupDraft["unavailableReason"] {
+  const included = input.accounts.filter((row) => row.includeInPlanning);
+  if (!included.length)
+    return input.incomeStreams.some(
+      (row) => row.reviewed && row.status === "active" && row.accountId !== undefined,
+    )
+      ? "missing_source"
+      : undefined;
+  const accounts = new Map(included.map((row) => [row.id, row]));
+  const currencies = new Set(included.map((row) => row.currencyCode));
+  if (currencies.size > 1) return "mixed_currency";
+  if (!currencies.has("USD")) return "unsupported_currency";
+  if (included.some((row) => !row.connected)) return "missing_source";
+  if (included.some((row) => !row.syncCurrent)) return "stale_source";
+  if (included.some((row) => row.ownershipKnown === false)) return "missing_source";
+  const contributions = [
+    ...input.incomeStreams.filter((row) => row.reviewed && row.status === "active"),
+    ...input.obligations.filter((row) => row.status === "active" || row.status === "needs_review"),
+    ...(input.expenses ?? []).filter((row) => !row.notSpending),
+  ];
+  for (const row of contributions) {
+    if (row.accountId === undefined && row.currencyCode === undefined) continue;
+    const account = row.accountId ? accounts.get(row.accountId) : null;
+    if (!account?.connected) return "missing_source";
+    if (row.currencyCode !== "USD")
+      return row.currencyCode ? "mixed_currency" : "unsupported_currency";
+  }
+  return undefined;
 }
 
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
-  const { source, currencyCode, pay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const unavailableReason = financeSetupBlocker(input) ?? input.spendingBlocker;
+  const { split } = classifySetupDeposits(input.accounts);
+  const fundingAccounts = input.accounts
+    .filter(
+      (row) =>
+        row.connected &&
+        split.spendingIds.includes(row.id) &&
+        row.syncCurrent &&
+        row.ownershipKnown !== false &&
+        row.currencyCode === "USD",
+    )
+    .map((row) => ({ id: row.id, name: row.name ?? "Checking", currencyCode: "USD" }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const keptObligations = input.obligations.filter(
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
-  const steadyMonthly = pay
-    .filter((row) => row.steady)
-    .map((row) => financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0);
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,
   );
   // A charge is a bill payment only when it is near the bill's amount. A merchant also used for
   // everyday spending (Amazon, Venmo) keeps its other charges in flexible spending.
-  const billAmounts = new Map<string, { expected: number; tolerance: number }[]>();
+  const billAmounts = new Map<string, typeof keptObligations>();
   for (const row of keptObligations) {
-    const amount = {
-      expected: row.expectedAmountCents,
-      tolerance: financeSetupBillTolerance(row),
-    };
     for (const key of [
       row.merchantId ? `id:${row.merchantId}` : null,
       `name:${merchantKey(row.merchant)}`,
-    ])
-      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), amount]);
+    ]) {
+      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), row]);
+    }
   }
   const currentMonth = monthStart(input.asOf);
-  const earliest = input.expenses.map((row) => row.date).sort()[0];
-  const fullMonths: string[] = [];
-  if (earliest)
-    for (let offset = 1; offset <= 3; offset += 1) {
-      const start = addMonths(currentMonth, -offset);
-      if (start < earliest) break;
-      fullMonths.push(start);
-    }
+  const covered = new Set(input.coveredMonths);
+  const history: string[] = [];
+  for (let offset = 1; offset <= financeSetupHistoryMonths; offset++) {
+    const start = addMonths(currentMonth, -offset);
+    if (!covered.has(start.slice(0, 7))) break;
+    history.push(start);
+  }
+  const fullMonths = history.slice(0, 3);
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
     [
       ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
       ...(billAmounts.get(`name:${merchantKey(row.merchant)}`) ?? []),
-    ].some((bill) => Math.abs(row.amountCents - bill.expected) <= bill.tolerance);
+    ].some((bill) => financeSetupChargeIsBill(bill, row));
   const setAsideRows = keptObligations.filter(
     (row) => row.cadence === "quarterly" || row.cadence === "yearly",
   );
@@ -664,8 +1044,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     .sort(
       (a, b) =>
         (a.nextDate ?? "9999").localeCompare(b.nextDate ?? "9999") || a.name.localeCompare(b.name),
-    )
-    .slice(0, 200);
+    );
   const basis = input.expenses.filter(
     (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
   );
@@ -691,8 +1070,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         .map(([categoryId, entry]) => ({
           categoryId,
           name: entry.name,
-          billsMonthlyCents: Math.round(entry.bills / fullMonths.length),
-          flexibleMonthlyCents: Math.round(entry.flexible / fullMonths.length),
+          billsMonthlyCents: Math.max(0, Math.round(entry.bills / fullMonths.length)),
+          flexibleMonthlyCents: Math.max(0, Math.round(entry.flexible / fullMonths.length)),
         }))
         .filter((row) => row.billsMonthlyCents + row.flexibleMonthlyCents > 0)
         .sort(
@@ -701,7 +1080,6 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
               b.flexibleMonthlyCents -
               (a.billsMonthlyCents + a.flexibleMonthlyCents) || a.name.localeCompare(b.name),
         )
-        .slice(0, 200)
     : [];
 
   const notSpending = [...input.notSpending].sort(
@@ -711,18 +1089,16 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     notSpending.filter((row) => row.kind === kind).length;
   return {
     asOf: input.asOf,
+    fundingAccounts,
+    unavailableReason,
     currencyCode,
     source,
     history: {
-      months: input.earliestTransactionDate
-        ? Math.min(
-            financeSetupHistoryMonths,
-            wholeMonthsBetween(input.earliestTransactionDate, input.asOf),
-          )
-        : 0,
+      months: history.length,
     },
     verdict,
     pay,
+    pastPay,
     bills,
     notSpending: {
       items: notSpending.slice(0, 20),
@@ -730,18 +1106,26 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       cardPaymentCount: count("card_payment"),
       refundCount: count("refund"),
     },
-    plan: {
-      period: "monthly",
-      incomeMonthlyCents: steadyMonthly.length
-        ? steadyMonthly.reduce((sum, value) => sum + value, 0)
-        : null,
-      billsMonthlyCents,
-      flexibleMonthlyCents: fullMonths.length
-        ? Math.round(flexibleTotal / fullMonths.length)
-        : null,
-      basisMonths: fullMonths.length,
-      categories,
-      setAsides,
-    },
+    plan: unavailableReason
+      ? {
+          period: "monthly",
+          incomeMonthlyCents: null,
+          billsMonthlyCents: null,
+          flexibleMonthlyCents: null,
+          basisMonths: 0,
+          categories: [],
+          setAsides: [],
+        }
+      : {
+          period: "monthly",
+          incomeMonthlyCents: reviewedMonthlyIncome(pay, input.asOf),
+          billsMonthlyCents,
+          flexibleMonthlyCents: fullMonths.length
+            ? Math.max(0, Math.round(flexibleTotal / fullMonths.length))
+            : null,
+          basisMonths: fullMonths.length,
+          categories,
+          setAsides,
+        },
   };
 }

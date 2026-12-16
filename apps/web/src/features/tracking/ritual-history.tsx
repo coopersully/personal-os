@@ -21,7 +21,12 @@ import { useEffect, useState } from "react";
 import { CompactStatus } from "@/components/compact-status";
 import { CompletionCount } from "@/components/completion-count";
 import { type DataColumn, DataTable } from "@/components/data-table";
-import { DataChoice, FilterBar, SearchDataControls } from "@/components/data-view-controls";
+import {
+  DataChoice,
+  FilterBar,
+  SearchDataControls,
+  useDesktopFilters,
+} from "@/components/data-view-controls";
 import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
 import {
   CalendarIcon,
@@ -33,10 +38,10 @@ import {
   type Icon,
   MinusIcon,
   MoonIcon,
-  SearchIcon,
   SunIcon,
   XIcon,
 } from "@/components/icons";
+import { PageSearch, PageSearchHeader } from "@/components/page-search";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -48,7 +53,6 @@ import {
 } from "@/components/responsive-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { formatRelativeCalendarDate } from "@/lib/date-format";
@@ -363,50 +367,57 @@ export function RitualHistory() {
       )}
     </div>
   );
+  const bubbles = useDesktopFilters();
+  const bubbleControls = (
+    <FilterBar
+      collapsed
+      filters={filterControls.map((control) => ({
+        id: control.label,
+        label: control.label,
+        active: control.active,
+        all: !control.active,
+        control: <DataChoice {...control} />,
+      }))}
+    >
+      {hasRows ? (
+        <DataChoice
+          label="Sort"
+          compact
+          sorting
+          value={sort}
+          choices={[
+            ["newest", "Newest First"],
+            ["oldest", "Oldest First"],
+          ]}
+          onChange={(value) => {
+            setSort(value as "newest" | "oldest");
+            resetPage();
+          }}
+        />
+      ) : null}
+    </FilterBar>
+  );
+  const field = (
+    <PageSearch
+      label="Search history"
+      placeholder="Search questions or answers…"
+      value={search}
+      maxLength={200}
+      onClear={() => setSearch("")}
+      onChange={(event) => setSearch(event.target.value)}
+    >
+      {!bubbles && <SearchDataControls>{bubbleControls}</SearchDataControls>}
+    </PageSearch>
+  );
   return (
     <section className="flex flex-col gap-4" aria-label="Ritual history">
-      <search className="flex min-w-0 items-center gap-2" aria-label="Search ritual history">
-        <InputGroup className="min-w-0 flex-1">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search history"
-            placeholder="Search questions or answers…"
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <SearchDataControls>
-            <FilterBar
-              collapsed
-              filters={filterControls.map((control) => ({
-                id: control.label,
-                label: control.label,
-                active: control.active,
-                control: <DataChoice {...control} />,
-              }))}
-            >
-              {hasRows ? (
-                <DataChoice
-                  label="Sort"
-                  compact
-                  sorting
-                  value={sort}
-                  choices={[
-                    ["newest", "Newest First"],
-                    ["oldest", "Oldest First"],
-                  ]}
-                  onChange={(value) => {
-                    setSort(value as "newest" | "oldest");
-                    resetPage();
-                  }}
-                />
-              ) : null}
-            </FilterBar>
-          </SearchDataControls>
-        </InputGroup>
-      </search>
+      {bubbles ? (
+        <PageSearchHeader label="History" search={field} filters={bubbleControls} />
+      ) : (
+        <search className="flex min-w-0 items-center gap-2" aria-label="Search ritual history">
+          {field}
+        </search>
+      )}
       <section aria-label="History results" className="flex min-w-0 flex-col gap-3">
         {!hasRows ? <div className="text-xs text-muted-foreground">{periodNavigation}</div> : null}
         {availability.isPending ? <DataViewLoading label="Loading ritual history" /> : null}

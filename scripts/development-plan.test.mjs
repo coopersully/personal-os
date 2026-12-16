@@ -42,9 +42,15 @@ test("docs get no iteration compiler but retain complete final gates", () => {
   assert.equal(p.mergeAuthorized, false);
   assert.equal(stage(s, "plan").status, "unnecessary");
 });
-test("UI API shared-contract and tooling changes retain conservative scope", () => {
+test("feature candidates wait for Git proof and selected hosted checks", () => {
+  const p = buildPlan(input(["apps/web/src/features/tasks/task.tsx", "docs/issues/task.md"]));
+  assert.ok(p.verification.iteration.commands.length);
+  assert.deepEqual(p.verification.final.commands, []);
+  assert.match(p.verification.final.prerequisite, /Git proof fails/);
+  assert.equal(p.mergeAuthorized, false);
+});
+test("API shared-contract and tooling changes retain conservative scope", () => {
   for (const paths of [
-    ["apps/web/src/features/tasks/task.tsx"],
     ["packages/api/src/routes/tasks.ts"],
     ["packages/domain/src/task.ts"],
     [".agents/skills/ship-it/scripts/acceptance.py"],

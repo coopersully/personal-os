@@ -56,8 +56,8 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185).
-      ).toEqual([{ count: 215 }]);
+        // project_members (0185), finance_account_gaps (0190), finance_plaid_link_intents (0197).
+      ).toEqual([{ count: 217 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
@@ -114,6 +114,80 @@ describe.sequential("schema baseline migration", () => {
           [owner, pending],
         ),
       ).rejects.toMatchObject({ code: "23514", constraint: "workspace_chat_reply_author_check" });
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("carries an unknown sibling interval and posted money through the pre-Finance upgrade", async () => {
+    const client = await newDatabase("finance_upgrade");
+    const folder = await mkdtemp(join(tmpdir(), "personal-os-pre-finance-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
+      const boundary = journal.entries.findIndex(
+        ({ tag }) => tag === "0188_finance_payroll_review",
+      );
+      expect(boundary).toBe(20);
+      journal.entries = journal.entries.slice(0, boundary);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      const user = randomUUID(),
+        item = randomUUID(),
+        account = randomUUID();
+      const observed = new Date("2026-11-30T15:30:00Z");
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES ($1,'upgrade@example.test','Upgrade','fixture')",
+        [user],
+      );
+      await client.pool.query(
+        `INSERT INTO finance_provider_items(id,user_id,provider,provider_item_id,encrypted_credentials,sync_cursor)
+        VALUES ($1,$2,'plaid','old','{}','already-advanced')`,
+        [item, user],
+      );
+      await client.pool.query(
+        `INSERT INTO finance_accounts(id,user_id,provider,institution,name,provider_item_record_id,provider_item_id,
+        provider_account_id,last_synced_at,sync_state,sync_failure_count,sync_error,sync_error_code,sync_error_category,sync_recovery)
+        VALUES ($1,$2,'plaid','Bank','Checking',$3,'old','checking',$4,'blocked',1,'Missing','plaid_account_missing_from_item','authorization','reconnect')`,
+        [account, user, item, observed],
+      );
+      await client.pool.query(
+        `INSERT INTO finance_transactions(user_id,account_id,merchant,amount_cents,direction,transaction_date)
+        VALUES ($1,$2,'Retained',2050,'expense','2026-11-29')`,
+        [user, account],
+      );
+      await migrateDatabase(client.db, current);
+      await client.pool.query(
+        `UPDATE finance_accounts SET sync_state='current',sync_failure_count=0,sync_error=NULL,sync_error_code=NULL,
+        sync_error_category=NULL,sync_recovery=NULL,last_synced_at=now() WHERE id=$1`,
+        [account],
+      );
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, boundary)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      expect(
+        (
+          await client.pool.query(
+            "SELECT account_id,item_record_id,previous_cursor,last_observed_at,restored_at FROM finance_account_gaps",
+          )
+        ).rows,
+      ).toEqual([
+        {
+          account_id: account,
+          item_record_id: item,
+          previous_cursor: null,
+          last_observed_at: observed,
+          restored_at: null,
+        },
+      ]);
+      expect(
+        (await client.pool.query("SELECT account_id,amount_cents FROM finance_active_transactions"))
+          .rows,
+      ).toEqual([{ account_id: account, amount_cents: 2050 }]);
     } finally {
       await client.close();
       await rm(folder, { recursive: true, force: true });

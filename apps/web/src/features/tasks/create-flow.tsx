@@ -49,7 +49,11 @@ export function TasksCreateButton({
       {floating ? (
         <FloatingActionRegion align="end" className="tasks-floating-create">
           <FloatingActions aria-label="Tasks actions">
-            <FloatingActionButton label="Create in Tasks" onClick={() => setOpen(true)}>
+            <FloatingActionButton
+              label="Create in Tasks"
+              macLabel="Create"
+              onClick={() => setOpen(true)}
+            >
               <PlusIcon aria-hidden="true" />
             </FloatingActionButton>
           </FloatingActions>

@@ -32,7 +32,7 @@ const object = (value) => value !== null && typeof value === "object" && !Array.
 const keys = (value, allowed) =>
   object(value) && Object.keys(value).every((key) => allowed.includes(key));
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
-const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const owns = (value, key) => Object.hasOwn(value, key);
 
 class Rejected extends Error {
   constructor(reason, observedBytes) {
@@ -138,7 +138,7 @@ function identity(workspace, env) {
     !Number.isSafeInteger(runAttempt) ||
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository ?? "") ||
     !/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u.test(job ?? "") ||
-    !["pull_request", "push"].includes(event) ||
+    !["pull_request", "push", "schedule"].includes(event) ||
     !SHA.test(env.GITHUB_WORKFLOW_SHA ?? "") ||
     !SHA.test(env.GITHUB_SHA ?? "") ||
     checkoutSha !== env.GITHUB_SHA ||
@@ -231,23 +231,32 @@ function sourcePath(path, workspace) {
   }
 }
 
+// Vitest 4 writes an end-of-line column as null (a serialized Infinity).
 function point(value) {
   return (
     keys(value, ["line", "column"]) &&
     integer(value.line) &&
     value.line > 0 &&
-    integer(value.column)
+    (integer(value.column) || value.column === null)
   );
 }
 
+const column = (value) => (value.column === null ? Number.POSITIVE_INFINITY : value.column);
+const empty = (value) => object(value) && Object.keys(value).length === 0;
+
 function location(value) {
+  if (
+    !keys(value, ["start", "end", "skip"]) ||
+    (owns(value, "skip") && typeof value.skip !== "boolean")
+  )
+    return false;
+  // Vitest 4 records an implicit branch, such as an absent else, with empty start and end.
+  if (empty(value.start) && empty(value.end)) return true;
   return (
-    keys(value, ["start", "end", "skip"]) &&
     point(value.start) &&
     point(value.end) &&
     value.end.line >= value.start.line &&
-    (value.end.line !== value.start.line || value.end.column >= value.start.column) &&
-    (!owns(value, "skip") || typeof value.skip === "boolean")
+    (value.end.line !== value.start.line || column(value.end) >= column(value.start))
   );
 }
 
@@ -298,12 +307,17 @@ function coverage(value, workspace) {
     Object.entries(value).every(([path, file]) => {
       if (
         !sourcePath(path, workspace) ||
-        !keys(file, ["path", "all", "statementMap", "fnMap", "branchMap", "s", "f", "b"]) ||
+        !keys(file, ["path", "all", "meta", "statementMap", "fnMap", "branchMap", "s", "f", "b"]) ||
+        (owns(file, "meta") && !object(file.meta)) ||
         file.path !== path ||
         (owns(file, "all") && typeof file.all !== "boolean") ||
         !countMap(file.s, integer) ||
         !countMap(file.f, integer) ||
-        !countMap(file.b, (counts) => Array.isArray(counts) && counts.every(integer)) ||
+        // Vitest 4 derives an implicit else count from its parent, so merged shards can leave it below zero.
+        !countMap(
+          file.b,
+          (counts) => Array.isArray(counts) && counts.every((count) => Number.isSafeInteger(count)),
+        ) ||
         !countMap(file.statementMap, location) ||
         !countMap(
           file.fnMap,
@@ -444,7 +458,10 @@ export function collect(options) {
         : {
             applicable: false,
             validated: false,
-            reason: "Push workflows do not publish PR source receipts.",
+            reason:
+              actual.event === "schedule"
+                ? "Scheduled runs do not publish PR source receipts."
+                : "Push workflows do not publish PR source receipts.",
           },
     files,
     reportBytes: total,

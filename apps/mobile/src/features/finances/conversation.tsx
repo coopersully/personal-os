@@ -4,10 +4,10 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
-import { radius, spacing, useTheme } from "../../theme";
+import { radius, spacing, useTheme, withAlpha } from "../../theme";
 import { ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
@@ -77,7 +77,7 @@ export function Conversation({ target }: { target?: string } = {}) {
     enabled: !!owner && !!target,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const feedback = toast.loading("Loading source message…");
+      const feedback = actionToast("Loading source message…").loading();
       try {
         const context = await api.getFinanceConversationMessageContext(target ?? "");
         if (
@@ -85,10 +85,10 @@ export function Conversation({ target }: { target?: string } = {}) {
           !context.messages.some((message) => message.id === target)
         )
           throw new Error("Source message unavailable");
-        toast.success("Source message loaded", { id: feedback });
+        actionToast("Source message loaded").success({ id: feedback });
         return context;
       } catch (error) {
-        toast.error("Couldn’t load source message", {
+        actionToast("Couldn’t load source message").error({
           id: feedback,
           description:
             error instanceof ApiClientError && error.status === 404
@@ -262,7 +262,7 @@ export function Conversation({ target }: { target?: string } = {}) {
                       style={{
                         padding: spacing.md,
                         borderRadius: radius.panel,
-                        backgroundColor: mine ? (t.dark ? "#173b2a" : "#e4f1e8") : t.surface,
+                        backgroundColor: mine ? withAlpha(t.ink, 0.08) : t.surface,
                         ...(referenced ? { borderWidth: 2, borderColor: t.ink } : {}),
                       }}
                     >

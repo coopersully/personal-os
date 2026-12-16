@@ -10,7 +10,6 @@
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import v8 from "@vitest/coverage-v8";
 
 // The same library instance the provider itself merges with. It is a dependency of
@@ -22,8 +21,8 @@ async function loadMerge() {
   return mergeProcessCovs;
 }
 
-export const schemaVersion = 1;
-export const transformModes = ["web", "ssr", "browser"];
+export const schemaVersion = 2;
+export const transformModes = ["client", "ssr", "__browser__"];
 
 function exportDirectory() {
   const directory = process.env.NOHMI_COVERAGE_SHARD_DIR;
@@ -56,11 +55,13 @@ export function validateManifests(manifests) {
     )
       throw new Error("Coverage shard manifests are malformed, mixed or duplicated");
     seen.add(manifest.shard.index);
+    const files = new Set();
     for (const entry of manifest.entries) {
       if (
         !(entry?.project === null || typeof entry?.project === "string") ||
         !transformModes.includes(entry.transformMode) ||
         typeof entry.file !== "string" ||
+        files.has(entry.file) ||
         entry.file !== basename(entry.file) ||
         !/^coverage-\d+\.json$/u.test(entry.file) ||
         !Array.isArray(entry.testFiles) ||
@@ -68,10 +69,10 @@ export function validateManifests(manifests) {
         entry.testFiles.some((test) => typeof test !== "string" || test.length === 0)
       )
         throw new Error("Coverage shard manifest entry is malformed");
+      files.add(entry.file);
       for (const test of entry.testFiles) {
-        const key = `${entry.project}\0${entry.transformMode}\0${test}`;
-        if (tests.has(key)) throw new Error("A test file was reported by more than one shard");
-        tests.add(key);
+        if (tests.has(test)) throw new Error("A test file was reported by more than one shard");
+        tests.add(test);
       }
     }
   }
@@ -79,7 +80,7 @@ export function validateManifests(manifests) {
     throw new Error(`Expected ${first.shard.count} coverage shards, found ${seen.size}`);
   return {
     count: first.shard.count,
-    testFiles: new Set([...tests].map((key) => key.split("\0")[2])),
+    testFiles: tests,
   };
 }
 
@@ -166,7 +167,7 @@ async function createProvider() {
       for (const [projectName, modes] of projects.entries()) {
         const project = this.ctx.getProjectByName(projectName ?? "");
         for (const transformMode of transformModes) {
-          const urls = new Set();
+          if (!modes[transformMode].length) continue;
           // Upstream folds results in one at a time, re-merging its own output. That
           // fold is order-sensitive: some orders leave a spurious covered range, and a
           // single run's order is whatever order its tests happened to finish in.
@@ -180,34 +181,18 @@ async function createProvider() {
           for (const { path } of ordered) {
             const coverage = JSON.parse(await readFile(path, "utf8"));
             for (const result of coverage.result) {
-              urls.add(result.url);
               if (result.startOffset && !offsets.has(result.url))
                 offsets.set(result.url, result.startOffset);
             }
             coverages.push(coverage);
           }
-          if (coverages.length) {
-            const merged = (await loadMerge())(coverages);
-            // The merge can drop the wrapper offset, as upstream notes for its own fold.
-            for (const result of merged.result)
-              if (!result.startOffset) result.startOffset = offsets.get(result.url) || 0;
-            onFileRead(merged);
-          }
-          await this.warmTransforms(project, transformMode, urls);
+          const merged = (await loadMerge())(coverages);
+          // The merge can drop the wrapper offset, as upstream notes for its own fold.
+          for (const result of merged.result)
+            if (!result.startOffset) result.startOffset = offsets.get(result.url) || 0;
+          onFileRead(merged);
           await onFinished(project, transformMode);
         }
-      }
-    }
-
-    // A single run converts with the transform each test actually executed, cached
-    // per transform mode. No test ran here, so request the same transform the same way.
-    async warmTransforms(project, transformMode, urls) {
-      if (transformMode === "browser") return;
-      for (const url of urls) {
-        if (!url.startsWith("file://")) continue;
-        const path = fileURLToPath(url);
-        if (!this.testExclude.shouldInstrument(path)) continue;
-        await project.vitenode.fetchResult(path, transformMode).catch(() => undefined);
       }
     }
   }

@@ -1,3 +1,4 @@
+import hashlib
 import argparse
 import json
 import re
@@ -6,6 +7,9 @@ import subprocess
 from pathlib import Path
 
 from acceptance import review_problems, sha
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / ".codex" / "scripts"))
+from work_map import work_map_error
 
 PENDING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
 GITHUB_MERGE_STATES = {
@@ -59,6 +63,19 @@ def equivalent_job_names(coverage):
     return list(FULL_SOURCE_JOBS)
 
 
+# A ready pull request without `ci:full` runs the merge lane: browser and desktop
+# acceptance run on the push to main instead, before production deployment.
+MERGE_SOURCE_JOBS = ["Classify changes", "Source verification", "Repository contracts",
+                     "Lint and format", "Node quality"]
+
+
+NARROW_JOBS = {
+    "prose": ["Classify changes", "Repository contracts", "Source verification"],
+    "feature": ["Classify changes", "Repository contracts", "Lint and format",
+                "Feature tests and types", "Source verification"],
+}
+
+
 def source_integration_matches(observation, receipt):
     source_sha, live_sha = receipt.get("mergeSha"), observation.get("mergeSha")
     if (not sha(source_sha) or not sha(live_sha)
@@ -104,9 +121,18 @@ def source_observation_matches(observation, pr, verification):
     full = scope["full"] and all(not scope[key] for key in bools if key != "full")
     prose = (scope["prose_only"] and scope["repo"]
              and all(not scope[key] for key in bools if key not in {"prose_only", "repo"}))
-    if not (full or prose):
-        return False
-    expected = FULL_SOURCE_JOBS if full else ["Classify changes", "Repository contracts", "Source verification"]
+    feature = scope["repo"] and scope["node"] and not any(
+        scope[key] for key in bools if key not in {"repo", "node"})
+    if full:
+        if verification.get("mode") in ("prose", "feature"):
+            return False
+        expected = FULL_SOURCE_JOBS if receipt.get("forceFull") is True else MERGE_SOURCE_JOBS
+    else:
+        mode = "feature" if feature else "prose"
+        if (not (feature or prose) or receipt.get("forceFull") is not False
+                or verification.get("mode") != mode or verification.get("scope") != scope):
+            return False
+        expected = NARROW_JOBS[mode]
     jobs = observation.get("jobs")
     if (not isinstance(jobs, list) or len(jobs) != len(expected)
             or sorted(j.get("name", "") for j in jobs if isinstance(j, dict)) != sorted(expected)
@@ -147,10 +173,10 @@ def source_observation_matches(observation, pr, verification):
                              for key in ("headSha", "baseSha", "workflowId", "runId", "runAttempt", "event"))
 
 
-def prose_verification(verification, pr, checks, expected):
+def scoped_verification(verification, pr, checks, expected):
     """Recompute from Git, not caller-supplied scope booleans or path lists."""
     source = verification.get("sourceRun") or {}
-    names = ["Classify changes", "Repository contracts", "Source verification"]
+    names = NARROW_JOBS[verification["mode"]]
     if (verification.get("baseSha") != pr["baseSha"]
         or source.get("headSha") != pr["headSha"] or source.get("baseSha") != pr["baseSha"]
         or source.get("event") != "pull_request"
@@ -179,7 +205,8 @@ def prose_verification(verification, pr, checks, expected):
                                  "--base", pr["baseSha"], "--head", pr["headSha"], "--json"],
                                 cwd=root, check=True, capture_output=True, text=True, timeout=30)
         scope = json.loads(output.stdout)
-        return scope.get("prose_only") is True and verification.get("scope") == scope
+        flag = "prose_only" if verification["mode"] == "prose" else "node"
+        return scope.get(flag) is True and verification.get("scope") == scope
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
@@ -262,7 +289,6 @@ def evaluate(state):
         "ci": "headSha",
         "feedback": "headSha",
         "selfReview": "headSha",
-        "linear": "headSha",
         "metadata": "headSha",
     }
     stale = [
@@ -286,21 +312,6 @@ def evaluate(state):
     if missing_sources:
         return result("BLOCK", head, ["evidence_sources_missing"],
                       [f"Supporting evidence references are missing: {', '.join(missing_sources)}"])
-
-    linear = state.get("linear") or {}
-    if (
-        linear.get("verified") is not True
-        or linear.get("paginationComplete") is not True
-        or linear.get("project") != "Nohmi"
-    ):
-        return result(
-            "BLOCK",
-            head,
-            ["linear_identity_unverified"],
-            [
-                "Live Linear evidence does not resolve exactly one complete Nohmi Project scope"
-            ],
-        )
 
     merge = state.get("merge") or {}
     if merge.get("capabilitiesVerified") is not True:
@@ -413,8 +424,8 @@ def evaluate(state):
                         for c in checks) for name in names)
             and verification.get("localOnlyComplete") is True
         )
-    if verification.get("mode") == "prose":
-        full_verified = prose_verification(verification, pr, checks, expected)
+    if verification.get("mode") in ("prose", "feature"):
+        full_verified = scoped_verification(verification, pr, checks, expected)
     failures = verification.get("localFailures", [])
     failures_resolved = isinstance(failures, list) and all(
         isinstance(f, dict) and f.get("classification") in {"fixed", "environment"}
@@ -426,7 +437,7 @@ def evaluate(state):
     if verification.get("focused") != "SUCCESS" or not full_verified or not failures_resolved:
         remediation_codes.append("verification_incomplete")
         remediation_reasons.append(
-            "Candidate needs policy-complete verification (full or Git-verified prose) and diagnosed failures"
+            "Candidate needs policy-complete verification (full or Git-verified scoped) and diagnosed failures"
         )
 
     metadata = state.get("metadata") or {}
@@ -436,18 +447,12 @@ def evaluate(state):
             "PR metadata, diff, docs, and tracked work do not agree"
         )
 
-    direct_keys = set(linear.get("directIssueKeys") or [])
-    work_map_keys = set(linear.get("workMapIssueKeys") or [])
-    if (
-        not direct_keys
-        or direct_keys != work_map_keys
-        or linear.get("structuredBacklinksComplete") is not True
-        or linear.get("statusesCompatible") is not True
-    ):
-        remediation_codes.append("linear_coverage_incomplete")
-        remediation_reasons.append(
-            "Nohmi Work map, backlinks, direct issues, or statuses need reconciliation"
-        )
+    if error := work_map_error(metadata.get("body")):
+        remediation_codes.append("work_map_invalid")
+        remediation_reasons.append(error)
+    elif hashlib.sha256(metadata["body"].encode()).hexdigest() != pr.get("bodySha256"):
+        remediation_codes.append("metadata_drift")
+        remediation_reasons.append("Work map evidence does not match the observed PR description")
 
     if (
         type(feedback.get("unresolvedActionable")) is not int
@@ -484,11 +489,21 @@ def evaluate(state):
 
     pending_checks = []
     failed_checks = []
+    background_incomplete = False
     for check in checks:
         name = check.get("name")
         if not name:
             continue
         status, conclusion = check_state(check)
+        # Only explicitly evidenced background work may explain UNSTABLE.
+        # Live requirements and the selected inventory always take precedence.
+        evidence = check.get("backgroundEvidence")
+        if (name not in expected and check.get("required") is False
+                and isinstance(evidence, str) and evidence.strip()
+                and (status in PENDING or (status == "COMPLETED" and conclusion in
+                     {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"}))):
+            background_incomplete = True
+            continue
         if status in PENDING or not conclusion:
             pending_checks.append(name)
         elif (status != "COMPLETED" or conclusion not in {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -532,7 +547,8 @@ def evaluate(state):
         return result("BLOCK", head, ["acceptance_incomplete"], acceptance_errors)
 
     if merge.get("normalMergeAllowed") is True:
-        if pr.get("mergeStateStatus") != "CLEAN":
+        if (pr.get("mergeStateStatus") != "CLEAN" and not
+                (pr.get("mergeStateStatus") == "UNSTABLE" and background_incomplete)):
             return result(
                 "BLOCK",
                 head,

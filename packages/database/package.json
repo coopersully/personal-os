@@ -7,7 +7,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./historical-migrations.fixture": "./src/historical-migrations.fixture.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/runtime-schema.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",

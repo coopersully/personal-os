@@ -11,63 +11,16 @@ import WidgetKit
 /// share one request through the identity-scoped App Group cache, and a failed request falls
 /// back to the cached glance marked out of date.
 enum FinanceGlanceSource {
-  enum Failure: Error { case signedOut, financesOff, needsKeychain, unavailable }
-  struct Result {
-    var glance: FinanceGlance
-    /// True when this glance came from the cache because the latest request failed.
-    var fromCache: Bool
-  }
-  /// Widgets refreshing together within this window reuse one response.
-  static let reuseFor: TimeInterval = 5 * 60
-
-  static var cache: FinanceGlanceCache? { SharedSnapshotStore.container.map(FinanceGlanceCache.init) }
-
-  /// The privacy gate: the host marks a snapshot `financesVisible` only when Finances is among
-  /// the widget workspaces chosen in nohmi Desktop settings.
-  static func gate() throws -> NativeSnapshot {
-    guard let snapshot = SharedSnapshotStore.read() else {
-      cache?.clear()
-      throw Failure.signedOut
-    }
-    guard snapshot.financesVisible == true else {
-      cache?.clear()
-      throw Failure.financesOff
-    }
-    return snapshot
-  }
-
-  static func load(now: Date = Date()) async throws -> Result {
-    let snapshot = try gate()
-    let cached = cache?.read(identity: snapshot.identity)
-    if let cached, abs(now.timeIntervalSince(cached.fetchedAt)) < reuseFor {
-      return Result(glance: cached.glance, fromCache: false)
-    }
-    do {
+  static func load(now: Date) async throws -> FinanceWidgetResult {
+    guard let store = SharedSnapshotStore.fileStore else { throw FinanceWidgetFailure.signedOut }
+    return try await store.loadFinance(now: now) { snapshot in
       let origin = try canonicalOrigin(snapshot.serverUrl)
       guard let group = SessionKeychain.accessGroup, !group.isEmpty,
         let token = try SessionKeychain.getCurrent(origin)
-      else { throw Failure.needsKeychain }
+      else { throw FinanceWidgetFailure.needsKeychain }
       let json = try await WidgetTransport(account: snapshot.accountId).request(
         origin: origin, path: "/v1/finances/glance", token: token)
-      let glance = try FinanceGlance.decode(JSONSerialization.data(withJSONObject: json))
-      // A sign-out, account switch or privacy change while the request ran must not publish it.
-      guard let latest = SharedSnapshotStore.read(), latest.identity == snapshot.identity else {
-        throw Failure.signedOut
-      }
-      guard latest.financesVisible == true else { throw Failure.financesOff }
-      try? cache?.write(glance, identity: snapshot.identity, fetchedAt: now)
-      return Result(glance: glance, fromCache: false)
-    } catch Failure.signedOut {
-      cache?.clear()
-      throw Failure.signedOut
-    } catch Failure.financesOff {
-      cache?.clear()
-      throw Failure.financesOff
-    } catch {
-      if SharedSnapshotStore.read()?.identity != snapshot.identity { throw Failure.signedOut }
-      if let cached { return Result(glance: cached.glance, fromCache: true) }
-      if case Failure.needsKeychain = error { throw error }
-      throw Failure.unavailable
+      return try FinanceGlance.decode(JSONSerialization.data(withJSONObject: json))
     }
   }
 }
@@ -81,14 +34,21 @@ struct FinanceEntry: TimelineEntry {
     case unavailable
   }
   let date: Date
-  let state: State
+  let display: State
+  var result: FinanceWidgetResult? = nil
+  // Only gallery previews render a ready entry without an authenticated snapshot.
+  var timeZone: TimeZone { result?.timeZone ?? .current }
+  var state: State {
+    if let result, !result.isVisible(in: SharedSnapshotStore.read()) { return .financesOff }
+    return display
+  }
 }
 
 struct FinanceProvider: TimelineProvider {
   static let refresh: TimeInterval = 30 * 60
 
   func placeholder(in context: Context) -> FinanceEntry {
-    FinanceEntry(date: Date(), state: .ready(Self.sample(), fromCache: false))
+    FinanceEntry(date: Date(), display: .ready(Self.sample(), fromCache: false))
   }
   func getSnapshot(in context: Context, completion: @escaping (FinanceEntry) -> Void) {
     if context.isPreview {
@@ -106,7 +66,7 @@ struct FinanceProvider: TimelineProvider {
       if case .ready(let glance, false) = first.state, let computed = parseDate(glance.computedAt) {
         let staleAt = computed.addingTimeInterval(FinanceGlance.freshFor + 1)
         if staleAt > now && staleAt < now.addingTimeInterval(Self.refresh) {
-          entries.append(FinanceEntry(date: staleAt, state: first.state))
+          entries.append(FinanceEntry(date: staleAt, display: first.state, result: first.result))
         }
       }
       completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refresh))))
@@ -115,15 +75,15 @@ struct FinanceProvider: TimelineProvider {
   static func entry(now: Date) async -> FinanceEntry {
     do {
       let result = try await FinanceGlanceSource.load(now: now)
-      return FinanceEntry(date: now, state: .ready(result.glance, fromCache: result.fromCache))
-    } catch FinanceGlanceSource.Failure.signedOut {
-      return FinanceEntry(date: now, state: .signedOut)
-    } catch FinanceGlanceSource.Failure.financesOff {
-      return FinanceEntry(date: now, state: .financesOff)
-    } catch FinanceGlanceSource.Failure.needsKeychain {
-      return FinanceEntry(date: now, state: .needsKeychain)
+      return FinanceEntry(date: now, display: .ready(result.glance, fromCache: result.fromCache), result: result)
+    } catch FinanceWidgetFailure.signedOut {
+      return FinanceEntry(date: now, display: .signedOut)
+    } catch FinanceWidgetFailure.financesOff {
+      return FinanceEntry(date: now, display: .financesOff)
+    } catch FinanceWidgetFailure.needsKeychain {
+      return FinanceEntry(date: now, display: .needsKeychain)
     } catch {
-      return FinanceEntry(date: now, state: .unavailable)
+      return FinanceEntry(date: now, display: .unavailable)
     }
   }
   /// Gallery preview only; WidgetKit redacts placeholders, and live entries never use it.
@@ -211,7 +171,7 @@ struct FinanceWidgetContent: View {
     }
     Spacer(minLength: 0)
     if outOfDate && glance.state != .notSetUp {
-      Text(FinanceGlanceText.asOf(glance, now: entry.date))
+      Text(FinanceGlanceText.asOf(glance, now: entry.date, timeZone: entry.timeZone))
         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
     }
   }
@@ -221,7 +181,7 @@ struct FinanceWidgetContent: View {
       Text(glance.state.headline)
         .font(.title2.weight(.bold)).foregroundStyle(DesignTokens.Role.foreground)
         .lineLimit(2).minimumScaleFactor(0.8)
-      if let line = FinanceGlanceText.line(glance, now: entry.date) {
+      if let line = FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone) {
         // The reason can name an amount or a bill: redact it on a locked or shared screen.
         Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(3).privacySensitive()
       }
@@ -239,7 +199,7 @@ struct FinanceWidgetContent: View {
       .foregroundStyle(DesignTokens.Role.foreground)
       .lineLimit(1).minimumScaleFactor(0.6)
       .privacySensitive()
-      if let until = FinanceGlanceText.untilPhrase(left, now: entry.date) {
+      if let until = FinanceGlanceText.untilPhrase(left, now: entry.date, timeZone: entry.timeZone) {
         Text(left.amountCents < 0 ? until : "left \(until)")
           .font(.callout).foregroundStyle(.secondary).lineLimit(2)
       }
@@ -252,9 +212,9 @@ struct FinanceWidgetContent: View {
         Text(glance.state.headline)
           .font(.title3.weight(.bold)).foregroundStyle(DesignTokens.Role.foreground).lineLimit(1)
         if let line = glance.state == .okay
-          ? FinanceGlanceText.leftToSpendLine(glance, now: entry.date)
-            ?? FinanceGlanceText.line(glance, now: entry.date)
-          : FinanceGlanceText.line(glance, now: entry.date)
+          ? FinanceGlanceText.leftToSpendLine(glance, now: entry.date, timeZone: entry.timeZone)
+            ?? FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
+          : FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
         {
           Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             .minimumScaleFactor(0.85).privacySensitive()

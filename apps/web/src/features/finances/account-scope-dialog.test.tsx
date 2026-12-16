@@ -38,7 +38,8 @@ it("distinguishes none from all eligible, shows names without implying snapshot 
     selectedIds: [],
     viewOnly: true,
   };
-  const view = render(<AccountScopeDialog {...props} />);
+  const view = render(<AccountScopeDialog {...props} savedIds={["investment"]} />);
+  expect(screen.getByText(/No longer eligible for this view: Retirement/)).toBeInTheDocument();
   expect(screen.getByLabelText("Everyday checking")).not.toBeChecked();
   expect(screen.queryByLabelText("Retirement")).not.toBeInTheDocument();
   expect(screen.queryByText(/\$42/)).not.toBeInTheDocument();

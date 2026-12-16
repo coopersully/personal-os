@@ -1,3 +1,4 @@
+import { nextPayCalendarDate } from "@personal-os/domain";
 export type CashflowCadence =
   | "biweekly"
   | "irregular"
@@ -44,6 +45,33 @@ export function cadenceFromDates(dates: readonly string[]) {
     cadence,
     regular: cadence !== "irregular" && spread <= Math.max(3, average * 0.18),
   } as const;
+}
+
+/** Two stable calendar days in successive months differ from fourteen-day intervals.
+ * Ambiguous near-fortnightly samples stay available for review at low confidence. */
+export function payCadenceFromDates(dates: readonly string[]) {
+  const sorted = [...new Set(dates)].sort();
+  const cadence = cadenceFromDates(sorted);
+  if (!cadence) return null;
+  const dayNumbers = sorted.map((date) => Number(date.slice(8)));
+  if (cadence.cadence === "monthly") return { ...cadence, days: [Math.max(...dayNumbers)] };
+  if (cadence.cadence !== "biweekly") return { ...cadence, days: null };
+  const fortnightly = sorted.every(
+    (date, i) =>
+      i === 0 || Date.parse(date) - Date.parse(sorted[i - 1] as string) === 14 * 86400000,
+  );
+  if (sorted.length >= 4 && !fortnightly) {
+    const anchors = [Math.min(...dayNumbers), Math.max(...dayNumbers)];
+    if (
+      anchors[0] !== anchors[1] &&
+      sorted.every(
+        (date, i) =>
+          i === 0 || date === nextPayCalendarDate(sorted[i - 1] as string, "semimonthly", anchors),
+      )
+    )
+      return { ...cadence, cadence: "semimonthly" as const, regular: true, days: anchors };
+  }
+  return { ...cadence, regular: fortnightly, days: null };
 }
 
 type ForecastEvent = {

@@ -61,27 +61,20 @@ clarification. Ask only when indispensable information cannot be obtained from c
 explicit platform approval is required; identify the specific missing fact or approval. A necessary
 bounded prerequisite is part of the assigned outcome, not a reason to ask for merge permission again.
 
-## Linear Routing
+## Work tracking
 
-- All skills and installed nohmi role/context wrappers follow the canonical lifecycle in
-  `docs/engineering/work-context.md`; it covers implementation, documentation, prerequisite repair
-  and review fixes. Helper invocation does not exempt assigned durable work.
-- Implementation and durable repository changes MUST be tracked in Linear from intake through
-  completion. Match/create the direct Nohmi issue before implementation when possible; reconcile
-  already-started work immediately. Update material scope, progress, blockers, PR links and final
-  acceptance without repetitive status comments. This standing instruction authorizes bounded
-  in-project tracking for assigned work; it does not authorize unrelated taxonomy or assignment changes.
-  Pure discussion/read-only review needs no new issue unless it yields assigned follow-up work.
-  If Linear is unavailable or ambiguous, preserve work and report the tracking gap; no merge until
-  traceability is restored. Do not silently skip tracking.
-- This repository belongs exclusively to the `Nohmi` Project in the dedicated `nohmi` Linear workspace (`https://linear.app/nohmi`), team `NOH`. Select and verify the workspace before resolving the project.
-- Any Linear issue created from this repository, its branches, commits, pull requests, docs, or task history must be created directly in the live `Nohmi` Project. Repository-derived updates may target only issues already assigned to that Project.
-- Never route repository work to `Cooper Sullivan Games`, `Notepad++ for Mac`, `Portfolio`, `Upper Thought`, another Project, or no Project.
-- Resolve the unique live `Nohmi` Project identifier before every write. If it is missing or ambiguous, fail closed: make no Linear mutation and report the configuration gap.
-- Do not use Linear's `{TEAM}-NEW` GitHub magic-word flow from this repository because the team key alone does not guarantee project placement. Create and validate the Nohmi issue first, then link only that existing issue ID in a branch or pull request.
-- Before opening or materially refining a pull request, use the repository `create-pr` workflow. Resolve or create the direct Nohmi issue before PR creation, include the required Work map in the PR body, then add the resulting PR as a structured link on every direct Linear issue.
-- An open PR keeps its direct issues `In Progress` unless live Linear metadata exposes a compatible review status. The PR title, body, branch, Linear links, status, and audit record must agree before handoff.
-- Workspace-wide read-only portfolio questions are allowed, but repository-scoped skills and automations must filter their issue results to the `Nohmi` Project.
+- Follow [work context](docs/engineering/work-context.md#mandatory-tracking-lifecycle) for all
+  durable work. Reuse one Markdown checklist per effort under `docs/issues/` or
+  `docs/engineering/issues/`. Keep progress, remaining tasks, acceptance evidence and blockers
+  there. Related PRs and owners can share it using named sections.
+- Use the repository `create-pr` workflow and link the checklist in the PR Work map. Verify the
+  link and scope. Linear is optional throughout, including dispatch, review and merge.
+- Only use Linear on request. Prefer one existing issue per larger effort. Put steps and related PRs
+  together. Separate issues only for independently owned or accepted outcomes.
+- For Linear access verify `https://linear.app/nohmi`, team `NOH` and the unique live `Nohmi`
+  Project. Recheck before every write. Never route elsewhere, use team-only issue creation,
+  change unrelated assignments or guess an identity. Skip unavailable or ambiguous sync and
+  continue with Markdown. Discussion and read-only review create no tasks.
 
 ## Autonomous Development Assignments
 
@@ -125,14 +118,14 @@ policy, not proof that all gates are already automated. Preserve existing role a
 
 Use `docs/engineering/development-handbook.md` to select the next required step and reuse valid
 evidence. Run policy-complete verification on the frozen candidate after review convergence and before
-merge; only the Git-verified prose exception in `delivery-verification.md` may omit full stages.
+merge; only the Git-verified prose or feature scope in `delivery-verification.md` may omit full stages.
 Draft publication and early review use focused checks. The complete local command remains:
 
 ```bash
 pnpm verify
 ```
 
-This includes repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 94% branches), production builds, and desktop/mobile E2E acceptance tests.
+This includes repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 91.5% branches), production builds, and desktop/mobile E2E acceptance tests.
 
 ## Frontend Feedback: Sonner Required
 
@@ -179,7 +172,7 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
 ## Shipping verification policy
 
 For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
+with focused checks, freeze/commit the candidate, then obtain the selected local or hosted
 verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
 any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
 shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

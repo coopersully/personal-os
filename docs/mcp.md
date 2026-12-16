@@ -818,7 +818,9 @@ the owner. A signed-in owner may retract a stated decision through
 itself a decision.
 
 Policy default, pending Cooper's confirmation: recording and undoing need `finances:read`,
-`finances:write` and `finances:execute`, with an `approve_each` MCP policy. Recording works only
+`finances:write` and `finances:execute`, with an `approve_each` MCP policy. Like an agent
+categorization, an agent also needs an active, unexpired grant and the owner's review bypass
+(`requireWorkspaceExecution`); a signed-in owner can always retract. Recording works only
 with an agent credential, and only for categorization effects. Relationship and other historical
 changes, budget approvals, starting months and declines keep their owner-only or review paths. The
 agent must record only what the person actually said.

@@ -24,6 +24,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
+import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { assertSimpleClassification } from "./ledger-allocations.js";
 import {
   findUnverifiedLegacyFinanceEffects,
@@ -217,6 +218,9 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
       requireExecutingAgent(context);
       const { userId, actorId } = context.principal;
       return db.transaction(async (tx) => {
+        // The same standing owner consent an agent categorization needs: an active
+        // grant with finances:execute and the owner's review bypass. Owners pass.
+        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         await lockReimbursementTopology(tx, userId);
         const recorded: FinanceStatedDecisionRecord[] = [];
         for (const decision of input.decisions) {
@@ -408,6 +412,9 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
       requireExecuteScope(context);
       const { userId } = context.principal;
       return db.transaction(async (tx) => {
+        // The same standing owner consent an agent categorization needs: an active
+        // grant with finances:execute and the owner's review bypass. Owners pass.
+        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         await lockReimbursementTopology(tx, userId);
         const [decision] = await tx
           .select()

@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import {
+  accessTokens,
   auditEvents,
   createDatabaseClient,
+  executionPolicySettings,
   financeAccounts,
   financeCategories,
   financeClassificationDecisions,
@@ -118,8 +120,23 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         })),
       )
       .returning();
+    const scopes = ["finances:read", "finances:write", "finances:execute"] as const;
+    const [grant] = await database.db
+      .insert(accessTokens)
+      .values({
+        userId: owner.id,
+        name: "Stated decisions agent",
+        tokenHash: `stated-${crypto.randomUUID()}`,
+        scopes: [...scopes],
+      })
+      .returning();
+    if (!grant) throw new Error("Grant missing.");
+    // The owner's standing consent for agent execution, as agent categorization requires.
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId: owner.id, reviewBypassEnabled: true });
     const agent: Principal = {
-      actorId: "agent-connection",
+      actorId: grant.id,
       actorType: "agent",
       scopes: new Set(["finances:read", "finances:write", "finances:execute"]),
       userId: owner.id,
@@ -257,7 +274,7 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
       transactionId: pizza.id,
       version: 2,
       changes: { meaning: { before: null, after: "Food" } },
-      provenance: { actorType: "agent", actorId: "agent-connection", maintenanceRunId: null },
+      provenance: { actorType: "agent", actorId: setup.agent.actorId, maintenanceRunId: null },
       createdAt: nowAt,
     });
     expect(
@@ -321,7 +338,7 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         outcome: "corrected",
         provenance: expect.objectContaining({
           actorType: "agent",
-          actorId: "agent-connection",
+          actorId: setup.agent.actorId,
           decidedBy: "owner",
           statement: "Joe's Pizza is Dining.",
           statedAt: "2026-12-15T11:59:00.000Z",
@@ -379,7 +396,7 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         ),
       );
     expect(audits).toHaveLength(2);
-    expect(audits[0]).toMatchObject({ actorType: "agent", actorId: "agent-connection" });
+    expect(audits[0]).toMatchObject({ actorType: "agent", actorId: setup.agent.actorId });
     expect(audits.map((row) => row.after?.decidedBy)).toEqual(["owner", "owner"]);
     const status = await statusService().getFinanceStatus(setup.owner.id, {
       type: "all_outstanding",
@@ -684,5 +701,63 @@ describe.sequential("Finance upkeep blockers and stated decisions", () => {
         { expectedTransactionUpdatedAt: secondDecision.transactionUpdatedAt },
       ),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("needs the owner's review bypass and an active grant, but the owner can always retract", async () => {
+    const setup = await fixture(2);
+    const service = createFinanceStatedDecisionService({ db: database.db, now: () => nowAt });
+    const [first, second] = setup.transactions;
+    const [firstEffect, secondEffect] = setup.revisions;
+    if (!first || !second || !firstEffect || !secondEffect) throw new Error("Fixture missing.");
+    const recorded = await service.recordStatedDecisions(
+      { principal: setup.agent, requestId: "record" },
+      { decisions: [decision(firstEffect.id, first, setup.dining.id)] },
+    );
+    const firstDecision = recorded.recorded[0];
+    if (!firstDecision) throw new Error("Decision missing.");
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, setup.owner.id));
+    await expect(
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "no-bypass" },
+        { decisions: [decision(secondEffect.id, second, setup.dining.id)] },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", message: expect.stringContaining("bypass") });
+    await expect(
+      service.undoStatedDecision(
+        { principal: setup.agent, requestId: "no-bypass-undo" },
+        firstDecision.decisionId,
+        { expectedTransactionUpdatedAt: firstDecision.transactionUpdatedAt },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(await readTransaction(second.id)).toMatchObject({ categoryId: setup.groceries.id });
+    // A revoked grant is refused even with the bypass back on.
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: true })
+      .where(eq(executionPolicySettings.userId, setup.owner.id));
+    await database.db
+      .update(accessTokens)
+      .set({ revokedAt: nowAt })
+      .where(eq(accessTokens.id, setup.agent.actorId));
+    await expect(
+      service.recordStatedDecisions(
+        { principal: setup.agent, requestId: "revoked" },
+        { decisions: [decision(secondEffect.id, second, setup.dining.id)] },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, setup.owner.id));
+    const undo = await service.undoStatedDecision(
+      { principal: setup.ownerSession, requestId: "owner-undo" },
+      firstDecision.decisionId,
+      { expectedTransactionUpdatedAt: firstDecision.transactionUpdatedAt },
+    );
+    expect(undo.category).toEqual({ before: "Dining", after: "Groceries" });
+    expect(await readTransaction(first.id)).toMatchObject({ categoryId: setup.groceries.id });
   });
 });

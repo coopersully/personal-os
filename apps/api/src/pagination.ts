@@ -1,4 +1,6 @@
 import { idSchema } from "@personal-os/domain";
+import { type SQL, sql } from "drizzle-orm";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { AppError } from "./errors.js";
 
 export type Cursor = {
@@ -23,4 +25,19 @@ export function decodeCursor(value: string): Cursor {
     throw new AppError("invalid_request", "The pagination cursor is invalid.");
   }
   return { createdAt, id: parsedId.data };
+}
+
+/**
+ * Rows after a `(createdAt desc, id desc)` cursor. The cursor's timestamp is
+ * millisecond-precise but the column is microsecond-precise, so compare against
+ * the anchor row's stored key; a row created in the same millisecond as the page
+ * boundary is then never skipped. A deleted anchor falls back to the cursor time.
+ */
+export function createdAtCursorCondition(
+  table: PgTable,
+  columns: { createdAt: AnyPgColumn; id: AnyPgColumn },
+  cursor: Cursor,
+): SQL {
+  const anchor = sql`coalesce((select ${columns.createdAt} from ${table} where ${columns.id} = ${cursor.id}), ${cursor.createdAt.toISOString()}::timestamptz)`;
+  return sql`(${columns.createdAt} < ${anchor} or (${columns.createdAt} = ${anchor} and ${columns.id} < ${cursor.id}))`;
 }

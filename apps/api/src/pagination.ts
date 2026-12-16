@@ -28,16 +28,21 @@ export function decodeCursor(value: string): Cursor {
 }
 
 /**
- * Rows after a `(createdAt desc, id desc)` cursor. The cursor's timestamp is
- * millisecond-precise but the column is microsecond-precise, so compare against
- * the anchor row's stored key; a row created in the same millisecond as the page
- * boundary is then never skipped. A deleted anchor falls back to the cursor time.
+ * Rows after a `(createdAt, id)` keyset cursor, newest first by default. The cursor's
+ * timestamp is millisecond-precise but the column is microsecond-precise, so compare
+ * against the anchor row's stored key; a row created in the same millisecond as the
+ * page boundary is then never skipped. A deleted anchor falls back to the cursor time.
+ * Pass the owner column so an anchor is only ever read from the caller's own rows.
  */
 export function createdAtCursorCondition(
   table: PgTable,
-  columns: { createdAt: AnyPgColumn; id: AnyPgColumn },
+  columns: { createdAt: AnyPgColumn; id: AnyPgColumn; userId?: AnyPgColumn },
   cursor: Cursor,
+  options: { direction?: "asc" | "desc"; userId?: string } = {},
 ): SQL {
-  const anchor = sql`coalesce((select ${columns.createdAt} from ${table} where ${columns.id} = ${cursor.id}), ${cursor.createdAt.toISOString()}::timestamptz)`;
-  return sql`(${columns.createdAt} < ${anchor} or (${columns.createdAt} = ${anchor} and ${columns.id} < ${cursor.id}))`;
+  const owned =
+    columns.userId && options.userId ? sql` and ${columns.userId} = ${options.userId}` : sql``;
+  const anchor = sql`coalesce((select ${columns.createdAt} from ${table} where ${columns.id} = ${cursor.id}${owned}), ${cursor.createdAt.toISOString()}::timestamptz)`;
+  const after = options.direction === "asc" ? sql.raw(">") : sql.raw("<");
+  return sql`(${columns.createdAt} ${after} ${anchor} or (${columns.createdAt} = ${anchor} and ${columns.id} ${after} ${cursor.id}))`;
 }

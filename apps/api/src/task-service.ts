@@ -927,7 +927,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ),
               );
             })()
-          : createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor));
+          : // A personal view includes shared Tasks owned by others, so the anchor is not owner-scoped.
+            createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor));
         if (cursorCondition) conditions.push(cursorCondition);
       }
       const rows = ordering

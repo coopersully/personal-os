@@ -328,7 +328,9 @@ export function createReminderService({ db, now }: ReminderServiceOptions) {
         }
       }
       if (query.cursor) {
-        conditions.push(createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor)));
+        conditions.push(
+          createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor), { userId }),
+        );
       }
       const records = await db
         .select()

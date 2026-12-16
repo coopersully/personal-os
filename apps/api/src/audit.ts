@@ -56,7 +56,9 @@ export function createAuditService(db: Database) {
             eq(auditEvents.userId, principal.userId),
             principal.actorType === "user" ? undefined : notLike(auditEvents.action, "knowledge.%"),
             query.cursor
-              ? createdAtCursorCondition(auditEvents, auditEvents, decodeCursor(query.cursor))
+              ? createdAtCursorCondition(auditEvents, auditEvents, decodeCursor(query.cursor), {
+                  userId: principal.userId,
+                })
               : undefined,
           ),
         )

@@ -720,7 +720,9 @@ export function createTaskProjectService({
       const conditions = [eq(taskProjects.userId, userId), isNull(taskProjects.deletedAt)];
       if (query.cursor) {
         conditions.push(
-          createdAtCursorCondition(taskProjects, taskProjects, decodeCursor(query.cursor)),
+          createdAtCursorCondition(taskProjects, taskProjects, decodeCursor(query.cursor), {
+            userId,
+          }),
         );
       }
       const rows = await db

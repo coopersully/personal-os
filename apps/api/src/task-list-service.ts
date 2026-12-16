@@ -533,7 +533,9 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
     ): Promise<{ items: TaskList[]; nextCursor: string | null }> {
       const conditions = [eq(taskLists.userId, userId), isNull(taskLists.deletedAt)];
       if (query.cursor) {
-        conditions.push(createdAtCursorCondition(taskLists, taskLists, decodeCursor(query.cursor)));
+        conditions.push(
+          createdAtCursorCondition(taskLists, taskLists, decodeCursor(query.cursor), { userId }),
+        );
       }
       const rows = await db
         .select()

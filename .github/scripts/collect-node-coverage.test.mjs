@@ -424,7 +424,7 @@ test("accepts the Vitest 4 coverage shape", () =>
     entry.branchMap = {
       0: { type: "if", line: 1, loc: open, locations: [open, { start: {}, end: {} }] },
     };
-    entry.b = { 0: [1, 0] };
+    entry.b = { 0: [1, -1] };
     writeReports(workspace, values);
     const result = collect(options);
     assert.equal(result.exitCode, 0);

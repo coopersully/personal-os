@@ -313,7 +313,11 @@ function coverage(value, workspace) {
         (owns(file, "all") && typeof file.all !== "boolean") ||
         !countMap(file.s, integer) ||
         !countMap(file.f, integer) ||
-        !countMap(file.b, (counts) => Array.isArray(counts) && counts.every(integer)) ||
+        // Vitest 4 derives an implicit else count from its parent, so merged shards can leave it below zero.
+        !countMap(
+          file.b,
+          (counts) => Array.isArray(counts) && counts.every((count) => Number.isSafeInteger(count)),
+        ) ||
         !countMap(file.statementMap, location) ||
         !countMap(
           file.fnMap,

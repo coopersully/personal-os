@@ -570,11 +570,15 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
           .limit(1);
         if (active && sameSource(active, account)) return serializeFinanceAccountRepair(active);
         // A repair queued before a relink reads the old Item: retire it so the new one can run.
-        // Clearing the claim makes any worker still reading it unable to save.
+        // Clearing the claim makes any worker still reading it unable to save. A read may still
+        // be in flight until its lease ends, so the old Item rests from then, not from now.
         if (active) {
+          const leased =
+            active.claimExpiresAt && active.claimExpiresAt > now() ? active.claimExpiresAt : null;
           await tx
             .update(financeAccountRepairs)
             .set({
+              ...(leased ? { lastReadAt: leased } : {}),
               claimExpiresAt: null,
               claimId: null,
               completedAt: now(),

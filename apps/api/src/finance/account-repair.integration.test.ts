@@ -907,6 +907,61 @@ describe.sequential("Finance account repair and diagnostics", () => {
     await drain(finances);
   });
 
+  it("lets the old Item rest after a relink retires a repair whose read may still be running", async () => {
+    const { account, context, finances, user } = await fixture();
+    const [itemX] = await database.db
+      .select()
+      .from(financeProviderItems)
+      .where(eq(financeProviderItems.userId, user.id));
+    if (!itemX) throw new Error("Missing item");
+    const [savings] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId: user.id,
+        provider: "plaid",
+        institution: "Fixture Bank",
+        name: "Savings",
+        kind: "cash",
+        currencyCode: "USD",
+        status: "connected",
+        providerAccountId: "remote-savings",
+        providerItemRecordId: itemX.id,
+        syncState: "current",
+      })
+      .returning();
+    if (!savings) throw new Error("Missing savings");
+    const stale = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    // A worker holds the stale repair's lease and may still be reading Item X.
+    const leaseEnd = new Date(clock.getTime() + 5 * 60_000);
+    await database.db
+      .update(financeAccountRepairs)
+      .set({ status: "running", claimId: crypto.randomUUID(), claimExpiresAt: leaseEnd })
+      .where(eq(financeAccountRepairs.id, stale.id));
+    const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = itemX;
+    const [itemY] = await database.db
+      .insert(financeProviderItems)
+      .values({ ...copy, providerItemId: `item-y-${user.id}` })
+      .returning();
+    if (!itemY) throw new Error("Missing item Y");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerItemRecordId: itemY.id })
+      .where(eq(financeAccounts.id, account.id));
+    await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await finances.accountRepairs.requestRepair(savings.id, { months: 1 }, context);
+    const reads: string[] = [];
+    reader = async (input) => {
+      reads.push(input.accountId);
+      return window([]);
+    };
+    clock = new Date(clock.getTime() + 61_000);
+    await finances.accountRepairs.runDue(2);
+    expect(reads).not.toContain("remote-savings");
+    clock = new Date(leaseEnd.getTime() + 61_000);
+    await finances.accountRepairs.runDue(2);
+    expect(reads).toContain("remote-savings");
+  });
+
   it("fails with a stated reason when the bank wants a sign-in or nohmi keeps erroring", async () => {
     const { account, context, finances, user } = await fixture();
     reader = async () => window([], "unavailable", "reconnect_required", 0);

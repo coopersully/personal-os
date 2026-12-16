@@ -43,6 +43,17 @@ vi.mock("./spending-transactions-link", () => ({
   SpendingTransactionsLink: () => <p>Spending transactions</p>,
 }));
 vi.mock("./overview-page.js", () => ({ FinanceOverviewPage: () => <p>Overview destination</p> }));
+vi.mock("./page.js", () => ({ FinancesPage: () => <p>Legacy review destination</p> }));
+vi.mock("./review-page.js", () => ({ FinanceReviewPage: () => <p>Review destination</p> }));
+vi.mock("./period-review-page.js", () => ({
+  FinancePeriodReviewPage: ({ id }: { id: string }) => <p>Period review {id}</p>,
+}));
+vi.mock("./plan-page.js", () => ({
+  FinancePlanPage: ({ approvalTask }: { approvalTask: boolean }) => (
+    <p>Plan destination{approvalTask ? " for approval" : ""}</p>
+  ),
+}));
+vi.mock("./setup-page.js", () => ({ FinanceSetupPage: () => <p>Setup destination</p> }));
 
 it.each([
   ["chat", "Chat for owner-one"],
@@ -104,4 +115,30 @@ it.each([
     </MemoryRouter>,
   );
   expect(screen.getByLabelText("Address")).toHaveTextContent("/finances?review=open");
+});
+
+it.each([
+  [
+    "/finances/budgets?financeTask=approve",
+    "/finances/plan?financeTask=approve",
+    "Plan destination for approval",
+  ],
+  ["/finances/review", "/finances/review", "Review destination"],
+  ["/finances/review/legacy", "/finances/review/legacy", "Legacy review destination"],
+  ["/finances/reviews/period-1", "/finances/reviews/period-1", "Period review period-1"],
+  ["/finances/reviews", "/finances", "Overview destination"],
+  ["/finances/profile", "/finances/setup?section=profile", "Setup destination"],
+  ["/finances/", "/finances/", "Overview destination"],
+  ["/finances/retired-section", "/finances", "Overview destination"],
+])("opens %s at %s", (address, destination, text) => {
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <FinanceWorkspacePage ownerId="owner-one" />
+      <Address />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.getByLabelText("Address")).toHaveTextContent(
+    new RegExp(`^${destination.replace(/[?]/g, "\\?")}$`),
+  );
 });

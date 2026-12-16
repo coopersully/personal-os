@@ -275,3 +275,127 @@ it("withholds cached outcomes if the current batch is no longer accessible", asy
   expect(screen.queryByText("Category: Groceries")).toBeNull();
   expect(screen.queryByRole("button", { name: /Apply reviewed batch/ })).toBeNull();
 });
+
+it("pauses after the bounded number of chunks and asks for review of the saved outcomes", async () => {
+  const original = preview();
+  let saved = original;
+  api.getFinanceReviewBatch.mockImplementation(async () => saved);
+  api.executeFinanceReviewBatch.mockImplementation(async () => {
+    const start = saved.outcomes.length;
+    const item = saved.decisions[start];
+    const outcomes = [
+      ...saved.outcomes,
+      {
+        index: start,
+        transactionId: item?.transactionId ?? "",
+        status: "applied" as const,
+        error: null,
+        recovery: "none" as const,
+        completedAt: at,
+      },
+    ];
+    saved = {
+      ...saved,
+      outcomes,
+      pendingCount: saved.decisions.length - outcomes.length,
+      status: "in_progress",
+    };
+    return saved;
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed batch (11)" }));
+  await waitFor(() =>
+    expect(toast.info).toHaveBeenCalledWith(
+      "Batch paused. Review the saved outcomes before continuing.",
+      { id: "toast" },
+    ),
+  );
+  expect(api.executeFinanceReviewBatch).toHaveBeenCalledTimes(10);
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("confirms a completed batch through one Sonner toast", async () => {
+  const original = { ...preview(), decisions: preview().decisions.slice(0, 2), pendingCount: 2 };
+  const done = {
+    ...original,
+    status: "completed",
+    pendingCount: 0,
+    outcomes: original.decisions.map((item, index) => ({
+      index,
+      transactionId: item.transactionId,
+      status: "applied" as const,
+      error: null,
+      recovery: "none" as const,
+      completedAt: at,
+    })),
+  };
+  api.getFinanceReviewBatch.mockResolvedValueOnce(original).mockResolvedValue(done);
+  api.executeFinanceReviewBatch.mockResolvedValue(done);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed batch (2)" }));
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith("Reviewed batch applied", { id: "toast" }),
+  );
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("explains when the review batch cannot be loaded at all", async () => {
+  api.getFinanceReviewBatch.mockRejectedValue(new Error("Offline"));
+  mount();
+  expect(await screen.findByText("Could not load this review batch.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Apply reviewed batch/ })).toBeNull();
+});
+
+it("quietly dismisses progress when the conversation stops being current mid-apply", async () => {
+  const original = preview();
+  let current = true;
+  let finish: (value: unknown) => void = () => {};
+  api.getFinanceReviewBatch.mockResolvedValue(original);
+  api.executeFinanceReviewBatch.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <FinanceConversationReviewBatch id="batch" sessionKey="owner:1" isCurrent={() => current} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed batch (11)" }));
+  await waitFor(() => expect(api.executeFinanceReviewBatch).toHaveBeenCalledOnce());
+  current = false;
+  finish({ ...original, pendingCount: 1 });
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("toast"));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.info).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(api.getFinanceReviewBatch).toHaveBeenCalledTimes(1);
+});
+
+it("does not apply or report category refreshes for a conversation that is no longer current", async () => {
+  let current = true;
+  api.getFinanceReviewBatch.mockResolvedValue(preview());
+  api.getFinanceCategories.mockResolvedValue([{ id: "other", name: "Other" }]);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <FinanceConversationReviewBatch id="batch" sessionKey="owner:1" isCurrent={() => current} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const refresh = await screen.findByRole("button", {
+    name: "Refresh target categories before applying",
+  });
+  await waitFor(() => expect(refresh).toBeEnabled());
+  current = false;
+  fireEvent.click(refresh);
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("toast"));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});

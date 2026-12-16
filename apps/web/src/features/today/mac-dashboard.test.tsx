@@ -298,3 +298,15 @@ it.each([
   expect(toast.success).not.toHaveBeenCalled();
   expect(toast.error).not.toHaveBeenCalled();
 });
+
+it("shows the published summary for a composed card and the placeholder without weather", async () => {
+  api.getTodayDashboard.mockResolvedValue({
+    ...board,
+    slots: ["schedule", "weather", "money"],
+    composition: { summaries: { money: "Rent is due Friday." } },
+  });
+  await start();
+  expect(await screen.findByText("Rent is due Friday.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Money" })).toBeVisible();
+  expect(screen.getByText("Forecast")).toBeVisible();
+});

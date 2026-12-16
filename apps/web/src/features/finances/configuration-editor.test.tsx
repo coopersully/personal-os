@@ -115,3 +115,34 @@ it("settles a dismissed toast after unmount without leaking feedback into a fres
   await publishFeedback();
   expect(screen.getByText("Fresh feedback").closest("[data-sonner-toast]")).not.toBeNull();
 });
+
+it("retries an unavailable profile once at a time and clears the notice when it loads", async () => {
+  let finish!: (value: unknown) => void;
+  mocks.retry.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mocks.query.mockReturnValue({
+    isError: false,
+    isSuccess: true,
+    isFetching: false,
+    data: { profile: { state: "unavailable" } },
+    refetch: mocks.retry,
+  });
+  render(<FinanceConfigurationEditor />);
+  await publishFeedback();
+  const retry = screen.getByRole("button", { name: "Retry" });
+  await act(async () => {
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+  });
+  expect(mocks.retry).toHaveBeenCalledOnce();
+  await act(async () => {
+    finish({ isError: false, data: { profile: { state: "loaded" } } });
+  });
+  await publishFeedback();
+  expect(
+    screen.queryByText("Financial settings could not load. Try again."),
+  ).not.toBeInTheDocument();
+});

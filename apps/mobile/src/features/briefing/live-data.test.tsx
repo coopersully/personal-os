@@ -831,3 +831,48 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
   await act(() => hook.decide({ ...decision, workspace: "mail" }, "accept"));
   expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
 });
+
+it("completes a reopened task once however often its Undo is pressed", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Uncheck task"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo(10_000)),
+  );
+  const undo = lastAction(h.toast.success);
+  act(() => {
+    undo?.onClick();
+    undo?.onClick();
+  });
+  await waitFor(() => expect(h.api.completeTask).toHaveBeenCalledOnce());
+});
+
+it("drops a reopen failure that lands after the account changed", async () => {
+  let fail: (() => void) | undefined;
+  h.api.reopenTask.mockImplementationOnce(
+    () => new Promise((_resolve, reject) => (fail = () => reject(new Error("Changed")))),
+  );
+  const view = mount();
+  await screen.findByText("Loaded");
+  act(() => void hook.toggleChecklist(checklistItem("task", true)));
+  await waitFor(() => expect(fail).toBeDefined());
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  await act(async () => fail?.());
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+  expect(h.toast.error).not.toHaveBeenCalledWith("Couldn’t reopen this task", expect.anything());
+});
+
+it("rereads Today only when the app becomes active, and opens a bare query path at the root", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  const reads = h.api.getTodayGlance.mock.calls.length;
+  await act(async () => h.listener?.("background"));
+  expect(h.api.getTodayGlance.mock.calls.length).toBe(reads);
+  openGlancePath("?from=widget");
+  expect(h.push).toHaveBeenLastCalledWith("/");
+});

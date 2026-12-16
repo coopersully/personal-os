@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceReimbursement, MaterialSourceReference } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { FinanceReimbursementJourney } from "./reimbursement-journey";
 import { FinanceReimbursementList } from "./reimbursement-list";
 
-const api = vi.hoisted(() => ({ listFinanceReimbursements: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listFinanceReimbursements: vi.fn(),
+  reconcileFinanceReimbursement: vi.fn(),
+}));
 vi.mock("../../api.js", () => ({ api }));
 
 const claimId = "11111111-1111-4111-8111-111111111111";
@@ -368,4 +372,123 @@ it("discloses a canonical unsupported qualification reason", async () => {
   );
   await userEvent.click(screen.getByRole("button", { name: "Receipt history and evidence" }));
   expect(screen.getByText("Personal net cost unavailable: incomplete allocations.")).toBeVisible();
+});
+
+it("labels pending expenses, posted credits and expected-only corrections with unknown currencies", async () => {
+  const item = claim();
+  item.sourceExpense = {
+    transactionId: sourceId,
+    amount: 200,
+    allocationAmount: 120,
+    allocationRevision: 3,
+    allocationState: "active",
+    allocationTreatment: "reimbursable",
+    currency: "XYZ",
+    date: "2026-10-01",
+    merchant: "Dinner",
+    pending: true,
+  };
+  if (item.matches[0])
+    item.matches[0].creditTransaction = {
+      transactionId: creditId,
+      amount: 40,
+      currency: "XYZ",
+      date: "2026-10-12",
+      merchant: "Repayment",
+      pending: false,
+    };
+  item.corrections = [
+    {
+      id: sourceId,
+      operation: "correct_expected",
+      recordedAt,
+      rationale: "Payer agreed to less",
+      evidence,
+      previousExpectedAmount: 120,
+      expectedAmount: 100,
+      removedMatch: null,
+    },
+  ];
+  mount(item);
+  await userEvent.click(screen.getByRole("button", { name: "Receipt history and evidence" }));
+  expect(screen.getByText(/Pending expense, not settled/)).toBeVisible();
+  expect(screen.getByText(/Posted credit/)).toBeVisible();
+  expect(screen.getAllByText(/currency unknown: XYZ/).length).toBeGreaterThan(0);
+  const corrections = screen.getByRole("list", { name: "Recorded reimbursement corrections" });
+  expect(corrections).toHaveTextContent("Expectation corrected");
+  expect(corrections).toHaveTextContent("Payer agreed to less");
+  expect(
+    screen.queryByRole("link", { name: "Open removed credit transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+it.each([
+  [true, "Pending credit, not settled"],
+  [false, "Posted credit"],
+  [null, "Removed credit transaction facts unavailable."],
+])("describes a removed receipt whose credit pending state is %s", async (pending, text) => {
+  const item = claim();
+  const [first] = item.matches;
+  if (!first) throw new Error("Fixture receipt missing");
+  const removed = { ...first };
+  removed.creditTransaction =
+    pending === null
+      ? undefined
+      : {
+          transactionId: creditId,
+          amount: 40,
+          currency: "USD",
+          date: "2026-10-12",
+          merchant: "Repayment",
+          pending,
+        };
+  item.corrections = [
+    {
+      id: sourceId,
+      operation: "unmatch_credit",
+      recordedAt,
+      rationale: "Wrong credit",
+      evidence,
+      previousExpectedAmount: 120,
+      expectedAmount: 120,
+      removedMatch: removed,
+    },
+  ];
+  mount(item);
+  await userEvent.click(screen.getByRole("button", { name: "Receipt history and evidence" }));
+  const corrections = screen.getByRole("list", { name: "Recorded reimbursement corrections" });
+  expect(within(corrections).getByText(text, { exact: false })).toBeVisible();
+});
+
+it("hides receipt evidence after the server denies a receipt correction", async () => {
+  api.reconcileFinanceReimbursement.mockRejectedValue(
+    new ApiClientError({ status: 403, code: "forbidden", message: "Denied" }),
+  );
+  const denied = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <FinanceReimbursementJourney reimbursement={claim()} onAccessDenied={denied} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Receipt history and evidence" }));
+  await userEvent.click(screen.getByRole("button", { name: "Remove receipt match 1" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Remove receipt match");
+  fireEvent.change(screen.getByLabelText("Reason for correction"), {
+    target: { value: "Wrong credit was linked" },
+  });
+  fireEvent.change(screen.getByLabelText("Supporting evidence"), {
+    target: { value: "Bank statement shows another payer" },
+  });
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+  await waitFor(() => expect(denied).toHaveBeenCalledOnce());
+  expect(await screen.findByText(/Reimbursement access unavailable/)).toBeVisible();
+  expect(screen.queryByText("First repayment")).not.toBeInTheDocument();
+  expect(api.reconcileFinanceReimbursement).toHaveBeenCalledWith(
+    expect.objectContaining({ operation: "unmatch_credit", matchId: creditId }),
+  );
 });

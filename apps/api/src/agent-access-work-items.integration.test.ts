@@ -1154,6 +1154,10 @@ describe.sequential("Agent Access work-item projection", () => {
     expect(
       (await actionService.listQuestions(owner.id, 1, questionId)).map((row) => row.id),
     ).toEqual([questionId]);
+    // The pending page lists the same question with its pending total.
+    const questionPage = await actionService.listQuestionsPage(owner.id, 50);
+    expect(questionPage.total).toBe(questionPage.questions.length);
+    expect(questionPage.questions.map((row) => row.id)).toContain(questionId);
     expect((await actionService.listReviews(owner.id, 1, approvalId)).map((row) => row.id)).toEqual(
       [approvalId],
     );
@@ -1162,6 +1166,10 @@ describe.sequential("Agent Access work-item projection", () => {
     expect(await actionService.listReviews(otherPrincipal.userId, 1, approvalId)).toEqual([]);
     expect(await actionService.listQuestions(owner.id, 1, approvalId)).toEqual([]);
     expect(await actionService.listReviews(owner.id, 1, questionId)).toEqual([]);
+    // Pages report totals so a capped list never hides outstanding work.
+    const reviewQueue = await finances.listReviewQueuePage(owner.id, { limit: 1 });
+    expect(reviewQueue.total).toBeGreaterThan(0);
+    expect(reviewQueue.nextOffset).toBe(reviewQueue.total > 1 ? 1 : null);
     expect(first.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

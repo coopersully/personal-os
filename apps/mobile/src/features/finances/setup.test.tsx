@@ -522,6 +522,101 @@ it("shows whichever of the last response and the run read is newer", async () =>
   expect(button("Start initial maintenance").disabled).toBe(false);
 });
 
+it("names a recovery the server reports for maintenance", async () => {
+  h.api.getFinanceMaintenanceHistory.mockResolvedValue({
+    items: [
+      {
+        ...maintenance(null),
+        recovery: { reason: "The last run stopped; start a new one to recover." },
+      },
+    ],
+    nextCursor: null,
+  });
+  await loaded();
+  await screen.findByText("Maintenance recovery");
+  expect(screen.getByText("The last run stopped; start a new one to recover.")).toBeTruthy();
+});
+
+it("prefers a response about a newer run, or with no run, over an earlier read", async () => {
+  const other = "90000000-0000-4000-8000-000000000002";
+  h.api.getFinanceMaintenanceHistory.mockResolvedValue({
+    items: [
+      {
+        ...maintenance("completed"),
+        run: { id: RUN, status: "completed", createdAt: "not a date", updatedAt: undefined },
+      },
+    ],
+    nextCursor: null,
+  });
+  await loaded();
+  await screen.findByText("Maintenance complete");
+  h.api.maintainFinances.mockResolvedValueOnce(
+    result(
+      {
+        ...maintenance("running"),
+        run: { id: other, status: "running", createdAt: "2026-11-18T14:00:00.000Z" },
+      },
+      "work_remaining",
+      "A new run started.",
+    ),
+  );
+  press("Start initial maintenance");
+  await screen.findByText("A new run started.");
+  expect(screen.getByText("Processing transaction evidence")).toBeTruthy();
+  cleanup();
+
+  h.api.getFinanceMaintenanceHistory.mockResolvedValue({
+    items: [maintenance("completed")],
+    nextCursor: null,
+  });
+  await loaded();
+  h.api.maintainFinances.mockResolvedValueOnce(
+    result(maintenance(null), "completed", "Nothing outstanding."),
+  );
+  // Hold the follow-up read so the response is compared with the read taken before it.
+  h.api.getFinanceMaintenanceHistory.mockReturnValue(new Promise(() => {}));
+  press("Start initial maintenance");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Maintenance status updated", expect.any(Object)),
+  );
+  // A response with no run is newer than the read taken before it was sent.
+  expect(screen.getByText("Nothing outstanding.")).toBeTruthy();
+  expect(screen.getByText("Maintain transaction evidence")).toBeTruthy();
+});
+
+it("only dismisses maintenance toasts that land after the screen closed", async () => {
+  for (const settle of ["resolve", "reject"] as const) {
+    const running = Promise.withResolvers<unknown>();
+    h.api.maintainFinances.mockReturnValueOnce(running.promise);
+    await loaded();
+    press("Start initial maintenance");
+    await waitFor(() => expect(h.api.maintainFinances).toHaveBeenCalled());
+    cleanup();
+    await act(async () =>
+      settle === "resolve"
+        ? running.resolve(result(maintenance("running")))
+        : running.reject(rejection(403)),
+    );
+    expect(h.dismiss).toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+  }
+  await loaded();
+  h.api.maintainFinances.mockRejectedValueOnce(rejection(503));
+  h.api.getFinanceMaintenanceHistory.mockRejectedValue(rejection(500));
+  press("Start initial maintenance");
+  const check = await screen.findByRole("button", { name: /Check the latest run/ });
+  const reading = Promise.withResolvers<unknown>();
+  h.api.getFinanceMaintenanceHistory.mockReturnValueOnce(reading.promise);
+  h.dismiss.mockClear();
+  fireEvent.click(check);
+  cleanup();
+  await act(async () => reading.resolve({ items: [], nextCursor: null }));
+  expect(h.dismiss).toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalledWith("Latest run checked", expect.anything());
+});
+
 // Overview
 
 it("shows Finish Finance setup on Overview only while the server has no completion", async () => {

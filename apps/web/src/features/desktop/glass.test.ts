@@ -561,3 +561,89 @@ it("adds only missing icon hints and respects authored changes during a hover", 
     dispose?.();
   }
 });
+
+it("drops a native menu failure silently once its trigger is gone", async () => {
+  const error = vi.spyOn(toast, "error");
+  let reject!: (reason: Error) => void;
+  const postMessage = vi.fn(
+    () =>
+      new Promise<number>((_, fail) => {
+        reject = fail;
+      }),
+  );
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  const anchor = document.body.appendChild(document.createElement("button"));
+  const run = vi.fn();
+  try {
+    const pending = showGlassMenu(anchor, [{ label: "Today", run }]);
+    anchor.remove();
+    reject(new Error("window closed"));
+    await pending;
+    expect(error).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(anchor.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    error.mockRestore();
+  }
+});
+
+it("waits for the native bridge before decorating the window", () => {
+  document.documentElement.classList.remove("mac-glass");
+  expect(installGlass()).toBeUndefined();
+  expect(document.documentElement).not.toHaveClass("mac-glass");
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("webkit", {
+    messageHandlers: { nohmiGlass: { postMessage: vi.fn().mockResolvedValue(true) } },
+  });
+  window.dispatchEvent(new Event("nohmi-glass-ready"));
+  expect(document.documentElement).toHaveClass("mac-glass");
+});
+
+it("follows the workspace container and skips frames for a zero-size window", async () => {
+  const observed = new Set<Element>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(element: Element) {
+        observed.add(element);
+      }
+      unobserve(element: Element) {
+        observed.delete(element);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    },
+  );
+  let render: () => Promise<void> = async () => {};
+  vi.stubGlobal("requestAnimationFrame", (callback: () => Promise<void>) => {
+    render = callback;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const postMessage = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  document.body.innerHTML =
+    '<main class="app-shell" data-workspace="tasks"><section class="workspace" id="first"></section></main>';
+  const dispose = installGlass();
+  try {
+    await render();
+    const first = document.getElementById("first") as Element;
+    expect(observed.has(first)).toBe(true);
+    const second = document.createElement("section");
+    second.className = "workspace";
+    first.replaceWith(second);
+    await render();
+    expect(observed.has(first)).toBe(false);
+    expect(observed.has(second)).toBe(true);
+    second.remove();
+    await render();
+    expect(observed.has(second)).toBe(false);
+    postMessage.mockClear();
+    vi.stubGlobal("innerWidth", 0);
+    await render();
+    expect(postMessage).not.toHaveBeenCalled();
+  } finally {
+    dispose?.();
+  }
+});

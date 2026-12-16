@@ -265,4 +265,46 @@ describe("Finance settings", () => {
 
     expect(screen.queryByRole("button", { name: "Save profile" })).not.toBeInTheDocument();
   });
+  it("shows approved guidance alone with empty recorded details and default portal controls", async () => {
+    mocks.getDomainProfile.mockResolvedValue({ ...draftProfile, status: "active" });
+    mocks.getFinanceGuidedSetup.mockResolvedValue({
+      ...guidedSetupFixture,
+      humanOnlyActions: [],
+      guidance: {
+        approvedProfile: {
+          ...draftProfile,
+          status: "active" as const,
+          instructions: [],
+          sourceContexts: [],
+          preferences: {},
+        },
+        draftNotice: null,
+        draftProposal: null,
+      },
+    });
+    renderSettings();
+    expect(await screen.findByText("Active")).toBeVisible();
+    expect(screen.getByText(/This approved snapshot remains operative\./)).toBeVisible();
+    expect(screen.getAllByText("None recorded.")).toHaveLength(4);
+    expect(
+      screen.getByText("Manage your financial records and decisions directly in Finance."),
+    ).toBeVisible();
+    expect(screen.queryByText("Monthly review guidance")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Activate guidance" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a draft without account meanings from being activated", async () => {
+    mocks.getDomainProfile.mockResolvedValue({ ...draftProfile, sourceContexts: [] });
+    mocks.getFinanceGuidedSetup.mockResolvedValue({
+      ...guidedSetupFixture,
+      guidance: { approvedProfile: null, draftNotice: null, draftProposal: null },
+    });
+    renderSettings();
+    expect(await screen.findByText("Draft")).toBeVisible();
+    expect(
+      screen.getByText("Add at least one owned account source to the draft before activation."),
+    ).toBeVisible();
+    expect(screen.queryByText("Objective")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Activate guidance" })).toBeDisabled();
+  });
 });

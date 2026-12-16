@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import type { KnowledgeRecord } from "@personal-os/domain";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { memoryClaimFields, RecordEditor } from "./record-editor";
+import { MemoryWorkspace, memoryClaimFields, RecordEditor } from "./record-editor";
 
 const id = "22222222-2222-4222-8222-222222222222";
 
@@ -332,4 +332,106 @@ it("shows and focuses a summary when the only invalid field is outside the viewp
   expect(tags).toHaveFocus();
   expect(tags).toHaveAttribute("aria-invalid", "true");
   expect(onSave).not.toHaveBeenCalled();
+});
+
+function workspaceEditor(record: KnowledgeRecord) {
+  const onSave = vi.fn();
+  const onInvalid = vi.fn();
+  render(
+    <MemoryWorkspace
+      record={record}
+      disabled={false}
+      onSave={onSave}
+      onInvalid={onInvalid}
+      footer={<button type="button">Cancel</button>}
+    />,
+  );
+  const select = screen.getByLabelText("Workspace");
+  const form = select.closest("form") as HTMLFormElement;
+  return { onSave, onInvalid, select, form };
+}
+
+it("restricts an every-workspace memory and ignores an unchanged submission", () => {
+  const { onSave, select, form } = workspaceEditor(preference);
+  expect(screen.getByRole("button", { name: "Save workspace" })).toBeDisabled();
+  fireEvent.submit(form);
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.change(select, { target: { value: "mail" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save workspace" }));
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "restrict",
+      recordId: id,
+      expectedRevision: 3,
+      workspace: "mail",
+    }),
+  );
+});
+
+it("widens a restricted memory back to every workspace", () => {
+  const { onSave, select } = workspaceEditor({ ...preference, scope: { workspace: "mail" } });
+  fireEvent.change(select, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save workspace" }));
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "widen", workspace: null }),
+  );
+});
+
+it("reports an invalid workspace change instead of saving it", () => {
+  const { onSave, onInvalid, select } = workspaceEditor({
+    ...preference,
+    scope: { workspace: "mail" },
+    revision: 0,
+  });
+  fireEvent.change(select, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save workspace" }));
+  expect(onInvalid).toHaveBeenCalledOnce();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it("saves a new memory with the uses the person kept checked", () => {
+  const { onSave, save, fill } = setup();
+  fill("Fact", "city");
+  fill("Value", "Austin");
+  fill("Tags", "home");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Planning" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Review" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Planning" }));
+  save();
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ purposes: ["review"] }));
+});
+
+it("saves a new sensitive memory and explains it cannot load at session start", () => {
+  const { onSave, save, fill } = setup();
+  fill("Fact", "clinic");
+  fill("Value", "Downtown");
+  fill("Tags", "health");
+  fireEvent.click(screen.getByRole("checkbox", { name: /sensitive/i }));
+  expect(screen.getByText("Sensitive memories never load at session start.")).toBeVisible();
+  save();
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sensitivity: "sensitive" }));
+});
+
+it("does not save an unchanged revision", () => {
+  const { onSave, onInvalid } = setup(preference);
+  const form = screen.getByRole("button", { name: "Save memory" }).closest("form");
+  fireEvent.submit(form as HTMLFormElement);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onInvalid).not.toHaveBeenCalled();
+});
+
+it("keeps a decision's evidence when revising the same kind of memory", () => {
+  const { onSave, save, fill } = setup({
+    ...preference,
+    content: {
+      kind: "decision",
+      value: { subject: "Car", option: "Sell", reason: "Unused", evidenceIds: [id] },
+    },
+  });
+  fill("Reason", "Rarely used");
+  save();
+  expect(onSave.mock.lastCall?.[0].content).toEqual({
+    kind: "decision",
+    value: { subject: "Car", option: "Sell", reason: "Rarely used", evidenceIds: [id] },
+  });
 });

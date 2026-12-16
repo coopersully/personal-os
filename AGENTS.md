@@ -125,7 +125,7 @@ Draft publication and early review use focused checks. The complete local comman
 pnpm verify
 ```
 
-This includes repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 91.5% branches), production builds, and desktop/mobile E2E acceptance tests.
+This includes repository mirror checks, lint, type checking, coverage enforcement (95% statements/functions/lines and 94% branches), production builds, and desktop/mobile E2E acceptance tests.
 
 ## Frontend Feedback: Sonner Required
 

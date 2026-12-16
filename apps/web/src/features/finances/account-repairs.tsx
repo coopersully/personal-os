@@ -93,6 +93,8 @@ export function AccountRepairs({ accounts }: { accounts: readonly FinanceAccount
     queries: repairable.map((account) => ({
       queryKey: ["finance-account-repair", account.id],
       queryFn: () => api.getLatestFinanceAccountRepair(account.id),
+      // A repair status that cannot load must not take over the Accounts page.
+      meta: { optional: true },
       // A running repair advances in the background; look again while it reads.
       refetchInterval: (query: { state: { data?: FinanceAccountRepair | null | undefined } }) =>
         query.state.data?.status === "queued" || query.state.data?.status === "running"

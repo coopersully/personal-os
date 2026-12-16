@@ -826,9 +826,26 @@ changes, budget approvals, starting months and declines keep their owner-only or
 agent must record only what the person actually said.
 
 Capped lists report their totals. `get_finance_review_queue` and `list_attention_items` return
-`total` and `nextOffset`; `list_finance_questions` and `list_finance_action_reviews` list pending
-items and page with `after`. `get_mail_status` lists each derived question that maintenance has not stored yet in
-`details.pendingQuestions`. `read_text_conversation` pages older history with `beforeCursor`.
+`total` and `nextOffset`. `list_finance_questions` and `list_finance_action_reviews` return pending
+items with the pending `total` and page with `after`. `get_finance_status` lists pending questions
+whose stored form no longer reads in `details.unreadableQuestions`, with the fields that failed,
+and counts them as awaiting input instead of dropping them. `list_activity` pages to the oldest
+event with `nextCursor`. `read_text_conversation` pages older history with `beforeCursor`.
+
+Mail lists its items behind every count. `get_mail_status` shows the first 100 open questions and
+`details.openQuestionsNextCursor`; `list_mail_questions` continues from it and lists answered or
+dismissed questions too. `list_mail_obligations` lists obligations by state. Both return `total`
+and `nextCursor`. `get_mail_review` adds `currentItems`, the open questions and unresolved
+obligations as they stand now, since a review stores counts only. `get_mail_status` lists each
+derived question that maintenance has not stored yet in `details.pendingQuestions`. When more
+than 500 outstanding threads match, one maintenance pass reads the first 500, status reports
+`details.evidenceLimited` and is never clean, and the maintenance summary says so. `list_mail`
+continues after a full page with the last row's `receivedAt` and `id` as `beforeReceivedAt` and
+`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on, and
+`screen_mail_senders` answers up to 100 of them at once, all or none.
+
+Every `createdAt` cursor compares against the anchor row's stored microsecond key, read from the
+caller's own rows, so a row written in the same millisecond as a page boundary is never skipped.
 
 ### Finance attention, evidence and corrections
 

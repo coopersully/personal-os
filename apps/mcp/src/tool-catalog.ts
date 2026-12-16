@@ -362,6 +362,8 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
   get_mail_question: read("mail", ["mail:read"]),
+  list_mail_questions: read("mail", ["mail:read"]),
+  list_mail_obligations: read("mail", ["mail:read"]),
   answer_mail_question: write("mail", ["mail:write", "mail:execute"], { policy: "approved_rule" }),
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
@@ -494,6 +496,8 @@ export const personalOsToolCatalog = {
   get_mail_sender_screening: read("mail", ["mail:read"]),
   list_screened_mail_senders: read("mail", ["mail:read"]),
   screen_mail_sender: write("mail", ["mail:write"]),
+  list_waiting_mail_senders: read("mail", ["mail:read"]),
+  screen_mail_senders: write("mail", ["mail:write"]),
   keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
   unsnooze_mail: write("mail", ["mail:write"]),

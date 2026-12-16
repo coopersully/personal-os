@@ -1154,6 +1154,10 @@ describe.sequential("Agent Access work-item projection", () => {
     expect(
       (await actionService.listQuestions(owner.id, 1, questionId)).map((row) => row.id),
     ).toEqual([questionId]);
+    // The pending page lists the same question with its pending total.
+    const questionPage = await actionService.listQuestionsPage(owner.id, 50);
+    expect(questionPage.total).toBe(questionPage.questions.length);
+    expect(questionPage.questions.map((row) => row.id)).toContain(questionId);
     expect((await actionService.listReviews(owner.id, 1, approvalId)).map((row) => row.id)).toEqual(
       [approvalId],
     );

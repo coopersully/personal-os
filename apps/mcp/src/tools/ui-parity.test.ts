@@ -145,4 +145,92 @@ describe("MCP shows the agent everything the app shows", () => {
       await close();
     }
   });
+
+  it("lists the items behind every Mail count and continues past each page", async () => {
+    const questions = { items: [{ id }], nextCursor: "next-question", total: 101 };
+    const obligations = { items: [{ id }], nextCursor: null, total: 1 };
+    const api = {
+      getMailReview: vi.fn(async () => ({ id, openQuestionCount: 101 })),
+      listMailObligations: vi.fn(async () => obligations),
+      listMailQuestions: vi.fn(async () => questions),
+      listMailThreads: vi.fn(async () => []),
+      listWaitingMailSenders: vi.fn(async () => ({ senders: [], total: 0 })),
+      screenMailSenders: vi.fn(async (items: unknown) => ({ items })),
+    };
+    const { client, close } = await connect(api, ["mail:read", "mail:write"]);
+    try {
+      const review = await client.callTool({
+        name: "get_mail_review",
+        arguments: { reviewId: id },
+      });
+      expect(review.structuredContent).toMatchObject({
+        result: { currentItems: { obligations, questions }, id, openQuestionCount: 101 },
+      });
+      expect(api.listMailQuestions).toHaveBeenCalledWith({ status: "open" });
+      expect(api.listMailObligations).toHaveBeenCalledWith({
+        states: ["open", "waiting", "deferred"],
+      });
+      await client.callTool({
+        name: "list_mail_questions",
+        arguments: { cursor: "next-question", status: "answered" },
+      });
+      expect(api.listMailQuestions).toHaveBeenLastCalledWith({
+        cursor: "next-question",
+        limit: 100,
+        status: "answered",
+      });
+      await client.callTool({ name: "list_mail_obligations", arguments: { states: ["resolved"] } });
+      expect(api.listMailObligations).toHaveBeenLastCalledWith({
+        cursor: undefined,
+        limit: 100,
+        states: ["resolved"],
+      });
+      const before = { beforeId: id, beforeReceivedAt: "2026-12-15T12:00:00.000Z" };
+      await client.callTool({ name: "list_mail", arguments: before });
+      expect(api.listMailThreads).toHaveBeenCalledWith(expect.objectContaining(before));
+      const half = await client.callTool({ name: "list_mail", arguments: { beforeId: id } });
+      expect(half.isError).toBe(true);
+      expect(api.listMailThreads).toHaveBeenCalledTimes(1);
+      await client.callTool({ name: "list_waiting_mail_senders", arguments: {} });
+      expect(api.listWaitingMailSenders).toHaveBeenCalled();
+      const items = [
+        { address: "pat@new.example", decision: "allowed" },
+        { address: "robin@else.example", decision: null },
+      ];
+      await client.callTool({ name: "screen_mail_senders", arguments: { items } });
+      expect(api.screenMailSenders).toHaveBeenCalledWith(items);
+    } finally {
+      await close();
+    }
+  });
+
+  it("reports how many Finance questions and reviews are pending with each page", async () => {
+    const api = {
+      listFinanceActionReviews: vi.fn(async () => []),
+      listFinanceActionReviewsPage: vi.fn(async () => ({ reviews: [], total: 3 })),
+      listFinanceQuestions: vi.fn(async () => []),
+      listFinanceQuestionsPage: vi.fn(async () => ({ questions: [], total: 2 })),
+    };
+    const { client, close } = await connect(api, ["finances:read"], true);
+    try {
+      const questions = await client.callTool({
+        name: "list_finance_questions",
+        arguments: { after: id },
+      });
+      expect(questions.structuredContent).toMatchObject({ result: { total: 2 } });
+      expect(api.listFinanceQuestionsPage).toHaveBeenCalledWith({ after: id, limit: 50 });
+      await client.callTool({ name: "list_finance_questions", arguments: { questionId: id } });
+      expect(api.listFinanceQuestions).toHaveBeenCalledWith(50, id, undefined);
+      const reviews = await client.callTool({ name: "list_finance_action_reviews", arguments: {} });
+      expect(reviews.structuredContent).toMatchObject({ result: { total: 3 } });
+      expect(api.listFinanceActionReviewsPage).toHaveBeenCalledWith({
+        after: undefined,
+        limit: 50,
+      });
+      await client.callTool({ name: "list_finance_action_reviews", arguments: { reviewId: id } });
+      expect(api.listFinanceActionReviews).toHaveBeenCalledWith(50, id, undefined);
+    } finally {
+      await close();
+    }
+  });
 });

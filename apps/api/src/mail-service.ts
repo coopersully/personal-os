@@ -40,12 +40,15 @@ import type {
   MailRulePreview,
   MailRuleSummary,
   MailScreenedSender,
+  MailSenderScreenCandidate,
   MailSenderScreening,
   MailSetupContext,
   MailSummaryCursor,
   MailThread,
+  MailWaitingSenders,
   PreviewMailRuleInput,
   ScreenMailSenderInput,
+  ScreenMailSendersInput,
   SendMailDraftInput,
   UndoMailRecapItemInput,
   UpdateMailDraftInput,
@@ -902,10 +905,10 @@ export function createMailService({
    * whose first message arrived within the screening window, whom the person has never
    * written to and has not answered yet. Newest first. `accountIds` narrows the inbox searched.
    */
-  async function senderScreening(
+  async function screeningCandidates(
     userId: string,
     accountIds?: string[],
-  ): Promise<MailSenderScreening> {
+  ): Promise<MailSenderScreenCandidate[]> {
     const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
     const inbox = await threadConditions(userId, {
       accountIds,
@@ -965,20 +968,22 @@ export function createMailService({
       const address = row.from.address.trim().toLowerCase();
       if (!newest.has(address)) newest.set(address, row);
     }
-    const [first] = newest.entries();
-    return {
-      next: first
-        ? {
-            address: first[0],
-            name: first[1].from.name?.trim() || null,
-            receivedAt: first[1].receivedAt.toISOString(),
-            snippet: first[1].snippet,
-            subject: first[1].subject,
-            threadId: first[1].id,
-          }
-        : null,
-      pending: newest.size,
-    };
+    return [...newest.entries()].map(([address, row]) => ({
+      address,
+      name: row.from.name?.trim() || null,
+      receivedAt: row.receivedAt.toISOString(),
+      snippet: row.snippet,
+      subject: row.subject,
+      threadId: row.id,
+    }));
+  }
+
+  async function senderScreening(
+    userId: string,
+    accountIds?: string[],
+  ): Promise<MailSenderScreening> {
+    const candidates = await screeningCandidates(userId, accountIds);
+    return { next: candidates[0] ?? null, pending: candidates.length };
   }
 
   /** The latest finished sync of any connected inbox in scope, or null before the first one. */
@@ -1287,6 +1292,44 @@ export function createMailService({
      */
     senderScreening(userId: string): Promise<MailSenderScreening> {
       return senderScreening(userId);
+    },
+    /** Every sender the card is waiting on, newest first, so none is only a count. */
+    async waitingSenders(userId: string): Promise<MailWaitingSenders> {
+      const senders = await screeningCandidates(userId);
+      return { senders, total: senders.length };
+    },
+    /** Several card answers in one transaction: all are recorded, or none is. */
+    async screenSenders(userId: string, input: ScreenMailSendersInput) {
+      const at = now();
+      await db.transaction(async (tx) => {
+        const cleared = input.items.filter((item) => item.decision === null);
+        const decided = input.items.flatMap((item) =>
+          item.decision === null
+            ? []
+            : [{ address: item.address, decidedAt: at, decision: item.decision, userId }],
+        );
+        if (cleared.length)
+          await tx.delete(mailSenderScreens).where(
+            and(
+              eq(mailSenderScreens.userId, userId),
+              inArray(
+                mailSenderScreens.address,
+                cleared.map((item) => item.address),
+              ),
+            ),
+          );
+        if (decided.length)
+          await tx
+            .insert(mailSenderScreens)
+            .values(decided)
+            .onConflictDoUpdate({
+              set: { decidedAt: at, decision: sql`excluded.decision` },
+              target: [mailSenderScreens.userId, mailSenderScreens.address],
+            });
+      });
+      return {
+        items: input.items.map((item) => ({ address: item.address, decision: item.decision })),
+      };
     },
     /** Records the card's answer, or clears it so the sender is treated as new again. */
     async screenSender(userId: string, input: ScreenMailSenderInput) {

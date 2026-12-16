@@ -54,7 +54,10 @@ type ReviewStepResult = {
   review: MailReview;
 };
 type VerificationStepResult = {
-  /** The pass read only the first 500 outstanding threads; later passes continue. */
+  /**
+   * The pass read only the 500 least recently updated threads in its scope. Another pass over
+   * the same scope rereads the same threads; window passes reach the rest.
+   */
   evidenceLimited?: boolean;
   ledgerFingerprint: string;
   reviewId: string;
@@ -145,8 +148,8 @@ export function createMailMaintenanceService({
       // Status reads all outstanding Mail, so only that scope's flag shows there.
       const limitedNote = verificationResult.evidenceLimited
         ? scope.type === "all_outstanding"
-          ? " This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained."
-          : " This pass read the first 500 threads in its scope; the rest were not maintained."
+          ? " This pass read the 500 least recently updated outstanding threads, and another all-outstanding pass rereads the same ones. Maintain the rest with window passes; get_mail_status reports evidenceLimited until 500 or fewer threads are outstanding."
+          : " This pass read the 500 least recently updated threads in its scope; the rest were not maintained. Split the scope into smaller windows to reach them."
         : "";
       const summary =
         (settlement === "completed"

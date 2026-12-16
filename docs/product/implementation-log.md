@@ -14,6 +14,17 @@
 - Not yet: an immediate re-check right after recording decisions. The next sweep, at most five
   minutes later, picks it up.
 
+## 2026-12-16 — Agent parity edges after PR 602 (NOH-316)
+
+- `list_waiting_mail_senders` pages with `limit`, `cursor` and `nextCursor`; `total` still counts
+  every waiting sender.
+- Finance question pages list a pending question whose stored form no longer reads under
+  `unreadable`, with its failing fields only, instead of failing; `nextAfter` continues the page.
+- Mail maintenance notes say an all-outstanding pass rereads the same 500 threads and point to
+  window passes for the rest.
+- New-sender answers, single or batch, record an Activity event with each earlier answer.
+- OpenAPI documents the waiting-sender list and batch screening.
+
 ## 2026-12-16 — Remaining agent parity gaps (NOH-315)
 
 - Mail lists the items behind its counts. `list_mail_questions` and `list_mail_obligations` page

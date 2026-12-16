@@ -32,6 +32,7 @@ export * from "./finance/review-batch.js";
 export * from "./finance/setup-resources.js";
 export * from "./finance/spending.js";
 export * from "./finance/spending-accounts.js";
+export * from "./finance/stated-decisions.js";
 export * from "./finance.js";
 export * from "./finance-action-decision.js";
 export * from "./finance-maintenance.js";

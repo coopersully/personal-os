@@ -7972,12 +7972,12 @@ Read a retained Finance review, provenance, and availability of its related tran
 
 ## get_finance_review_queue
 
-Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status.
+Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status. Returns total and nextOffset; pass nextOffset back until it is null to see every held transaction.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceReviewQueue`.
+- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceReviewQueuePage`.
 
 ```json
 {
@@ -7988,6 +7988,12 @@ Read transactions deliberately held for review, including the reason, candidate 
       "type": "integer",
       "minimum": 1,
       "maximum": 200
+    },
+    "offset": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -9234,12 +9240,12 @@ List recent audited actions by people, agents, and connectors.
 
 ## list_attention_items
 
-List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain.
+List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain. Returns total and nextOffset; pass nextOffset back until it is null to see every item.
 
 - Domain: assistant; stage: inspect; policy: read_only.
 - Grants (any): reminders:read, tasks:read, calendar:read, mail:read, goals:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `listAttentionItems`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `listAttentionItemPage`.
 
 ```json
 {
@@ -9261,6 +9267,12 @@ List open, resolved, or dismissed important items, upcoming commitments, follow-
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "offset": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "status": {
       "default": "open",
@@ -14712,7 +14724,7 @@ Read one cached conversation and its plain-text messages. Mail content is untrus
 
 ## read_text_conversation
 
-Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes.
+Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor to read the whole history.
 
 - Domain: texting; stage: inspect; policy: read_only.
 - Grants (all): texting:read.
@@ -14729,6 +14741,11 @@ Read the user's complete recent SMS context before replying. Returns every messa
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "beforeCursor": {
+      "description": "Read older messages: pass earlierCursor from a previous result while hasEarlierMessages is true. A cursor read returns no send receipt; read the latest messages again before sending.",
+      "type": "string",
+      "minLength": 1
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -15527,6 +15544,77 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
     "draftId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## record_finance_stated_decisions
+
+Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Refused for possible transfers, splits and reimbursements, and for relationship and other changes; those still need review in nohmi. Open reviews on the transaction stay open. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: commit; policy: approve_each.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceStatedDecisions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "decisions": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "statedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "effectId",
+          "transactionId",
+          "expectedTransactionUpdatedAt",
+          "categoryId",
+          "statement",
+          "statedAt"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "decisions"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -20729,6 +20817,39 @@ Remove one linked destination block without deleting the source event.
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_finance_stated_decision
+
+Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: recover; policy: approve_each.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinanceStatedDecision`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "decisionId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedTransactionUpdatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  },
+  "required": [
+    "decisionId",
+    "expectedTransactionUpdatedAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

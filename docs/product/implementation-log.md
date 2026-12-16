@@ -1,5 +1,22 @@
 # nohmi — Implementation Log
 
+## 2026-12-15 — Agent tools show everything the app shows (NOH-312)
+
+- `get_finance_status` lists every unverified historical change blocking upkeep in
+  `details.unverifiedEffects`, with each transaction's date, merchant, amount and category. It used
+  to name only the first.
+- Agents can record categories the person stated with `record_finance_stated_decisions` and undo
+  them with `undo_finance_stated_decision`. The record keeps the agent as actor and the person as
+  decider, with their words and time. It works only for unverified historical category changes,
+  needs `finances:execute`, and is refused for possible transfers, splits and reimbursements.
+  Undo restores every changed field and is refused once the transaction changed; the signed-in
+  owner can also retract a stated decision through the API.
+- `get_finance_status` shows the owner's local posting day for each affected transaction, and the
+  daily brief returns the reminders it read with `reminderCoverage` instead of failing past its page cap.
+- Capped lists return totals and offsets: the Finance review queue and attention items. Mail status lists derived questions behind its
+  count. The daily brief reads every incomplete reminder. Texting can page back through history.
+- Code standard CS-19 and the MCP skill record the parity rule.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

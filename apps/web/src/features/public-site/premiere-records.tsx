@@ -171,6 +171,7 @@ export function PremiereFinances() {
                 key={transaction.merchant}
                 title={transaction.merchant}
                 amount={transaction.amount}
+                currencyCode="USD"
                 direction={transaction.direction}
                 description={transaction.description}
                 actions={

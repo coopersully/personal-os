@@ -339,6 +339,15 @@ colors, raw color utilities, or a second spacing scale.
 | Navigation | Active navigation keeps the same geometry as inactive navigation and uses the solid form of its icon; inactive items use the outline form. |
 | Motion | Motion confirms a spatial change and stays brief. It never conveys the only signal of urgency, completion, or error. Respect reduced motion. |
 
+The main Mac window has a narrow exception to the effects and primary color rules.
+Use Liquid Glass for the collapsed workspace switcher, floating chat,
+search, segmented navigation, the docked composer and primary creation
+or editor controls. System buttons may use the Mac accent and
+system type. Keep the expanded rail, profile and sidebar toggles plain. Keep the page
+heading on the canvas and place search and actions alongside it when they fit. Avoid nesting glass and retain
+opaque cards, messages, dialogs, grids and lists. Keep the web action as the
+single focus and accessibility target. Other hosts keep the shared treatments.
+
 Calendar grids use one-pixel `--line` separators owned by the grid container. A
 day cell must not add a second coincident border, and current or selected-day
 color may not replace the grid surface or obscure its time rules.
@@ -416,7 +425,7 @@ shadow.
 
 Lead each decision title with its workspace icon. Keep all cards on the same horizontal centerline. Only the cards behind the active one have a slight resting rotation. In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
 
-Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. Reserve a separate review flow for decisions that need additional input, editing, or more choices than the card can represent.
+Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. On Mac, keep the active question, alternate category and answer controls in the chat dock. Opening a decision must preserve the reply draft and work the same way in the sidebar and picture-in-picture.
 
 Finance decision cards show the transaction and proposed ledger change together. Include the merchant, amount, currency when known, date, and transaction status. Use Accept and Decline for a concrete proposal. Open a category picker or answer form when the person needs to supply a different value or missing information.
 
@@ -707,7 +716,55 @@ Contextual search and filters can occupy a second row. Mobile page sheets contai
 page navigation only: account, password, and sign-out controls belong in Settings.
 Rows preserve leading icons, truncated labels, and end-aligned metadata with 44px
 touch targets.
-Desktop placement remains workspace-specific.
+In the Mac window, primary creation actions float at the bottom right of
+the workspace, clear of the agent pane. Use the mobile artwork in a circular
+44 px glass control. Tint primary glass with the workspace accent.
+Keep the accessible action name and tooltip, and retain
+the web glyph when keyboard focus, accessibility or an unavailable native
+renderer requires it. Group neighboring floating controls in one AppKit glass container.
+Above 900 px keep Calendar view and date in the filter strip. Keep event creation
+at the lower right. Expose the action name on hover for icon-only controls.
+The trailing title bar group places Search nohmi beside the single chat
+toggle. Use the toggle to minimize or restore chat in its previous mode.
+The conversation header names the general agent Coordinator. Dedicated Mail
+and Finances channels use their workspace name in both modes. The leading
+group, beside the traffic lights, toggles the rail and any contextual sidebar.
+Mirror these commands in View. When native controls are unavailable, keep
+the corresponding in-app buttons accessible. Keep the profile at the foot of the rail or in the header
+when the rail is hidden.
+
+On Mac, the same conversation can be docked, floating over the workspace or
+minimized. Share the mode, dock width, floating size and corner across
+workspaces. Start at the bottom right with the same inset on both edges. Reserve
+additional space only when floating controls share that corner. Drag the title
+to snap to a corner and resize from the opposite corner. Both handles support
+arrow keys. Keep the draft through mode changes. Use the same wooden
+agent portrait for a conversation in both docked and floating headers. Keep the conversation and
+send destination scoped to their workspace. Use the same input, send button,
+record links and decision tabs above the input throughout. Skip empty rows
+and preserve meaningful attachments. Follow incoming messages while
+the person is at the bottom. Preserve reading position for earlier history
+and deep links. Keep texting numbers and setup links behind the information
+button. Show workspace decisions in chat once. Keep the decision tab, two choices
+and input inside one rounded surface. Grow it upward from the input and
+honor Reduce Motion. Move longer evidence to a separate detail view. Link nearby replies with an
+elbow and give distant replies a short, outlined excerpt. Only confirmed
+activity gets a typing animation.
+
+Today puts weather above commitments by default. Place the heading and
+trailing arrangement menu above each card surface. Keep Cards and Edit
+beside the Today title. Offer drag and keyboard movement during editing.
+Show occupied positions and protect existing pins. The collapsed schedule shows a
+natural-height next item, with expansion at the trailing edge of the card
+header. Stack vertical task rows on one surface with inset dividers.
+After a confirmed completion, sweep a glint from left to right at full row
+height. Then close the gap, growing any replacement in the same interval.
+Keep completed rows visible when the current view includes them. Skip
+completion effects for failed writes and filter changes. Honor reduced
+motion for chat, schedule changes and row exits.
+
+Use translucent, rounded menus for web-owned dropdowns with an opaque
+fallback for reduced transparency and increased contrast.
 
 The feature owns positioning, safe-area/mobile-dock clearance, and the opened
 workflow; the shared block owns appearance and targets. Do not move either action
@@ -718,7 +775,8 @@ location merely to standardize its styling.
   actions form a capsule. Expanded content uses the shared panel radius token.
 - Closed actions use the `primary` / `primary-foreground` pair in both themes,
   without workspace-specific hues or resting borders. Hover and keyboard focus
-  use the same foreground-tinted fill; focus also has an inset outline.
+  use the same foreground-tinted fill. Outside the Mac app, keyboard focus
+  also has an inset outline.
 - Every icon has an action-oriented accessible name and a delayed tooltip shown
   above the control. Tooltips supplement labels; they are not required to operate
   the action. Preserve normal Tab order, Escape dismissal, and return focus.
@@ -817,7 +875,8 @@ Header utility actions align to the inline end with shared icon-button sizing. C
 with its title; view and accounts precede Today, Previous, and Next at the far end. The view menu
 contains Day, Week, and Month. At 600px or less, a separate command group in that menu also
 provides Today, Previous, and Next while the period buttons yield to the compact header.
-The existing floating date control remains available for date navigation.
+Use the floating date control outside the Mac desktop layout. On Mac above 900 px,
+the View and Date filters replace the view menu and floating date control.
 
 Calendar week columns flex above an 80px readable minimum, with the time gutter accounted for;
 only narrower viewports scroll horizontally. Week tiles use a very subtle alternating tone; Day keeps the page background and Month
@@ -1304,9 +1363,9 @@ resizing or refreshing a section URL must keep it usable. Tasks uses Views, Pinn
 and History, with a direct Today shortcut; Finances uses Money, Planning, and Manage,
 with a direct Overview shortcut; Settings uses Account,
 Personal, Workspaces, and App; Mail pairs Inbox with Mailboxes. Today and Calendar do not gain
-redundant section tabs. Calendar view selection remains in its sentence title.
+redundant section tabs. Calendar uses its sentence title for view selection outside the Mac desktop layout.
 
-Floating create/date controls stay at the bottom at every width. When section tabs
+Floating creation controls and any accompanying date picker stay at the bottom. When section tabs
 are present, the shared `--floating-action-bottom` places their surface 12px above
 the 72px app bar, including its safe-area inset. Without tabs they use the normal
 bottom inset. The app bar and content clearance share the same footprint; do not
@@ -1326,17 +1385,20 @@ creation retains the bottom-right floating anchor described above.
 
 The lower navigation here means the lower header row, not the viewport-bottom
 section tabs. Shared header slots separate workspace controls from page controls;
-keep the page title start-aligned and its controls end-aligned. Desktop titles occupy
-the upper row, with search and page controls in the lower row; mobile preserves the reverse order.
-Compact linked ancestor breadcrumbs sit above the page title within the existing
+keep the page title start-aligned and its controls end-aligned. In the Mac app, align title, search, page actions and utilities in one
+64-point header when space permits. Use a shorter calendar date range
+before moving controls to another row. On the web, desktop titles occupy
+the upper row with search and page controls below. Mobile reverses that order.
+In browsers, compact linked ancestor breadcrumbs sit above the page title within the existing
 44px title row. Show workspace and applicable section/parent destinations;
 the title identifies the current page without repeating it in the breadcrumb. Settings
 uses the same responsive title/search arrangement. Breadcrumbs use the tertiary content
 tone and normal weight so they remain subordinate to the title. Links retain hover
 feedback and use a foreground/secondary-surface cue for visible keyboard focus.
 Breadcrumbs never increase bar height.
-When the rail is hidden without a sidebar, reserve the floating workspace icon in
-the search row only; keep the title row equally inset.
+When the rail is hidden without a sidebar, leave the leading edge clear for
+the floating workspace icon. On Mac use the same switcher geometry on Today,
+Calendar and pages with contextual sidebars.
 Spatial calendar axes and mail message actions retain their domain context below
 the shared header. Today may retain its compact single-row orientation.
 
@@ -1388,9 +1450,40 @@ padding, leading semantic icons, and divided groups. Omit redundant scope prose.
 Result-type choices stay within that menu so choosing a type cannot dismiss discovery.
 
 
-Desktop app bars and contextual sidebar headers share `--chrome-height` and center
-content vertically. Phones retain the shared two-row header. All compact action
+The desktop primary app bar sits above the page body. The contextual sidebar
+and resize handle use the full height of the workspace beside it.
+Native desktop windows omit breadcrumbs. Hide the centered Mac window title
+while retaining its accessible name. Show one page title that identifies the
+destination on its own. Distinguish shared destinations, such as To Do List
+in Tasks and Conversations in Mail. Preserve user-named projects and lists. Sidebar groups
+start at the top without a heading. When the rail is hidden, leave room
+for the workspace switcher above the first group. In a collapsed sidebar, center
+one icon per 40 px target, name it on hover and keyboard focus, and omit
+empty groups. Keep only one active item. Hide unknown and zero counts,
+cap positive counts at 99+ in the lower corner and reserve the upper
+corner for attention or lock state. Retain exact accessible counts. The full-height rail and docked chat keep
+their own columns. Phones retain the shared two-row header. All compact action
 counts, including Reviews, use the shared badge's bottom-right anchor.
+On Mac, pin the primary view above the scrolling sidebar in the workspace
+color. Mail uses Inbox, Tasks uses Today, and Finances uses Overview.
+Under Today pair All with Upcoming. Under Overview pair Spending with
+Activity. Show each link once, keep its count and route, and use a stronger
+fill for the current destination. In the collapsed sidebar, keep these
+destinations first in a single column of centered icons.
+
+Give Projects and Lists their own collapsible sections in Tasks and give
+managed Mail lists a separate section. Show pins first with a pin glyph,
+then up to three recently opened destinations with a clock, followed by
+the remaining entries. Show a destination once. Opening a project does
+not count as opening its parent list. Tasks uses workspace pins. Store
+Mail pins, recent visits and disclosure choices per server and account
+on this Mac. Keep names and message contents out of these preferences.
+
+In the Mac app, indicate selection with fill and keyboard focus with
+underlined labels, icon emphasis or a change in surface tone. Avoid
+focus rings on nested controls and their containers. Retain field errors
+and system accessibility overrides.
+
 Tasks view counts represent each destination's unfiltered scope; collections count
 visible containers and history/trash count their actual records. Mail counts represent
 conversations in the chosen account scope, with drafts following the existing owner-wide
@@ -1443,7 +1536,7 @@ cue. No per-frame JavaScript, route layout animation, or persistent will-change 
 
 Mobile secondary title rows use a fixed 44px track, whether composed from plain text or
 selectors. The two-row header totals 104px; Today retains its single-row header. Long title
-sentences scroll within their row instead of increasing its height. Desktop uses the same
+sentences scroll within their row instead of increasing its height. Desktop browsers use the same
 104px workspace/search and page-title rows. Floating controls inherit their owning workspace accent for glyphs and selected,
 open, pressed, hover and focus surfaces; ordinary page controls retain their existing semantics.
 
@@ -1488,7 +1581,33 @@ product subtype and safe masked account identifier when known. Unknown credit pr
 Debt accounts rather than confirmed cards. Institution branding does not establish exact physical
 card artwork; never manufacture a network, expiration, CVC or card-number claim.
 
-On desktop, shared page titles occupy the top header row and discovery/search follows below.
+In the Mac main window, Search nohmi opens a global dialog from the title
+bar, Edit menu or Command-F. Start on All each time, with one-click scopes
+for Calendar, Tasks, Mail, Finances and Settings. Results identify their
+source. Match synced records, decisions, dates, settings and destinations.
+Respect the signed-in person's available settings and archive preferences.
+Keep available results usable when a source fails. Selecting a shortcut
+opens its existing editor. On Mac above 900 px, label Mail, Finances and the
+combined All view in Tasks as Conversations, My Finances and To Do List. Local search, including
+Calendar, expands from an icon beside the title into a 36 px pill. Slash outside
+text fields or Command-Option-F focuses it. Escape clears it and returns focus.
+Respect reduced motion in both directions.
+Place one horizontally scrolling row of filters below the page title and
+search. Identify entity filters with icons and accessible names. Open a
+searchable picker anchored to each choice filter. Focus the query immediately.
+Arrows move through results. Enter selects and closes. For a multi-select,
+Shift-Enter or a click toggles a value and keeps the picker open. Match any
+selected value within one filter and require all applied filters across types.
+Keep Group immediately before Sort when available.
+Use 26 px pills in a 36 px header row. Put specific selections first,
+then filled filters labeled All for unrestricted choices. Leave empty
+inputs such as dates and tags outlined with dots. Choosing All clears
+the constraint without adding to the count of applied filters.
+Keep Sort in a fixed trailing button when the list supports sorting.
+Accounts separates account type, institution, connection and planning.
+Keep transaction text independent of structured filters. Preserve the exact
+record set on spending drilldowns. In other desktop browsers, shared page titles
+occupy the top header row and discovery follows below.
 The Reviews entry stays collapsed at every width, retaining its exact accessible count and tooltip.
 Its compact count badge grows horizontally for values such as `1.3k` and `12k`, including a collapsed sidebar.
 

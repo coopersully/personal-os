@@ -8,7 +8,7 @@ import {
 import { useState } from "react";
 import { Linking, Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { SectionFootnote } from "../../components/forms/section-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { useTheme } from "../../theme";
@@ -108,7 +108,7 @@ export function ImapConnectForm({
       ...(username.trim() ? { username: username.trim() } : {}),
     });
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Check the mailbox settings.");
+      actionToast(parsed.error.issues[0]?.message ?? "Check the mailbox settings.").error();
       return null;
     }
     return parsed.data;

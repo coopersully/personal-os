@@ -296,6 +296,11 @@ the person can adopt or remove those preferences.
 - At narrow widths, Mail presents one focused surface at a time. Selecting a
   conversation opens the reader, Back to inbox restores the list, and compact
   actions move into More rather than overflowing horizontally.
+- In the Mac window with native glass, use the actual Mail pane width after
+  sidebar and chat changes. Below 641 px the split becomes a single pane.
+  Opening a row that disappears moves focus to Back to conversations.
+  Back restores focus to the original row when it is still available.
+  Restore the saved split when there is room, without saving a temporary resize.
 - Unified navigation and account visibility filters remain usable with stale synchronized material.
 - A reconnect warning is scoped only to Mail-enabled accounts.
 - The reconnect warning is visible on the account control and beside its affected account so cached

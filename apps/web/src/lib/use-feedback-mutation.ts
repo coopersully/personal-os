@@ -31,9 +31,14 @@ export function useFeedbackMutation<
   {
     feedback: options,
     onFeedback,
+    resultFeedback,
     ...mutationOptions
   }: UseMutationOptions<TData, TError, TVariables, TOnMutateResult> & {
     feedback: FeedbackOptions;
+    resultFeedback?: (
+      data: TData,
+      variables: TVariables,
+    ) => { resolved: boolean; message: string } | undefined;
     onFeedback?: (feedback: MutationFeedbackState, variables: TVariables) => void;
   },
   queryClient?: QueryClient,
@@ -101,7 +106,11 @@ export function useFeedbackMutation<
             context,
           );
           if (attempt !== latest.current) return;
-          if (options.success)
+          const outcome = resultFeedback?.(data, variables);
+          if (outcome) {
+            if (outcome.resolved) toast.success(outcome.message, { id: attempt?.toastId });
+            else toast.info(outcome.message, { id: attempt?.toastId });
+          } else if (options.success)
             toast.success(options.success, {
               id: attempt?.toastId,
               ...(options.successDescription ? { description: options.successDescription } : {}),

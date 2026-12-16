@@ -47,6 +47,7 @@ describe("verified Finance conversation transport", () => {
     const [connection] = await a.api.listAutomationHostConnections();
     if (!connection) throw new Error("Missing host connection.");
     const created = await a.api.createAutomationHostSchedule({
+      registrationId: crypto.randomUUID(),
       tenantAuthorizationConnectionId: connection.id,
       label: "Conversation host",
       requestedScopes: ["finances:maintain"],

@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { AppState, Linking } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
@@ -60,7 +60,7 @@ async function clearOwned(exceptOwner?: string) {
 }
 const key = (id: string) => `personal-os.due-alerts.v1.${id}`;
 const report = () =>
-  toast.error("Couldn’t refresh device alerts. Open Task preferences to retry.", {
+  actionToast("Couldn’t refresh device alerts. Open Task preferences to retry.").error({
     id: "due-alert-sync",
   });
 
@@ -188,7 +188,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     if (!owner || pending) return;
     const id = owner;
     setPending(true);
-    const toastId = toast.loading(value ? "Enabling device alerts…" : "Disabling device alerts…");
+    const toastId = actionToast(
+      value ? "Enabling device alerts…" : "Disabling device alerts…",
+    ).loading();
     try {
       await serial(async () => {
         if (ownerRef.current !== id) throw new Error("Your account changed. Please try again.");
@@ -214,14 +216,13 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           setStatus("Not enabled");
         }
       });
-      toast.success(
+      actionToast(
         value
           ? "Device alert scheduling enabled. iOS controls delivery."
           : "Device alerts disabled.",
-        { id: toastId },
-      );
+      ).success({ id: toastId });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn’t update device alerts.", {
+      actionToast(error instanceof Error ? error.message : "Couldn’t update device alerts.").error({
         id: toastId,
       });
     } finally {
@@ -237,7 +238,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         setEnabled: (value) => void change(value),
         test: () => {
           if (!owner || !enabledRef.current) return;
-          const id = toast.loading("Scheduling test alert…");
+          const id = actionToast("Scheduling test alert…").loading();
           void serial(async () => {
             if (ownerRef.current !== owner || !enabledRef.current)
               throw new Error("Your notification settings changed.");
@@ -258,18 +259,22 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             });
           })
             .then(() =>
-              toast.success("Test scheduled for 5 seconds. Background nohmi to check the banner.", {
+              actionToast(
+                "Test scheduled for 5 seconds. Background nohmi to check the banner.",
+              ).success({
                 id,
               }),
             )
-            .catch(() => toast.error("Couldn’t schedule a test notification.", { id }));
+            .catch(() => actionToast("Couldn’t schedule a test notification.").error({ id }));
         },
         refresh: () => {
           if (!owner) return;
-          const id = toast.loading("Refreshing device alerts…");
+          const id = actionToast("Refreshing device alerts…").loading();
           void serial(() => syncRef.current(owner))
-            .then(() => toast.success("Device schedule refreshed. iOS controls delivery.", { id }))
-            .catch(() => toast.error("Couldn’t refresh device alerts.", { id }));
+            .then(() =>
+              actionToast("Device schedule refreshed. iOS controls delivery.").success({ id }),
+            )
+            .catch(() => actionToast("Couldn’t refresh device alerts.").error({ id }));
         },
       }}
     >
@@ -307,7 +312,9 @@ export function NotificationSettings() {
         <Action
           label="Open iOS notification settings"
           onPress={() => {
-            void Linking.openSettings().catch(() => toast.error("Couldn’t open iOS Settings."));
+            void Linking.openSettings().catch(() =>
+              actionToast("Couldn’t open iOS Settings.").error(),
+            );
           }}
         />
       </Section>

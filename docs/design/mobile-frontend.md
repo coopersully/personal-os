@@ -45,6 +45,18 @@ standard Apple tab labels where supported. Never replace working native dragging
 
 ## Components, geometry and identity
 
+Workspace color is identity: the tab bar tint, workspace and record icons, and selected
+workspace navigation. Primary actions (save, add, send), segment selection and surface fills use
+monochrome ink and the neutral surfaces, never a workspace color (Cooper, December 7, 2026; see
+the [design cohesion audit](plans/design-cohesion-audit.md)). State tints come from a role color
+through `withAlpha`, not a raw hex pair.
+
+Text sizes come from `textStyle` in `apps/mobile/src/theme.ts`, which mirrors the iOS text
+styles; page titles use `PageTitle`, section headings `SectionTitle`, running copy `Copy`
+(`components/copy.tsx`), and inline view switchers the shared `Segments`. Times, dates, counts and
+money use the system face with `tabular` digits; DM Mono is web-only. Motion timing comes from
+`motion` in the same module.
+
 Use the 4-point spacing scale, 16-point grouped-surface radius and 44-point minimum touch targets.
 Content cards/rows anchor their identity icon or checkbox top-left and their action top-right;
 wrapped titles do not vertically center these glyphs. Keep checkbox-to-content spacing compact

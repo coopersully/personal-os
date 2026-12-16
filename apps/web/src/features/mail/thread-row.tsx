@@ -22,7 +22,7 @@ export function ThreadRow({
 }: {
   active: boolean;
   density: MailListDensity;
-  select: () => void;
+  select: (row: HTMLButtonElement) => void;
   thread: Pick<
     MailThread,
     "from" | "subject" | "unread" | "receivedAt" | "snippet" | "starred" | "messageCount"
@@ -34,7 +34,7 @@ export function ThreadRow({
       aria-current={active ? "true" : undefined}
       className={`mail-thread-row${active ? " is-active" : ""}${thread.unread ? " is-unread" : ""}`}
       data-density={density}
-      onClick={select}
+      onClick={(event) => select(event.currentTarget)}
       type="button"
     >
       <span className="mail-thread-row__sender">

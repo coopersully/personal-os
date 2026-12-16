@@ -1,9 +1,10 @@
 import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useDesktopFilters } from "@/components/data-view-controls";
 import { ListChecksIcon } from "@/components/icons";
 import { MaterialEmpty } from "@/components/material-state";
 import { RecoveryRequest } from "@/components/recovery-request";
@@ -17,8 +18,9 @@ import {
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ItemGroup } from "@/components/ui/item";
 import { WorkspaceSkeleton } from "@/components/workspace-skeleton";
+import { hasGlass } from "@/features/desktop/glass";
+import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
@@ -30,7 +32,9 @@ import { rememberTaskFocusReturn } from "./focus-return";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
 import { useTaskCompletion } from "./task-completion";
+import { recordTaskMotion } from "./task-motion";
 import { useTaskQueryScope } from "./task-query";
+import { TaskStack, TaskStackItem } from "./task-stack";
 import {
   availableActions,
   itemKey,
@@ -41,6 +45,7 @@ import {
 import { WorkspaceFilterChips } from "./workspace-controls";
 import {
   canonicalWorkspaceParams,
+  isTaskResultView,
   workspaceFilterKeys,
   workspacePath,
   workspaceQuery,
@@ -66,6 +71,9 @@ export function TasksWorkspacePage(props: WorkspacePageProps) {
   if (params.has("archive"))
     return <LegacyTasksPage onEdit={props.onEdit} timeZone={props.timeZone} />;
   const canonical = canonicalWorkspaceParams(params, location.pathname === "/reminders");
+  if (!isTaskResultView(canonical.get("view"))) canonical.delete("view");
+  if (hasGlass() && !canonical.has("view") && !canonical.has("list") && !canonical.has("project"))
+    canonical.set("view", "all");
   if (location.pathname !== "/tasks" || canonical.toString() !== params.toString())
     return <Navigate replace to={workspacePath(canonical)} />;
   return <WorkspaceContent {...props} />;
@@ -79,7 +87,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const lists = useQuery({ queryKey: ["task-lists"], queryFn: listAllTaskLists });
   const projects = useQuery({ queryKey: ["task-projects"], queryFn: listAllTaskProjects });
   const inbox = lists.data?.items.find((list) => list.kind === "inbox");
-  const global = Boolean(params.get("view"));
+  const global = isTaskResultView(params.get("view"));
   const project = projects.data?.items.find(
     (record) =>
       record.id === params.get("project") &&
@@ -98,7 +106,18 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   );
   const query = workspaceQuery(params, inbox?.id);
   // A project's canonical owning list wins over a stale list URL.
-  if (project) query.listId = project.listId;
+  const listIds = global ? repeatedValues(params, "list") : null;
+  const projectIds = global ? repeatedValues(params, "project") : null;
+  const priorities = repeatedValues(params, "priority");
+  if (project && !projectIds) query.listId = project.listId;
+  if (listIds) delete query.listId;
+  if (projectIds) delete query.projectId;
+  if (priorities) delete query.priority;
+  const multi = listIds || projectIds || priorities ? { listIds, projectIds, priorities } : null;
+  const matches = (item: TaskWorkspaceItem) =>
+    (!priorities || priorities.includes(item.record.priority)) &&
+    (!listIds || (item.kind === "task" && listIds.includes(item.record.listId))) &&
+    (!projectIds || (item.kind === "task" && projectIds.includes(item.record.projectId ?? "")));
   useEffect(() => {
     if (!lists.isSuccess || !projects.isSuccess || global) return;
     const next = new URLSearchParams(routeParams);
@@ -108,16 +127,22 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     if (next.toString() !== routeParams.toString())
       navigate(workspacePath(next), { replace: true });
   }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
-  const queryIdentity = JSON.stringify(query);
+  const bubbles = useDesktopFilters();
+  const queryIdentity = JSON.stringify([query, multi]);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
   const canReadItems = Boolean(global || query.listId || query.projectId);
   const itemsQuery = useInfiniteQuery({
     enabled: canReadItems,
-    queryKey: ["tasks", "workspace", query],
+    queryKey: ["tasks", "workspace", query, ...(multi ? [multi] : [])],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      api.listTaskWorkspace({ ...query, limit: 50, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: ({ pageParam, signal }) =>
+      filteredPage<Awaited<ReturnType<typeof api.listTaskWorkspace>>>(
+        pageParam,
+        (cursor) => api.listTaskWorkspace({ ...query, limit: 50, ...(cursor ? { cursor } : {}) }),
+        multi ? matches : null,
+        signal,
+      ),
     getNextPageParam: (page) => page.nextCursor,
   });
   // Cursors are not historical snapshots: an edited row can reappear on a later page.
@@ -128,7 +153,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     uniqueItems.set(itemKey(item), item);
   }
   const items = [...uniqueItems.values()];
-  const total = itemsQuery.data?.pages[0]?.total;
+  const total = multi ? undefined : itemsQuery.data?.pages[0]?.total;
   const [selection, setSelection] = useState<{ query: string; keys: string[] }>({
     query: queryIdentity,
     keys: [],
@@ -148,7 +173,8 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       items: TaskWorkspaceItem[];
       action: WorkspaceAction;
     }) => runWorkspaceBatch(selected, action),
-    onSuccess: async (outcome) => {
+    onSuccess: async (outcome, { action }) => {
+      for (const key of outcome.succeeded) recordTaskMotion(queryClient, key, action);
       setResult(outcome);
       setSelection((old) => ({
         ...old,
@@ -322,13 +348,15 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     <>
       <MutationFeedback feedback={batch.feedback} />
       <div className="narrow-page flex min-w-0 flex-col gap-3">
-        <WorkspaceFilterChips
-          params={params}
-          routeParams={routeParams}
-          timeZone={timeZone}
-          lists={lists.data?.items ?? []}
-          projects={projects.data?.items ?? []}
-        />
+        {!bubbles && (
+          <WorkspaceFilterChips
+            params={params}
+            routeParams={routeParams}
+            timeZone={timeZone}
+            lists={lists.data?.items ?? []}
+            projects={projects.data?.items ?? []}
+          />
+        )}
         {!global && project && (project.why || project.targetDate) ? (
           <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             {project.why ? <p className="line-clamp-2">{project.why}</p> : null}
@@ -487,48 +515,59 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                 ) : null}
               </fieldset>
             ) : null}
-            <ItemGroup>
-              {items.map((item, index) => (
-                <Fragment key={itemKey(item)}>
-                  {params.get("group") &&
-                  params.get("group") !== "none" &&
-                  (index === 0 || items[index - 1]?.groupKey !== item.groupKey) ? (
-                    <h2 className="px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground">
-                      {groupLabel(item)}
-                    </h2>
-                  ) : null}
-                  <WorkspaceRow
-                    item={item}
-                    {...(item.kind === "task" &&
-                    global &&
-                    lists.data?.items.find((entry) => entry.id === item.record.listId)
-                      ? {
-                          list: lists.data.items.find(
-                            (entry) => item.kind === "task" && entry.id === item.record.listId,
-                          ) as NonNullable<typeof list>,
-                        }
-                      : {})}
-                    {...(item.kind === "task" &&
-                    item.record.projectId &&
-                    projects.data?.items.find((entry) => entry.id === item.record.projectId)
-                      ? {
-                          project: projects.data.items.find(
-                            (entry) => item.kind === "task" && entry.id === item.record.projectId,
-                          ) as NonNullable<typeof project>,
-                        }
-                      : {})}
-                    timeZone={timeZone}
-                    details={details}
-                    selectionMode={selecting}
-                    selected={selectedKeys.includes(itemKey(item))}
-                    disabled={batch.isPending || completion.pending}
-                    onOpen={() => open(item)}
-                    onSelect={() => select(item)}
-                    onAction={(action) => act([item], action)}
-                  />
-                </Fragment>
-              ))}
-            </ItemGroup>
+          </>
+        ) : null}
+        {/* Filter changes replace the list. Exit animations belong only to a
+            mutation within one query, never to a different set of records. */}
+        <TaskStack key={queryIdentity}>
+          {items.map((item, index) => (
+            <TaskStackItem
+              key={itemKey(item)}
+              recordKey={itemKey(item)}
+              completed={!!item.record.completedAt}
+            >
+              {params.get("group") &&
+              params.get("group") !== "none" &&
+              (index === 0 || items[index - 1]?.groupKey !== item.groupKey) ? (
+                <h2 className="px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground">
+                  {groupLabel(item)}
+                </h2>
+              ) : null}
+              <WorkspaceRow
+                item={item}
+                {...(item.kind === "task" &&
+                global &&
+                lists.data?.items.find((entry) => entry.id === item.record.listId)
+                  ? {
+                      list: lists.data.items.find(
+                        (entry) => item.kind === "task" && entry.id === item.record.listId,
+                      ) as NonNullable<typeof list>,
+                    }
+                  : {})}
+                {...(item.kind === "task" &&
+                item.record.projectId &&
+                projects.data?.items.find((entry) => entry.id === item.record.projectId)
+                  ? {
+                      project: projects.data.items.find(
+                        (entry) => item.kind === "task" && entry.id === item.record.projectId,
+                      ) as NonNullable<typeof project>,
+                    }
+                  : {})}
+                timeZone={timeZone}
+                details={details}
+                selectionMode={selecting}
+                selected={selectedKeys.includes(itemKey(item))}
+                disabled={batch.isPending || completion.pending}
+                onOpen={() => open(item)}
+                onSelect={() => select(item)}
+                onAction={(action) => act([item], action)}
+              />
+            </TaskStackItem>
+          ))}
+        </TaskStack>
+        {items.length || itemsQuery.hasNextPage || itemsQuery.isFetchNextPageError ? (
+          <>
+            {!items.length && <p>No matches in these results.</p>}
             {itemsQuery.isFetchNextPageError ? <InlineError error={itemsQuery.error} /> : null}
             {itemsQuery.hasNextPage || itemsQuery.isFetchNextPageError ? (
               <Button

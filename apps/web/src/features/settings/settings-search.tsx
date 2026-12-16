@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { type Icon, SearchIcon } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { hasGlass } from "@/features/desktop/glass";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { settingMatchScore, settingsFieldId, settingsFields } from "./settings-fields.js";
 
@@ -20,7 +21,6 @@ export const settingsDescriptions = {
   memory: "Review what nohmi remembers, where it came from, and Trash.",
   motives: "Keep what matters to you close to your plans.",
   reviews: "Review decisions and requests that need your approval.",
-  appearance: "Choose a comfortable color mode for nohmi.",
   wallpaper: "Create a daily desktop wallpaper from Pinterest.",
   desktop: "Install and manage nohmi on your computer.",
   pet: "Choose your desktop companion and how it appears.",
@@ -33,6 +33,7 @@ export const settingsDescriptions = {
   finances: "Manage financial guidance, preferences, and access.",
   calendar: "Choose visible calendars and manage Calendar access.",
   tasks: "Manage task guidance and permissions.",
+  "agent-settings": "Set up agents and manage reviews, access and policy.",
   "agent-connections": "Connect assistants and manage their credentials.",
   "workspace-access": "Choose what connected agents can do in each workspace.",
   texting: "Connect a phone number to message your agents.",
@@ -53,7 +54,6 @@ const searchTerms: Record<keyof typeof settingsDescriptions, string> = {
   memory: "knowledge preferences tags conflicts archive trash delete export personal context",
   motives: "values purpose motivation",
   reviews: "approvals pending requests",
-  appearance: "theme light dark system color mode",
   wallpaper: "pinterest board collage background",
   desktop: "download mac windows install updates",
   pet: "companion animation",
@@ -66,6 +66,7 @@ const searchTerms: Record<keyof typeof settingsDescriptions, string> = {
   finances: "money budget currency guidance accounts",
   calendar: "calendars visibility events",
   tasks: "lists projects reminders",
+  "agent-settings": "agents reviews setup access policy",
   "agent-connections": "tokens credentials scopes assistant mcp api keys",
   "workspace-access": "permissions agents authority approvals automation",
   texting: "phone sms number messages",
@@ -76,11 +77,7 @@ export type SettingsSearchGroup = {
   items: Array<{ id: keyof typeof settingsDescriptions; label: string; icon: Icon }>;
 };
 
-export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLElement>(null);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+export function matchingSettings(groups: SettingsSearchGroup[], query: string) {
   const words = query.toLocaleLowerCase().trim().split(/\s+/);
   const results = groups
     .map((group) => ({
@@ -107,6 +104,15 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
         })
         .sort((a, b) => b.score - a.score || a.field.label.localeCompare(b.field.label))
     : [];
+  return { results, fieldResults };
+}
+
+export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { results, fieldResults } = matchingSettings(groups, query);
   return (
     // Popup dismissal can be a temporary focus interruption (for example, a ritual).
     // Only choosing a destination below clears the person's search draft.
@@ -122,7 +128,7 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
               aria-label="Search settings"
               aria-expanded={open}
               aria-controls={open ? "settings-search-results" : undefined}
-              placeholder=""
+              placeholder={hasGlass() ? "Search settings" : ""}
               value={query}
               onFocus={() => setOpen(true)}
               onClick={() => setOpen(true)}

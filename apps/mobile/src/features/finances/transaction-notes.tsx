@@ -2,20 +2,22 @@ import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
+import { CurrentTransaction } from "./current-transaction";
 import { useFinance } from "./data";
-import { appliedTransaction } from "./mutations";
+import { appliedTransaction, financeUndo } from "./mutations";
 import { FinanceRow } from "./ui";
 
 export function TransactionNotes({ item }: { item: FinanceTransaction }) {
-  const { api, owner } = useFinance();
+  const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const [draft, setDraft] = useState<{
     notes: string;
+    editRevision: string | undefined;
     revision: string;
     baseNotes: string | null;
   } | null>(null);
@@ -33,43 +35,85 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
   // Keep the typed draft, and never silently rebase over somebody else's note edit.
   useEffect(() => {
     setDraft((current) =>
-      current && current.baseNotes === item.notes && current.revision !== item.updatedAt
+      current &&
+      !current.editRevision &&
+      current.baseNotes === item.notes &&
+      current.revision !== item.updatedAt
         ? { ...current, revision: item.updatedAt }
         : current,
     );
   }, [item.notes, item.updatedAt]);
+  const newer =
+    !!draft &&
+    !!item.editRevision &&
+    (draft.editRevision !== item.editRevision || draft.revision !== item.updatedAt);
   async function save() {
-    if (!owner || !draft || busy.current || submitted) return;
+    if (!owner || !draft || newer || busy.current || submitted) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving note…");
+    const id = actionToast("Saving note…").loading();
     try {
       const result = await api.updateFinanceTransaction(item.id, {
         notes: draft.notes.trim() || null,
+        expectedEditRevision: draft.editRevision,
         expectedTransactionUpdatedAt: draft.revision,
       });
-      if (active.current !== owner) {
-        toast.dismiss(id);
+      if (!currentSession() || active.current !== owner) {
+        dismissToast(id);
         return;
       }
       const saved = appliedTransaction<FinanceTransaction>(result);
       if (saved) {
         client.setQueryData(["finances", owner, "transaction", item.id], { data: saved });
         setDraft(null);
-        toast.success("Note updated", { id });
+        const previous = draft.baseNotes;
+        if (
+          !saved.updatedAt ||
+          saved.updatedAt === draft.revision ||
+          saved.id !== item.id ||
+          (previous !== null && previous.trim() !== previous)
+        )
+          actionToast("Note updated").success({ id });
+        else
+          confirmWithUndo(
+            "Note updated",
+            { id },
+            {
+              current: currentSession,
+              revert: () =>
+                financeUndo(async () => {
+                  const restored = appliedTransaction<FinanceTransaction>(
+                    await api.updateFinanceTransaction(item.id, {
+                      notes: previous,
+                      expectedTransactionUpdatedAt: saved.updatedAt,
+                    }),
+                  );
+                  if (!currentSession()) return false;
+                  void client.invalidateQueries({ queryKey: ["finances", owner] });
+                  if (restored?.id === item.id)
+                    client.setQueryData(["finances", owner, "transaction", item.id], {
+                      data: restored,
+                    });
+                  return restored?.id === item.id && restored.notes === previous;
+                }),
+            },
+          );
         void client.invalidateQueries({ queryKey: ["finances", owner] });
       } else {
         setSubmitted(true);
-        toast.info("Submitted for review. The note has not changed.", { id });
+        actionToast("Note submitted").info({
+          id,
+          description: "It waits for review; the note hasn’t changed.",
+        });
       }
     } catch {
-      if (active.current === owner) {
+      if (currentSession() && active.current === owner) {
         void client.invalidateQueries({ queryKey: ["finances", owner, "transaction", item.id] });
-        toast.error(
-          "Couldn’t confirm the save. Your note is still here; check the transaction before retrying.",
-          { id },
-        );
-      } else toast.dismiss(id);
+        actionToast("Couldn’t save note").error({
+          id,
+          description: "Your note is still here. Check the transaction before retrying.",
+        });
+      } else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);
@@ -90,6 +134,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
             : () =>
                 setDraft({
                   notes: item.notes ?? "",
+                  editRevision: item.editRevision,
                   revision: item.updatedAt,
                   baseNotes: item.notes,
                 })
@@ -97,6 +142,20 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
       />
       {draft ? (
         <SettingsAccentProvider workspace="finances">
+          {newer && !submitted && (
+            <CurrentTransaction
+              record={item}
+              pending={pending}
+              accept={() =>
+                setDraft({
+                  ...draft,
+                  baseNotes: item.notes,
+                  revision: item.updatedAt,
+                  editRevision: item.editRevision,
+                })
+              }
+            />
+          )}
           <TextInput
             accessibilityLabel="Transaction note"
             multiline
@@ -134,7 +193,9 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
             <Action
               label="Save"
               accessibilityLabel="Save note"
-              disabled={pending || submitted || (draft.notes.trim() || null) === item.notes}
+              disabled={
+                pending || submitted || newer || (draft.notes.trim() || null) === item.notes
+              }
               onPress={() => void save()}
             />
           </Actions>

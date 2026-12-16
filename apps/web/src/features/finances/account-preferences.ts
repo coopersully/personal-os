@@ -1,4 +1,8 @@
-import type { FinanceAccount, FinancesWorkspacePreferences } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinancesWorkspacePreferences,
+  financeAccountEligibleForPreference,
+} from "@personal-os/domain";
 
 export type FinanceAccountScope = "spend" | "cash" | "investments";
 export const financeAccountPreferenceKeys = {
@@ -11,8 +15,8 @@ export function selectedFinanceAccounts(
   scope: FinanceAccountScope,
   preferences?: FinancesWorkspacePreferences,
 ): string[] {
-  const eligible = accounts.filter(
-    (account) => scope === "spend" || account.kind === (scope === "cash" ? "cash" : "investment"),
+  const eligible = accounts.filter((account) =>
+    financeAccountEligibleForPreference(account.kind, financeAccountPreferenceKeys[scope]),
   );
   const saved = preferences?.[financeAccountPreferenceKeys[scope]];
   return eligible

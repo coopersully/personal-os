@@ -9,8 +9,10 @@ import userEvent from "@testing-library/user-event";
 import { type PropsWithChildren, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { ItemGroup } from "@/components/ui/item";
+import { currentApiOrigin } from "../../api-origin";
 import { useTaskCompletion } from "./task-completion";
 import { TaskDialog } from "./task-dialog";
+import { taskMotion } from "./task-motion";
 import { TodayCommitmentRow } from "./today-row";
 
 type ToastOptions = { id?: string; description?: string; action?: { label: string } };
@@ -30,7 +32,7 @@ vi.mock("../../api", () => ({
   errorMessage: (error: Error) => error.message,
 }));
 
-const origin = window.location.origin;
+const origin = currentApiOrigin();
 const scopeA = { accountId: "user-a", origin };
 const ids = ["00000000-0000-4000-8000-000000000146", "00000000-0000-4000-8000-000000000147"];
 const user = { id: "user-a", planningTimezone: "UTC" } as User;
@@ -136,6 +138,7 @@ it("reconciles a lost acknowledgement to one result that a second session also r
   });
   expect(h.api.completeTask).toHaveBeenCalledOnce();
   expect(state.audits).toEqual(["task.completed"]);
+  expect(taskMotion(queryClient, `task:${ids[0]}`)).toBe("complete");
   expect(h.toast.loading).toHaveBeenCalledOnce();
   expect(h.toast.success).toHaveBeenCalledOnce();
   expect(h.toast.success).toHaveBeenCalledWith("Task completed.", {
@@ -180,6 +183,7 @@ it("rereads a conflict and keeps the current record instead of completing it", a
     });
   });
   expect(state.audits).toEqual([]);
+  expect(taskMotion(queryClient, `task:${ids[0]}`)).toBeUndefined();
   expect(h.toast.error).toHaveBeenCalledWith(
     "This task changed elsewhere.",
     expect.objectContaining({ id: "toast-1" }),
@@ -200,6 +204,7 @@ it("rereads an unknown completion before writing again", async () => {
     });
   });
   expect(h.toast.error.mock.calls[0]?.[1]?.action?.label).toBe("Check again");
+  expect(taskMotion(queryClient, `task:${ids[0]}`)).toBeUndefined();
   state.offline = false;
   await act(async () => {
     expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
@@ -239,6 +244,7 @@ it("drops a completion that resolves after the account was replaced", async () =
     expect(await pending).toEqual({ kind: "abandoned" });
   });
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(taskMotion(queryClient, `task:${ids[0]}`)).toBeUndefined();
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(queryClient.getQueryData(taskQueryKeys.detail(scopeA, ids[0] as string))).toBeUndefined();
 });

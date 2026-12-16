@@ -283,6 +283,41 @@ export const mailThreadStewardshipSchema = z.object({
 });
 export type MailThreadStewardship = z.infer<typeof mailThreadStewardshipSchema>;
 
+/** Every stored Mail question in one status, oldest first, continued by cursor. */
+export const listMailQuestionsQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  status: z.enum(["open", "answered", "dismissed"]).default("open"),
+});
+export type ListMailQuestionsQuery = z.infer<typeof listMailQuestionsQuerySchema>;
+
+/** Every Mail obligation in the given states, oldest first, continued by cursor. */
+export const listMailObligationsQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  states: z
+    .preprocess(
+      (value) => (typeof value === "string" ? value.split(",").filter(Boolean) : value),
+      z.array(mailObligationStateSchema).min(1),
+    )
+    .default(["open", "waiting", "deferred"]),
+});
+export type ListMailObligationsQuery = z.infer<typeof listMailObligationsQuerySchema>;
+
+export const mailQuestionPageSchema = z.object({
+  items: z.array(mailStewardshipQuestionSchema),
+  nextCursor: z.string().min(1).nullable(),
+  total: z.int().nonnegative(),
+});
+export type MailQuestionPage = z.infer<typeof mailQuestionPageSchema>;
+
+export const mailObligationPageSchema = z.object({
+  items: z.array(mailObligationSchema),
+  nextCursor: z.string().min(1).nullable(),
+  total: z.int().nonnegative(),
+});
+export type MailObligationPage = z.infer<typeof mailObligationPageSchema>;
+
 export const mailStatusDetailsSchema = z.object({
   authority: z.object({
     automatic: z.array(z.string()),
@@ -296,6 +331,11 @@ export const mailStatusDetailsSchema = z.object({
     reconcile: z.int().nonnegative(),
     failed: z.int().nonnegative(),
   }),
+  /**
+   * True when more outstanding threads matched than one maintenance pass reads (500).
+   * Counts then cover only the threads read, so status is never clean.
+   */
+  evidenceLimited: z.boolean().optional(),
   health: z.array(mailHealthDimensionSchema),
   latestReview: mailReviewSummarySchema.nullable(),
   objective: z.object({
@@ -307,6 +347,8 @@ export const mailStatusDetailsSchema = z.object({
   obligationCounts: z.record(mailObligationStateSchema, z.int().nonnegative()),
   openQuestionCount: z.int().nonnegative(),
   openQuestions: z.array(mailStewardshipQuestionSchema).max(100),
+  /** Continue past the first 100 open questions with list_mail_questions from here. */
+  openQuestionsNextCursor: z.string().min(1).nullable().optional(),
   /**
    * Questions the current assessment raises that maintenance has not stored yet.
    * Every one is listed with its thread so a count is never shown without its items;
@@ -336,6 +378,7 @@ export const mailStatusSchema = workspaceStatusSchema(mailStatusDetailsSchema).s
     if (
       status.state === "clean" &&
       (status.freshness.state !== "current" ||
+        status.details.evidenceLimited === true ||
         status.details.openQuestionCount > 0 ||
         Object.values(status.details.effectCounts).some((count) => count > 0))
     ) {

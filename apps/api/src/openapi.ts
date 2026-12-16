@@ -1737,6 +1737,32 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Owned Mail maintenance run" } },
         },
       },
+      "/v1/mail/questions": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("status", { enum: ["open", "answered", "dismissed"], type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Stored Mail questions, oldest first, with total and nextCursor" },
+          },
+        },
+      },
+      "/v1/mail/obligations": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("states", { type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Mail obligations, oldest first, with total and nextCursor" },
+          },
+        },
+      },
       "/v1/mail/reviews/{id}": {
         get: {
           parameters: [taskIdParameter],

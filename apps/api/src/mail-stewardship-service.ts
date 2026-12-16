@@ -45,6 +45,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
@@ -261,12 +262,15 @@ export function createMailStewardshipService({ db, now }: Options) {
             )
           )`);
         }
-        const threads = await tx
+        const matchedThreads = await tx
           .select()
           .from(mailThreads)
           .where(and(...threadConditions))
           .orderBy(asc(mailThreads.updatedAt), asc(mailThreads.id))
-          .limit(MAIL_MAINTENANCE_THREAD_LIMIT);
+          .limit(MAIL_MAINTENANCE_THREAD_LIMIT + 1);
+        // Read one extra row to know, not guess, whether evidence was cut at the limit.
+        const evidenceLimited = matchedThreads.length > MAIL_MAINTENANCE_THREAD_LIMIT;
+        const threads = matchedThreads.slice(0, MAIL_MAINTENANCE_THREAD_LIMIT);
         const threadIds = threads.map((thread) => thread.id);
         const scopedAccountIds = [...new Set(threads.map((thread) => thread.accountId))];
         const accounts = await tx
@@ -508,6 +512,7 @@ export function createMailStewardshipService({ db, now }: Options) {
 
         return {
           effectCounts,
+          ...(evidenceLimited ? { evidenceLimited } : {}),
           now: asOf.toISOString(),
           outboundMessages,
           profileId: approval?.profileId ?? null,
@@ -1454,6 +1459,109 @@ export function createMailStewardshipService({ db, now }: Options) {
       return serializeQuestion(question);
     },
 
+    /**
+     * Stored questions, oldest first (as status shows them), with the total and a cursor
+     * that continues past any cap. One snapshot keeps the page and total in agreement.
+     */
+    async listQuestions(
+      userId: string,
+      query: {
+        cursor?: string | undefined;
+        limit: number;
+        status: "open" | "answered" | "dismissed";
+      },
+    ) {
+      const where = and(
+        eq(mailStewardshipQuestions.userId, userId),
+        eq(mailStewardshipQuestions.status, query.status),
+      );
+      return db.transaction(
+        async (tx) => {
+          const rows = await tx
+            .select()
+            .from(mailStewardshipQuestions)
+            .where(
+              and(
+                where,
+                query.cursor
+                  ? createdAtCursorCondition(
+                      mailStewardshipQuestions,
+                      mailStewardshipQuestions,
+                      decodeCursor(query.cursor),
+                      { direction: "asc", userId },
+                    )
+                  : undefined,
+              ),
+            )
+            .orderBy(asc(mailStewardshipQuestions.createdAt), asc(mailStewardshipQuestions.id))
+            .limit(query.limit + 1);
+          const [count] = await tx
+            .select({ total: sql<number>`count(*)::int` })
+            .from(mailStewardshipQuestions)
+            .where(where);
+          const page = rows.slice(0, query.limit);
+          const last = page.at(-1);
+          return {
+            items: page.map(serializeQuestion),
+            nextCursor:
+              rows.length > query.limit && last
+                ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+                : null,
+            total: count?.total ?? 0,
+          };
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
+      );
+    },
+
+    /** Obligations in the given states, oldest first, with the total and a cursor. */
+    async listObligations(
+      userId: string,
+      query: { cursor?: string | undefined; limit: number; states: MailObligation["state"][] },
+    ) {
+      const where = and(
+        eq(mailObligations.userId, userId),
+        inArray(mailObligations.state, query.states),
+      );
+      return db.transaction(
+        async (tx) => {
+          const rows = await tx
+            .select()
+            .from(mailObligations)
+            .where(
+              and(
+                where,
+                query.cursor
+                  ? createdAtCursorCondition(
+                      mailObligations,
+                      mailObligations,
+                      decodeCursor(query.cursor),
+                      { direction: "asc", userId },
+                    )
+                  : undefined,
+              ),
+            )
+            .orderBy(asc(mailObligations.createdAt), asc(mailObligations.id))
+            .limit(query.limit + 1);
+          const [count] = await tx
+            .select({ total: sql<number>`count(*)::int` })
+            .from(mailObligations)
+            .where(where);
+          const page = rows.slice(0, query.limit);
+          const last = page.at(-1);
+          return {
+            items: page.map(serializeObligation),
+            nextCursor:
+              rows.length > query.limit && last
+                ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+                : null,
+            total: count?.total ?? 0,
+          };
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
+      );
+    },
+
     async getReview(userId: string, id: string): Promise<MailReview> {
       const [review] = await db
         .select()
@@ -1502,7 +1610,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             eq(mailStewardshipQuestions.status, "open"),
           ),
         )
-        .orderBy(asc(mailStewardshipQuestions.createdAt))
+        .orderBy(asc(mailStewardshipQuestions.createdAt), asc(mailStewardshipQuestions.id))
         .limit(100);
       const [openQuestionTotal] = await db
         .select({ total: sql<number>`count(*)::int` })
@@ -1528,6 +1636,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           : openQuestionCount > 0
             ? "needs_input"
             : !reviewCurrent ||
+                snapshot.evidenceLimited === true ||
                 unresolvedObligations > 0 ||
                 unmaterializedQuestionCount > 0 ||
                 Object.values(snapshot.effectCounts).some((count) => count > 0)
@@ -1554,6 +1663,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           },
           dispositionCounts: assessment.dispositionCounts,
           effectCounts: snapshot.effectCounts,
+          evidenceLimited: snapshot.evidenceLimited === true,
           health: assessment.health,
           latestReview: latestReview
             ? {
@@ -1575,6 +1685,14 @@ export function createMailStewardshipService({ db, now }: Options) {
           obligationCounts: assessment.obligationCounts,
           openQuestionCount,
           openQuestions: openQuestions.map(serializeQuestion),
+          // Past the first 100, list_mail_questions continues from this cursor.
+          openQuestionsNextCursor:
+            openQuestionCount > openQuestions.length && openQuestions.at(-1)
+              ? encodeCursor({
+                  createdAt: (openQuestions.at(-1) as (typeof openQuestions)[number]).createdAt,
+                  id: (openQuestions.at(-1) as (typeof openQuestions)[number]).id,
+                })
+              : null,
           pendingQuestions: {
             items: assessment.questions.map((question) => ({
               accountId: question.accountId,

@@ -149,9 +149,17 @@ it("closes manual account tracking on Escape without creating an account", async
   fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
   fireEvent.click(screen.getByRole("button", { name: "Account" }));
   fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Track account manually")).toBeVisible();
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  // The form remounts once the signed-in session settles, so read the dialog that stays.
+  await waitFor(() =>
+    expect(screen.getByRole("dialog", { name: "Track account manually" })).toBeVisible(),
+  );
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Track account manually" }), {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Track account manually" }),
+    ).not.toBeInTheDocument(),
+  );
   expect(api.createFinanceAccount).not.toHaveBeenCalled();
 });

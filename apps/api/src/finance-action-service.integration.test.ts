@@ -9126,11 +9126,15 @@ describe.sequential("finance action service", () => {
       expect(draft).toMatchObject({
         disposition: "prepared",
         privatePayload: { input: { payAccountId: f.account.id } },
+        // Replacing the plan sets the new allocation and removes the one it no longer lists.
         safeChanges: [
           {
             entityType: "finance_budget",
-            summary:
-              "Replace true. Existing 1 allocation: Existing dining $50.00 → removed. Set 2026-08 Draft groceries allocation to $75.00 (1 allocations).",
+            summary: "Set 2026-08 Draft groceries allocation to $75.00 (1 allocations).",
+          },
+          {
+            entityType: "finance_budget",
+            summary: "Remove 2026-08 Existing dining allocation of $50.00.",
           },
         ],
       });

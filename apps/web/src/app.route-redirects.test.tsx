@@ -28,8 +28,8 @@ describe("legacy review links", () => {
       "/finances?review=finance-contextual%3Acontext-1",
     ],
     ["/mail/review?question=question-1", "/mail?review=mail-question%3Aquestion-1"],
-    ["/finances/review?question=question-2", "/finances?review=finance-action%3Aquestion-2"],
-    ["/finances/review?approval=approval-1", "/finances?review=finance-action%3Aapproval-1"],
+    ["/finances/review?question=question-2", "/finances?review=finance-question%3Aquestion-2"],
+    ["/finances/review?approval=approval-1", "/finances?review=finance-approval%3Aapproval-1"],
   ])("sends %s to its review", async (path, destination) => {
     const view = setup(path);
     await waitFor(() => expect(view.location.value).toBe(destination), { timeout: 5_000 });

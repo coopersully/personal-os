@@ -3869,14 +3869,14 @@ describe.sequential("Finance Provider Item synchronization", () => {
       .values([
         {
           rationale: "Earlier question.",
-          reason: "low_confidence",
+          reason: "refund_or_reversal",
           status: "open",
           transactionId: reversed.id,
           userId,
         },
         {
           rationale: "Earlier split question.",
-          reason: "low_confidence",
+          reason: "amount_changed",
           status: "open",
           transactionId: split.id,
           userId,
@@ -3925,7 +3925,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
     expect(reviews).toEqual(
       expect.arrayContaining([
         { id: reversedReview.id, reason: "refund_or_reversal", transactionId: reversed.id },
-        { id: splitReview.id, reason: "low_confidence", transactionId: split.id },
+        { id: splitReview.id, reason: "amount_changed", transactionId: split.id },
       ]),
     );
     await expect(

@@ -1657,7 +1657,7 @@ describe.sequential("Finance setup draft", () => {
     });
   });
 
-  it("sets card payments, refunds and ungrouped transfers apart from spending", async () => {
+  it("sets card payments, refunds and matched transfers apart from spending, but not an unmatched transfer", async () => {
     const f = await fixture();
     const db = database.db;
     const card = required(
@@ -1682,27 +1682,6 @@ describe.sequential("Finance setup draft", () => {
           .returning()
       )[0],
     );
-    // A synced account its provider gave no type, subtype or connection for still counts.
-    const bare = required(
-      (
-        await db
-          .insert(financeAccounts)
-          .values({
-            userId: f.owner.id,
-            provider: "plaid",
-            status: "connected",
-            name: "Untyped",
-            institution: "Synthetic Bank",
-            kind: "cash",
-            balance: 5_000,
-            currencyCode: "USD",
-            ownershipType: "individual",
-            ownershipShareBps: 10_000,
-            syncState: "current",
-          })
-          .returning()
-      )[0],
-    );
     const groceries = required(
       (
         await db
@@ -1717,6 +1696,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: card.id,
+          currencyCode: "USD",
           merchant: "Payment thank you",
           amount: 40_000,
           direction: "transfer",
@@ -1726,6 +1706,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Store refund",
           amount: 2_500,
           direction: "income",
@@ -1733,7 +1714,8 @@ describe.sequential("Finance setup draft", () => {
         },
         {
           userId: f.owner.id,
-          accountId: bare.id,
+          accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Move to brokerage",
           amount: 7_000,
           direction: "transfer",
@@ -1742,6 +1724,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Market",
           amount: 6_000,
           categoryId: groceries.id,
@@ -1766,21 +1749,31 @@ describe.sequential("Finance setup draft", () => {
       relationship: "refund",
       transactionIds: [refund.id],
       rationale: "Returned groceries.",
-      provenance: { source: "test" },
+      provenance: {
+        actorId: null,
+        actorType: "user",
+        confidence: null,
+        evidence: {},
+        maintenanceRunId: null,
+        observedAt: "2026-11-26T12:00:00.000Z",
+        requestId: null,
+        sourceId: null,
+      },
     });
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
     expect(draft.notSpending).toMatchObject({
       cardPaymentCount: 1,
       refundCount: 1,
-      transferCount: 2,
+      // Only the fixture's matched pair counts; a lone transfer has no proven other side.
+      transferCount: 1,
     });
     expect(draft.notSpending.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: "card_payment", amountCents: 40_000 }),
         expect.objectContaining({ id: refund.id, kind: "refund", name: "Store refund" }),
-        expect.objectContaining({ id: transfer.id, kind: "transfer", name: "Move to brokerage" }),
       ]),
     );
+    expect(draft.notSpending.items.map((item) => item.id)).not.toContain(transfer.id);
   });
 
   it("adds a bill by merchant identity with its category, and refuses a paused duplicate", async () => {
@@ -1813,6 +1806,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "STREAM CO",
           amount: 1_500,
           direction: "expense",
@@ -1821,6 +1815,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Stream Co",
           merchantId: merchant.id,
           categoryId: subscriptions.id,
@@ -1831,6 +1826,7 @@ describe.sequential("Finance setup draft", () => {
         {
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Paused Club",
           amount: 2_000,
           direction: "expense",
@@ -1928,6 +1924,8 @@ describe.sequential("Finance setup draft", () => {
     const result = await f.service.confirmFinanceSetupDraft(
       {
         idempotencyKey: `setup-${crypto.randomUUID()}`,
+        // Pay was reviewed, so the profile records how steady it is.
+        payReview: {},
         pay: [
           { id: f.stream.id, revision: f.stream.revision, keep: false, nextDate: "2026-12-12" },
           { id: gig.id, revision: gig.revision, keep: true },

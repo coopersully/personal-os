@@ -10,6 +10,7 @@ import {
   financeGoals,
   financeRecurringObligations,
   financesWorkspaceSettings,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -179,24 +180,29 @@ describe.sequential("budget rollover and monthly work reads", () => {
           .returning()
       )[0],
     );
-    await database.db.insert(financeRecurringObligations).values({
-      userId: f.user.id,
-      accountId: f.account.id,
-      merchant: "GEICO",
-      displayName: "Car insurance",
-      kind: "bill",
-      cadence: "yearly",
-      expectedAmount: 3000,
-      amountTolerance: 100,
-      nextExpectedDate: "2027-10-20",
-      confidence: 9000,
-      source: "inferred",
-      status: "active",
-    });
+    const [insurance] = await database.db
+      .insert(financeRecurringObligations)
+      .values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        sourceCurrencyCode: "USD",
+        merchant: "GEICO",
+        displayName: "Car insurance",
+        kind: "bill",
+        cadence: "yearly",
+        expectedAmount: 3000,
+        amountTolerance: 100,
+        nextExpectedDate: "2027-10-20",
+        confidence: 9000,
+        source: "inferred",
+        status: "active",
+      })
+      .returning();
     const august = await f.budget("2026-08", "retired", "2026-08-01T12:00:00Z", [
       { allocationKey: "food", lineGroup: "flexible", categoryId: f.category.id, amount: 6000 },
       {
         allocationKey: "Car insurance set-aside",
+        obligationId: required(insurance).id,
         lineGroup: "fixed",
         setAside: true,
         amount: 3000,
@@ -212,6 +218,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
       { allocationKey: "food", lineGroup: "flexible", categoryId: f.category.id, amount: 6000 },
       {
         allocationKey: "Car insurance set-aside",
+        obligationId: required(insurance).id,
         lineGroup: "fixed",
         setAside: true,
         amount: 3000,
@@ -237,6 +244,17 @@ describe.sequential("budget rollover and monthly work reads", () => {
     // A grocery charge the size of the premium is not the premium.
     await f.spend({ amount: 3000, categoryId: f.category.id, transactionDate: "2026-10-15" });
     await f.spend({ amount: 3000, merchant: "GEICO", transactionDate: "2026-10-20" });
+    // A close is confirmed only when October's records were certified complete.
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.user.id,
+      accountId: f.account.id,
+      fromDate: "2026-10-01",
+      throughDate: "2026-10-31",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      evidenceRef: "verified-october",
+      recordedAt: now,
+    });
 
     const defaults = await read(f.user.id);
     expect(defaults.currentMonth).toBe("2026-11");

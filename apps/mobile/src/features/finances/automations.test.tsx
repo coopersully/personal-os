@@ -944,26 +944,30 @@ it("keeps the form open when registration is refused or not confirmed", async ()
   expectNoInlineResult();
 });
 
-it("recognises an unconfirmed event registration only by the latency it asked for", async () => {
+it("recognises an unconfirmed event registration only by its own receipt", async () => {
   await form();
   pick(/^Authorized connection,/, "Desk Mac");
   pick(/^Host,/, /event trigger/);
-  const listed = (minutes: number) => [
+  const listed = (registrationId: string | undefined) => [
     status("setup_pending", {
       schedule: {
         id: "schedule-new",
         label: "Finance maintenance",
         hostSurface: "claude_code_routine",
-        trigger: { type: "event", expectedMaximumLatencyMinutes: minutes },
+        trigger: { type: "event", expectedMaximumLatencyMinutes: 5 },
+        registration: { id: registrationId },
       },
     }),
   ];
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
-  h.api.listAutomationHostSchedules.mockResolvedValue(listed(30));
+  // The same cadence under another request's receipt is not this registration.
+  h.api.listAutomationHostSchedules.mockResolvedValue(listed(crypto.randomUUID()));
   press("Register expected schedule");
   const check = await screen.findByRole("button", { name: /Check automations/ });
   expect(h.success).not.toHaveBeenCalled();
-  h.api.listAutomationHostSchedules.mockResolvedValue(listed(5));
+  const asked = h.api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId;
+  expect(asked).toEqual(expect.any(String));
+  h.api.listAutomationHostSchedules.mockResolvedValue(listed(asked));
   fireEvent.click(check);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(

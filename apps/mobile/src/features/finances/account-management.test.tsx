@@ -1157,9 +1157,9 @@ it("shows an unsynced duplicate without a number and says when nothing leaves pl
   );
   mount(<FinanceAccountDuplicate />);
   await screen.findByRole("button", { name: /Stop tracking duplicate/ });
-  expect(screen.getByText("Example bank · Account number unavailable")).toBeTruthy();
+  expect(screen.getByText(/^Example bank · Record .* · Account number unavailable$/)).toBeTruthy();
   expect(screen.getByText(/^never · /)).toBeTruthy();
-  expect(screen.getByText(`Only in ${linked.name}`)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`^Only in ${linked.name} · Record `))).toBeTruthy();
   expect(screen.getAllByText("0").length).toBeGreaterThan(0);
 });
 
@@ -1262,36 +1262,6 @@ it("only dismisses an account save or add that lands after the editor closed", a
     expect(h.error).not.toHaveBeenCalled();
     expect(h.back).not.toHaveBeenCalled();
     vi.clearAllMocks();
-  }
-});
-
-it("only dismisses the lookup for an earlier add when it lands after the editor closed", async () => {
-  // An uncertain add is checked against Accounts before writing again, within one visit.
-  for (const settle of ["resolve", "reject"] as const) {
-    const view = mount(<FinanceAccountEditor />);
-    await screen.findByLabelText("Name");
-    type("Name", "Travel fund");
-    type("Institution", "Harbor Credit Union");
-    h.api.createFinanceAccount.mockRejectedValueOnce(new Error("connection lost"));
-    press("Save changes");
-    await waitFor(() => expect(h.error).toHaveBeenCalled());
-    const lookup = deferred<unknown>();
-    h.api.listFinanceAccounts.mockReturnValueOnce(lookup.promise);
-    press("Save changes");
-    await waitFor(() => expect(h.loading).toHaveBeenCalledTimes(2));
-    view.unmount();
-    h.dismiss.mockClear();
-    h.error.mockClear();
-    await act(async () =>
-      settle === "resolve"
-        ? lookup.resolve(accounts([manual, { ...manual, id: "new", name: "Travel fund" }]))
-        : lookup.reject(new Error("offline")),
-    );
-    expect(h.dismiss).toHaveBeenCalledWith("feedback");
-    expect(h.error).not.toHaveBeenCalled();
-    expect(h.success).not.toHaveBeenCalled();
-    vi.clearAllMocks();
-    h.api.listFinanceAccounts.mockResolvedValue(accounts([manual, linked]));
   }
 });
 

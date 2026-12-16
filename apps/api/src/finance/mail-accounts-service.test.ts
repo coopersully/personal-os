@@ -14,34 +14,46 @@ const find = (
 });
 
 describe("collapsing Mail account finds", () => {
-  it("keeps the newest email and the most specific kind for one account", () => {
+  it("keeps the newest email for one bank, kind and last four", () => {
     const collapsed = collapseFinds([
       find({ kind: "credit_card", remoteThreadId: "older", receivedAt: new Date("2026-10-01") }),
-      find({ kind: "account", remoteThreadId: "newer", receivedAt: new Date("2026-11-01") }),
+      find({ kind: "credit_card", remoteThreadId: "newer", receivedAt: new Date("2026-11-01") }),
       find({ kind: "checking", remoteThreadId: "oldest", receivedAt: new Date("2026-09-01") }),
     ]);
-    // The newest generic alert keeps its email; an older statement names the kind. Once the kind
-    // is known, a still older email doesn't change it.
-    expect(collapsed).toEqual([
-      expect.objectContaining({ kind: "credit_card", remoteThreadId: "newer", last4: "4821" }),
+    // The last four alone cannot identify a product, so a different kind stays separate.
+    expect(collapsed.map((row) => [row.kind, row.remoteThreadId])).toEqual([
+      ["credit_card", "newer"],
+      ["checking", "oldest"],
     ]);
   });
 
-  it("keeps a specific newer kind and drops a digitless find once the bank has digits", () => {
+  it("keeps digitless finds from different threads apart and collapses the same thread", () => {
     const collapsed = collapseFinds([
-      find({ kind: "savings", last4: "1100", receivedAt: new Date("2026-11-02") }),
-      find({ kind: "account", last4: "1100", receivedAt: new Date("2026-10-02") }),
-      find({ kind: "account", last4: null, receivedAt: new Date("2026-11-05") }),
       find({
-        institutionKey: "citi",
-        institution: "Citi",
+        kind: "account",
         last4: null,
+        remoteThreadId: "a",
+        receivedAt: new Date("2026-11-05"),
+      }),
+      find({
+        kind: "account",
+        last4: null,
+        remoteThreadId: "a",
+        receivedAt: new Date("2026-10-05"),
+      }),
+      find({
+        kind: "account",
+        last4: null,
+        remoteThreadId: "b",
         receivedAt: new Date("2026-11-03"),
       }),
+      find({ kind: "savings", last4: "1100", receivedAt: new Date("2026-11-02") }),
     ]);
-    expect(collapsed.map((row) => [row.institutionKey, row.kind, row.last4])).toEqual([
-      ["citi", "account", null],
-      ["chase", "savings", "1100"],
+    expect(collapsed.map((row) => [row.kind, row.last4, row.remoteThreadId])).toEqual([
+      ["account", null, "a"],
+      ["account", null, "b"],
+      ["savings", "1100", expect.any(String)],
     ]);
+    expect(collapsed[0]?.receivedAt).toEqual(new Date("2026-11-05"));
   });
 });

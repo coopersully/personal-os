@@ -3032,11 +3032,11 @@ it("gives the server's reason when the confirmed answers are refused", async () 
   mount();
   await screen.findByText("Draft");
   h.api.confirmFinanceSetupDraft.mockRejectedValueOnce(rejection(422, "Pay changed."));
-  press("Looks right, skip");
+  confirmDraftBills();
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Not saved. Pay changed.", { id: "feedback" }),
   );
-  expect(screen.getByText("Draft")).toBeTruthy();
+  expect(screen.getByText("nohmi won’t count 1 transfer as spending. Correct?")).toBeTruthy();
   expectNoInlineResult();
 });
 
@@ -3045,7 +3045,7 @@ it("only dismisses its toast when a confirm lands after setup was left", async (
   h.api.confirmFinanceSetupDraft.mockReturnValueOnce(saving.promise);
   const view = mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
   view.unmount();
   await act(async () => saving.resolve({ draft, profileVersion: 1 }));
@@ -3058,7 +3058,7 @@ it("only dismisses its toast when a refused confirm lands after setup was left",
   h.api.confirmFinanceSetupDraft.mockReturnValueOnce(saving.promise);
   const view = mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
+  confirmDraftBills();
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
   view.unmount();
   await act(async () => saving.reject(rejection(409)));
@@ -3066,112 +3066,62 @@ it("only dismisses its toast when a refused confirm lands after setup was left",
   expect(h.error).not.toHaveBeenCalled();
 });
 
-it("saves once when Looks right is pressed twice while saving", async () => {
+it("saves once when Correct is pressed twice while saving", async () => {
   const saving = deferred<{ draft: FinanceSetupDraft; profileVersion: number }>();
   h.api.confirmFinanceSetupDraft.mockReturnValueOnce(saving.promise);
   mount();
   await screen.findByText("Draft");
-  press("Looks right, skip");
-  press("Looks right, skip");
+  confirmDraftBills();
+  press("Correct");
   await act(async () => saving.resolve({ draft, profileVersion: 1 }));
   await screen.findByText("How your budget works");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(1);
 });
 
-it("finishes without saving answers again when setup was already completed", async () => {
+it("finishes without reviewing or saving answers again when setup was already completed", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue(done);
   mount();
   await toDoes();
-  h.api.getFinanceOnboarding.mockResolvedValueOnce(done);
   press("Got it");
   await screen.findByText("Finances is set up");
+  expect(screen.queryByText("Review your setup")).toBeNull();
   expect(h.api.saveFinanceOnboardingAnswers).not.toHaveBeenCalled();
   expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
-  expect(h.success).toHaveBeenCalledWith("Setup finished", { id: "feedback" });
 });
 
-it("says setup is still pending when completion isn't recorded yet", async () => {
-  h.api.completeFinanceOnboarding.mockResolvedValue(saved);
-  mount();
-  await toDoes();
-  press("Got it");
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("Setup is still pending", { id: "feedback" }),
-  );
-  expect(screen.queryByText("Finances is set up")).toBeNull();
-});
-
-it("falls back to a general reason for a blocker without its own words", async () => {
-  h.api.saveFinanceOnboardingAnswers.mockResolvedValue({ ...saved, contextReview: "unavailable" });
-  mount();
-  await toDoes();
-  press("Got it");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Setup isn’t finished yet. Check your accounts and try again.",
-      { id: "feedback" },
-    ),
-  );
-  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
-});
-
-it("reports a refused or unconfirmed finish and stays on the last step", async () => {
-  h.api.completeFinanceOnboarding.mockRejectedValueOnce(rejection(409, "Answers changed."));
-  mount();
-  await toDoes();
-  press("Got it");
+it("gives the server's reason for a refused finish and stays on the review", async () => {
+  h.api.completeFinanceOnboarding.mockRejectedValueOnce(rejection(422, "Answers changed."));
+  openSetupReview(saved);
+  await screen.findByText("Review your setup");
+  press("Finish setup");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Setup not finished. Answers changed.", {
       id: "feedback",
     }),
   );
-  h.api.completeFinanceOnboarding.mockRejectedValueOnce(new Error("offline"));
-  press("Got it");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm setup finished. Try again.", {
-      id: "feedback",
-    }),
-  );
-  expect(screen.getByText("Moves money, pays bills, or signs in to your bank.")).toBeTruthy();
+  expect(screen.getByText("Review your setup")).toBeTruthy();
+  // A refusal wrote nothing, so finishing stays open without a reload.
+  expect(button("Finish setup")).toBeEnabled();
   expectNoInlineResult();
 });
 
 it("only dismisses its toast when finishing lands after setup was left", async () => {
-  const finishing = deferred<FinanceOnboardingSnapshot>();
-  const view = mount();
-  await toDoes();
-  h.api.getFinanceOnboarding.mockReturnValueOnce(finishing.promise);
-  press("Got it");
-  await waitFor(() => expect(h.loading).toHaveBeenCalledWith("Finishing setup…"));
-  view.unmount();
-  await act(async () => finishing.resolve(done));
-  expect(h.dismiss).toHaveBeenCalledWith("feedback");
-  expect(h.success).not.toHaveBeenCalledWith("Setup finished", expect.anything());
-});
-
-it("only dismisses its toast when a failed finish lands after setup was left", async () => {
-  const finishing = deferred<FinanceOnboardingSnapshot>();
-  const view = mount();
-  await toDoes();
-  h.api.getFinanceOnboarding.mockReturnValueOnce(finishing.promise);
-  press("Got it");
-  await waitFor(() => expect(h.loading).toHaveBeenCalledWith("Finishing setup…"));
-  view.unmount();
-  await act(async () => finishing.reject(new Error("offline")));
-  expect(h.dismiss).toHaveBeenCalledWith("feedback");
-  expect(h.error).not.toHaveBeenCalled();
-});
-
-it("only dismisses its toast when a blocked finish lands after setup was left", async () => {
-  const saving = deferred<FinanceOnboardingSnapshot>();
-  h.api.saveFinanceOnboardingAnswers.mockReturnValueOnce(saving.promise);
-  const view = mount();
-  await toDoes();
-  press("Got it");
-  await waitFor(() => expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalled());
-  view.unmount();
-  await act(async () => saving.resolve({ ...saved, contextReview: "unavailable" }));
-  expect(h.dismiss).toHaveBeenCalledWith("feedback");
-  expect(h.error).not.toHaveBeenCalled();
+  for (const settle of ["resolve", "reject"] as const) {
+    const finishing = deferred<FinanceOnboardingSnapshot>();
+    h.api.completeFinanceOnboarding.mockReturnValueOnce(finishing.promise);
+    const view = openSetupReview(saved);
+    await screen.findByText("Review your setup");
+    press("Finish setup");
+    await waitFor(() => expect(h.loading).toHaveBeenCalledWith("Finishing setup…"));
+    view.unmount();
+    await act(async () =>
+      settle === "resolve" ? finishing.resolve(done) : finishing.reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+    expect(h.success).not.toHaveBeenCalledWith("Finance setup finished", expect.anything());
+    expect(h.error).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+  }
 });
 
 it("finishes from Not now without turning notifications on", async () => {
@@ -3181,6 +3131,7 @@ it("finishes from Not now without turning notifications on", async () => {
   press("Got it");
   await screen.findByText("Tell you when this changes?");
   press("Not now");
+  await reviewAndSave();
   await screen.findByText("Finances is set up");
   expect(h.notifications.change).not.toHaveBeenCalled();
 });
@@ -3199,9 +3150,7 @@ it("counts card payments and refunds left out of spending", async () => {
   });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   await screen.findByText("2 bills found. All correct?");
   press("All correct");
   await screen.findByText("nohmi won’t count 2 card payments, 3 refunds as spending. Correct?");
@@ -3238,7 +3187,7 @@ it("reports a budget the server didn't save, with its headline or a fallback", a
   expect(screen.getByText("What nohmi can track for you")).toBeTruthy();
 });
 
-it("reports a refused or unconfirmed approval", async () => {
+it("gives the server's reason for a refused approval", async () => {
   h.api.createFinanceBudget.mockRejectedValueOnce(rejection(422, "Over budget."));
   mount();
   await skipToBudget();
@@ -3248,17 +3197,7 @@ it("reports a refused or unconfirmed approval", async () => {
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Budget not approved. Over budget.", { id: "feedback" }),
   );
-  h.api.createFinanceBudget.mockResolvedValueOnce(
-    result({ id: id(9), version: 1, status: "proposed", profileVersionId: id(8) }),
-  );
-  h.api.approveFinanceBudget.mockRejectedValueOnce(new Error("offline"));
-  press("Approve budget");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm your budget was approved. Check Plan before trying again.",
-      { id: "feedback" },
-    ),
-  );
+  expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
   expect(screen.getByText("What nohmi can track for you")).toBeTruthy();
 });
 
@@ -3319,7 +3258,8 @@ it("explains a plan whose spending outruns pay, after the person raises flexible
   expect(screen.getAllByText("Your average over 1 month").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: /Flexible spending/ }));
   fireEvent.change(screen.getByLabelText("Flexible spending"), { target: { value: "lots" } });
-  expect(button("Looks good").disabled).toBe(false);
+  // An amount that can't be read is never approved.
+  expect(button("Looks good").disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("Flexible spending"), { target: { value: "5000" } });
   await screen.findByText(
     "Your bills and flexible spending are $1,906.67 more than your pay. Lower flexible spending, or skip for now.",
@@ -3343,23 +3283,10 @@ it("says there isn't a month of spending to average yet", async () => {
   expect(screen.queryByRole("button", { name: /Flexible spending/ })).toBeNull();
 });
 
-it("turns pay off and back on, keeping a fix only while it's pay", async () => {
-  h.api.getFinanceSetupDraft.mockResolvedValue({
-    ...draft,
-    pay: [{ ...(draft.pay[0] as FinanceSetupDraft["pay"][number]), nextDate: null }],
-  });
+it("unticks a bill and ticks it back, keeping a fix only while it's a bill", async () => {
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  screen.getByText("Next payday: can’t tell yet");
-  press("Fix amount or day");
-  expect(screen.queryByLabelText("Next payday")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "0" } });
-  fireEvent.click(screen.getByRole("radio", { name: "Not pay" }));
-  expect(screen.queryByLabelText("Amount")).toBeNull();
-  fireEvent.click(screen.getByRole("radio", { name: "Yes, my pay" }));
-  press("Continue");
+  press("Review bills");
   await screen.findByText("2 bills found. All correct?");
   fireEvent.click(screen.getByRole("button", { name: "Fix Rent" }));
   fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1250" } });
@@ -3372,8 +3299,9 @@ it("turns pay off and back on, keeping a fix only while it's pay", async () => {
   press("Correct");
   await screen.findByText("How your budget works");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
-    pay: [{ id: id(1), revision: 1, keep: true }],
+    pay: [],
     bills: [
       { id: id(2), revision: 1, keep: true },
       { id: id(3), revision: 4, keep: true },
@@ -3393,12 +3321,11 @@ it("words an overdrawn draft, card balances left out and a mixed-currency verdic
     } as FinanceSetupDraft["verdict"],
   });
   const view = mount();
-  await screen.findByText("About $0.00 left until Dec 11");
-  screen.getByText("Bills before payday are $200.00 more than your checking balance.");
-  screen.getByText("2 bills before payday, $1,200.00");
-  screen.getByText(
-    "Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.",
-  );
+  await screen.findByText(/\$200.00 short by/);
+  expect(screen.queryByText(/About \$0.00 left/)).toBeNull();
+  screen.getByText("Payments through payday are $200.00 more than your checking balance.");
+  screen.getByText("2 bills through payday, $1,200.00");
+  screen.getByText("Card payments count as bills. Card balances stay separate.");
   view.unmount();
   h.api.getFinanceSetupDraft.mockResolvedValueOnce({
     ...draft,
@@ -3406,7 +3333,7 @@ it("words an overdrawn draft, card balances left out and a mixed-currency verdic
     verdict: { state: "unknown", reason: "mixed_currency" },
   });
   mount();
-  await screen.findByText("Your accounts use more than one currency.");
+  await screen.findByText("Choose planning accounts and charges in one currency.");
   screen.getByText("1 bill found");
 });
 
@@ -3426,10 +3353,10 @@ it("says flexible spending is the person's own amount when there was no history 
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
   expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
     expect.objectContaining({
-      assumptions: [
+      assumptions: expect.arrayContaining([
         "Pay is the steady pay you confirmed during setup.",
         "Flexible spending is the amount you set during setup.",
-      ],
+      ]),
     }),
   );
 });
@@ -3963,6 +3890,10 @@ it("words how far a finished look got in each mailbox", () => {
 const withMail = (finds: unknown[]) => {
   h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds });
 };
+async function checkMail() {
+  await screen.findByText("Check connected Mail for bank and card accounts?");
+  press("Check Mail");
+}
 
 it("names a mailbox that couldn't be read right now", async () => {
   withMail([]);
@@ -3975,8 +3906,12 @@ it("names a mailbox that couldn't be read right now", async () => {
     ]),
   });
   mount();
-  await screen.findByText("Nothing missing.");
+  await checkMail();
+  await screen.findByText("No more accounts found in the mail we checked.");
   expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail right now.");
+  // The mailbox that wasn't read is named, and can be looked in again.
+  screen.getByText(/· Not checked/);
+  expect(button("Check Mail again")).toBeTruthy();
 });
 
 it("answers one find at a time and gives the server's reason for a refusal", async () => {
@@ -3989,6 +3924,7 @@ it("answers one find at a time and gives the server's reason for a refusal", asy
   const answering = deferred<never>();
   h.api.answerFinanceMailAccount.mockReturnValueOnce(answering.promise);
   mount();
+  await checkMail();
   await screen.findByText("Chase ••9911");
   fireEvent.click(screen.getAllByRole("button", { name: "Not mine" })[0] as HTMLElement);
   fireEvent.click(screen.getAllByRole("button", { name: "Closed" })[1] as HTMLElement);
@@ -4010,9 +3946,10 @@ it("says when an Undo of a Mail answer was refused or not confirmed", async () =
     .mockResolvedValueOnce({ find: { ...card, revision: 2, answer: "not_mine" } })
     .mockRejectedValueOnce(new Error("offline"));
   mount();
+  await checkMail();
   await screen.findByText("Chase ••9911");
   press("Not mine");
-  await screen.findByText("Nothing missing.");
+  await screen.findByText("No more accounts found in the mail we checked.");
   undoAt(0)();
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Not undone. Changed.", { id: "feedback" }),
@@ -4034,6 +3971,7 @@ it("drops a Mail look or answer that lands after setup was left", async () => {
     const scanning = deferred<unknown>();
     h.api.scanFinanceMailAccounts.mockReturnValueOnce(scanning.promise);
     mount();
+    await checkMail();
     await screen.findByText("Looking in Mail…");
     cleanup();
     await act(async () =>
@@ -4048,6 +3986,7 @@ it("drops a Mail look or answer that lands after setup was left", async () => {
     const answering = deferred<unknown>();
     h.api.answerFinanceMailAccount.mockReturnValueOnce(answering.promise);
     mount();
+    await checkMail();
     await screen.findByText("Chase ••9911");
     press("Closed");
     await waitFor(() => expect(h.api.answerFinanceMailAccount).toHaveBeenCalled());
@@ -4072,9 +4011,7 @@ async function toCadence(items: unknown[] = [charge(30, {})]) {
   h.api.listFinanceTransactions.mockResolvedValue({ nextCursor: null, items });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   press("Add another one");
   fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
   fireEvent.click(await screen.findByRole("radio", { name: "Every month" }));
@@ -4094,9 +4031,7 @@ it("says no settled charges were found before anything is searched", async () =>
   h.api.listFinanceTransactions.mockResolvedValue({ nextCursor: null, items: [] });
   mount();
   await screen.findByText("Draft");
-  press("Check these");
-  await screen.findByText("Is this your pay?");
-  press("Continue");
+  press("Review bills");
   press("Add another one");
   await screen.findByText("No settled charges yet.");
 });

@@ -170,8 +170,15 @@ describe.sequential("automation host fences", { timeout: 30_000 }, () => {
     const f = await fixture();
     const pending = await f.create();
     const unbound = await f.answer();
+    // The owner assigns an answer against the receiving host and revision they last saw.
+    const binding = (scheduleId: string) => ({
+      scheduleId,
+      expectedScheduleId: unbound.automationScheduleId,
+      expectedUpdatedAt: unbound.updatedAt.toISOString(),
+      expectedFireState: unbound.fireState as "pending" | "unavailable",
+    });
     await expect(
-      f.service.bindAnswer(f.human, unbound.id, pending.schedule.id),
+      f.service.bindAnswer(f.human, unbound.id, binding(pending.schedule.id)),
     ).rejects.toMatchObject({ code: "conflict", message: "Choose an active host schedule." });
     await expect(
       f.service.recoverHostRun(f.human, randomUUID(), {
@@ -185,18 +192,18 @@ describe.sequential("automation host fences", { timeout: 30_000 }, () => {
 
     const active = await f.activate();
     await expect(
-      f.service.bindAnswer(f.agent, unbound.id, active.schedule.id),
+      f.service.bindAnswer(f.agent, unbound.id, binding(active.schedule.id)),
     ).rejects.toMatchObject({
       code: "forbidden",
       message: "Only the owner can assign an unbound answer.",
     });
     await expect(
-      f.service.bindAnswer(f.human, randomUUID(), active.schedule.id),
+      f.service.bindAnswer(f.human, randomUUID(), binding(active.schedule.id)),
     ).rejects.toMatchObject({
       code: "conflict",
       message: "This answer has been submitted or is no longer pending.",
     });
-    expect(await f.service.bindAnswer(f.human, unbound.id, active.schedule.id)).toEqual({
+    expect(await f.service.bindAnswer(f.human, unbound.id, binding(active.schedule.id))).toEqual({
       id: unbound.id,
     });
   });

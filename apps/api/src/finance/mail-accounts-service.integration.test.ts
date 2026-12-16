@@ -998,7 +998,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     });
   });
 
-  it("treats a linked bank with no digits on file as every account found there", async () => {
+  it("hides only a find whose linked account has the same last four and kind", async () => {
     const f = await fixture();
     await database.db.insert(financeAccounts).values({
       userId: f.owner.id,
@@ -1009,6 +1009,23 @@ describe.sequential("Finance accounts found in Mail", () => {
       kind: "debt",
       providerType: "credit",
       providerSubtype: "credit card",
+      balance: 0,
+      currencyCode: "USD",
+      ownershipType: "individual",
+      ownershipShareBps: 10_000,
+      syncState: "current",
+    });
+    // A linked bank without digits on file cannot say which product a find is.
+    await database.db.insert(financeAccounts).values({
+      userId: f.owner.id,
+      provider: "plaid",
+      status: "connected",
+      name: "Rewards card",
+      institution: "Citi",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+      providerAccountMask: "6060",
       balance: 0,
       currencyCode: "USD",
       ownershipType: "individual",
@@ -1028,7 +1045,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     await f.service.scanFinanceMailAccounts(f.context);
     await f.service.runDueScans();
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toEqual([
-      expect.objectContaining({ institution: "Citi", last4: "6060" }),
+      expect.objectContaining({ institution: "Discover", last4: "7710", kind: "credit_card" }),
     ]);
   });
 

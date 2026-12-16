@@ -7880,6 +7880,8 @@ export const financeAccountRepairs = pgTable(
     /** The next unread day; null once every window has been read. */
     nextWindowStart: date("next_window_start", { mode: "string" }),
     windowsRead: integer("windows_read").notNull().default(0),
+    /** The window size that last read cleanly, so a dense account is not re-split every pass. */
+    windowDays: integer("window_days").notNull().default(14),
     findings: jsonb("findings")
       .$type<import("@personal-os/domain").FinanceAccountRepairFindings>()
       .notNull(),
@@ -7889,6 +7891,8 @@ export const financeAccountRepairs = pgTable(
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    /** When this repair last called the bank; paces every repair on the same Plaid Item. */
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }),
     failureCode: text("failure_code"),
     failureMessage: text("failure_message"),
     requestedByActorType: text("requested_by_actor_type").$type<ActorType>().notNull(),

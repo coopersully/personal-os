@@ -11,9 +11,16 @@ import { Card, Copy, Section } from "./ui";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/** A ready preview past its expiry may no longer match the bank; the server refuses it. */
+export function repairPreviewExpired(repair: FinanceAccountRepair, at = Date.now()) {
+  return repair.previewExpiresAt ? Date.parse(repair.previewExpiresAt) <= at : false;
+}
+
 /** What the latest repair holds: a durable record's state, never an action's result. */
 export function repairState(repair: FinanceAccountRepair | null | undefined) {
   if (!repair) return null;
+  if (repair.status === "preview_ready" && repairPreviewExpired(repair))
+    return "The last preview is more than a day old. Repair the account again to read the bank’s current history.";
   if (repair.status === "queued" || repair.status === "running")
     return `Reading the bank’s history${repair.progress.readThrough ? ` (through ${repair.progress.readThrough})` : ""}.`;
   if (repair.status === "failed") return repair.failure?.message ?? "The last repair stopped.";
@@ -54,12 +61,10 @@ export function useAccountRepair() {
   const start = (accountId: string) =>
     run("Starting repair…", async (id) => {
       try {
-        const repair = await api.requestFinanceAccountRepair(accountId);
+        await api.requestFinanceAccountRepair(accountId);
         if (active.current !== owner) return void dismissToast(id);
         actionToast(
-          repair.status === "preview_ready"
-            ? "A repair preview is ready in Ledger checks."
-            : "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+          "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
         ).success({ id });
       } catch (error) {
         if (active.current !== owner) return void dismissToast(id);
@@ -113,7 +118,10 @@ function Suggestion({
     api.getLatestFinanceAccountRepair(suggestion.accountId),
   );
   const state = repairState(latest.data);
-  const ready = latest.data?.status === "preview_ready" ? latest.data : null;
+  const ready =
+    latest.data?.status === "preview_ready" && !repairPreviewExpired(latest.data)
+      ? latest.data
+      : null;
   const running = latest.data?.status === "queued" || latest.data?.status === "running";
   return (
     <Card>

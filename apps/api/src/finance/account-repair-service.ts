@@ -5,6 +5,7 @@ import {
   type Database,
   financeAccountRepairs,
   financeAccounts,
+  financeProviderEvidenceRows,
   financeReviewCases,
   financeTransactions,
 } from "@personal-os/database";
@@ -51,6 +52,8 @@ export type FinanceAccountRepairOptions = {
     providerAccountId: string;
     startDate: string;
     endDate: string;
+    preflight: boolean;
+    maxPages: number;
   }) => Promise<PlaidTransactionWindow>;
   prepareTransaction: (
     remote: PlaidTransactionSnapshot,
@@ -71,16 +74,56 @@ export type FinanceAccountRepairOptions = {
 
 const claimLeaseMs = 5 * 60_000;
 const initialWindowDays = 14;
-const maxWindowsPerTick = 24;
 const tickBudgetMs = 40_000;
 const maxAttempts = 5;
 const day = 86_400_000;
+/** A preview older than this may no longer match the bank; apply refuses it. */
+export const repairPreviewTtlMs = day;
+/**
+ * Plaid limits each Item to 15 `/item/get` and 30 `/transactions/get` calls a minute. A pass
+ * makes one `/item/get` and at most `pagesPerItemPass` listing calls, and no repair on the
+ * same Item starts another pass until `itemPaceMs` after the last one ended.
+ */
+const pagesPerItemPass = 24;
+const maxPagesPerWindow = 16;
+const itemPaceMs = 60_000;
+// Reasons that end after every request in the read succeeded; anything else also spent a call.
+const completedReadReasons = new Set([
+  "exhausted",
+  "page_limit",
+  "changed_total",
+  "inconsistent_page",
+  "duplicate_identity",
+]);
 
 class RepairRetry extends Error {
   constructor(readonly reason: string) {
     super(reason);
   }
 }
+
+const terminalFailures: Record<string, { code: string; message: string }> = {
+  not_initialized: {
+    code: "bank_history_not_ready",
+    message: "The bank has not finished preparing this account's history. Try again later.",
+  },
+  reconnect_required: {
+    code: "bank_reconnect_required",
+    message: "The bank needs you to sign in again. Reconnect the account, then repair it again.",
+  },
+};
+const exhaustedFailures = {
+  bank: {
+    code: "bank_history_unavailable",
+    message:
+      "The bank did not return this account's history after several tries. Try again later, or reconnect the account if it keeps failing.",
+  },
+  internal: {
+    code: "repair_error",
+    message:
+      "nohmi could not finish reading this account's history after several tries. Try the repair again later.",
+  },
+};
 
 const isoDate = (value: Date) => value.toISOString().slice(0, 10);
 const addDays = (value: string, days: number) =>
@@ -96,6 +139,10 @@ function findingsOf(row: RepairRow): FinanceAccountRepairFindings {
 
 export function serializeFinanceAccountRepair(row: RepairRow): FinanceAccountRepair {
   return {
+    previewExpiresAt:
+      row.status === "preview_ready" && row.completedAt
+        ? new Date(row.completedAt.getTime() + repairPreviewTtlMs).toISOString()
+        : null,
     id: row.id,
     accountId: row.accountId,
     status: row.status,
@@ -153,19 +200,41 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
     return row;
   }
 
+  /**
+   * Claim the next due repair whose Plaid Item is idle: no other repair on that Item holds a
+   * live claim, and none called the bank within `itemPaceMs`. Claims serialize on one advisory
+   * lock so two workers cannot both see the same Item as idle.
+   */
   async function claimNext(): Promise<{ row: RepairRow; claimId: string } | null> {
     const claimId = randomUUID();
     const at = now();
-    const claimed = await db.execute<{ id: string }>(sql`
-      UPDATE finance_account_repairs SET claim_id = ${claimId},
-        claim_expires_at = ${new Date(at.getTime() + claimLeaseMs)}, status = 'running',
-        updated_at = ${at}
-      WHERE id = (
-        SELECT id FROM finance_account_repairs
-        WHERE status IN ('queued', 'running') AND next_attempt_at <= ${at}
-          AND (claim_expires_at IS NULL OR claim_expires_at < ${at})
-        ORDER BY next_attempt_at, id FOR UPDATE SKIP LOCKED LIMIT 1
-      ) RETURNING id`);
+    const paced = new Date(at.getTime() - itemPaceMs);
+    const claimed = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended('finance-account-repair-claim', 0))`,
+      );
+      return tx.execute<{ id: string }>(sql`
+        UPDATE finance_account_repairs SET claim_id = ${claimId},
+          claim_expires_at = ${new Date(at.getTime() + claimLeaseMs)}, status = 'running',
+          updated_at = ${at}
+        WHERE id = (
+          SELECT r.id FROM finance_account_repairs r
+          JOIN finance_accounts a ON a.id = r.account_id
+          WHERE r.status IN ('queued', 'running') AND r.next_attempt_at <= ${at}
+            AND (r.claim_expires_at IS NULL OR r.claim_expires_at < ${at})
+            AND NOT EXISTS (
+              SELECT 1 FROM finance_account_repairs o
+              JOIN finance_accounts oa ON oa.id = o.account_id
+              WHERE oa.provider_item_record_id = a.provider_item_record_id
+                AND (
+                  (o.id <> r.id AND o.status IN ('queued', 'running')
+                    AND o.claim_expires_at >= ${at})
+                  OR o.last_read_at > ${paced}
+                )
+            )
+          ORDER BY r.next_attempt_at, r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1
+        ) RETURNING id`);
+    });
     const id = claimed.rows[0]?.id;
     if (!id) return null;
     const [row] = await db
@@ -316,10 +385,33 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         completedAt: now(),
         failureCode: code,
         failureMessage: message,
+        lastReadAt: now(),
         status: "failed",
       },
       systemAudit(row, "finance.account_repair_failed", { code }),
     );
+  }
+
+  /** Count a failed pass; back off, or stop for good once the attempts run out. */
+  async function retryOrFail(
+    row: RepairRow,
+    claimId: string,
+    exhausted: { code: string; message: string },
+  ) {
+    const [current] = await db
+      .select({ attempts: financeAccountRepairs.attempts })
+      .from(financeAccountRepairs)
+      .where(eq(financeAccountRepairs.id, row.id))
+      .limit(1);
+    const attempts = (current?.attempts ?? row.attempts) + 1;
+    if (attempts >= maxAttempts) return fail(row, claimId, exhausted.code, exhausted.message);
+    await saveClaimed(row.id, claimId, {
+      attempts,
+      claimExpiresAt: null,
+      claimId: null,
+      lastReadAt: now(),
+      nextAttemptAt: new Date(now().getTime() + 2 ** attempts * 60_000),
+    });
   }
 
   async function advance(row: RepairRow, claimId: string) {
@@ -337,16 +429,17 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
       );
     const findings = findingsOf(row);
     let start = row.nextWindowStart;
-    let windowDays = initialWindowDays;
+    let windowDays = Math.min(initialWindowDays, Math.max(1, row.windowDays));
     let windowsRead = row.windowsRead;
     const deadline = Date.now() + tickBudgetMs;
-    let reads = 0;
+    let pagesLeft = pagesPerItemPass;
+    let preflight = true;
     try {
       while (start !== null && start <= row.historyEnd) {
-        if (reads >= maxWindowsPerTick || Date.now() > deadline) break;
+        if (pagesLeft <= 0 || Date.now() > deadline) break;
         const proposedEnd = addDays(start, windowDays - 1);
         const end = proposedEnd < row.historyEnd ? proposedEnd : row.historyEnd;
-        reads += 1;
+        const maxPages = Math.min(maxPagesPerWindow, pagesLeft);
         let read: PlaidTransactionWindow;
         try {
           read = await options.readWindow({
@@ -355,12 +448,19 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             providerAccountId: account.providerAccountId,
             startDate: start,
             endDate: end,
+            preflight,
+            maxPages,
           });
         } catch {
           throw new RepairRetry("provider_error");
         }
-        const state = read.coverage.state;
-        if (state === "unavailable") throw new RepairRetry(read.coverage.reason);
+        preflight = false;
+        const { reason, state } = read.coverage;
+        pagesLeft -= read.coverage.pages + (completedReadReasons.has(reason) ? 0 : 1);
+        // A refused read says nothing about the window's size: wait, never split.
+        if (state === "unavailable" || reason === "rate_limited") throw new RepairRetry(reason);
+        // Out of this pass's call budget, not too big: read the same window next pass.
+        if (reason === "page_limit" && maxPages < maxPagesPerWindow) break;
         const span = spanDays(start, end);
         if (state !== "complete" && span > 1) {
           // Too much for one bounded read: halve the window and read the same start again.
@@ -380,46 +480,31 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         windowsRead += 1;
         start = addDays(end, 1);
         if (state === "complete") windowDays = Math.min(initialWindowDays, windowDays * 2);
+        // Progress resets the retry count: only consecutive failures end a long repair.
         const owned = await saveClaimed(row.id, claimId, {
+          attempts: 0,
           claimExpiresAt: new Date(now().getTime() + claimLeaseMs),
           findings,
+          lastReadAt: now(),
           nextWindowStart: start > row.historyEnd ? null : start,
+          windowDays,
           windowsRead,
         });
         if (!owned) return;
       }
     } catch (error) {
-      /* v8 ignore next -- only bank reads raise RepairRetry; anything else is a defect to surface. */
       if (!(error instanceof RepairRetry)) throw error;
-      if (error.reason === "not_initialized")
-        return fail(
-          row,
-          claimId,
-          "bank_history_not_ready",
-          "The bank has not finished preparing this account's history. Try again later.",
-        );
-      const attempts = row.attempts + 1;
-      if (attempts >= maxAttempts)
-        return fail(
-          row,
-          claimId,
-          "bank_history_unavailable",
-          "The bank did not return this account's history after several tries. Try again later, or reconnect the account if it keeps failing.",
-        );
-      await saveClaimed(row.id, claimId, {
-        attempts,
-        claimExpiresAt: null,
-        claimId: null,
-        failureCode: null,
-        nextAttemptAt: new Date(now().getTime() + 2 ** attempts * 60_000),
-      });
-      return;
+      const terminal = terminalFailures[error.reason];
+      if (terminal) return fail(row, claimId, terminal.code, terminal.message);
+      return retryOrFail(row, claimId, exhaustedFailures.bank);
     }
     if (start === null || start > row.historyEnd) return finalize(row, claimId, findings);
     await saveClaimed(row.id, claimId, {
       claimExpiresAt: null,
       claimId: null,
-      nextAttemptAt: now(),
+      lastReadAt: now(),
+      windowDays,
+      nextAttemptAt: new Date(now().getTime() + itemPaceMs),
     });
   }
 
@@ -521,7 +606,13 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         const next = await claimNext();
         if (!next) break;
         processed += 1;
-        await advance(next.row, next.claimId);
+        try {
+          await advance(next.row, next.claimId);
+        } catch {
+          // An unexpected failure must not strand the repair as running: count it like a bank
+          // failure, and stop with a stated reason once the attempts run out.
+          await retryOrFail(next.row, next.claimId, exhaustedFailures.internal);
+        }
       }
       return { processed };
     },
@@ -606,6 +697,11 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             );
           if (row.revision !== input.revision || row.revision !== preview.revision)
             throw new AppError("conflict", "The repair preview changed. Review it again.");
+          if (!row.completedAt || now().getTime() - row.completedAt.getTime() > repairPreviewTtlMs)
+            throw new AppError(
+              "conflict",
+              "This repair preview is more than a day old and may not match the bank. Run the repair again.",
+            );
           const [current] = await tx
             .select()
             .from(financeAccounts)
@@ -674,7 +770,35 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
           }
 
           // 2. Additions: insert the bank's posted rows the ledger lacks; never touch others.
+          // A row the bank removed after the preview lost its provider key, so the unique index
+          // cannot catch it: skip any id that a removal tombstone on this account still names.
+          const missingIds = prepared.map((item) => item.remote.transactionId);
+          const removed = new Set(
+            missingIds.length
+              ? (
+                  await tx
+                    .select({
+                      providerTransactionId: sql<string>`${financeProviderEvidenceRows.providerRemoval}->>'providerTransactionId'`,
+                    })
+                    .from(financeProviderEvidenceRows)
+                    .where(
+                      and(
+                        eq(financeProviderEvidenceRows.userId, context.userId),
+                        eq(financeProviderEvidenceRows.accountId, row.accountId),
+                        inArray(
+                          sql`${financeProviderEvidenceRows.providerRemoval}->>'providerTransactionId'`,
+                          missingIds,
+                        ),
+                      ),
+                    )
+                ).map((entry) => entry.providerTransactionId)
+              : [],
+          );
           for (const item of prepared) {
+            if (removed.has(item.remote.transactionId)) {
+              result.skippedChanged += 1;
+              continue;
+            }
             const lookups = await options.resolveProjectionLookups(tx, context.userId, item);
             const remote = item.remote;
             const direction = remote.amount < 0 ? ("income" as const) : ("expense" as const);
@@ -740,6 +864,25 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
               evidence: { source: "account_repair", repairId: row.id, notReturned: true },
             });
           const reviewIds = [...reviews.keys()].sort();
+          // Once a person resolved a repair question, a later repair does not ask it again.
+          const answered = new Set(
+            reviewIds.length
+              ? (
+                  await tx
+                    .select({ stableKey: financeReviewCases.stableKey })
+                    .from(financeReviewCases)
+                    .where(
+                      and(
+                        eq(financeReviewCases.userId, context.userId),
+                        inArray(financeReviewCases.transactionId, reviewIds),
+                        sql`${financeReviewCases.stableKey} like 'account-repair:%'`,
+                        sql`${financeReviewCases.status} not in ('open', 'deferred')`,
+                        sql`coalesce(${financeReviewCases.resolution}->>'withdrawn', 'false') <> 'true'`,
+                      ),
+                    )
+                ).map((entry) => entry.stableKey)
+              : [],
+          );
           const present = reviewIds.length
             ? await tx
                 .select({ id: financeTransactions.id })
@@ -756,6 +899,8 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             const review = reviews.get(transactionId);
             /* v8 ignore next -- present ids come from the review map's own keys. */
             if (!review) continue;
+            const stableKey = `account-repair:${transactionId}:${review.reason}`;
+            if (answered.has(stableKey)) continue;
             const [opened] = await tx
               .insert(financeReviewCases)
               .values({
@@ -763,7 +908,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                 rationale: review.rationale,
                 reason: review.reason,
                 reasonCode: "source_freshness",
-                stableKey: `account-repair:${transactionId}:${review.reason}`,
+                stableKey,
                 status: "open",
                 transactionId,
                 userId: context.userId,

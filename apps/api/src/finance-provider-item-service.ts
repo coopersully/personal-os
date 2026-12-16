@@ -202,6 +202,8 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
         providerAccountId: string;
         startDate: string;
         endDate: string;
+        preflight: boolean;
+        maxPages: number;
       },
       windowConnector: PlaidConnector | undefined = plaid,
     ) {
@@ -235,6 +237,8 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
           accountId: input.providerAccountId,
           startDate: input.startDate,
           endDate: input.endDate,
+          preflight: input.preflight,
+          maxPages: input.maxPages,
         });
       } catch {
         throw new AppError("service_unavailable", "Bank history is unavailable.");

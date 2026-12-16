@@ -3991,6 +3991,13 @@
           "notNull": true,
           "default": 0
         },
+        "window_days": {
+          "name": "window_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 14
+        },
         "findings": {
           "name": "findings",
           "type": "jsonb",
@@ -4031,6 +4038,12 @@
         },
         "claim_expires_at": {
           "name": "claim_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_read_at": {
+          "name": "last_read_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

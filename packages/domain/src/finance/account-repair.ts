@@ -106,6 +106,8 @@ export const financeAccountRepairSchema = z.strictObject({
   findings: financeAccountRepairFindingsSchema,
   /** Present once the preview is ready; apply must send it back. */
   revision: z.string().nullable(),
+  /** A ready preview can be applied until this time; after it, run the repair again. */
+  previewExpiresAt: z.iso.datetime().nullable(),
   result: financeAccountRepairResultSchema.nullable(),
   failure: z.strictObject({ code: z.string(), message: z.string() }).nullable(),
   createdAt: z.iso.datetime(),

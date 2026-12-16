@@ -1056,6 +1056,58 @@ it("describes each saved repair state", () => {
       result: { added: 1, filledIn: 0, reviewItems: 2, skippedChanged: 0 },
     } as never),
   ).toBe("Last repair added 1 transaction, filled in 0 transactions and sent 2 items to Review.");
+  const findings = {
+    missing: [],
+    fillIns: [],
+    conflicts: [],
+    notReturned: [],
+  };
+  expect(
+    repairState({
+      ...(base as object),
+      status: "preview_ready",
+      findings,
+      previewExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+    } as never),
+  ).toBe(
+    "The last preview is more than a day old. Repair the account again to read the bank’s current history.",
+  );
+  expect(
+    repairState({
+      ...(base as object),
+      status: "preview_ready",
+      findings,
+      previewExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    } as never),
+  ).toMatch(/^Ready to apply/u);
+});
+
+it("offers a fresh repair instead of applying an expired preview", async () => {
+  h.api.getFinanceLedgerHealth.mockResolvedValue({
+    ...health,
+    repairSuggestions: [
+      {
+        accountId: "a-1",
+        name: "Checking",
+        reason: "repair_ready",
+        message: "A repair preview is ready.",
+      },
+    ],
+  });
+  h.api.getLatestFinanceAccountRepair.mockResolvedValue({
+    id: "r-1",
+    accountId: "a-1",
+    status: "preview_ready",
+    revision: "d".repeat(64),
+    previewExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+    progress: { readThrough: "2026-11-14", windowsRead: 4 },
+    findings: { missing: [], fillIns: [], conflicts: [], notReturned: [] },
+    result: null,
+    failure: null,
+  });
+  open("checks");
+  expect(await screen.findByRole("button", { name: "Repair Checking" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Apply repair to Checking" })).toBeNull();
 });
 
 it("does not call the checks updated when they could not be run", async () => {

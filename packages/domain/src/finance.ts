@@ -1257,7 +1257,14 @@ export const financeLedgerHealthSchema = z.object({
       z.object({
         accountId: z.uuid(),
         name: z.string(),
-        reason: z.enum(["missing_source_facts", "stale_source", "history_gap"]),
+        reason: z.enum([
+          "missing_source_facts",
+          "stale_source",
+          "history_gap",
+          /** A repair is reading the bank, or its preview is waiting to be applied. */
+          "repair_running",
+          "repair_ready",
+        ]),
         message: z.string(),
       }),
     )

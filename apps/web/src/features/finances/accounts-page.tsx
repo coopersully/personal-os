@@ -51,6 +51,7 @@ import { SettingsFeedbackContext } from "../../lib/settings-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { usePreferenceSession } from "../workspace-settings/account-save-session";
 import { AccountDuplicateDialog } from "./account-duplicate-dialog";
+import { AccountRepairs } from "./account-repairs";
 import { FinanceAccountsView } from "./accounts-view";
 import { financeAccountNeedsConnectionAttention } from "./attention";
 import { BankAccount } from "./bank-account";
@@ -82,17 +83,16 @@ export function FinanceAccountsPage() {
     mutationFn: (id: string) => api.syncFinanceAccount(id),
     onSuccess: () => refreshFinancePosition(client),
   });
-  // Starts a background bank re-read; the preview is applied from Ledger checks or by an agent.
+  // Starts a background bank re-read; its preview is applied from Account repairs below.
   const repair = useFeedbackMutation({
     feedback: { action: "start a repair for this account", safeToRetry: true },
     mutationFn: (id: string) => api.requestFinanceAccountRepair(id),
-    resultFeedback: (started) => ({
+    resultFeedback: () => ({
       resolved: true,
       message:
-        started.status === "preview_ready"
-          ? "A repair preview is ready in Ledger checks."
-          : "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+        "Repair started. nohmi is reading the bank’s history; Account repairs on this page shows what it finds.",
     }),
+    onSuccess: () => refreshFinancePosition(client),
   });
   const accounts = useQuery({
     queryKey: ["finance-accounts"],
@@ -174,6 +174,7 @@ export function FinanceAccountsPage() {
             <>
               <MutationFeedback feedback={sync.feedback} />
               <MutationFeedback feedback={repair.feedback} />
+              <AccountRepairs accounts={accounts.data.accounts} />
               {accounts.data.accounts.length ? (
                 <FinanceAccountsView
                   accounts={accounts.data.accounts}

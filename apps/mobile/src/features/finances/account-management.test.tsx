@@ -656,7 +656,6 @@ it("starts a repair as background work with one toast and no inline result", asy
   h.params = { id: linked.id };
   h.api.requestFinanceAccountRepair
     .mockResolvedValueOnce({ id: "r-1", status: "queued" })
-    .mockResolvedValueOnce({ id: "r-1", status: "preview_ready" })
     .mockRejectedValueOnce(rejection(400))
     .mockRejectedValueOnce(new Error("timeout"));
   mount(<FinanceAccountScreen />);
@@ -670,7 +669,6 @@ it("starts a repair as background work with one toast and no inline result", asy
   );
   expect(h.api.requestFinanceAccountRepair).toHaveBeenCalledWith(linked.id);
   for (const expected of [
-    "A repair preview is ready in Ledger checks.",
     "This account can’t be repaired now. Reconnect it if the bank asks you to sign in.",
     "Couldn’t confirm the repair started. Check Ledger checks before trying again.",
   ]) {

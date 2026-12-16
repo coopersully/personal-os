@@ -11,6 +11,7 @@ import {
   type DatabaseClient,
   financeAccountRepairs,
   financeAccounts,
+  financeProviderEvidenceRows,
   financeProviderItems,
   financeReviewCases,
   financeTransactions,
@@ -20,10 +21,12 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { AppError } from "../errors.js";
+import { Hono } from "hono";
+import { AppError, errorResponse } from "../errors.js";
 import { createFinanceProviderItemService } from "../finance-provider-item-service.js";
 import { createFinanceService } from "../finance-service.js";
-import type { Principal } from "../types.js";
+import { registerFinanceRepairRoutes } from "../routes/finance-repair.js";
+import type { AppEnv, Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 
@@ -58,7 +61,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
   const window = (
     transactions: PlaidTransactionSnapshot[],
     state: PlaidTransactionWindow["coverage"]["state"] = "complete",
-    reason = "complete",
+    reason = "exhausted",
+    pages = 1,
   ): PlaidTransactionWindow => ({
     observedAt: clock.toISOString(),
     providerUpdatedAt: null,
@@ -67,7 +71,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
       state,
       scope: "window",
       reason,
-      pages: 1,
+      pages,
       returnedTransactions: transactions.length,
     } as unknown as PlaidTransactionWindow["coverage"],
   });
@@ -157,8 +161,10 @@ describe.sequential("Finance account repair and diagnostics", () => {
     return { account, context, finances, insert, principal, user };
   }
 
-  async function drain(finances: ReturnType<typeof createFinanceService>) {
+  /** Run passes until nothing is due, moving the clock past the per-Item pace each time. */
+  async function drain(finances: ReturnType<typeof createFinanceService>, step = 61_000) {
     for (let pass = 0; pass < 20; pass += 1) {
+      clock = new Date(clock.getTime() + step);
       const result = await finances.accountRepairs.runDue();
       if (result.processed === 0) return;
     }
@@ -369,6 +375,9 @@ describe.sequential("Finance account repair and diagnostics", () => {
       .update(financeAccounts)
       .set({ status: "needs_reauth" })
       .where(eq(financeAccounts.id, account.id));
+    // The failed pass called the bank, so the Item rests before the next one.
+    expect((await finances.accountRepairs.runDue()).processed).toBe(0);
+    clock = new Date(clock.getTime() + 61_000);
     await finances.accountRepairs.runDue();
     expect(await finances.accountRepairs.getRepair(user.id, second.id)).toMatchObject({
       status: "failed",
@@ -777,5 +786,329 @@ describe.sequential("Finance account repair and diagnostics", () => {
         .from(financeAccountRepairs)
         .where(and(eq(financeAccountRepairs.userId, user.id))),
     ).toEqual([]);
+  });
+
+  it("waits out a Plaid rate limit without splitting the window, and paces each pass", async () => {
+    const { account, context, finances, user } = await fixture();
+    const reads: PlaidTransactionWindowInput[] = [];
+    let limited = 1;
+    reader = async (input) => {
+      reads.push(input);
+      if (limited > 0) {
+        limited -= 1;
+        return window([], "unavailable", "rate_limited", 0);
+      }
+      // Ten pages a window: two fit in a pass, the third only has four pages left.
+      const budget = input.maxPages ?? 16;
+      if (budget < 10) return window([], "partial", "page_limit", budget);
+      return window([], "complete", "exhausted", 10);
+    };
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 2 }, context);
+    await finances.accountRepairs.runDue();
+    expect(reads).toHaveLength(1);
+    expect(await finances.accountRepairs.getRepair(user.id, repair.id)).toMatchObject({
+      status: "running",
+      progress: { windowsRead: 0 },
+    });
+    // Backing off: nothing runs until the wait is over, and the window is read again whole.
+    clock = new Date(clock.getTime() + 61_000);
+    expect((await finances.accountRepairs.runDue()).processed).toBe(0);
+    clock = new Date(clock.getTime() + 2 * 60_000);
+    await finances.accountRepairs.runDue();
+    const pass = reads.slice(1);
+    expect(
+      pass.map((read) => [read.startDate, read.endDate, read.preflight, read.maxPages]),
+    ).toEqual([
+      [reads[0]?.startDate, reads[0]?.endDate, true, 16],
+      [expect.any(String), expect.any(String), false, 14],
+      [expect.any(String), expect.any(String), false, 4],
+    ]);
+    expect(pass[0]?.endDate).toBe(reads[0]?.endDate);
+    // The budget-limited window is not halved: the next pass reads all 14 days of it again.
+    const afterPass = await finances.accountRepairs.getRepair(user.id, repair.id);
+    expect(afterPass.progress.windowsRead).toBe(2);
+    expect((await finances.accountRepairs.runDue()).processed).toBe(0);
+    clock = new Date(clock.getTime() + 61_000);
+    await finances.accountRepairs.runDue();
+    expect(reads[4]).toMatchObject({
+      startDate: pass[2]?.startDate,
+      endDate: pass[2]?.endDate,
+      preflight: true,
+    });
+    await drain(finances);
+    expect(await finances.accountRepairs.getRepair(user.id, repair.id)).toMatchObject({
+      status: "preview_ready",
+    });
+  });
+
+  it("finishes a long repair through scattered rate limits because progress resets attempts", async () => {
+    const { account, context, finances, user } = await fixture();
+    let calls = 0;
+    let limits = 0;
+    reader = async () => {
+      calls += 1;
+      if (calls % 3 === 0) {
+        limits += 1;
+        return window([], "unavailable", "rate_limited", 0);
+      }
+      return window([]);
+    };
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 12 }, context);
+    for (let pass = 0; pass < 60; pass += 1) {
+      await finances.accountRepairs.runDue();
+      clock = new Date(clock.getTime() + 5 * 60_000);
+    }
+    expect(limits).toBeGreaterThan(5);
+    expect(await finances.accountRepairs.getRepair(user.id, repair.id)).toMatchObject({
+      status: "preview_ready",
+      failure: null,
+    });
+  });
+
+  it("never runs two repairs on one Item at once and lets the Item rest between passes", async () => {
+    const { account, context, finances, user } = await fixture();
+    const [savings] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId: user.id,
+        provider: "plaid",
+        institution: "Fixture Bank",
+        name: "Savings",
+        kind: "cash",
+        currencyCode: "USD",
+        status: "connected",
+        providerAccountId: "remote-savings",
+        providerItemRecordId: (
+          await database.db
+            .select({ id: financeProviderItems.id })
+            .from(financeProviderItems)
+            .where(eq(financeProviderItems.userId, user.id))
+        )[0]?.id,
+        syncState: "current",
+      })
+      .returning();
+    if (!savings) throw new Error("Missing savings");
+    const accounts: string[] = [];
+    reader = async (input) => {
+      accounts.push(input.accountId);
+      return window([]);
+    };
+    await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await finances.accountRepairs.requestRepair(savings.id, { months: 1 }, context);
+    expect((await finances.accountRepairs.runDue(2)).processed).toBe(1);
+    const first = accounts[0];
+    expect(new Set(accounts)).toEqual(new Set([first]));
+    clock = new Date(clock.getTime() + 30_000);
+    expect((await finances.accountRepairs.runDue(2)).processed).toBe(0);
+    clock = new Date(clock.getTime() + 31_000);
+    expect((await finances.accountRepairs.runDue(2)).processed).toBe(1);
+    expect(new Set(accounts).size).toBe(2);
+    await drain(finances);
+  });
+
+  it("fails with a stated reason when the bank wants a sign-in or nohmi keeps erroring", async () => {
+    const { account, context, finances, user } = await fixture();
+    reader = async () => window([], "unavailable", "reconnect_required", 0);
+    const signIn = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await finances.accountRepairs.runDue();
+    expect(await finances.accountRepairs.getRepair(user.id, signIn.id)).toMatchObject({
+      status: "failed",
+      failure: { code: "bank_reconnect_required", message: expect.stringMatching(/sign in/u) },
+    });
+
+    // An unexpected failure outside the bank read counts as an attempt instead of stranding it.
+    reader = async () => null as unknown as PlaidTransactionWindow;
+    clock = new Date(clock.getTime() + 61_000);
+    const broken = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await finances.accountRepairs.runDue();
+    expect(await finances.accountRepairs.getRepair(user.id, broken.id)).toMatchObject({
+      status: "running",
+      failure: null,
+    });
+    for (let pass = 0; pass < 6; pass += 1) {
+      clock = new Date(clock.getTime() + 60 * 60_000);
+      await finances.accountRepairs.runDue();
+    }
+    expect(await finances.accountRepairs.getRepair(user.id, broken.id)).toMatchObject({
+      status: "failed",
+      failure: { code: "repair_error" },
+    });
+  });
+
+  it("does not resurrect a bank-removed row, expires old previews, and never re-asks a resolved question", async () => {
+    const { account, context, finances, insert, user } = await fixture();
+    const changed = await insert({
+      providerTransactionId: "changed",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      transactionDate: "2026-02-12",
+      amount: 999,
+    });
+    reader = async (input) =>
+      window(
+        [remote("changed", "2026-02-12", 10), remote("new-posted", "2026-02-14", 5)].filter(
+          (row) => row.date >= input.startDate && row.date <= input.endDate,
+        ),
+      );
+    const first = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, first.id);
+    expect(preview.previewExpiresAt).toBe(
+      new Date(Date.parse(preview.completedAt as string) + 86_400_000).toISOString(),
+    );
+    // The bank removed the new row after the preview: sync retired it and cleared its key.
+    await database.db.insert(financeProviderEvidenceRows).values({
+      accountId: account.id,
+      amount: 500,
+      direction: "expense",
+      merchant: "Removed",
+      transactionDate: "2026-02-14",
+      userId: user.id,
+      providerTransactionId: null,
+      providerRemoval: {
+        removedAt: clock.toISOString(),
+        providerTransactionId: "new-posted",
+        receipts: [],
+      },
+    });
+    const applied = await finances.accountRepairs.applyRepair(
+      first.id,
+      { revision: preview.revision as string, idempotencyKey: "tombstone" },
+      context,
+    );
+    expect(applied.result).toMatchObject({ added: 0, skippedChanged: 1, reviewItems: 1 });
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, user.id),
+            eq(financeTransactions.providerTransactionId, "new-posted"),
+          ),
+        ),
+    ).toEqual([]);
+
+    // The person settles the question; a later repair finds the same difference but stays quiet.
+    await database.db
+      .update(financeReviewCases)
+      .set({ status: "resolved", resolution: { action: "keep" }, resolvedAt: clock })
+      .where(eq(financeReviewCases.transactionId, changed.id));
+    const second = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    const diagnostics = createFinanceDiagnosticsService({ db: database.db, now });
+    expect(await diagnostics.repairSuggestions(user.id)).toEqual([
+      expect.objectContaining({ accountId: account.id, reason: "repair_running" }),
+    ]);
+    await drain(finances);
+    const again = await finances.accountRepairs.getRepair(user.id, second.id);
+    expect(await diagnostics.repairSuggestions(user.id)).toEqual([
+      expect.objectContaining({ accountId: account.id, reason: "repair_ready" }),
+    ]);
+    expect(again.findings.conflicts).toEqual([
+      expect.objectContaining({ transactionId: changed.id }),
+    ]);
+
+    // A preview left for more than a day must be read again before it can be applied.
+    clock = new Date(clock.getTime() + 86_400_000 + 1_000);
+    await expect(
+      finances.accountRepairs.applyRepair(
+        second.id,
+        { revision: again.revision as string, idempotencyKey: "expired" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: expect.stringMatching(/day old/u) });
+    expect(await diagnostics.repairSuggestions(user.id)).toEqual([]);
+    clock = new Date(clock.getTime() - 86_400_000);
+    const reapplied = await finances.accountRepairs.applyRepair(
+      second.id,
+      { revision: again.revision as string, idempotencyKey: "fresh" },
+      context,
+    );
+    expect(reapplied.result).toMatchObject({ reviewItems: 0 });
+    const reviews = await database.db
+      .select()
+      .from(financeReviewCases)
+      .where(eq(financeReviewCases.transactionId, changed.id));
+    expect(reviews.map((review) => review.status)).toEqual(["resolved"]);
+  });
+
+  it("keeps every repair and diagnosis route inside the signed-in owner's data", async () => {
+    const owner = await fixture();
+    const stranger = await fixture();
+    await owner.insert({ providerTransactionId: "owner-only", transactionDate: "2025-06-01" });
+    reader = async () => window([]);
+    const repair = await owner.finances.accountRepairs.requestRepair(
+      owner.account.id,
+      { months: 1 },
+      owner.context,
+    );
+    await drain(owner.finances);
+    const preview = await owner.finances.accountRepairs.getRepair(owner.user.id, repair.id);
+    const diagnostics = createFinanceDiagnosticsService({
+      db: database.db,
+      now,
+      getFinanceStatus: async () => ({ freshness: { blockers: [] } }) as never,
+    });
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("principal", stranger.principal);
+      c.set("requestId", "isolation");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerFinanceRepairRoutes({
+      app,
+      db: database.db,
+      diagnostics,
+      financeContext: async () => stranger.context,
+      repairs: stranger.finances.accountRepairs,
+    });
+    const send = (path: string, body?: unknown) =>
+      app.request(
+        path,
+        body === undefined
+          ? {}
+          : {
+              method: "POST",
+              body: JSON.stringify(body),
+              headers: { "content-type": "application/json" },
+            },
+      );
+
+    expect((await send(`/v1/finances/accounts/${owner.account.id}/repair`, {})).status).toBe(404);
+    expect(await (await send(`/v1/finances/accounts/${owner.account.id}/repair`)).json()).toEqual({
+      repair: null,
+    });
+    expect((await send(`/v1/finances/repairs/${repair.id}`)).status).toBe(404);
+    expect(
+      (
+        await send(`/v1/finances/repairs/${repair.id}/apply`, {
+          revision: preview.revision,
+          idempotencyKey: "stranger",
+        })
+      ).status,
+    ).toBe(404);
+    expect(await owner.finances.accountRepairs.getRepair(owner.user.id, repair.id)).toMatchObject({
+      status: "preview_ready",
+    });
+
+    const owned = JSON.stringify(owner.account.id);
+    for (const path of [
+      "upkeep",
+      "leftover-accounts",
+      "missing-source-facts",
+      "stale-balances?thresholdDays=1",
+      "connections",
+    ]) {
+      const response = await send(`/v1/finances/diagnostics/${path}`);
+      expect(response.status, path).toBe(200);
+      expect(await response.text(), path).not.toContain(owned.slice(1, -1));
+    }
+    expect(await diagnostics.repairSuggestions(stranger.user.id)).toEqual([]);
+    expect(
+      (await diagnostics.missingSourceFacts(owner.user.id)).accounts.map(
+        (entry) => entry.accountId,
+      ),
+    ).toEqual([owner.account.id]);
   });
 });

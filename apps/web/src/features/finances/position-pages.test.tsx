@@ -4,12 +4,13 @@ import { FinanceCreateButton } from "./workspace-header";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
-import { resolveWorkspaceSettings } from "@personal-os/domain";
+import { type FinanceAccountRepair, resolveWorkspaceSettings } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { type Action, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { repairInFlight, repairState } from "./account-repairs.js";
 import { FinanceAccountsPage } from "./accounts-page.js";
 import { FinanceOverviewPage } from "./overview-page.js";
 import {
@@ -59,6 +60,8 @@ const api = vi.hoisted(() => ({
   getFinanceLedgerHealth: vi.fn().mockResolvedValue({ balanceOnlyAccounts: 0 }),
   syncFinanceAccount: vi.fn(),
   requestFinanceAccountRepair: vi.fn(),
+  getLatestFinanceAccountRepair: vi.fn(),
+  applyFinanceAccountRepair: vi.fn(),
   disconnectFinanceAccount: vi.fn(),
   getFinanceBudget: vi.fn(),
   getFinanceInbox: vi.fn(),
@@ -171,6 +174,7 @@ beforeEach(() => {
     matchEvents: [],
   });
   api.getFinanceLedgerHealth.mockResolvedValue({ balanceOnlyAccounts: 0 });
+  api.getLatestFinanceAccountRepair.mockResolvedValue(null);
   api.getFinanceSnapshot.mockResolvedValue(
     envelope({
       asOf: "2026-09-03T12:00:00.000Z",
@@ -1335,11 +1339,109 @@ it("starts a repair for a blocked connected account with Sonner feedback only", 
     expect(api.requestFinanceAccountRepair).toHaveBeenCalledExactlyOnceWith(account.id),
   );
   const started =
-    "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.";
+    "Repair started. nohmi is reading the bank’s history; Account repairs on this page shows what it finds.";
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith(started, expect.anything()));
   // The copy may appear only inside the Sonner toast, never as inline page content.
   for (const match of screen.queryAllByText(started))
     expect(match.closest("[data-sonner-toast]")).not.toBeNull();
+});
+it("shows every reading or ready repair and applies a preview with Sonner feedback only", async () => {
+  const preview = {
+    id: "repair-1",
+    accountId: account.id,
+    status: "preview_ready",
+    revision: "d".repeat(64),
+    previewExpiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    progress: { readThrough: "2026-09-01", windowsRead: 4 },
+    findings: { missing: [{}], fillIns: [], conflicts: [{}], notReturned: [] },
+    result: null,
+    failure: null,
+  };
+  api.getLatestFinanceAccountRepair.mockResolvedValue(preview);
+  api.applyFinanceAccountRepair
+    .mockRejectedValueOnce(
+      new ApiClientError({ code: "conflict", message: "Changed", status: 409 }),
+    )
+    .mockResolvedValueOnce({
+      ...preview,
+      status: "applied",
+      result: { added: 1, filledIn: 0, reviewItems: 1, skippedChanged: 0 },
+    });
+  mount(<FinanceAccountsPage />);
+  expect(await screen.findByRole("region", { name: "Account repairs" })).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Ready to apply: 1 missing transaction to add, 0 transactions to fill in, 1 difference for Review. Nothing you reviewed is changed.",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: `Apply repair to ${account.name}` }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: `Apply repair to ${account.name}` }));
+  const applied = "Repair applied. 1 transaction added, 0 transactions filled in.";
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith(applied, expect.anything()));
+  const keys = api.applyFinanceAccountRepair.mock.calls.map(([, input]) => input.idempotencyKey);
+  // A confirmed rejection drops its key, so the next attempt is a new request.
+  expect(new Set(keys).size).toBe(2);
+  expect(api.applyFinanceAccountRepair).toHaveBeenCalledWith(preview.id, {
+    revision: preview.revision,
+    idempotencyKey: keys[1],
+  });
+  for (const match of screen.queryAllByText(applied))
+    expect(match.closest("[data-sonner-toast]")).not.toBeNull();
+});
+it("describes each repair state and hides finished or expired ones", async () => {
+  const base = {
+    id: "repair-1",
+    accountId: account.id,
+    revision: null,
+    previewExpiresAt: null,
+    progress: { readThrough: null, windowsRead: 0 },
+    findings: { missing: [], fillIns: [], conflicts: [], notReturned: [] },
+    result: null,
+    failure: null,
+  } as never as FinanceAccountRepair;
+  expect(repairState(null)).toBeNull();
+  expect(
+    repairState({
+      ...base,
+      status: "running",
+      progress: { readThrough: "2026-09-01", windowsRead: 1 },
+    }),
+  ).toBe("Reading the bank’s history (through 2026-09-01).");
+  expect(repairState({ ...base, status: "queued" })).toBe("Reading the bank’s history.");
+  expect(repairState({ ...base, status: "failed" })).toBe("The last repair stopped.");
+  expect(
+    repairState({ ...base, status: "failed", failure: { code: "x", message: "Sign in." } }),
+  ).toBe("Sign in.");
+  expect(repairState({ ...base, status: "applied" })).toBe("The last repair was applied.");
+  expect(
+    repairState({
+      ...base,
+      status: "applied",
+      result: { added: 2, filledIn: 1, reviewItems: 0, skippedChanged: 0 },
+    }),
+  ).toBe("Last repair added 2 transactions, filled in 1 transaction and sent 0 items to Review.");
+  const expired = {
+    ...base,
+    status: "preview_ready" as const,
+    previewExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+  };
+  expect(repairState(expired)).toMatch(/more than a day old/u);
+  expect(repairInFlight(expired)).toBe(false);
+  expect(repairInFlight({ ...base, status: "preview_ready" })).toBe(true);
+  expect(repairInFlight({ ...base, status: "applied" })).toBe(false);
+  expect(repairInFlight(null)).toBe(false);
+
+  api.getLatestFinanceAccountRepair.mockResolvedValue({ ...base, status: "running" });
+  const view = mount(<FinanceAccountsPage />);
+  expect(await screen.findByText("Reading the bank’s history.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Apply repair/ })).toBeNull();
+  view.unmount();
+  api.getLatestFinanceAccountRepair.mockResolvedValue(expired);
+  mount(<FinanceAccountsPage />);
+  await screen.findByRole("button", { name: `Edit ${account.name}` });
+  await waitFor(() => expect(api.getLatestFinanceAccountRepair).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("region", { name: "Account repairs" })).toBeNull();
 });
 it("reloads the latest account after a conflict before another edit", async () => {
   api.updateFinanceAccount.mockRejectedValue(

@@ -113,6 +113,8 @@ export type PlaidTransactionHistoryEvidence = {
   };
 };
 
+/** Window reads add two outcomes the caller must not treat as "split the window". */
+export type PlaidTransactionWindowReason = HistoryReason | "rate_limited" | "reconnect_required";
 /** Every transaction one account reported in a bounded window; never a full-history proof. */
 export type PlaidTransactionWindowInput = {
   accessToken: string;
@@ -120,6 +122,10 @@ export type PlaidTransactionWindowInput = {
   accountId: string;
   startDate: string;
   endDate: string;
+  /** Skip `/item/get` when the caller already checked the Item this pass (per-Item rate limit). */
+  preflight?: boolean;
+  /** At most this many `/transactions/get` pages (1-16); the caller's per-Item call budget. */
+  maxPages?: number;
   signal?: AbortSignal;
 };
 export type PlaidTransactionWindow = {
@@ -129,7 +135,7 @@ export type PlaidTransactionWindow = {
   coverage: {
     state: "complete" | "partial" | "conflict" | "unavailable";
     scope: "provider_available_window";
-    reason: HistoryReason;
+    reason: PlaidTransactionWindowReason;
     pages: number;
     returnedTransactions: number;
   };
@@ -346,7 +352,7 @@ const historyPageSchema = z.object({
   total_transactions: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 class HistoryReadFailure extends Error {
-  constructor(readonly reason: HistoryReason) {
+  constructor(readonly reason: PlaidTransactionWindowReason) {
     super(reason);
   }
 }
@@ -380,6 +386,8 @@ function boundedHistorySession(
   baseUrl: string,
   callerSignal: AbortSignal | undefined,
   limits: HistorySessionLimits = { responseBytes: 131_072, aggregateBytes: 524_288 },
+  /** Window reads distinguish rate limits and reconnects from other provider errors. */
+  classifyFailures = false,
 ) {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), 15_000);
@@ -415,6 +423,11 @@ function boundedHistorySession(
       return value;
     });
     if (!response.ok || !response.body) {
+      if (classifyFailures && !response.ok) {
+        const failure = await bounded(() => connectorHttpError(response, "plaid"));
+        if (failure.category === "rate_limited") throw new HistoryReadFailure("rate_limited");
+        if (failure.disposition === "reconnect") throw new HistoryReadFailure("reconnect_required");
+      }
       void response.body?.cancel().catch(() => undefined);
       throw new HistoryReadFailure("provider_error");
     }
@@ -591,11 +604,15 @@ async function readHistory(
     result.coverage.state = "partial";
     result.coverage.reason = "page_limit";
   } catch (error) {
-    const reason = signal.aborted
+    const failure = signal.aborted
       ? abortFailure().reason
       : error instanceof HistoryReadFailure
         ? error.reason
         : "provider_error";
+    // This session does not classify failures, so window-only reasons cannot arise here.
+    const reason: HistoryReason =
+      /* v8 ignore next */
+      failure === "rate_limited" || failure === "reconnect_required" ? "provider_error" : failure;
     result.coverage.reason = reason;
     result.coverage.state = result.coverage.returnedTransactions ? "partial" : "unavailable";
     if (reason === "identity_mismatch") {
@@ -617,7 +634,29 @@ async function readHistory(
 }
 
 const windowPageSize = 25;
-const windowPageLimit = 16;
+/** Item errors a person must fix through Link; anything else is the bank being temporarily down. */
+const reconnectItemErrors = new Set([
+  "ITEM_LOGIN_REQUIRED",
+  "INVALID_CREDENTIALS",
+  "INVALID_MFA",
+  "INVALID_UPDATED_USERNAME",
+  "ITEM_LOCKED",
+  "ITEM_NOT_SUPPORTED",
+  "INSUFFICIENT_CREDENTIALS",
+  "USER_SETUP_REQUIRED",
+  "ACCESS_NOT_GRANTED",
+  "NO_ACCOUNTS",
+  "USER_PERMISSION_REVOKED",
+]);
+function itemErrorReason(error: unknown): PlaidTransactionWindowReason {
+  const code =
+    typeof error === "object" && error !== null && "error_code" in error
+      ? (error as { error_code: unknown }).error_code
+      : null;
+  return typeof code === "string" && reconnectItemErrors.has(code)
+    ? "reconnect_required"
+    : "provider_error";
+}
 const windowRequestSchema = z
   .object({
     accessToken: z.string().min(1).max(4096),
@@ -625,6 +664,8 @@ const windowRequestSchema = z
     accountId: historyId,
     startDate: z.string().refine(historyDate),
     endDate: z.string().refine(historyDate),
+    preflight: z.boolean().default(true),
+    maxPages: z.number().int().min(1).max(16).default(16),
   })
   .refine(
     (value) =>
@@ -668,22 +709,25 @@ async function readWindow(
       returnedTransactions: 0,
     },
   };
-  const session = boundedHistorySession(options, baseUrl, rawInput.signal);
+  const session = boundedHistorySession(options, baseUrl, rawInput.signal, undefined, true);
   const seen = new Set<string>();
   try {
-    const metadata = historyItemSchema.safeParse(
-      await session.request("/item/get", { access_token: input.accessToken }),
-    );
-    if (
-      !metadata.success ||
-      metadata.data.item.item_id !== input.itemId ||
-      metadata.data.item.error != null ||
-      !metadata.data.item.billed_products.includes("transactions")
-    )
-      throw new HistoryReadFailure("not_initialized");
-    result.providerUpdatedAt = metadata.data.status.transactions.last_successful_update;
+    if (input.preflight) {
+      const metadata = historyItemSchema.safeParse(
+        await session.request("/item/get", { access_token: input.accessToken }),
+      );
+      if (metadata.success && metadata.data.item.error != null)
+        throw new HistoryReadFailure(itemErrorReason(metadata.data.item.error));
+      if (
+        !metadata.success ||
+        metadata.data.item.item_id !== input.itemId ||
+        !metadata.data.item.billed_products.includes("transactions")
+      )
+        throw new HistoryReadFailure("not_initialized");
+      result.providerUpdatedAt = metadata.data.status.transactions.last_successful_update;
+    }
     let total: number | undefined;
-    for (let pageNumber = 0; pageNumber < windowPageLimit; pageNumber++) {
+    for (let pageNumber = 0; pageNumber < input.maxPages; pageNumber++) {
       const parsed = windowPageSchema.safeParse(
         await session.request("/transactions/get", {
           access_token: input.accessToken,
@@ -751,7 +795,12 @@ async function readWindow(
         : "provider_error";
     result.coverage.reason = reason;
     result.coverage.state = result.coverage.returnedTransactions ? "partial" : "unavailable";
-    if (reason === "identity_mismatch") {
+    // A refused or mismatched read proves nothing about the window; the caller re-reads it.
+    if (
+      reason === "identity_mismatch" ||
+      reason === "rate_limited" ||
+      reason === "reconnect_required"
+    ) {
       result.coverage.state = "unavailable";
       result.transactions = [];
     }

@@ -466,9 +466,11 @@ history in small date windows (one to 24 months, 12 by default) and changes noth
 `get_finance_account_repair` until the repair is `preview_ready` (or `failed`, with a reason). The
 preview lists posted transactions the ledger lacks, rows missing the bank's direction or currency,
 facts that disagree, and rows the bank no longer returns. `apply_finance_account_repair` applies
-that exact revision: it adds the missing posted rows and fills in missing direction and currency on
+that exact revision before `previewExpiresAt` (one day; after that, repair again): it adds the missing posted rows and fills in missing direction and currency on
 rows unchanged since the preview. It never edits or deletes existing transactions or decisions;
-disagreeing facts and rows the bank no longer returns become Review items. Request needs
+disagreeing facts and rows the bank no longer returns become Review items, except questions the
+person already resolved. A bank that needs a new sign-in fails the repair as
+`bank_reconnect_required`. Request needs
 `finances:write`; apply also needs `finances:execute`; agents need Finance execution authority.
 Read-only diagnosis tools, each naming one next step: `explain_finance_upkeep_blocker` (why upkeep
 is blocked or waiting), `find_finance_leftover_accounts` (accounts left behind by a reconnect, with

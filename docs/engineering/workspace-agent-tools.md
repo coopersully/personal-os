@@ -983,7 +983,7 @@ Record a result for the current claim. Report actual domain receipts for any cha
 
 ## apply_finance_account_repair
 
-Apply a ready repair preview with its exact revision. Adds the bank's missing posted transactions and fills in missing direction and currency on rows unchanged since the preview. It never edits or deletes existing transactions or decisions: conflicting facts and rows the bank no longer returns become Review items. Reuse the idempotency key on uncertain retries. Requires finances:write, finances:execute and Finance execution authority for agents.
+Apply a ready repair preview with its exact revision before previewExpiresAt (a day after it was read); an older preview must be repaired again. Adds the bank's missing posted transactions and fills in missing direction and currency on rows unchanged since the preview. It never edits or deletes existing transactions or decisions: conflicting facts and rows the bank no longer returns become Review items. Reuse the idempotency key on uncertain retries. Requires finances:write, finances:execute and Finance execution authority for agents.
 
 - Domain: finances; stage: recover; policy: approved_rule.
 - Grants (all): finances:read, finances:write, finances:execute.
@@ -6895,7 +6895,7 @@ Compare an owned redundant account with the account to keep tracking. Inspect ma
 
 ## get_finance_account_repair
 
-Read an account's latest repair, or a specific one by repairId: status (queued, running, preview_ready, applied or failed), progress, preview and revision. Returns null when the account was never repaired. A running repair has not finished; a failed one explains why. Requires finances:read.
+Read an account's latest repair, or a specific one by repairId: status (queued, running, preview_ready, applied or failed), progress, preview, revision and previewExpiresAt. Returns null when the account was never repaired. A running repair has not finished; a failed one explains why. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

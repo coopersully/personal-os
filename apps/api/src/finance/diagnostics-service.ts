@@ -24,6 +24,7 @@ import {
   financeAccountDuplicateEvidence,
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
+import { repairPreviewTtlMs } from "./account-repair-service.js";
 
 type Options = {
   db: Database;
@@ -478,7 +479,7 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
   async function repairSuggestions(
     userId: string,
   ): Promise<FinanceLedgerHealth["repairSuggestions"]> {
-    const [{ accounts, items }, missing, gaps] = await Promise.all([
+    const [{ accounts, items }, missing, gaps, repairs] = await Promise.all([
       accountsFor(userId),
       missingSourceFacts(userId),
       db.execute<{ account_id: string; gap_days: number }>(sql`
@@ -492,6 +493,11 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         )
         SELECT account_id, max(d - prev)::int AS gap_days FROM dated
         WHERE prev IS NOT NULL AND total >= 30 GROUP BY account_id HAVING max(d - prev) > 30`),
+      // Each account's latest repair, so a running or ready repair stays reachable.
+      db.execute<{ account_id: string; status: string; completed_at: string | Date | null }>(sql`
+        SELECT DISTINCT ON (account_id) account_id, status, completed_at
+        FROM finance_account_repairs WHERE user_id = ${userId}
+        ORDER BY account_id, created_at DESC, id DESC`),
     ]);
     const suggestions: FinanceLedgerHealth["repairSuggestions"] = [];
     for (const account of accounts) {
@@ -499,7 +505,26 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
       const facts = missing.accounts.find((entry) => entry.accountId === account.id);
       const gap = gaps.rows.find((row) => row.account_id === account.id);
       const item = items.find((entry) => entry.id === account.providerItemRecordId);
-      if (facts)
+      const repair = repairs.rows.find((row) => row.account_id === account.id);
+      const ready =
+        repair?.status === "preview_ready" &&
+        repair.completed_at !== null &&
+        now().getTime() - new Date(repair.completed_at).getTime() <= repairPreviewTtlMs;
+      if (repair?.status === "queued" || repair?.status === "running")
+        suggestions.push({
+          accountId: account.id,
+          name: account.name,
+          reason: "repair_running",
+          message: "nohmi is re-reading this account's bank history.",
+        });
+      else if (ready)
+        suggestions.push({
+          accountId: account.id,
+          name: account.name,
+          reason: "repair_ready",
+          message: "A repair preview is ready. Apply it to add what the bank has and nohmi lacks.",
+        });
+      else if (facts)
         suggestions.push({
           accountId: account.id,
           name: account.name,

@@ -172,21 +172,41 @@ A recovered rulebook, queued run, or candidate awaiting challenge is not complet
 
 `POST /v1/finances/accounts/:id/repair` re-reads one connected Plaid account's history with
 `/transactions/get` over small date windows (14 days, halved when a window returns partial or
-conflicting pages, never more than 24 windows or 40 seconds per tick). The request returns 202 and a
-durable `finance_account_repairs` row; the API's background tick claims it with a five-minute lease,
-saves progress after each window and retries an unavailable bank with backoff before failing
-honestly (`bank_history_unavailable`, `bank_history_not_ready`, `account_not_repairable`). Only one
-repair per account can be queued or running.
+conflicting pages). The request returns 202 and a durable `finance_account_repairs` row; the API's
+background tick claims it with a five-minute lease and saves progress after each window.
 
-The finished preview is revision-hashed. Absence is reported only for complete windows, pending
-rows are skipped, and facts that disagree never become fill-ins. Apply
-(`POST /v1/finances/repairs/:id/apply`) runs under the execution guard and the provider lookup
-lock. It inserts missing posted rows like an ordinary sync would and admits missing direction and
-currency through the revision-bound source-fact admission above. It sends conflicts
+Plaid limits each Item to 15 `/item/get` and 30 `/transactions/get` calls a minute, so a pass is
+paced per Item, not per repair. A pass calls `/item/get` once, then at most 24 listing pages
+within 40 seconds. A claim is refused while another repair on the same Item holds a live claim or
+any repair on that Item called the bank in the last 60 seconds (`last_read_at`); claims serialize on
+one advisory lock. A window cut short by the pass's own page budget is read again whole next pass,
+and the last clean window size (`window_days`) carries over, so a dense account is not re-split
+every pass. A Plaid rate limit is a backoff, never a reason to split a window.
+
+Each failed pass counts an attempt and backs off; a window read successfully resets the count, so
+only five failures in a row stop a long repair (`bank_history_unavailable`). An unexpected error
+counts the same way and ends as `repair_error` instead of leaving the repair running. An Item
+error that needs the person, such as `ITEM_LOGIN_REQUIRED`, fails at once as
+`bank_reconnect_required`; `bank_history_not_ready` and `account_not_repairable` also stop at once.
+Only one repair per account can be queued or running.
+
+The finished preview is revision-hashed and can be applied for one day (`previewExpiresAt`); after
+that, apply refuses it and the person repairs again. Absence is reported only for complete windows,
+pending rows are skipped, and facts that disagree never become fill-ins. Apply
+(`POST /v1/finances/repairs/:id/apply`) runs under the execution guard, the owner reimbursement lock
+and the provider lookup lock. It inserts missing posted rows like an ordinary sync would, except a
+row whose provider id a bank-removal tombstone on the same account still names: removal clears the
+provider key, so the unique index alone cannot stop that row from coming back. It admits missing
+direction and currency through the revision-bound source-fact admission above. It sends conflicts
 (`amount_changed`) and rows the bank no longer returns (`possible_duplicate`) to Review with
-`source_freshness`. Rows changed since the preview are skipped and counted. Nothing is deleted or
-overwritten. Ledger health suggests a repair for missing source facts, a history gap of more than
-30 days on an active account, or a connection whose cursor replay failed.
+`source_freshness`, unless the person already resolved the same question for that transaction.
+Rows changed or removed since the preview are skipped and counted. Nothing is deleted or
+overwritten.
+
+Ledger health suggests a repair for missing source facts, a history gap of more than 30 days on an
+active account, or a connection whose cursor replay failed. It also lists every account whose
+latest repair is reading or has an unexpired preview, so iPhone Ledger checks can show and apply it.
+The web Accounts page shows the same reading or ready repairs under Account repairs.
 
 ## Legacy action questions and contextual questions
 

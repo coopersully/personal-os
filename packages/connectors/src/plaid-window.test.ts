@@ -97,7 +97,6 @@ describe("bounded Plaid transaction window", () => {
   it.each([
     { item: { item_id: "other", billed_products: ["transactions"] } },
     { item: { item_id: "item-1", billed_products: [] } },
-    { item: { item_id: "item-1", billed_products: ["transactions"], error: { code: "X" } } },
   ])("stops before listing when Transactions is not initialized for the Item", async (metadata) => {
     const { read, requests } = connector([], { ...item, ...metadata });
     const result = await read(input);
@@ -163,6 +162,87 @@ describe("bounded Plaid transaction window", () => {
     controller.abort();
     const result = await connector([]).read({ ...input, signal: controller.signal });
     expect(result.coverage).toMatchObject({ state: "unavailable", reason: "aborted" });
+  });
+
+  it.each([
+    ["ITEM_LOGIN_REQUIRED", "reconnect_required"],
+    ["INSTITUTION_DOWN", "provider_error"],
+    [undefined, "provider_error"],
+  ])("maps an Item error %s to %s instead of 'not ready'", async (code, reason) => {
+    const metadata = { ...item, item: { ...item.item, error: code ? { error_code: code } : "x" } };
+    const { read, requests } = connector([], metadata);
+    const result = await read(input);
+    expect(requests.map((r) => r.path)).toEqual(["/item/get"]);
+    expect(result.coverage).toMatchObject({ state: "unavailable", reason });
+  });
+
+  it("skips /item/get when the caller already checked the Item this pass", async () => {
+    const { read, requests } = connector([page([tx("a")])]);
+    const result = await read({ ...input, preflight: false });
+    expect(requests.map((r) => r.path)).toEqual(["/transactions/get"]);
+    expect(result).toMatchObject({ providerUpdatedAt: null, coverage: { state: "complete" } });
+  });
+
+  it("stops at the caller's page budget and reports the window as partial", async () => {
+    const pages = Array.from({ length: 4 }, (_, p) =>
+      page(
+        Array.from({ length: 25 }, (_, i) => tx(`p${p}-${i}`)),
+        1_000,
+      ),
+    );
+    const { read, requests } = connector(pages);
+    const result = await read({ ...input, maxPages: 2 });
+    expect(requests.filter((r) => r.path === "/transactions/get")).toHaveLength(2);
+    expect(result.coverage).toMatchObject({ state: "partial", reason: "page_limit", pages: 2 });
+    await expect(read({ ...input, maxPages: 17 })).rejects.toBeInstanceOf(ConnectorError);
+  });
+
+  function scripted(responses: Response[]) {
+    const paths: string[] = [];
+    const value = createPlaidConnector({
+      clientId: "client",
+      secret: "secret",
+      environment: "sandbox",
+      fetch: async (url) => {
+        paths.push(new URL(String(url)).pathname);
+        const next = responses.shift();
+        if (!next) throw new Error("unexpected request");
+        return next;
+      },
+    });
+    return { paths, read: (extra = {}) => value.readTransactionWindow?.({ ...input, ...extra }) };
+  }
+
+  it("labels a Plaid rate limit as rate_limited and drops a half-read window", async () => {
+    const first = Array.from({ length: 25 }, (_, i) => tx(`t-${i}`));
+    const { read } = scripted([
+      Response.json(item),
+      Response.json(page(first, 40)),
+      Response.json(
+        { error_type: "RATE_LIMIT_EXCEEDED", error_code: "RATE_LIMIT_EXCEEDED" },
+        { status: 429 },
+      ),
+    ]);
+    const result = await read();
+    expect(result?.coverage).toMatchObject({ state: "unavailable", reason: "rate_limited" });
+    expect(result?.transactions).toEqual([]);
+  });
+
+  it("labels an ITEM_LOGIN_REQUIRED listing failure as reconnect_required", async () => {
+    const { read } = scripted([
+      Response.json(
+        { error_type: "ITEM_ERROR", error_code: "ITEM_LOGIN_REQUIRED" },
+        { status: 400 },
+      ),
+    ]);
+    const result = await read({ preflight: false });
+    expect(result?.coverage).toMatchObject({ state: "unavailable", reason: "reconnect_required" });
+  });
+
+  it("keeps other rejected listing requests as provider errors", async () => {
+    const { read } = scripted([Response.json({ error_code: "INVALID_FIELD" }, { status: 400 })]);
+    const result = await read({ preflight: false });
+    expect(result?.coverage).toMatchObject({ state: "unavailable", reason: "provider_error" });
   });
 
   it("treats a thrown transport error as a provider error", async () => {

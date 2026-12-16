@@ -1,4 +1,4 @@
-import type { FinanceAccount } from "@personal-os/domain";
+import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -131,7 +131,7 @@ export function AccountActions({
       disabled: pending,
       onPress: () => void sync(),
     });
-  if (tracked && account.status === "connected")
+  if (financeAccountRepairAvailable(account))
     actions.push({
       id: "repair",
       label: "Repair account",

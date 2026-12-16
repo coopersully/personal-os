@@ -191,7 +191,11 @@ error that needs the person, such as `ITEM_LOGIN_REQUIRED`, fails at once as
 Only one repair per account can be queued or running. A repair records the Plaid Item record and
 provider account it reads from. If fresh consent relinks the account to another Item, the next pass
 stops as `account_relinked` and apply refuses the preview, so evidence from two Items is never
-combined or applied.
+combined or applied. Requesting a repair after such a relink retires the queued one the same way
+and starts a new read; pacing always uses the Item the repair recorded. A first listing page too
+large to accept (`byte_limit`) halves the window; a single day that still does not fit is counted as
+an incomplete window and reports nothing as missing. A preview the findings schema would refuse is
+never saved; the repair stops as `repair_error`.
 
 The finished preview is revision-hashed and can be applied for one day (`previewExpiresAt`); after
 that, apply refuses it and the person repairs again. Absence is reported only for complete windows,
@@ -202,18 +206,23 @@ row whose provider id a bank-removal tombstone on the same account still names: 
 provider key, so the unique index alone cannot stop that row from coming back. It also skips a
 posted row whose pending predecessor reached the ledger after the preview, because ordinary sync
 moves that pending row to the posted id; inserting it too would count the purchase twice. Inserted
-rows keep their pending id. It admits missing
+rows keep their pending id, and ordinary sync does not insert a pending event once a posted row
+names it. A row sync already saved is skipped before its category or merchant is resolved. It
+admits missing
 direction and currency through the revision-bound source-fact admission above. It sends conflicts
 (`amount_changed`) and rows the bank no longer returns (`possible_duplicate`) to Review with
-`source_freshness`, unless the person already resolved the same question for that transaction.
+`source_freshness`, unless the person already resolved the same question for that transaction. A
+question is the exact difference: a different bank value for the same transaction is asked again.
 Rows changed or removed since the preview are skipped and counted. Nothing is deleted or
 overwritten.
 
 Ledger health suggests a repair for missing source facts, a history gap of more than 30 days on an
 active account, or a connection whose cursor replay failed. It also lists every account whose
 latest repair is reading or has an unexpired preview, so iPhone Ledger checks can show and apply it.
-The web Accounts page shows the same reading or ready repairs under Account repairs, and offers
-Repair on every connected Plaid account, not only those flagged for connection attention.
+The web Accounts page shows the same reading or ready repairs under Account repairs, with a stopped
+repair's reason, and offers Repair on every connected Plaid account linked to a current Item, not
+only those flagged for connection attention. Both clients name incomplete windows and truncated
+findings beside a ready preview.
 
 ## Legacy action questions and contextual questions
 

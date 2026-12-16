@@ -602,6 +602,26 @@ it("offers only the actions that apply to a manual account", async () => {
   expect(screen.queryByRole("button", { name: "Review duplicate" })).toBeNull();
 });
 
+it("offers no repair for a bank account that has no current Plaid Item", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      {
+        ...linked,
+        synchronization: {
+          ...synchronization,
+          failureCode: "finance_provider_item_migration_required",
+          state: "blocked",
+          message: "This Plaid account must be linked to an authoritative Provider Item.",
+        },
+      },
+    ]),
+  );
+  mount(<FinanceAccountScreen />);
+  expect(await screen.findByRole("button", { name: "Sync account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Repair account" })).toBeNull();
+});
+
 it("shows the history gap and opens Spending for statement checks", async () => {
   h.params = { id: linked.id };
   const message = "Some transactions may be missing from August.";

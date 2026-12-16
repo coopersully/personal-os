@@ -1,4 +1,9 @@
-import type { FinanceAccount, FinanceAccountRepair } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinanceAccountRepair,
+  financeAccountRepairAvailable,
+  financeAccountRepairCoverageNotice,
+} from "@personal-os/domain";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { ActionButton as Button } from "@/components/action-button";
@@ -36,7 +41,9 @@ export function repairState(repair: FinanceAccountRepair | null | undefined) {
   if (repairPreviewExpired(repair))
     return "The last preview is more than a day old. Repair the account again to read the bank’s current history.";
   const f = repair.findings;
-  return `Ready to apply: ${plural(f.missing.length, "missing transaction")} to add, ${plural(f.fillIns.length, "transaction")} to fill in, ${plural(f.conflicts.length + f.notReturned.length, "difference")} for Review. Nothing you reviewed is changed.`;
+  const ready = `Ready to apply: ${plural(f.missing.length, "missing transaction")} to add, ${plural(f.fillIns.length, "transaction")} to fill in, ${plural(f.conflicts.length + f.notReturned.length, "difference")} for Review. Nothing you reviewed is changed.`;
+  const coverage = financeAccountRepairCoverageNotice(f);
+  return coverage ? `${ready} ${coverage}` : ready;
 }
 
 function RepairRow({
@@ -79,16 +86,20 @@ export function repairInFlight(repair: FinanceAccountRepair | null | undefined) 
   return repair.status === "preview_ready" && !repairPreviewExpired(repair);
 }
 
+/** Whether Accounts shows an account's latest repair: one in flight, or one that stopped. */
+export function repairShown(repair: FinanceAccountRepair | null | undefined) {
+  return repairInFlight(repair) || repair?.status === "failed";
+}
+
 /**
- * Every connected bank account's repair that is still reading or ready to apply, wherever it
- * was started. A preview is applied here; each action reports once through Sonner.
+ * Every connected bank account's repair that is still reading, ready to apply, or stopped with a
+ * reason, wherever it was started. A preview is applied here; each action reports once through
+ * Sonner, and the account's Repair action starts a new read after a stopped one.
  */
 export function AccountRepairs({ accounts }: { accounts: readonly FinanceAccount[] }) {
   const client = useQueryClient();
   const keys = useRef(new Map<string, string>());
-  const repairable = accounts.filter(
-    (account) => account.provider === "plaid" && account.status === "connected",
-  );
+  const repairable = accounts.filter(financeAccountRepairAvailable);
   const latest = useQueries({
     queries: repairable.map((account) => ({
       queryKey: ["finance-account-repair", account.id],
@@ -128,7 +139,7 @@ export function AccountRepairs({ accounts }: { accounts: readonly FinanceAccount
   });
   const rows = repairable.flatMap((account, index) => {
     const repair = latest[index]?.data;
-    return repair && repairInFlight(repair) ? [{ account, repair }] : [];
+    return repair && repairShown(repair) ? [{ account, repair }] : [];
   });
   return (
     <>

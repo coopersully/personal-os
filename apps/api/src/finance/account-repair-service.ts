@@ -215,7 +215,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
   }
 
   /**
-   * Claim the next due repair whose Plaid Item is idle: no other repair on that Item holds a
+   * Claim the next due repair whose recorded Plaid Item is idle: no other repair on that Item holds a
    * live claim, and none called the bank within `itemPaceMs`. Claims serialize on one advisory
    * lock so two workers cannot both see the same Item as idle.
    */
@@ -233,13 +233,11 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
           updated_at = ${at}
         WHERE id = (
           SELECT r.id FROM finance_account_repairs r
-          JOIN finance_accounts a ON a.id = r.account_id
           WHERE r.status IN ('queued', 'running') AND r.next_attempt_at <= ${at}
             AND (r.claim_expires_at IS NULL OR r.claim_expires_at < ${at})
             AND NOT EXISTS (
               SELECT 1 FROM finance_account_repairs o
-              JOIN finance_accounts oa ON oa.id = o.account_id
-              WHERE oa.provider_item_record_id = a.provider_item_record_id
+              WHERE o.provider_item_record_id = r.provider_item_record_id
                 AND (
                   (o.id <> r.id AND o.status IN ('queued', 'running')
                     AND o.claim_expires_at >= ${at})
@@ -472,11 +470,19 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         preflight = false;
         const { reason, state } = read.coverage;
         pagesLeft -= read.coverage.pages + (completedReadReasons.has(reason) ? 0 : 1);
+        const span = spanDays(start, end);
+        // A first page too large to accept means the window is too big, not that the bank
+        // refused it: halve it. A single day that still does not fit is read as incomplete.
+        const oversized = state === "unavailable" && reason === "byte_limit";
+        if (oversized && span > 1) {
+          windowDays = Math.max(1, Math.floor(span / 2));
+          continue;
+        }
         // A refused read says nothing about the window's size: wait, never split.
-        if (state === "unavailable" || reason === "rate_limited") throw new RepairRetry(reason);
+        if ((state === "unavailable" && !oversized) || reason === "rate_limited")
+          throw new RepairRetry(reason);
         // Out of this pass's call budget, not too big: read the same window next pass.
         if (reason === "page_limit" && maxPages < maxPagesPerWindow) break;
-        const span = spanDays(start, end);
         if (state !== "complete" && span > 1) {
           // Too much for one bounded read: halve the window and read the same start again.
           windowDays = Math.max(1, Math.floor(span / 2));
@@ -495,6 +501,14 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         windowsRead += 1;
         start = addDays(end, 1);
         if (state === "complete") windowDays = Math.min(initialWindowDays, windowDays * 2);
+        // Never checkpoint a preview the schema would refuse to read back: stop with a reason.
+        if (!financeAccountRepairFindingsSchema.safeParse(findings).success)
+          return fail(
+            row,
+            claimId,
+            "repair_error",
+            "nohmi could not save what it read from this account's history. Try the repair again later.",
+          );
         // Progress resets the retry count: only consecutive failures end a long repair.
         const owned = await saveClaimed(row.id, claimId, {
           attempts: 0,
@@ -554,7 +568,23 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             ),
           )
           .limit(1);
-        if (active) return serializeFinanceAccountRepair(active);
+        if (active && sameSource(active, account)) return serializeFinanceAccountRepair(active);
+        // A repair queued before a relink reads the old Item: retire it so the new one can run.
+        // Clearing the claim makes any worker still reading it unable to save.
+        if (active) {
+          await tx
+            .update(financeAccountRepairs)
+            .set({
+              claimExpiresAt: null,
+              claimId: null,
+              completedAt: now(),
+              failureCode: "account_relinked",
+              failureMessage: relinkedMessage,
+              status: "failed",
+              updatedAt: now(),
+            })
+            .where(eq(financeAccountRepairs.id, active.id));
+        }
         const historyEnd = isoDate(now());
         const startDate = new Date(`${historyEnd}T00:00:00Z`);
         startDate.setUTCMonth(startDate.getUTCMonth() - input.months);
@@ -834,10 +864,29 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
                 ).map((entry) => entry.id)
               : [],
           );
+          // A row sync saved after the preview is already in the ledger: skip it before resolving
+          // its category or merchant, so a skipped row creates no projection records.
+          const existing = new Set(
+            missingIds.length
+              ? (
+                  await tx
+                    .select({ id: financeProviderEvidenceRows.providerTransactionId })
+                    .from(financeProviderEvidenceRows)
+                    .where(
+                      and(
+                        eq(financeProviderEvidenceRows.userId, context.userId),
+                        eq(financeProviderEvidenceRows.accountId, row.accountId),
+                        inArray(financeProviderEvidenceRows.providerTransactionId, missingIds),
+                      ),
+                    )
+                ).map((entry) => entry.id)
+              : [],
+          );
           for (const item of prepared) {
             const pendingId = item.remote.pendingTransactionId;
             if (
               removed.has(item.remote.transactionId) ||
+              existing.has(item.remote.transactionId) ||
               (pendingId && predecessors.has(pendingId))
             ) {
               result.skippedChanged += 1;
@@ -885,7 +934,12 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
           // 3. Anything that would change or remove existing history becomes a review item.
           const reviews = new Map<
             string,
-            { reason: "amount_changed" | "possible_duplicate"; rationale: string; evidence: object }
+            {
+              reason: "amount_changed" | "possible_duplicate";
+              rationale: string;
+              evidence: object;
+              fingerprint: string;
+            }
           >();
           for (const conflict of findings.conflicts) {
             const existing = reviews.get(conflict.transactionId);
@@ -895,6 +949,12 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             ];
             reviews.set(conflict.transactionId, {
               reason: "amount_changed",
+              // The question is the exact difference, never the repair that found it: a resolved
+              // difference stays quiet, and a new one for the same transaction is asked.
+              fingerprint: createHash("sha256")
+                .update(JSON.stringify(fields.map((entry) => JSON.stringify(entry)).sort()))
+                .digest("hex")
+                .slice(0, 32),
               rationale:
                 "The bank's record of this transaction differs from nohmi's. Check which is right; nothing was changed.",
               evidence: { source: "account_repair", repairId: row.id, fields },
@@ -903,6 +963,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
           for (const item of findings.notReturned)
             reviews.set(item.transactionId, {
               reason: "possible_duplicate",
+              fingerprint: "not-returned",
               rationale:
                 "The bank no longer returns this transaction. It may be a duplicate or a reversed charge; nothing was removed.",
               evidence: { source: "account_repair", repairId: row.id, notReturned: true },
@@ -945,7 +1006,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
             const review = reviews.get(transactionId);
             /* v8 ignore next -- present ids come from the review map's own keys. */
             if (!review) continue;
-            const stableKey = `account-repair:${transactionId}:${review.reason}`;
+            const stableKey = `account-repair:${transactionId}:${review.reason}:${review.fingerprint}`;
             if (answered.has(stableKey)) continue;
             const [opened] = await tx
               .insert(financeReviewCases)

@@ -42,6 +42,12 @@ function bankFacts(remote: PlaidTransactionSnapshot) {
   };
 }
 
+/** Provider ids the repair preview stores verbatim (see the domain findings schema). */
+const maxProviderIdLength = 256;
+function providerIdFits(id: string) {
+  return id.length > 0 && id.length <= maxProviderIdLength;
+}
+
 function push<K extends "missing" | "fillIns" | "conflicts" | "notReturned">(
   findings: FinanceAccountRepairFindings,
   key: K,
@@ -88,9 +94,14 @@ export function diffRepairWindow(input: {
         continue;
       }
       if (facts.cents === null || facts.direction === null) continue;
+      // An id the preview cannot hold exactly is never truncated or saved; nor is a posted row
+      // whose stated predecessor cannot be checked. An empty predecessor means there is none.
+      const pendingId = transaction.pendingTransactionId || null;
+      if (!providerIdFits(transaction.transactionId) || (pendingId && !providerIdFits(pendingId)))
+        continue;
       push(findings, "missing", {
         providerTransactionId: transaction.transactionId,
-        pendingTransactionId: transaction.pendingTransactionId ?? null,
+        pendingTransactionId: pendingId,
         date: transaction.date,
         amountCents: facts.cents,
         direction: facts.direction,

@@ -1,4 +1,8 @@
-import type { FinanceAccountRepair, FinanceLedgerHealth } from "@personal-os/domain";
+import {
+  type FinanceAccountRepair,
+  type FinanceLedgerHealth,
+  financeAccountRepairCoverageNotice,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -27,7 +31,9 @@ export function repairState(repair: FinanceAccountRepair | null | undefined) {
   if (repair.status === "applied" && repair.result)
     return `Last repair added ${plural(repair.result.added, "transaction")}, filled in ${plural(repair.result.filledIn, "transaction")} and sent ${plural(repair.result.reviewItems, "item")} to Review.`;
   const f = repair.findings;
-  return `Ready to apply: ${plural(f.missing.length, "missing transaction")} to add, ${plural(f.fillIns.length, "transaction")} to fill in, ${plural(f.conflicts.length + f.notReturned.length, "difference")} for Review. Nothing you reviewed is changed.`;
+  const ready = `Ready to apply: ${plural(f.missing.length, "missing transaction")} to add, ${plural(f.fillIns.length, "transaction")} to fill in, ${plural(f.conflicts.length + f.notReturned.length, "difference")} for Review. Nothing you reviewed is changed.`;
+  const coverage = financeAccountRepairCoverageNotice(f);
+  return coverage ? `${ready} ${coverage}` : ready;
 }
 
 /** Start a bank re-read or apply its preview, each with one Sonner toast from loading to outcome. */

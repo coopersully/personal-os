@@ -6,6 +6,7 @@ import type {
   UpdateFinanceAccountInput,
 } from "@personal-os/domain";
 import {
+  financeAccountRepairAvailable,
   financeAccountRoleEdit,
   financeAccountRoleOptions,
   isFinanceExportProvider,
@@ -230,7 +231,7 @@ export function FinanceAccountsPage() {
                           </>
                         )
                       ) : null}
-                      {account.provider === "plaid" && account.status === "connected" ? (
+                      {financeAccountRepairAvailable(account) ? (
                         <Button
                           size={iconOnly ? "icon-sm" : "sm"}
                           variant={iconOnly ? "ghost" : "outline"}

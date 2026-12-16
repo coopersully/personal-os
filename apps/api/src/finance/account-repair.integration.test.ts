@@ -11,6 +11,7 @@ import {
   type DatabaseClient,
   financeAccountRepairs,
   financeAccounts,
+  financeMerchants,
   financeProviderEvidenceRows,
   financeProviderItems,
   financeReviewCases,
@@ -1126,6 +1127,18 @@ describe.sequential("Finance account repair and diagnostics", () => {
         .where(eq(financeTransactions.userId, user.id)),
     ).toEqual([]);
 
+    // Repair again after a relink, before the worker reached the old job: a new read starts.
+    const stale = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await relink(`item-fourth-${user.id}`);
+    const fresh = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    expect(fresh.id).not.toBe(stale.id);
+    expect(fresh.status).toBe("queued");
+    expect(await finances.accountRepairs.getRepair(user.id, stale.id)).toMatchObject({
+      status: "failed",
+      failure: { code: "account_relinked" },
+    });
+    await drain(finances);
+
     // A relink while the repair is reading: the repair stops instead of reading the new Item.
     const second = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
     await relink(`item-third-${user.id}`);
@@ -1139,6 +1152,110 @@ describe.sequential("Finance account repair and diagnostics", () => {
     expect(stopped.status).toBe("failed");
     expect(stopped.failure).toMatchObject({ code: "account_relinked" });
     expect(reads).toEqual([]);
+  });
+
+  it("halves a window whose first page is too large and reads a day that still is not as incomplete", async () => {
+    const { account, context, finances, user } = await fixture();
+    const spans: number[] = [];
+    reader = async (input) => {
+      const span = (Date.parse(input.endDate) - Date.parse(input.startDate)) / 86_400_000 + 1;
+      spans.push(span);
+      if (span > 1) return window([], "unavailable", "byte_limit", 0);
+      return input.startDate === "2026-02-01"
+        ? window([], "unavailable", "byte_limit", 0)
+        : window([]);
+    };
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, repair.id);
+    expect(preview.status).toBe("preview_ready");
+    expect(spans.slice(0, 4)).toEqual([14, 7, 3, 1]);
+    expect(preview.findings.windows.incomplete).toBe(1);
+    expect(preview.findings.windows.complete).toBeGreaterThan(0);
+  });
+
+  it("stops instead of saving a preview it could not read back", async () => {
+    const { account, context, finances, user } = await fixture();
+    reader = async (input) => window([remote("odd-date", `${input.startDate}T00:00:00`, 5)]);
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const stopped = await finances.accountRepairs.getRepair(user.id, repair.id);
+    expect(stopped).toMatchObject({
+      status: "failed",
+      failure: { code: "repair_error", message: expect.stringMatching(/could not save/u) },
+      findings: { missing: [] },
+    });
+  });
+
+  it("skips a previewed row sync saved first without creating its merchant", async () => {
+    const { account, context, finances, insert, user } = await fixture();
+    reader = async (input) =>
+      window(
+        [remote("raced", "2026-02-14", 5, { merchantName: "Preview Only Merchant" })].filter(
+          (row) => row.date >= input.startDate && row.date <= input.endDate,
+        ),
+      );
+    const repair = await finances.accountRepairs.requestRepair(account.id, { months: 1 }, context);
+    await drain(finances);
+    const preview = await finances.accountRepairs.getRepair(user.id, repair.id);
+    await insert({ providerTransactionId: "raced", merchant: "Synced Name", amount: 500 });
+    const applied = await finances.accountRepairs.applyRepair(
+      repair.id,
+      { revision: preview.revision as string, idempotencyKey: "raced" },
+      context,
+    );
+    expect(applied.result).toMatchObject({ added: 0, skippedChanged: 1 });
+    expect(
+      await database.db
+        .select()
+        .from(financeMerchants)
+        .where(
+          and(
+            eq(financeMerchants.userId, user.id),
+            eq(financeMerchants.displayName, "Preview Only Merchant"),
+          ),
+        ),
+    ).toEqual([]);
+  });
+
+  it("asks again when the bank reports a different difference after one was answered", async () => {
+    const { account, context, finances, insert, user } = await fixture();
+    const changed = await insert({
+      providerTransactionId: "moving",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      transactionDate: "2026-02-12",
+      amount: 999,
+    });
+    let bankAmount = 10;
+    reader = async (input) =>
+      window(
+        [remote("moving", "2026-02-12", bankAmount)].filter(
+          (row) => row.date >= input.startDate && row.date <= input.endDate,
+        ),
+      );
+    const runAndApply = async (key: string) => {
+      const repair = await finances.accountRepairs.requestRepair(
+        account.id,
+        { months: 1 },
+        context,
+      );
+      await drain(finances);
+      const preview = await finances.accountRepairs.getRepair(user.id, repair.id);
+      return finances.accountRepairs.applyRepair(
+        repair.id,
+        { revision: preview.revision as string, idempotencyKey: key },
+        context,
+      );
+    };
+    expect((await runAndApply("first")).result).toMatchObject({ reviewItems: 1 });
+    await database.db
+      .update(financeReviewCases)
+      .set({ status: "resolved", resolution: { action: "keep" }, resolvedAt: clock })
+      .where(eq(financeReviewCases.transactionId, changed.id));
+    expect((await runAndApply("same")).result).toMatchObject({ reviewItems: 0 });
+    bankAmount = 11;
+    expect((await runAndApply("different")).result).toMatchObject({ reviewItems: 1 });
   });
 
   it("opens no review for a row the bank removed after the preview", async () => {
@@ -1290,6 +1407,11 @@ describe.sequential("Finance account repair and diagnostics", () => {
       repair: null,
     });
     expect((await send(`/v1/finances/repairs/${repair.id}`)).status).toBe(404);
+    for (const path of [
+      `/v1/finances/accounts/${owner.account.id}/repair`,
+      `/v1/finances/repairs/${repair.id}`,
+    ])
+      expect((await send(path)).headers.get("Cache-Control")).toBe("no-store");
     expect(
       (
         await send(`/v1/finances/repairs/${repair.id}/apply`, {

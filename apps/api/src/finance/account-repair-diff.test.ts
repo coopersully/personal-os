@@ -50,6 +50,20 @@ describe("account repair window diff", () => {
     expect(diff([remote("a")], [row("a")])).toEqual(emptyFinanceAccountRepairFindings());
   });
 
+  it("never saves a provider id the preview cannot hold, and treats an empty predecessor as none", () => {
+    const findings = diff(
+      [
+        remote("x".repeat(257)),
+        remote("orphan", { pendingTransactionId: "p".repeat(257) }),
+        remote("plain", { pendingTransactionId: "" }),
+      ],
+      [],
+    );
+    expect(
+      findings.missing.map((item) => [item.providerTransactionId, item.pendingTransactionId]),
+    ).toEqual([["plain", null]]);
+  });
+
   it("proposes the bank's posted rows the ledger lacks, keeping what the insert needs", () => {
     const findings = diff([remote("new", { amount: -40, merchantName: null })], []);
     expect(findings.missing).toEqual([

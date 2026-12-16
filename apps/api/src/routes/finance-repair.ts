@@ -33,10 +33,14 @@ export function registerFinanceRepairRoutes({
     if (!diagnostics) throw new Error("Finance diagnostics are unavailable.");
     return diagnostics;
   };
-  app.use("/v1/finances/diagnostics/*", async (context, next) => {
+  // Owner-scoped findings and diagnoses: no HTTP cache may keep or reuse them.
+  const noStore = async (context: Context<AppEnv>, next: () => Promise<void>) => {
     context.header("Cache-Control", "no-store");
     await next();
-  });
+  };
+  app.use("/v1/finances/diagnostics/*", noStore);
+  app.use("/v1/finances/accounts/:id/repair", noStore);
+  app.use("/v1/finances/repairs/*", noStore);
 
   app.post(
     "/v1/finances/accounts/:id/repair",

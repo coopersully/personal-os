@@ -1061,6 +1061,8 @@ it("describes each saved repair state", () => {
     fillIns: [],
     conflicts: [],
     notReturned: [],
+    truncated: false,
+    windows: { complete: 2, incomplete: 0 },
   };
   expect(
     repairState({
@@ -1079,7 +1081,17 @@ it("describes each saved repair state", () => {
       findings,
       previewExpiresAt: new Date(Date.now() + 60_000).toISOString(),
     } as never),
-  ).toMatch(/^Ready to apply/u);
+  ).toMatch(/^Ready to apply.*changed\.$/u);
+  expect(
+    repairState({
+      ...(base as object),
+      status: "preview_ready",
+      findings: { ...findings, truncated: true, windows: { complete: 1, incomplete: 2 } },
+      previewExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    } as never),
+  ).toMatch(
+    /2 of 3 date ranges could not be read in full.*more differences than one preview holds/u,
+  );
 });
 
 it("offers a fresh repair instead of applying an expired preview", async () => {

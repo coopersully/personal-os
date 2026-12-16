@@ -129,3 +129,38 @@ export const emptyFinanceAccountRepairFindings = (): FinanceAccountRepairFinding
   leftoverAccountIds: [],
   windows: { complete: 0, incomplete: 0 },
 });
+
+/** Sync failures that mean the account has no current Plaid Item a repair could read from. */
+const repairUnavailableFailures: ReadonlySet<string> = new Set([
+  "finance_account_disconnected",
+  "finance_account_legacy_disconnected",
+  "finance_provider_item_migration_required",
+]);
+
+/**
+ * Whether the repair service can accept this account: a connected Plaid account linked to a
+ * current Item. Others need reconnecting first, which their sync status already offers.
+ */
+export function financeAccountRepairAvailable(account: {
+  provider: string;
+  status: string;
+  synchronization?: { failureCode?: string | null } | null;
+}): boolean {
+  return (
+    account.provider === "plaid" &&
+    account.status === "connected" &&
+    !repairUnavailableFailures.has(account.synchronization?.failureCode ?? "")
+  );
+}
+
+/** What part of the history a ready preview covers, when that is less than all of it. */
+export function financeAccountRepairCoverageNotice(findings: FinanceAccountRepairFindings) {
+  const notes: string[] = [];
+  if (findings.windows.incomplete > 0)
+    notes.push(
+      `${findings.windows.incomplete} of ${findings.windows.complete + findings.windows.incomplete} date ranges could not be read in full, so nothing there is reported as missing from the bank.`,
+    );
+  if (findings.truncated)
+    notes.push("There were more differences than one preview holds; repair again after applying.");
+  return notes.join(" ");
+}

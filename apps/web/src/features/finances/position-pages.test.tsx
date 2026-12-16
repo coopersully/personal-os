@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { type Action, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { repairInFlight, repairState } from "./account-repairs.js";
+import { repairInFlight, repairShown, repairState } from "./account-repairs.js";
 import { FinanceAccountsPage } from "./accounts-page.js";
 import { FinanceOverviewPage } from "./overview-page.js";
 import {
@@ -1377,7 +1377,14 @@ it("shows every reading or ready repair and applies a preview with Sonner feedba
     revision: "d".repeat(64),
     previewExpiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
     progress: { readThrough: "2026-09-01", windowsRead: 4 },
-    findings: { missing: [{}], fillIns: [], conflicts: [{}], notReturned: [] },
+    findings: {
+      missing: [{}],
+      fillIns: [],
+      conflicts: [{}],
+      notReturned: [],
+      truncated: false,
+      windows: { complete: 2, incomplete: 0 },
+    },
     result: null,
     failure: null,
   };
@@ -1455,6 +1462,21 @@ it("describes each repair state and hides finished or expired ones", async () =>
   expect(repairInFlight({ ...base, status: "preview_ready" })).toBe(true);
   expect(repairInFlight({ ...base, status: "applied" })).toBe(false);
   expect(repairInFlight(null)).toBe(false);
+  expect(repairShown({ ...base, status: "failed" })).toBe(true);
+  expect(repairShown({ ...base, status: "applied" })).toBe(false);
+  expect(
+    repairState({
+      ...base,
+      status: "preview_ready",
+      findings: {
+        ...base.findings,
+        truncated: true,
+        windows: { complete: 3, incomplete: 1 },
+      },
+    }),
+  ).toBe(
+    "Ready to apply: 0 missing transactions to add, 0 transactions to fill in, 0 differences for Review. Nothing you reviewed is changed. 1 of 4 date ranges could not be read in full, so nothing there is reported as missing from the bank. There were more differences than one preview holds; repair again after applying.",
+  );
 
   api.getLatestFinanceAccountRepair.mockResolvedValue({ ...base, status: "running" });
   const view = mount(<FinanceAccountsPage />);
@@ -1466,6 +1488,49 @@ it("describes each repair state and hides finished or expired ones", async () =>
   await screen.findByRole("button", { name: `Edit ${account.name}` });
   await waitFor(() => expect(api.getLatestFinanceAccountRepair).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("region", { name: "Account repairs" })).toBeNull();
+});
+it("keeps a stopped repair's reason on Accounts and offers Repair only where it can run", async () => {
+  const response = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...response,
+    accounts: [
+      {
+        ...account,
+        provider: "plaid",
+        status: "connected",
+        synchronization: { ...account.synchronization, state: "blocked" },
+      },
+      {
+        ...account,
+        id: "legacy-1",
+        name: "Legacy checking",
+        provider: "plaid",
+        status: "connected",
+        synchronization: {
+          ...account.synchronization,
+          state: "blocked",
+          failureCode: "finance_provider_item_migration_required",
+        },
+      },
+    ],
+  });
+  api.getLatestFinanceAccountRepair.mockResolvedValue({
+    id: "repair-1",
+    accountId: account.id,
+    status: "failed",
+    revision: null,
+    previewExpiresAt: null,
+    progress: { readThrough: null, windowsRead: 0 },
+    findings: { missing: [], fillIns: [], conflicts: [], notReturned: [] },
+    result: null,
+    failure: { code: "bank_reconnect_required", message: "Sign in to the bank again." },
+  } as never as FinanceAccountRepair);
+  mount(<FinanceAccountsPage />);
+  const region = await screen.findByRole("region", { name: "Account repairs" });
+  expect(region).toHaveTextContent("Sign in to the bank again.");
+  expect(screen.getByRole("button", { name: `Repair ${account.name}` })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Repair Legacy checking" })).toBeNull();
+  expect(api.getLatestFinanceAccountRepair).toHaveBeenCalledExactlyOnceWith(account.id);
 });
 it("reloads the latest account after a conflict before another edit", async () => {
   api.updateFinanceAccount.mockRejectedValue(

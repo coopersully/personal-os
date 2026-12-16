@@ -6,6 +6,7 @@ import {
   type FinanceRolloverInput,
   type FinanceRolloverLineInput,
   type FinanceRolloverSettings,
+  financeBudgetLineIdentity,
   financeCheckInDayIndex,
   financeRolloverCarryIn,
   financeRolloverLineClass,
@@ -519,4 +520,14 @@ describe("rollover edges", () => {
     expect(result.lines[0]?.spentCents).toBe(800);
     expect(result.unbudgetedSpentCents).toBe(-800);
   });
+});
+
+it("identifies renewals by bill and ordinary lines by category and role", () => {
+  expect(financeBudgetLineIdentity({ ...insurance, obligationId: goalA })).toBe(`bill:${goalA}`);
+  expect(financeBudgetLineIdentity({ ...insurance, obligationId: goalB })).toBe(`bill:${goalB}`);
+  expect(financeBudgetLineIdentity(insurance)).toBeNull();
+  expect(financeBudgetLineIdentity({ ...groceries, categoryId: goalA })).toBe(
+    `category:flexible:${goalA}`,
+  );
+  expect(financeBudgetLineIdentity({ ...rent, categoryId: goalA })).toBe(`category:bill:${goalA}`);
 });

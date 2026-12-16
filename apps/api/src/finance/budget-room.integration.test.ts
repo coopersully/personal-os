@@ -5,9 +5,11 @@ import {
   financeBudgetAllocations,
   financeBudgetBaselineQualifications,
   financeBudgetPlans,
+  financeBudgets,
   financeBudgetVersions,
   financeCategories,
   financeEconomicEvents,
+  financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
   financeReimbursements,
@@ -21,6 +23,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createFinanceService } from "../finance-service.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { readFinanceBudgetRoom } from "./budget-room-service.js";
@@ -621,12 +624,11 @@ describe.sequential("Canonical budget status category room", () => {
     });
     expect((await readRoom(f)).categories[0]?.observedCents).toBe(500);
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        { from: "2026-11-01", to: "2026-11-02", accountIds: [f.account.id] },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "2026-11-01",
+        to: "2026-11-02",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(true);
     expect(actuals.eligibility(expense, "expense").eligible).toBe(false);
@@ -687,16 +689,11 @@ describe.sequential("Canonical budget status category room", () => {
       },
     });
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        {
-          from: "2026-11-01",
-          to: "2026-11-02",
-          accountIds: [f.account.id],
-        },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "2026-11-01",
+        to: "2026-11-02",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(false);
     expect(actuals.eligibility(credit, "income").reasons).toContain(
@@ -831,16 +828,11 @@ describe.sequential("Canonical budget status category room", () => {
       })),
     );
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        {
-          from: "0001-01-01",
-          to: "9999-12-31",
-          accountIds: [f.account.id],
-        },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "0001-01-01",
+        to: "9999-12-31",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(true);
     expect(actuals.transactions).toEqual([]);
@@ -854,10 +846,41 @@ describe.sequential("Canonical budget status category room", () => {
       .set({ provider: "plaid", lastSyncedAt: now, syncState: "current" })
       .where(eq(financeAccounts.id, f.account.id));
     const before = await readRoom(f);
-    expect(before.reasons).not.toContain("source_not_current");
+    expect(before.reasons).toContain("source_not_current");
+    const item = required(
+      (
+        await database.db
+          .insert(financeProviderItems)
+          .values({
+            userId: f.owner.id,
+            provider: "plaid",
+            providerItemId: crypto.randomUUID(),
+            syncState: "current",
+            lastSyncedAt: now,
+            encryptedCredentials: {
+              ciphertext: "fixture",
+              iv: "fixture",
+              tag: "fixture",
+              version: 1,
+            },
+          })
+          .returning()
+      )[0],
+    );
+    await database.db
+      .update(financeAccounts)
+      .set({
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+        providerAccountId: "linked",
+        status: "connected",
+      })
+      .where(eq(financeAccounts.id, f.account.id));
+    const connected = await readRoom(f);
+    expect(connected.reasons).not.toContain("source_not_current");
     expect(before.categories[0]?.observedCents).toBe(1000);
     await transaction(f, { transactionDate: "2020-01-01" });
-    expect((await readRoom(f)).revision).toBe(before.revision);
+    expect((await readRoom(f)).revision).toBe(connected.revision);
     const revised = required(
       (
         await database.db
@@ -869,7 +892,7 @@ describe.sequential("Canonical budget status category room", () => {
     );
     expect(revised.contextualRevision).toBe(relevant.contextualRevision + 1n);
     const after = await readRoom(f);
-    expect(after.revision).not.toBe(before.revision);
+    expect(after.revision).not.toBe(connected.revision);
     expect(after.categories[0]?.observedCents).toBe(1000);
     await database.db
       .update(financeAccounts)
@@ -1006,6 +1029,150 @@ describe.sequential("Canonical budget status category room", () => {
     await transaction(f, { amount: 1000, transactionDate: "2026-11-01" });
     return october;
   }
+  it("uses one personal category basis for the limit, eligible shares and drilldown", async () => {
+    const f = await qualifiedFixture();
+    const accounts = await database.db
+      .insert(financeAccounts)
+      .values([
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "USD",
+          name: "Joint",
+          ownershipShareBps: 5000,
+          ownershipType: "joint",
+          institution: "Test",
+        },
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "USD",
+          name: "Ignored",
+          includeInPlanning: false,
+          ownershipShareBps: 10000,
+          ownershipType: "individual",
+          institution: "Test",
+        },
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "EUR",
+          name: "Euro",
+          ownershipShareBps: 10000,
+          ownershipType: "individual",
+          institution: "Test",
+        },
+      ])
+      .returning();
+    // October predates November's qualified account selection.
+    const limit = required(
+      (
+        await database.db
+          .insert(financeBudgets)
+          .values({
+            userId: f.owner.id,
+            categoryId: f.category.id,
+            category: "Food",
+            month: "2026-10",
+            limit: 50000,
+          })
+          .returning()
+      )[0],
+    );
+    const put = async (index: number, amount: number) =>
+      transaction(f, {
+        transactionDate: "2026-10-08",
+        accountId: required(accounts[index]).id,
+        currencyCode: required(accounts[index]).currencyCode,
+        amount,
+      });
+    const shared = await put(0, 10000);
+    await put(1, 8000);
+    await put(2, 2000);
+    await database.db
+      .update(financeCategories)
+      .set({ name: "Meals" })
+      .where(eq(financeCategories.id, f.category.id));
+    const service = createFinanceService({ db: database.db, now: () => now });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-10")).resolves.toMatchObject([
+      {
+        spent: 50,
+        remaining: 450,
+        evidence: { categoryLabel: "Meals", unsupportedCurrencies: ["EUR"], through: "2026-10-31" },
+        budget: { id: limit.id, categoryId: f.category.id },
+      },
+    ]);
+    const activity = await service.listTransactions(f.owner.id, {
+      budgetId: limit.id,
+      limit: 50,
+      review: "all",
+    });
+    expect(activity.items).toMatchObject([
+      { id: shared.id, amount: 100, matchingCategoryAmount: 50 },
+    ]);
+  });
+  it("does not fund zero observed purchases without certified history", async () => {
+    const f = await qualifiedFixture();
+    const prior = await closedOctober(f);
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.userId, f.owner.id));
+    await database.db
+      .update(financeBudgetAllocations)
+      .set({ allocationKey: "Food before rename" })
+      .where(eq(financeBudgetAllocations.categoryId, f.category.id));
+    await database.db
+      .insert(financesWorkspaceSettings)
+      .values({ userId: f.owner.id, revision: 1, financeRolloverFlexible: "carry_over" });
+    await database.db.insert(financeBudgets).values({
+      userId: f.owner.id,
+      categoryId: f.category.id,
+      category: "Food",
+      month: "2026-11",
+      limit: 10000,
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        spent: 0,
+        remaining: 100,
+        carry: {
+          state: "provisional",
+          confirmed: 0,
+          provisional: 60,
+          provisionalMonths: ["2026-10"],
+        },
+      },
+    ]);
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      fromDate: "2026-10-01",
+      throughDate: "2026-10-31",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      evidenceRef: "verified-october",
+      recordedAt: now,
+    });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        spent: 0,
+        remaining: 160,
+        carry: { state: "confirmed", confirmed: 60, provisional: 0 },
+      },
+    ]);
+    await database.db
+      .update(financeBudgetVersions)
+      .set({ effectiveFrom: "2026-09" })
+      .where(eq(financeBudgetVersions.id, prior.id));
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        remaining: 100,
+        carry: { confirmed: 0, provisional: 0 },
+      },
+    ]);
+  });
   it("closes last month by the owner's rollover settings and carries into this month's room", async () => {
     const f = await qualifiedFixture();
     const october = await closedOctober(f);
@@ -1037,6 +1204,30 @@ describe.sequential("Canonical budget status category room", () => {
       financeRolloverLeftover: "goal",
       financeRolloverLeftoverGoalId: crypto.randomUUID(),
     });
+    const unsupported = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
+    expect(unsupported).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ cents: 3500 }] },
+      evidence: { provisionalMonths: ["2026-10"] },
+      close: { verification: "provisional" },
+    });
+    expect((await readRoom(f)).categories[0]).toMatchObject({
+      carriedInCents: 0,
+      observedRemainingCents: 9000,
+      estimatedUsableCents: null,
+    });
+    const certify = async (evidenceRef: string) =>
+      database.db.insert(financeTransactionCoverage).values({
+        userId: f.owner.id,
+        accountId: f.account.id,
+        fromDate: "2026-10-01",
+        throughDate: "2026-10-31",
+        timezone: "America/New_York",
+        currencyCode: "USD",
+        evidenceRef,
+        recordedAt: now,
+      });
+    await certify("verified-october");
     const carried = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
     expect(carried.close?.close).toMatchObject({
       carryOutCents: 3500,
@@ -1054,6 +1245,29 @@ describe.sequential("Canonical budget status category room", () => {
       observedCents: 1000,
       observedRemainingCents: 12500,
     });
+    await database.db
+      .update(financeBudgetAllocations)
+      .set({ allocationKey: "Groceries" })
+      .where(eq(financeBudgetAllocations.budgetVersionId, f.budget.id));
+    const changed = await transaction(f, { amount: 500, transactionDate: "2026-10-16" });
+    // A correction changes the statement it was reconciled against. Carry
+    // remains provisional until fresh coverage is confirmed, even after ABA.
+    expect(await service.getFinanceBudgetRollover(f.owner.id)).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ key: "Groceries", cents: 3000 }] },
+    });
+    await certify("corrected-october");
+    const corrected = await service.getFinanceBudgetRollover(f.owner.id);
+    expect(corrected.carriedIntoCurrent.lines).toMatchObject([{ key: "Groceries", cents: 3000 }]);
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.id, changed.id));
+    expect(await service.getFinanceBudgetRollover(f.owner.id)).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ key: "Groceries", cents: 3500 }] },
+    });
+    await certify("restored-october");
+    expect(
+      (await service.getFinanceBudgetRollover(f.owner.id)).carriedIntoCurrent.lines,
+    ).toMatchObject([{ key: "Groceries", cents: 3500 }]);
     await expect(service.getFinanceBudgetRollover(f.owner.id, "2026-11")).rejects.toMatchObject({
       code: "invalid_request",
     });
@@ -1091,6 +1305,36 @@ describe.sequential("Canonical budget status category room", () => {
           .returning()
       )[0],
     );
+    const billId = crypto.randomUUID();
+    await database.db.insert(financeRecurringObligations).values({
+      id: billId,
+      userId: f.owner.id,
+      accountId: f.account.id,
+      merchant: "GEICO",
+      displayName: "Renamed premium",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 3000,
+      amountTolerance: 100,
+      nextExpectedDate: "2027-10-20",
+      confidence: 9000,
+      source: "inferred",
+      status: "active",
+    });
+    await database.db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      merchant: "OTHER",
+      displayName: "Renamed premium",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 3000,
+      amountTolerance: 100,
+      nextExpectedDate: "2027-10-20",
+      confidence: 9000,
+      source: "inferred",
+      status: "active",
+    });
     await database.db.insert(financeBudgetAllocations).values([
       {
         userId: f.owner.id,
@@ -1108,23 +1352,10 @@ describe.sequential("Canonical budget status category room", () => {
         kind: "spending",
         lineGroup: "fixed",
         setAside: true,
+        obligationId: billId,
         amount: 4000,
       },
     ]);
-    await database.db.insert(financeRecurringObligations).values({
-      userId: f.owner.id,
-      accountId: f.account.id,
-      merchant: "GEICO",
-      displayName: "Car insurance",
-      kind: "bill",
-      cadence: "yearly",
-      expectedAmount: 3000,
-      amountTolerance: 100,
-      nextExpectedDate: "2027-10-20",
-      confidence: 9000,
-      source: "inferred",
-      status: "active",
-    });
     // The premium was filed under food, the set-aside's only budgeted neighbour.
     await transaction(f, { amount: 3000, merchant: "GEICO", transactionDate: "2026-10-20" });
     await transaction(f, { amount: 2500, transactionDate: "2026-10-15" });
@@ -1137,5 +1368,13 @@ describe.sequential("Canonical budget status category room", () => {
     });
     expect(lines.find((line) => line.key === "food")).toMatchObject({ spentCents: 2500 });
     expect(read.close?.close?.unbudgetedSpentCents).toBe(0);
+    await database.db
+      .delete(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.id, billId));
+    const lost = await service.getFinanceBudgetRollover(f.owner.id);
+    expect(
+      lost.close?.close?.lines.find((line) => line.lineClass === "set_aside")?.spentCents,
+    ).toBe(0);
+    expect(lost.close?.verification).toBe("provisional");
   });
 });

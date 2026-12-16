@@ -21,9 +21,10 @@ these skills use the workspace key form `NOH-123`; examples are placeholders, no
 
 ## Delivery model
 
-Use milestones for finite delivery outcomes, parent issues for multi-part work, and issue relations
-for dependencies. Resolve historical COO references by title, scope, and linked evidence before
-using a current issue. Numeric suffixes do not establish identity.
+Use these rules only for requested Linear operations. Keep one issue per larger effort and
+link the shared Markdown checklist. Prefer reuse over creation. Use sections for phases,
+clients, prerequisites and tests. Split only for independent ownership or acceptance. Keep
+distinct historical records intact. Compare legacy issues by scope and evidence, never suffix.
 
 ## Repository Isolation
 
@@ -42,36 +43,12 @@ This repository is permanently mapped to the exact live Project named `Nohmi`.
 - Workspace-wide read-only portfolio requests may inspect other products. Repository-scoped task,
   bug, sprint, sync, and janitor workflows return only issues in the `Nohmi` Project.
 
-## Source-of-Truth Model
+## Optional PR linking
 
-| Concept | Source |
-| --- | --- |
-| Work state, owner, priority, and queue | Linear issue |
-| Product scope and acceptance criteria | `docs/product/` |
-| Architecture and engineering constraints | `docs/architecture/` and `docs/engineering/` |
-| Implementation truth | Current repository and GitHub PR |
-| Material progress or blocker | Concise Linear comment |
-
-## Pull Request Linking Contract
-
-- Before opening a repository PR, resolve or create every direct issue in the live `Nohmi` Project.
-  Search for duplicates first. Never use `{TEAM}-NEW`.
-- Put the primary issue key in a new branch name when possible, for example
-  `cooper/noh-123-short-description`. When one PR advances several issues, use one primary key in the
-  branch and link every direct issue in the PR Work map.
-- The PR Work map links the live Nohmi Project, each direct issue, the live milestone when present,
-  and current source-of-truth documentation. It describes how the PR advances each item.
-- After the PR URL exists, add it to every direct issue using Linear's structured link or attachment
-  field. A URL mentioned only in a comment or description is not a complete backlink.
-- Keep drafts `In Progress`. For review-ready work, use the live started-category `In Review`
-  status when available, otherwise keep it `In Progress`.
-- Add at most one concise comment per issue when the PR opening records a material scope,
-  verification, progress, or blocker event. Metadata-only linking belongs only in the audit ledger.
-- Before handoff, re-read both systems and verify that project, milestone, task coverage, branch,
-  structured backlinks, and status agree.
-- A branch created for the work should use the primary key. Do not rewrite the history of an
-  existing pushed branch merely to add it; record that exception and rely on the exact Work map and
-  structured backlinks for traceability.
+Markdown holds the task list and GitHub records PR state. When sync is requested, attach
+each related PR to the same verified issue. Recheck all linked PRs and remaining criteria
+before advancing the status. A single merged PR cannot close a larger effort by itself.
+Never require a new issue, milestone, branch rename or tracker write to publish or merge.
 
 ## Live Lookup Rules
 
@@ -149,4 +126,4 @@ private reasoning, secrets, credentials, PII, local-only URLs, or restricted sou
 - <observable acceptance signal>
 ```
 
-Create one issue per independently shippable concern, not per file or implementation step.
+Reuse one issue across related PRs, including independently shippable steps of a shared effort.

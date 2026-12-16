@@ -50,7 +50,8 @@ This record specializes
 ## Commit point and delivery semantics
 
 - The durable insert is the handoff; enqueue and the redacted `mail.synced` handoff audit commit in
-  one transaction, and no in-memory timer or detached promise carries delivery.
+  one transaction, and no in-memory timer or detached promise carries delivery. A sync with no
+  threads and no deletions hands nothing off and writes no `mail.synced` audit.
 - Claiming locks candidate local thread and account rows with `FOR UPDATE SKIP LOCKED`, groups all
   due actions for one provider thread and accepted rule revision under one claim, and excludes a
   thread with another active claim. Connection disable/disconnect refuses while an effect is

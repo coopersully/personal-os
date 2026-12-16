@@ -4,7 +4,12 @@ import type {
   financeRecurringObligations,
   financeTransactions,
 } from "@personal-os/database";
-import { addLocalDays, localDateAt, localDateToIso } from "@personal-os/domain";
+import {
+  addLocalDays,
+  type FinancePayrollTransition,
+  localDateAt,
+  localDateToIso,
+} from "@personal-os/domain";
 
 type Rows = {
   financeAccounts: Array<typeof financeAccounts.$inferInsert>;
@@ -22,6 +27,7 @@ export function addFinanceSetupFixture(
   userId: string,
   id: (record: number) => string,
   now: Date,
+  payroll?: FinancePayrollTransition["kind"] | "preview",
 ) {
   const local = localDateAt(now, "America/New_York");
   const day = (offset: number) => localDateToIso(addLocalDays(local, offset));
@@ -58,6 +64,70 @@ export function addFinanceSetupFixture(
     stream.source = "inferred";
     stream.status = "needs_review";
     stream.confidence = 9_700;
+  }
+  if (payroll) {
+    const previous = data.financeIncomeStreams.find((row) => row.id === id(470));
+    const deposit = data.financeTransactions.find((row) => row.id === id(440));
+    if (!previous || !deposit) throw new Error("Missing payroll fixture evidence");
+    const split = payroll === "split_deposit";
+    const both = split || payroll === "concurrent";
+    previous.payer = "NORTHSTAR PAYROLL";
+    previous.displayName = "Northstar Payroll";
+    const previousOffset = both ? -7 : -21;
+    const currentOffset = payroll === "concurrent" ? -4 : -7;
+    previous.lastObservedDate = day(previousOffset);
+    previous.nextExpectedDate = day(both ? 7 : -7);
+    deposit.merchant = previous.payer;
+    deposit.transactionDate = previous.lastObservedDate;
+    const next = {
+      ...previous,
+      id: id(9310),
+      payer: "HARBOR ARTS PAYROLL",
+      displayName: "Harbor Arts payroll",
+      accountId: split ? id(401) : checkingId,
+      expectedAmount: split ? 50_000 : payroll === "concurrent" ? 75_000 : 412_500,
+      lastObservedDate: day(currentOffset),
+      nextExpectedDate: day(currentOffset + 14),
+    };
+    if (split) {
+      previous.expectedAmount -= next.expectedAmount;
+      deposit.amount = previous.expectedAmount;
+    }
+    data.financeIncomeStreams.push(next);
+    for (const [index, stream] of [previous, next].entries()) {
+      for (const offset of [0, -14, -28]) {
+        if (!index && offset === 0) continue;
+        const record = 9320 + index * 3 - offset / 14;
+        data.financeTransactions.push({
+          ...deposit,
+          id: id(record),
+          accountId: stream.accountId ?? checkingId,
+          amount: stream.expectedAmount,
+          merchant: stream.payer,
+          providerTransactionId: `fixture-deposit-${id(record)}`,
+          transactionDate: day((index ? currentOffset : previousOffset) + offset),
+        });
+      }
+    }
+    if (!both)
+      data.financeTransactions.push({
+        ...deposit,
+        id: id(9330),
+        amount: 25_000,
+        merchant: "NORTHSTAR PAYROLL FINAL PAYMENT",
+        providerTransactionId: `fixture-final-${id(9330)}`,
+        transactionDate: day(-3),
+      });
+    data.financeTransactions.push({
+      ...deposit,
+      id: id(9331),
+      amount: 3_790,
+      merchant: "Bookshop refund",
+      category: "Refund",
+      categoryId: null,
+      providerTransactionId: `fixture-refund-${id(9331)}`,
+      transactionDate: day(-2),
+    });
   }
   for (const obligation of data.financeRecurringObligations.filter(
     (row) => row.userId === userId,
@@ -101,12 +171,14 @@ export function addFinanceSetupFixture(
     // Category records come from the shared fixture: 420 Dining, 421 Groceries, 422 Housing,
     // 424 Subscriptions. Transit stays uncategorized on purpose.
     const spend: Array<[number, string, number, [number, string] | null]> = [
-      [1, "RENT", 165_000, [422, "Housing"]],
+      // Two recent rent and phone receipts back the in-progress linked setup. The oldest
+      // month belongs to the prior lease and phone plan, before the current due dates.
+      [1, offset === 3 ? "River Apartments" : "RENT", 165_000, [422, "Housing"]],
       [3, "Whole Foods", 11_240 + offset * 310, [421, "Groceries"]],
       [8, "Joe's Pizza", 3_150, [420, "Dining"]],
       [11, "Trader Joe's", 8_760 - offset * 120, [421, "Groceries"]],
       [15, "MTA", 13_200, null],
-      [17, "VERIZON", 6_500, [424, "Subscriptions"]],
+      [17, offset === 3 ? "Metro Mobile" : "VERIZON", 6_500, [424, "Subscriptions"]],
       [19, "Whole Foods", 9_980, [421, "Groceries"]],
       [23, "Hudson Table", 6_400 + offset * 250, [420, "Dining"]],
       [27, "Trader Joe's", 7_430, [421, "Groceries"]],
@@ -119,7 +191,9 @@ export function addFinanceSetupFixture(
         accountId: checkingId,
         merchant,
         amount,
-        ...(category ? { categoryId: id(category[0]), category: category[1] } : {}),
+        ...(category
+          ? { categoryId: id(category[0]), category: category[1] }
+          : { providerCategory: "TRAVEL" }),
         direction: "expense",
         transactionDate,
         pending: false,

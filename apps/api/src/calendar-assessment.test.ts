@@ -491,7 +491,55 @@ describe("Calendar assessment", () => {
     expect(result.findings).toHaveLength(CALENDAR_ASSESSMENT_BUDGETS.findings);
     expect(result.evidenceLimited).toBe(true);
     expect(result.state).toBe("blocked");
-    expect(result.sourceFreshness[0]).toMatchObject({ completeness: "partial" });
+    expect(result.sourceFreshness[0]).toMatchObject({
+      completeness: "partial",
+      reason: "This source is current; the assessment stopped at its findings budget.",
+      state: "current",
+    });
+    // A truncated assessment still needs attention, but it does not call current sources stale.
+    expect(result.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary:
+        "All selected calendar sources are current; this assessment covered part of their schedule.",
+    });
+    expect(result.health.find(({ dimension }) => dimension === "hard_conflicts")).toMatchObject({
+      signal: "strained",
+    });
+  });
+
+  it("keeps an event-budget truncation separate from source freshness", () => {
+    const limited = snapshot([
+      event(
+        "55555555-5555-4555-8555-555555555555",
+        "2026-08-24T13:00:00.000Z",
+        "2026-08-24T14:00:00.000Z",
+      ),
+    ]);
+    limited.evidenceLimits.eventBudgetExceeded = true;
+    const current = assessCalendar(limited);
+    expect(current.sourceFreshness[0]).toMatchObject({
+      completeness: "partial",
+      reason: "This source is current; the assessment stopped at its evidence budget.",
+    });
+    expect(current.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary:
+        "All selected calendar sources are current; this assessment covered part of their schedule.",
+    });
+    expect(current.health.find(({ dimension }) => dimension === "hard_conflicts")).toMatchObject({
+      signal: "unknown",
+    });
+
+    const stale = assessCalendar({
+      ...limited,
+      sources: [{ ...source, lastSyncedAt: "2026-08-20T15:58:00.000Z" }],
+    });
+    expect(stale.sourceFreshness[0]?.state).not.toBe("current");
+    expect(stale.sourceFreshness[0]?.reason).not.toContain("assessment stopped");
+    expect(stale.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary: "Some selected calendar sources are not current.",
+    });
   });
 
   it("uses provider remote event identity in material references", () => {

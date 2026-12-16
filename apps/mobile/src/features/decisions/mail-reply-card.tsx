@@ -7,7 +7,7 @@ import { managedReplyText } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Field } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon } from "../../components/icons";
@@ -134,7 +134,7 @@ export function MailReplyCard({
     busy.current = true;
     setPending(true);
     onPending(true);
-    const id = toast.loading(action === "send" ? "Sending reply…" : "Saving decision…");
+    const id = actionToast(action === "send" ? "Sending reply…" : "Saving decision…").loading();
     try {
       let version = revision;
       if (dirty) {
@@ -160,7 +160,7 @@ export function MailReplyCard({
           ...(action === "snooze" && duration !== 1 ? { days: duration } : {}),
         });
       await refresh();
-      toast.success(
+      actionToast(
         {
           save: "Draft saved",
           send: "Reply sent",
@@ -169,19 +169,19 @@ export function MailReplyCard({
           resolve: "Marked as handled",
           not_this_kind: "Won’t ask about this kind again",
         }[action],
+      ).success(
         action === "not_this_kind"
           ? { id, description: "Change this under Mail settings, Learned preferences." }
           : { id },
       );
     } catch (error) {
-      toast.error(
+      actionToast(
         action === "send"
           ? "Delivery is unconfirmed. Check Sent Mail before retrying."
           : action === "not_this_kind" && error instanceof Error && error.message
             ? error.message
             : "Couldn’t save this decision. Check for updated mail.",
-        { id },
-      );
+      ).error({ id });
       await refresh();
     } finally {
       busy.current = false;

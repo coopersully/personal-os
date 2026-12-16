@@ -8,7 +8,7 @@ Existing implementation progress does not excuse missing setup; repair it before
 
 | Evidence | Next action within recorded authority |
 | --- | --- |
-| Fresh oversight start | Gather context/owners, reuse/create outcome section, resolve/link direct issues and dependencies, name/place dedicated chats, verify and retain receipts before dispatch |
+| Fresh oversight start | Gather context/owners, reuse/create outcome section, link assigned checklist sections and dependencies, name/place dedicated chats, verify and retain receipts before dispatch |
 | Resumed oversight has missing setup | Reconcile live identities and repair only gaps; preserve completed setup and existing owners; no dispatch or setup-complete claim until verified |
 | Section/issues already match the outcome | Reuse their IDs and links; verify membership/names/ownership rather than duplicate writes |
 | Relevant chat is shared or belongs to another outcome | Retain its owner/title/placement; link it as a dependency and record the protected-chat exclusion |
@@ -19,7 +19,7 @@ Existing implementation progress does not excuse missing setup; repair it before
 | Actionable review feedback | Route one evidence-backed repair to the existing implementation owner |
 | Implementation complete, required evidence missing | Request the named check or independent repository `deep-review` |
 | Requested draft not published | Use repository `create-pr`; record pending final gates honestly |
-| Reviewed candidate frozen | One verification owner obtains complete local or equivalent hosted evidence |
+| Reviewed candidate frozen | One verification owner obtains the selected local or hosted evidence |
 | Current candidate reviewed and verified | Outcome owner reviews its work, refreshes live gates and performs normal protected merge under standing authority; no routine permission question |
 | Merged but acceptance remains | Verify the explicit release/observation criteria; merging alone is insufficient |
 | Full outcome accepted | Report receipts and remaining unrelated work; archive completed dedicated chats under the standing portfolio cleanup grant |

@@ -2,8 +2,10 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { DocsHub, ResearchArticlePage } from "./docs-hub.js";
 import { PublicDocument } from "./document.js";
 import { guideChapters } from "./guide-pages.js";
+import type { ResearchArticle } from "./research.js";
 
 it("renders readable policy content and working public navigation without client scripts", () => {
   const html = renderToStaticMarkup(
@@ -99,7 +101,7 @@ it("splits guide content into linkable chapters and sections", () => {
 it("renders the guide as one page with contents, hidden search and examples in each chapter", () => {
   const html = renderToStaticMarkup(
     <PublicDocument
-      slug="docs"
+      slug="docs/guide"
       title="The nohmi guide."
       intro="intro"
       eyebrow="nohmi / guide"
@@ -125,4 +127,119 @@ it("renders the guide as one page with contents, hidden search and examples in e
     expect(chapter?.querySelector(`#${workspace}-what-you-can-do`)).not.toBeNull();
   }
   expect(doc.querySelector("main")?.textContent).not.toMatch(/Alder|Rowan|Olive|Ash\b/);
+});
+
+const article = (
+  slug: string,
+  number: number | null,
+  markdown = "## One\n\nBody.\n\n## Two\n\nMore.",
+): ResearchArticle => ({
+  slug,
+  number,
+  title: `Essay ${slug}`,
+  summary: `About ${slug}.`,
+  summaryInBody: true,
+  sources: number ? "Dieter Rams" : null,
+  minutes: 9,
+  markdown,
+});
+
+function hub(articles: ResearchArticle[]) {
+  const html = renderToStaticMarkup(
+    <DocsHub
+      eyebrow="nohmi / docs"
+      title="The nohmi docs."
+      intro="intro"
+      guide={{ title: "The nohmi guide.", intro: "Everything." }}
+      chapters={[
+        { id: "start", label: "Start here" },
+        { id: "mail", label: "Mail" },
+      ]}
+      manifesto={{ title: "manifesto", intro: "Your life does not fit in your head." }}
+      articles={articles}
+    />,
+  );
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+it("gathers the guide, manifesto, research and policies on the docs hub", () => {
+  const doc = hub([article("calm", 4), article("loose", null)]);
+  expect(doc.querySelector("h1")?.textContent).toBe("The nohmi docs.");
+  expect(
+    Array.from(doc.querySelectorAll('[aria-label="Guide chapters"] a'), (a) =>
+      a.getAttribute("href"),
+    ),
+  ).toEqual(["/docs/guide/#start", "/docs/guide/#mail"]);
+  expect(doc.querySelector('main a[href="/manifesto/"]')).not.toBeNull();
+  const essays = doc.querySelectorAll(".public-docs-essay");
+  expect(Array.from(essays, (a) => a.getAttribute("href"))).toEqual([
+    "/docs/research/calm/",
+    "/docs/research/loose/",
+  ]);
+  expect(essays[0]?.textContent).toContain("04");
+  expect(essays[0]?.textContent).toContain("Dieter Rams · 9 min read");
+  expect(essays[1]?.textContent).not.toMatch(/^\d/);
+  expect(doc.querySelector(".public-docs-empty")).toBeNull();
+  expect(doc.querySelector('main a[href="/privacy/"]')).not.toBeNull();
+  expect(doc.querySelector('header a[href="/docs/"]')?.textContent).toBe("docs");
+});
+
+it("says research is on the way while no essay is published", () => {
+  const doc = hub([]);
+  expect(doc.querySelectorAll(".public-docs-essay")).toHaveLength(0);
+  expect(doc.querySelector(".public-docs-empty")?.textContent).toMatch(/will appear here/);
+});
+
+it("renders an essay from Markdown with contents, safe links and its neighbours", () => {
+  const essays = [
+    article("first", 1),
+    article(
+      "middle",
+      2,
+      "## One\n\nSee [first](first.md) and [principles](../principles.md).\n\n<script>alert(1)</script>\n\n## Two\n\n~~~\n## Not a heading\n~~~\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+    ),
+    article("last", 3),
+  ];
+  const html = renderToStaticMarkup(
+    <ResearchArticlePage article={essays[1] as ResearchArticle} articles={essays} />,
+  );
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  expect(doc.querySelector("h1")?.textContent).toBe("Essay middle");
+  expect(doc.querySelector(".public-editorial-dek")).toBeNull();
+  expect(doc.querySelector("p.public-eyebrow")?.textContent).toBe(
+    "nohmi / docs / design research / 02",
+  );
+  expect(doc.querySelector("main h2#one")?.textContent).toBe("One");
+  expect(doc.querySelector('a[href="/docs/research/first/"]')?.textContent).toBe("first");
+  expect(
+    doc
+      .querySelector(
+        'a[href^="https://github.com/coopersully/personal-os/blob/main/docs/design/principles.md"]',
+      )
+      ?.getAttribute("rel"),
+  ).toBe("noopener noreferrer");
+  expect(doc.querySelector("main script")).toBeNull();
+  expect(doc.querySelector(".public-research-table table")).not.toBeNull();
+  expect(
+    Array.from(doc.querySelectorAll('[aria-label="In this essay"] a'), (a) =>
+      a.getAttribute("href"),
+    ),
+  ).toEqual(["#one", "#two"]);
+  expect(doc.querySelector('a[rel="prev"]')?.getAttribute("href")).toBe("/docs/research/first/");
+  expect(doc.querySelector('a[rel="next"]')?.getAttribute("href")).toBe("/docs/research/last/");
+});
+
+it("keeps contents links distinct across repeated headings, subsections and reserved IDs", () => {
+  const essay = article(
+    "repeat",
+    1,
+    "## One\n\n### One\n\n## One\n\n## One-2\n\n## Content\n\n## ?!",
+  );
+  const html = renderToStaticMarkup(<ResearchArticlePage article={essay} articles={[essay]} />);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const ids = Array.from(doc.querySelectorAll(".public-research-prose :is(h2,h3)"), (h) => h.id);
+  expect(ids).toEqual(["one", "one-1", "one-2", "one-2-1", "content-1", "section"]);
+  expect(
+    Array.from(doc.querySelectorAll(".public-research-contents a"), (a) => a.getAttribute("href")),
+  ).toEqual(["#one", "#one-2", "#one-2-1", "#content-1", "#section"]);
 });

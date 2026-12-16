@@ -22,3 +22,9 @@ export declare function FinanceWorkspaceAccess(props: { children: ReactNode }): 
 export declare function RendererLink(
   props: Omit<ComponentProps<"a">, "href"> & { to: string },
 ): JSX.Element;
+
+export declare function useRendererPageHeader(): boolean;
+export declare function RendererHeaderControls(props: {
+  label: string;
+  children: ReactNode;
+}): JSX.Element | null;

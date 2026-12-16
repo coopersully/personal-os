@@ -167,13 +167,31 @@ it("updates native snap spacing when the observed history header resizes", () =>
   const { viewport, resizeHeader } = mountReader(64);
   const header = viewport.querySelector(".mail-reader__history-nav");
   expect(observe).toHaveBeenCalledWith(header);
+  const schedule = vi.fn().mockReturnValue(42);
+  const cancel = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", schedule);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  resizeHeader(80);
+  act(() => resized());
   resizeHeader(96);
   act(() => resized());
+  expect(schedule).toHaveBeenCalledOnce();
+  expect(
+    viewport
+      .querySelector<HTMLElement>(".mail-reader__article")
+      ?.style.getPropertyValue("--reader-history-height"),
+  ).toBe("64px");
+  act(() => {
+    schedule.mock.lastCall?.[0]();
+  });
   expect(
     viewport
       .querySelector<HTMLElement>(".mail-reader__article")
       ?.style.getPropertyValue("--reader-history-height"),
   ).toBe("96px");
+  act(() => resized());
+  expect(schedule).toHaveBeenCalledTimes(2);
   cleanup();
+  expect(cancel).toHaveBeenCalledWith(42);
   expect(disconnect).toHaveBeenCalledOnce();
 });

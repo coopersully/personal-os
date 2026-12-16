@@ -35,6 +35,7 @@ export function createFinanceWorkReaders(
           .where(
             and(
               eq(financeAccounts.userId, userId),
+              eq(financeAccounts.provider, "plaid"),
               or(
                 eq(financeAccounts.syncRecovery, "reconnect"),
                 and(

@@ -17,6 +17,8 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     "about",
     "manifesto",
     "docs",
+    "docs/guide",
+    "docs/research/calm-technology",
     "privacy",
     "terms",
     "data-use",

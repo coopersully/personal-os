@@ -146,7 +146,7 @@ function baseIdentity(workspace, env) {
     !Number.isSafeInteger(runAttempt) ||
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository ?? "") ||
     !/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u.test(job ?? "") ||
-    !["pull_request", "push"].includes(event) ||
+    !["pull_request", "push", "schedule"].includes(event) ||
     !SHA.test(env.GITHUB_WORKFLOW_SHA ?? "") ||
     !SHA.test(env.GITHUB_SHA ?? "") ||
     checkoutSha !== env.GITHUB_SHA ||
@@ -445,7 +445,14 @@ export function collect(options) {
             expectedArtifact: `source-candidate-${actual.runId}-${actual.runAttempt}`,
             validated: false,
           }
-        : { applicable: false, validated: false, reason: "Push has no PR source receipt." },
+        : {
+            applicable: false,
+            validated: false,
+            reason:
+              actual.event === "schedule"
+                ? "Scheduled run has no PR source receipt."
+                : "Push has no PR source receipt.",
+          },
     privacy: {
       context: POLICY,
       content: "Unsanitized CI fixture diagnostics; may include sessions, DOM, network and source.",

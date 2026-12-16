@@ -616,3 +616,57 @@ it("replaces only generic system finance reminders with the embedded decision do
   await screen.findByText("Review the proposed split");
   expect(screen.getAllByText(notice)).toHaveLength(4);
 });
+
+it("filters a workspace's pending work and counts several waiting messages while thinking", async () => {
+  mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
+  mocks.getTextingAgentStatus.mockResolvedValue({
+    ...status,
+    pendingCount: 2,
+    nextCheckAt: "2099-01-01T00:00:00Z",
+    runs: [
+      {
+        ...run("work", "blocked", "host_rejected", "2026-11-05T12:00:00Z"),
+        state: "running",
+        work: [
+          { key: "t", domain: "tasks", state: "pending", references: [], note: "Plan sprint" },
+          { key: "f", domain: "finances", state: "pending", references: [], note: "Budget" },
+        ],
+      },
+      {
+        ...run("memory", "blocked", "host_rejected", "2026-11-04T12:00:00Z"),
+        work: [
+          { key: "k", domain: "knowledge", state: "pending", references: [], note: "Remember" },
+        ],
+      },
+    ],
+  });
+  mount(<LiveConversation userId="one" timeZone="UTC" workspace="tasks" />);
+  expect(await screen.findByText("2 messages waiting for your agent.")).toBeVisible();
+  expect(screen.getByText("Agent is thinking…")).toBeVisible();
+  expect(screen.queryByText(/Next check/)).toBeNull();
+  fireEvent.click(screen.getByText("Agent runs", { selector: "summary" }));
+  const lists = screen.getAllByRole("list", { name: "Pending work" });
+  expect(lists).toHaveLength(1);
+  expect(lists[0]).toHaveTextContent("Plan sprint");
+  expect(lists[0]).not.toHaveTextContent("Budget");
+});
+
+it("shows knowledge work without a workspace link across all messages", async () => {
+  mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
+  mocks.getTextingAgentStatus.mockResolvedValue({
+    ...status,
+    runs: [
+      {
+        ...run("memory", "blocked", "host_rejected", "2026-11-04T12:00:00Z"),
+        work: [
+          { key: "k", domain: "knowledge", state: "pending", references: [], note: "Remember" },
+        ],
+      },
+    ],
+  });
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  fireEvent.click(await screen.findByText("Agent runs", { selector: "summary" }));
+  expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent(
+    "knowledge: Remember",
+  );
+});

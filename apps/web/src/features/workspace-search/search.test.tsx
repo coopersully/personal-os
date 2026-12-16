@@ -355,3 +355,63 @@ it.each([
     screen.queryByRole("button", { name: input.getAttribute("aria-label") ?? "" }),
   ).not.toBeInTheDocument();
 });
+
+it.each([
+  ["calendar", "Search events or enter a date"],
+  ["mail", "Search mail"],
+] as const)("prompts native %s search in the Mac app", async (workspace, prompt) => {
+  vi.stubGlobal("innerWidth", 390);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const dispose = installGlass();
+  try {
+    renderSearch(workspace);
+    expect(await screen.findByText(prompt)).toBeInTheDocument();
+    const input = screen.getByRole("combobox", { name: /^Search / });
+    expect(input.getAttribute("placeholder")).toMatch(/^Search (Calendar|Mail)…$/);
+    expect(screen.queryByRole("button", { name: "Search result type" })).not.toBeInTheDocument();
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reports native content search failure without promising shortcuts", async () => {
+  vi.mocked(api.searchWorkspace).mockRejectedValue(new Error("Offline"));
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const dispose = installGlass();
+  try {
+    const user = userEvent.setup();
+    renderSearch("mail");
+    await user.type(screen.getByRole("combobox", { name: "Search Mail" }), "lease");
+    expect(await screen.findByText("Search is unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText(/Settings and shortcuts still work/)).not.toBeInTheDocument();
+  } finally {
+    dispose?.();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("focuses search when the workspace asks for it", async () => {
+  renderSearch("finances");
+  const input = screen.getByRole("combobox", { name: "Search Finances" });
+  input.blur();
+  act(() => {
+    window.dispatchEvent(new Event("personal-os:workspace-search"));
+  });
+  await waitFor(() => expect(input).toHaveFocus());
+});
+
+it.each([
+  ["Settings", /Finances settings/, /Items needing review/],
+  ["Navigation and actions", /Transactions/, /Finances settings/],
+])("limits discovery to %s", async (type, shown, hidden) => {
+  const user = userEvent.setup();
+  renderSearch("finances");
+  await user.click(screen.getByRole("button", { name: "Search result type" }));
+  await user.click(screen.getByRole("button", { name: type }));
+  expect(screen.getByRole("button", { name: "Search result type" })).toHaveTextContent(type);
+  await user.type(screen.getByRole("combobox", { name: "Search Finances" }), "a");
+  expect((await screen.findAllByRole("option", { name: shown })).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("option", { name: hidden })).not.toBeInTheDocument();
+  expect(api.searchWorkspace).not.toHaveBeenCalled();
+});

@@ -119,3 +119,26 @@ describe("design research essays", () => {
     );
   });
 });
+
+describe("research parsing edge cases", () => {
+  it("summarises the first prose paragraph after the thesis heading, skipping block lines", () => {
+    const parsed = parseResearchEssay(
+      "edge",
+      "# Edge\n\n## Thesis\n\n- a list item\n\nFirst line of prose.\nSecond line.\n\nLater paragraph.\n",
+    );
+    expect(parsed.summary).toBe("First line of prose. Second line.");
+    expect(parsed.summaryInBody).toBe(true);
+  });
+
+  it("ends a lead paragraph at the next block line", () => {
+    const parsed = parseResearchEssay("edge", "# Edge\n\nOpening words.\n> quoted\n");
+    expect(parsed.summary).toBe("Opening words.");
+  });
+
+  it("reads a series row with missing essay and source cells", () => {
+    expect(parseResearchSeries("| 4\n| 5 | Title only")).toEqual([
+      { number: 4, title: "", file: null, sources: "" },
+      { number: 5, title: "Title only", file: null, sources: "" },
+    ]);
+  });
+});

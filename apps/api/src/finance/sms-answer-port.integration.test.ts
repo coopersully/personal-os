@@ -482,6 +482,23 @@ describe.sequential("Finance SMS atomic answer port", () => {
         .where(eq(financeReviewActionRequests.userId, f.userId)),
     ).toHaveLength(1);
   });
+  it("reports a maintenance answer unavailable when its review case was removed", async () => {
+    const f = await fixture("valid", true);
+    await database.db
+      .delete(financeReviewCases)
+      .where(eq(financeReviewCases.id, f.command.work.id));
+    expect(await answer(f)).toMatchObject({
+      state: "unavailable",
+      reasonCode: "producer_not_registered",
+    });
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewAnswers)
+        .where(eq(financeReviewAnswers.userId, f.userId)),
+    ).toEqual([]);
+    expect((await state(f)).bindings[0]?.state).toBe("pending");
+  });
   it("retires an issued question when its reason changes and rejects delayed replies to the old authority", async () => {
     const f = await fixture("valid", true);
     await database.db

@@ -165,3 +165,42 @@ it("finishes a left swipe once, ignores repeat answers in flight and cancels mot
   expect(motion.cancel).toHaveBeenCalledTimes(2);
   expect(decline).toHaveBeenCalledOnce();
 });
+
+it("answers a chat reply with the secondary choice unless that choice is disabled", () => {
+  const ref = createRef<ChatDecision>();
+  const no = vi.fn();
+  const view = render(
+    <SwipeDecisionCard
+      domain="calendar"
+      title="Move lunch?"
+      summary=""
+      disabled={false}
+      replyRef={ref}
+      primary={{ label: "Yes", run: vi.fn() }}
+      secondary={{ label: "No", run: no }}
+    />,
+  );
+  let answered = false;
+  act(() => {
+    answered = ref.current?.run("secondary") ?? false;
+  });
+  expect(answered).toBe(true);
+  expect(no).toHaveBeenCalledOnce();
+  view.rerender(
+    <SwipeDecisionCard
+      domain="calendar"
+      title="Move lunch?"
+      summary=""
+      disabled={false}
+      replyRef={ref}
+      primary={{ label: "Yes", run: vi.fn() }}
+      secondary={{ label: "No", run: no, disabled: true }}
+    />,
+  );
+  act(() => {
+    answered = ref.current?.run("secondary") ?? true;
+  });
+  expect(answered).toBe(false);
+  expect(no).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: /Move lunch\?/ })).toBeTruthy();
+});

@@ -72,6 +72,7 @@ const scheduler = setInterval(() => {
   runtimeLifecycle.startBackgroundTask("scheduled-mail-maintenance", dispatchMailMaintenance);
   runtimeLifecycle.startBackgroundTask("scheduled-mail-ingest-outbox", dispatchMailIngestOutbox);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
+  runtimeLifecycle.startBackgroundTask("scheduled-finance-account-repair", dispatchAccountRepairs);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-maintenance", dispatchFinanceMaintenance);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
   runtimeLifecycle.startBackgroundTask(
@@ -107,6 +108,7 @@ runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
 });
 runtimeLifecycle.startBackgroundTask("startup-mail-maintenance", dispatchMailMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync);
+runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchAccountRepairs);
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
 runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
@@ -125,6 +127,14 @@ runtimeLifecycle.startBackgroundTask(
   "startup-finance-cashflow-insights",
   dispatchFinanceCashflowInsights,
 );
+
+async function dispatchAccountRepairs(): Promise<void> {
+  try {
+    await app.runFinanceAccountRepairs();
+  } catch (error) {
+    process.stderr.write(`[personal-os] finance account repair tick failed: ${String(error)}\n`);
+  }
+}
 
 async function dispatchFinanceSync(): Promise<void> {
   let backfill: Awaited<ReturnType<PersonalOsApp["backfillFinanceProviderItems"]>>;

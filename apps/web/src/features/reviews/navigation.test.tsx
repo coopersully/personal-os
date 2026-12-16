@@ -374,3 +374,30 @@ it.each([
     error.mockRestore();
   }
 });
+
+it("shows no review entry when the workspace has nothing to review", async () => {
+  mocks.listAgentAccessWorkItems.mockResolvedValue({
+    summary: { byDomain: { calendar: 0 } },
+    unavailableDomains: [],
+  });
+  renderEntry();
+  await waitFor(() => expect(mocks.listAgentAccessWorkItems).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /review/i })).not.toBeInTheDocument(),
+  );
+});
+
+it("opens workspace decisions for the local demo account without reading counts", async () => {
+  mocks.listAgentAccessWorkItems.mockClear();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["me"], { email: "demo+full@nohmi.test" });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/calendar/decisions"]}>
+        <ReviewNavigation workspace="calendar" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: "Open workspace decisions" })).toBeVisible();
+  expect(mocks.listAgentAccessWorkItems).not.toHaveBeenCalled();
+});

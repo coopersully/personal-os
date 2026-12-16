@@ -4,7 +4,10 @@ import { ApiClientError, createApiClient } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { RecurringScheduleForm } from "./recurring-schedule-form.js";
+import {
+  RecurringScheduleForm,
+  type RecurringScheduleFormProps,
+} from "./recurring-schedule-form.js";
 
 const api = vi.hoisted(() => ({ confirmFinanceRecurringSchedule: vi.fn() }));
 vi.mock("../../api.js", () => ({
@@ -13,7 +16,7 @@ vi.mock("../../api.js", () => ({
 }));
 const sourceId = "11111111-1111-4111-8111-111111111111";
 const accountId = "22222222-2222-4222-8222-222222222222";
-function mount() {
+function mount(supersedes: RecurringScheduleFormProps["supersedes"] = null) {
   const close = vi.fn();
   const saved = vi.fn();
   const client = new QueryClient({
@@ -25,7 +28,7 @@ function mount() {
         source={{ kind: "income", id: sourceId }}
         sourceName="Payroll"
         expectedSourceRevision={3}
-        supersedes={null}
+        supersedes={supersedes}
         accounts={[{ id: accountId, name: "Checking", currencyCode: "USD" }]}
         onClose={close}
         onSaved={saved}
@@ -166,4 +169,90 @@ it("uses the real client schedule route and JSON contract", async () => {
     semimonthlyDays: null,
     amountCents: 0,
   });
+});
+
+const previous = (overrides: Record<string, unknown> = {}) =>
+  ({
+    id: "33333333-3333-4333-8333-333333333333",
+    source: { kind: "income", id: sourceId },
+    effectiveFrom: "2026-10-01",
+    ...overrides,
+  }) as unknown as NonNullable<RecurringScheduleFormProps["supersedes"]>;
+
+it("records an account-less schedule with a decimal amount that supersedes the previous one", async () => {
+  const { close } = mount(previous());
+  statement("monthly");
+  fill("Schedule account", "none");
+  fill("Expected amount (blank if variable and unknown)", "12.5");
+  fill("Effective from local date", "2026-11-01");
+  submit();
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.confirmFinanceRecurringSchedule).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accountId: null,
+      amountCents: 1250,
+      supersedesId: "33333333-3333-4333-8333-333333333333",
+    }),
+  );
+});
+
+it("asks for an exact amount instead of sending a malformed one", () => {
+  mount();
+  statement("monthly");
+  fill("Expected amount (blank if variable and unknown)", "12.345");
+  submit();
+  expect(
+    screen.getByText("Enter an exact amount with at most two decimal places."),
+  ).toBeInTheDocument();
+  expect(api.confirmFinanceRecurringSchedule).not.toHaveBeenCalled();
+});
+
+it("requires a replacement to start after the previous schedule boundary", () => {
+  mount(previous());
+  statement("monthly");
+  submit();
+  expect(
+    screen.getByText("Choose an effective date after the previous schedule boundary."),
+  ).toBeInTheDocument();
+  expect(api.confirmFinanceRecurringSchedule).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["another source", { source: { kind: "income", id: accountId } }],
+  ["another source kind", { source: { kind: "obligation", id: sourceId } }],
+])("asks for the latest schedule when the replaced one belongs to %s", (_name, overrides) => {
+  mount(previous({ ...overrides, effectiveFrom: "2026-01-01" }));
+  statement("monthly");
+  submit();
+  expect(screen.getByText("Reload the latest schedule for this source.")).toBeInTheDocument();
+  expect(api.confirmFinanceRecurringSchedule).not.toHaveBeenCalled();
+});
+
+it("closes on Escape when nothing is being recorded", () => {
+  const { close } = mount();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("stays open on Escape while the statement is being recorded", async () => {
+  let finish: (value: unknown) => void = () => {};
+  api.confirmFinanceRecurringSchedule.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const { close } = mount();
+  statement("monthly");
+  submit();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Confirm my schedule statement" })).toBeDisabled(),
+  );
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  finish({
+    outcome: "completed",
+    data: {},
+    communication: { headline: "Recorded", requiredDisclosures: [], optionalDetails: [] },
+  });
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });

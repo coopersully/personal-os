@@ -485,6 +485,8 @@ it("completes optional steps without requiring answers and sends only an opted-i
   expect(screen.queryByLabelText("Reminder time")).not.toBeInTheDocument();
   expect(action).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  // Only Escape leaves the confirmation; other keys keep it open.
+  fireEvent.keyDown(window, { key: "Enter" });
   expect(screen.getByLabelText("Reminder time")).toHaveValue("15:30");
   fireEvent.click(screen.getByRole("checkbox", { name: "Remind me about these later" }));
   fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "16:45" } });
@@ -1050,4 +1052,34 @@ it("retries a failed answer from its Sonner action only while that draft is unch
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(response).toHaveBeenCalledTimes(3);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("names today’s ritual when a skip returns no occurrence", async () => {
+  vi.mocked(toast.success).mockClear();
+  const action = vi
+    .fn()
+    .mockResolvedValue({ outcome: "applied", state: { ...state, current: null } });
+  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringContaining("today’s ritual"),
+      expect.not.objectContaining({ action: expect.anything() }),
+    ),
+  );
+});
+
+it("shows a full progress bar for a ritual without steps", () => {
+  const empty = {
+    ...state,
+    current: {
+      ...state.current!,
+      definition: { ...state.current!.definition, steps: [] },
+    },
+  } as unknown as RitualState;
+  render(<RitualChecklist state={empty} saveResponse={vi.fn()} act={vi.fn()} />);
+  expect(screen.getByText("0 left · finishes after the last step")).toBeInTheDocument();
+  expect((document.querySelector(".ritual-button-progress") as HTMLElement).style.width).toBe(
+    "100%",
+  );
 });

@@ -444,6 +444,11 @@ for (const width of [390, 1100, 1440]) {
         test("Mac sidebars center one icon per destination and share page search styling", async ({
           page,
         }) => {
+          // Six full-document loads each fetch the unbundled dev modules again (page.route disables
+          // the HTTP cache): about 5s apiece on the slower CI runners, after a 6s login. That
+          // needs about 47s against the 45s default, so give the walk the sibling tests' budget;
+          // every assertion keeps its own timeout.
+          test.setTimeout(75_000);
           await page.evaluate(() => {
             sessionStorage.setItem("use-titlebar", "yes");
             localStorage.setItem("agent-chat-hidden", "true");

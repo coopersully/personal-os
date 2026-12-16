@@ -266,6 +266,130 @@ describe("Finance budget approval readiness client", () => {
   });
 });
 
+describe("Finance query shaping", () => {
+  function recorder(result: unknown = {}) {
+    return vi.fn(
+      async (_path: string, _init?: RequestInit) => result,
+    ) as unknown as FinanceRequest & ReturnType<typeof vi.fn>;
+  }
+
+  it("omits absent filters and keeps provided ones on list routes", async () => {
+    const request = recorder({ items: [], nextCursor: null, proposals: [] });
+    const api = createFinanceApi(request);
+
+    await api.listFinanceBalanceBases();
+    await api.listFinanceBalanceBases(["a", "b"]);
+    await api.listFinanceBalanceBasisSources();
+    await api.listFinanceBalanceBasisSources({ accountIds: ["a"] });
+    await api.listFinanceAccounts({ status: undefined } as never);
+    await api.listFinanceReviewHistory();
+    await api.listFinanceReviewHistory({ cursor: "next", limit: 5 });
+    await api.getFinanceMaintenanceHistory({ cursor: undefined, limit: 3 } as never);
+    await api.listFinanceTransactions({ accountId: undefined, limit: 10 } as never);
+    await expect(api.proposeFinanceCategorizations({ limit: undefined } as never)).resolves.toEqual(
+      { items: [], nextCursor: null },
+    );
+
+    expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual([
+      "/v1/finances/balance-bases?",
+      "/v1/finances/balance-bases?accountIds=a%2Cb",
+      "/v1/finances/balance-basis-sources?",
+      "/v1/finances/balance-basis-sources?accountIds=a",
+      "/v1/finances/accounts",
+      "/v1/finances/inbox/history",
+      "/v1/finances/inbox/history?limit=5&cursor=next",
+      "/v1/finances/maintenance?limit=3",
+      "/v1/finances/transactions?limit=10",
+      "/v1/finances/categorizations/propose",
+    ]);
+  });
+
+  it("sends the spending cursor only when continuing a page", async () => {
+    const request = recorder({ items: [], nextCursor: null });
+    const api = createFinanceApi(request);
+    const filter = {} as never;
+    await api.listFinanceSpendingTransactions(filter, "cursor-2", 10).catch(() => undefined);
+    await api.listFinanceSpendingTransactions(filter).catch(() => undefined);
+    expect(vi.mocked(request).mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(
+      [
+        { filter: {}, cursor: "cursor-2", limit: 10 },
+        { filter: {}, limit: 50 },
+      ],
+    );
+  });
+
+  it("encodes each maintenance scope onto the status route", async () => {
+    const failure = new Error("stop after request");
+    const request = vi.fn(async () => {
+      throw failure;
+    }) as unknown as FinanceRequest;
+    const api = createFinanceApi(request);
+    await expect(api.getFinanceStatus()).rejects.toBe(failure);
+    await expect(api.getFinanceStatus({ type: "all_outstanding" } as never)).rejects.toBe(failure);
+    await expect(
+      api.getFinanceStatus({ type: "window", start: "2026-09-01", end: "2026-09-30" } as never),
+    ).rejects.toBe(failure);
+    await expect(
+      api.getFinanceStatus({ type: "entity", entityType: "account", id: "acct/1" } as never),
+    ).rejects.toBe(failure);
+    await expect(api.getFinanceLedgerChallenge("challenge/1", "page 2")).rejects.toBe(failure);
+    await expect(api.getFinanceLedgerChallenge("challenge/1")).rejects.toBe(failure);
+    expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual([
+      "/v1/finances/status",
+      "/v1/finances/status",
+      "/v1/finances/status?start=2026-09-01&end=2026-09-30",
+      "/v1/finances/status?entityType=account&targetId=acct%2F1",
+      "/v1/finances/maintenance/challenges/challenge%2F1?cursor=page%202",
+      "/v1/finances/maintenance/challenges/challenge%2F1",
+    ]);
+  });
+});
+
+describe("Finance unfiltered reads and admission outcomes", () => {
+  it("requests unfiltered history and transactions without a query string", async () => {
+    const request = vi.fn(async () => ({
+      items: [],
+      nextCursor: null,
+    })) as unknown as FinanceRequest;
+    const api = createFinanceApi(request);
+    await api.getFinanceMaintenanceHistory();
+    await api.listFinanceTransactions();
+    await api.getFinanceCashflowProjection({
+      from: "2026-09-01",
+      to: "2026-09-30",
+      selectedIncomeStreamId: "stream/1",
+    } as never);
+    expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual([
+      "/v1/finances/maintenance",
+      "/v1/finances/transactions",
+      "/v1/finances/cashflow-projection?from=2026-09-01&to=2026-09-30&selectedIncomeStreamId=stream%2F1",
+    ]);
+  });
+
+  it("fails when source admission does not report an applied result", async () => {
+    const request = vi.fn(async () => ({
+      status: "pending",
+      result: null,
+    })) as unknown as FinanceRequest;
+    await expect(
+      createFinanceApi(request).admitFinanceProviderSourceFacts({
+        idempotencyKey: "admit-1",
+        targets: [
+          {
+            transactionId: "11111111-1111-4111-8111-111111111111",
+            expectedTransactionRevision: "3",
+            expectedAccountRevision: "7",
+          },
+        ],
+      }),
+    ).rejects.toThrow("Source admission did not complete.");
+    expect(vi.mocked(request)).toHaveBeenCalledWith(
+      "/v1/finances/provider-transaction-evidence/admit",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+});
+
 describe("Finance guarded requests", () => {
   it("encodes follow-up cursors separately from exact question and approval targets", async () => {
     const request = vi

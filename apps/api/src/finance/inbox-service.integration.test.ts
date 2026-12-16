@@ -1072,4 +1072,130 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       liquidReserves: 1000000,
     });
   });
+
+  it("retains every live answer in order and reports whether a related charge still exists", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Retained",
+        email: `retained-${randomUUID()}@example.com`,
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Retained owner was not created.");
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ institution: "Bank", name: "Checking", provider: "manual", userId: owner.id })
+      .returning();
+    if (!account) throw new Error("Retained account was not created.");
+    const [charge, related] = await database.db
+      .insert(financeTransactions)
+      .values([
+        {
+          accountId: account.id,
+          amount: 4200,
+          direction: "expense",
+          merchant: "Hardware store",
+          transactionDate: "2026-10-09",
+          userId: owner.id,
+        },
+        {
+          accountId: account.id,
+          amount: 4200,
+          direction: "income",
+          merchant: "Hardware store refund",
+          transactionDate: "2026-10-12",
+          userId: owner.id,
+        },
+      ])
+      .returning();
+    if (!charge || !related) throw new Error("Retained transactions were not created.");
+    const linkedId = randomUUID();
+    const goneId = randomUUID();
+    await database.db.insert(financeReviewCases).values([
+      {
+        id: linkedId,
+        userId: owner.id,
+        transactionId: charge.id,
+        stableKey: `retained:${linkedId}`,
+        status: "resolved",
+        reasonCode: "refund_or_reversal",
+        evidence: { source: "linked" },
+        impactAmount: 4200,
+        resolution: { type: "link_refund", relatedTransactionId: related.id },
+        resolvedAt: new Date("2026-10-13T10:00:00Z"),
+      },
+      {
+        id: goneId,
+        userId: owner.id,
+        transactionId: charge.id,
+        stableKey: `retained:${goneId}`,
+        status: "resolved",
+        reasonCode: "possible_duplicate",
+        evidence: { source: "gone" },
+        impactAmount: 4200,
+        resolution: { type: "link_duplicate", relatedTransactionId: randomUUID() },
+        resolvedAt: new Date("2026-10-13T11:00:00Z"),
+      },
+    ]);
+    const [question] = await database.db
+      .insert(financeContextualQuestions)
+      .values({
+        userId: owner.id,
+        subtype: "manual_transaction_purpose_v1",
+        reviewCaseId: linkedId,
+        transactionId: charge.id,
+        accountId: account.id,
+        accountRevision: account.contextualRevision,
+        transactionRevision: charge.contextualRevision,
+        reviewRevision: 1n,
+        prompt: "What was this for?",
+        merchant: "Hardware store",
+        amount: 4200,
+        transactionDate: "2026-10-09",
+        state: "answered",
+        workRevision: 3n,
+      })
+      .returning();
+    if (!question) throw new Error("Retained question was not created.");
+    const recordedAt = new Date("2026-10-10T09:00:00Z");
+    const answerIds = [randomUUID(), randomUUID()].sort();
+    await database.db.insert(financeContextualAnswers).values(
+      answerIds.map((id, index) => ({
+        id,
+        userId: owner.id,
+        questionId: question.id,
+        operationId: randomUUID(),
+        answeredWorkRevision: BigInt(index + 1),
+        answeredActionRevision: 1n,
+        resultingWorkRevision: BigInt(index + 2),
+        text: index === 0 ? "A new shelf" : "Returned it",
+        sourceKind: "app" as const,
+        actorType: "user" as const,
+        actorId: owner.id,
+        requestId: `retained-${index}`,
+        recordedAt,
+      })),
+    );
+    const service = createInboxService({ db: database.db, now: () => new Date() });
+    const linked = await service.getFinanceReviewHistoryItem(owner.id, linkedId);
+    expect(linked).toMatchObject({
+      archived: false,
+      relatedTransactionAvailable: true,
+      context: { merchant: "Hardware store" },
+      retainedQuestions: [{ id: question.id, prompt: "What was this for?", state: "answered" }],
+    });
+    // Answers recorded at the same instant keep a stable order by identity.
+    expect(linked.retainedAnswers.map((answer) => [answer.id, answer.text])).toEqual([
+      [answerIds[0], "A new shelf"],
+      [answerIds[1], "Returned it"],
+    ]);
+    expect(linked.retainedAnswers[0]?.recordedAt).toBe(recordedAt.toISOString());
+    await expect(service.getFinanceReviewHistoryItem(owner.id, goneId)).resolves.toMatchObject({
+      archived: false,
+      relatedTransactionAvailable: false,
+      retainedQuestions: [],
+      retainedAnswers: [],
+    });
+  });
 });

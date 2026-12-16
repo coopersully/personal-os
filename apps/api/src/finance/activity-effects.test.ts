@@ -223,4 +223,31 @@ describe("actual Finance Activity effect evidence", () => {
       humanApproval: { actorId: owner, reviewId: id(12) },
     });
   });
+  it("refuses a projected receipt that differs from the stored canonical receipt", () => {
+    const source = effectSource();
+    expect(
+      projectFinanceActivityEffect(
+        owner,
+        { ...source, receipt: { ...source.receipt, explanation: "Rewritten after commit" } },
+        secret,
+      ),
+    ).toBeNull();
+  });
+  it("rejects evidence cursors without exactly one signature segment", () => {
+    const source = effectSource(101);
+    const cursor = encodeFinanceActivityEvidenceCursor(owner, source.receipt, 100, secret);
+    const [payload] = cursor.split(".");
+    for (const value of [payload ?? "", `${cursor}.extra`, `.${cursor.split(".")[1]}`])
+      expect(() =>
+        decodeFinanceActivityEvidenceCursor(owner, source.receipt, value, secret),
+      ).toThrow("exact Activity evidence cursor");
+    expect(decodeFinanceActivityEvidenceCursor(owner, source.receipt, undefined, secret)).toBe(0);
+  });
+  it("names a receipt without action families as a generic applied candidate", () => {
+    const source = effectSource();
+    source.receipt.actionFamilies = [];
+    expect(projectFinanceActivityEffect(owner, source, secret)?.action).toBe(
+      "Financial candidate applied",
+    );
+  });
 });

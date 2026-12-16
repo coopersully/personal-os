@@ -139,11 +139,121 @@ describe("new-sender screening through MCP", () => {
     expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 0 });
     expect(await call("get_mail_sender_screening")).toMatchObject({ pending: 2 });
 
+    // Every waiting sender is listed, not only the card's first, and can be answered at once.
+    const waiting = (await call("list_waiting_mail_senders")) as {
+      senders: { address: string }[];
+      total: number;
+    };
+    expect(waiting.total).toBe(2);
+    expect(waiting.senders.map((sender) => sender.address)).toEqual([
+      "pat@new.example",
+      "robin@else.example",
+    ]);
+    const duplicate = await client.callTool({
+      name: "screen_mail_senders",
+      arguments: {
+        items: [
+          { address: "robin@else.example", decision: "allowed" },
+          { address: "ROBIN@else.example", decision: "blocked" },
+        ],
+      },
+    });
+    expect(duplicate.isError).toBe(true);
+    expect(await call("list_waiting_mail_senders")).toMatchObject({ total: 2 });
+    expect(
+      await call("screen_mail_senders", {
+        items: [
+          { address: "pat@new.example", decision: "allowed" },
+          { address: "robin@else.example", decision: "blocked" },
+          { address: "sam@intranet", decision: null },
+        ],
+      }),
+    ).toEqual({
+      items: [
+        { address: "pat@new.example", decision: "allowed" },
+        { address: "robin@else.example", decision: "blocked" },
+        { address: "sam@intranet", decision: null },
+      ],
+    });
+    expect(await call("list_waiting_mail_senders")).toEqual({
+      senders: [expect.objectContaining({ address: "sam@intranet" })],
+      total: 1,
+    });
+    expect(await call("list_screened_mail_senders")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ address: "pat@new.example", decision: "allowed" }),
+        expect.objectContaining({ address: "robin@else.example", decision: "blocked" }),
+      ]),
+    );
+
+    // list_mail continues after the last row of a full page, newest first, without repeats.
+    const firstPage = (await call("list_mail", { mailboxRole: "inbox", limit: 2 })) as {
+      id: string;
+      receivedAt: string;
+    }[];
+    expect(firstPage).toHaveLength(2);
+    const last = firstPage.at(-1);
+    const nextPage = (await call("list_mail", {
+      mailboxRole: "inbox",
+      limit: 200,
+      beforeReceivedAt: last?.receivedAt,
+      beforeId: last?.id,
+    })) as { id: string }[];
+    const everything = (await call("list_mail", { mailboxRole: "inbox", limit: 200 })) as {
+      id: string;
+    }[];
+    expect([...firstPage, ...nextPage].map((row) => row.id)).toEqual(
+      everything.map((row) => row.id),
+    );
+    const half = await client.callTool({
+      name: "list_mail",
+      arguments: { beforeId: last?.id },
+    });
+    expect(half.isError).toBe(true);
+
+    // A busy sender's many threads never hide a quieter sender from the complete list.
+    await f.db.insert(mailThreads).values(
+      Array.from({ length: 501 }, (_, index) => ({
+        accountId: account.id,
+        bodyText: "",
+        from: { address: "busy@new.example", name: "Busy" },
+        provider: "google" as const,
+        receivedAt: new Date(at(0.2).getTime() + index),
+        remoteMailboxIds: ["INBOX"],
+        remoteThreadId: `busy-${index}`,
+        snippet: "",
+        subject: `Busy ${index}`,
+        unread: false,
+        userId: f.owner.id,
+      })),
+    );
+    const quiet = await thread("quiet", "quiet@new.example", 5);
+    const crowded = (await call("list_waiting_mail_senders")) as {
+      senders: { address: string; threadId: string }[];
+      total: number;
+    };
+    expect(crowded.total).toBe(3);
+    expect(crowded.senders.map((sender) => sender.address)).toEqual([
+      "busy@new.example",
+      "sam@intranet",
+      "quiet@new.example",
+    ]);
+    expect(crowded.senders.at(-1)?.threadId).toBe(quiet);
+    expect(await call("get_mail_sender_screening")).toMatchObject({
+      next: { address: "busy@new.example", subject: "Busy 500" },
+      pending: 3,
+    });
+
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({
       name: "get_mail_sender_screening",
       arguments: {},
     });
     expect(foreign.structuredContent).toMatchObject({ result: { next: null, pending: 0 } });
+    const foreignWaiting = await other.client.callTool({
+      name: "list_waiting_mail_senders",
+      arguments: {},
+    });
+    expect(foreignWaiting.structuredContent).toMatchObject({ result: { senders: [], total: 0 } });
   });
 });

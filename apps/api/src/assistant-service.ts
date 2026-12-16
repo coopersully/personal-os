@@ -26,7 +26,7 @@ import {
   type UpdateAttentionItemInput,
   type UpsertDomainProfileInput,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { findAgentAccount } from "./agent-account-service.js";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
@@ -305,7 +305,45 @@ export function createAssistantService({
     }
   }
 
+  /** A page with its total, so a capped list never hides open items. */
+  async function listAttentionItemPage(
+    userId: string,
+    query: AttentionItemQuery,
+  ): Promise<{ items: AttentionItem[]; nextOffset: number | null; total: number }> {
+    const where = and(
+      eq(attentionItems.userId, userId),
+      eq(attentionItems.domain, query.domain),
+      eq(attentionItems.status, query.status),
+      query.id ? eq(attentionItems.id, query.id) : undefined,
+    );
+    const offset = query.offset ?? 0;
+    // One snapshot, so the page and its total always agree.
+    const { records, total } = await db.transaction(
+      async (tx) => {
+        const records = await tx
+          .select()
+          .from(attentionItems)
+          .where(where)
+          .orderBy(desc(attentionItems.createdAt), desc(attentionItems.id))
+          .limit(query.limit)
+          .offset(offset);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(attentionItems)
+          .where(where);
+        return { records, total: count?.total ?? 0 };
+      },
+      { accessMode: "read only", isolationLevel: "repeatable read" },
+    );
+    return {
+      items: records.map(serializeAttentionItem),
+      nextOffset: offset + records.length < total ? offset + records.length : null,
+      total,
+    };
+  }
+
   return {
+    listAttentionItemPage,
     async getContext(
       principal: Principal,
       request: KnowledgeWorkflowRequest,
@@ -734,22 +772,8 @@ export function createAssistantService({
     },
 
     async listAttentionItems(userId: string, query: AttentionItemQuery): Promise<AttentionItem[]> {
-      const records = await db
-        .select()
-        .from(attentionItems)
-        .where(
-          and(
-            eq(attentionItems.userId, userId),
-            eq(attentionItems.domain, query.domain),
-            eq(attentionItems.status, query.status),
-            query.id ? eq(attentionItems.id, query.id) : undefined,
-          ),
-        )
-        .orderBy(desc(attentionItems.createdAt))
-        .limit(query.limit);
-      return records.map(serializeAttentionItem);
+      return (await listAttentionItemPage(userId, query)).items;
     },
-
     async updateAttentionItem(
       domain: AssistantDomain,
       id: string,

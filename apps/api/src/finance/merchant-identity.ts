@@ -1,3 +1,5 @@
+import { financeBillMerchantKey as normalizedMerchant } from "@personal-os/domain";
+
 export function titleCaseMerchant(value: string) {
   return value
     .toLowerCase()
@@ -5,11 +7,29 @@ export function titleCaseMerchant(value: string) {
     .replace(/\b(Usa|Llc|Inc|Ny|Ca)\b/g, (word) => word.toUpperCase());
 }
 
-export function normalizedMerchant(merchant: string) {
-  return merchant
-    .toLowerCase()
-    .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+export { normalizedMerchant };
+
+/** Keep processor references that the bill matcher removes as store numbers. */
+export function payrollDescriptor(label: string) {
+  return normalizedMerchant(label.normalize("NFKC").replace(/[*#](?=\d)/gu, " "));
+}
+
+export function payrollSourceLabel(row: {
+  payer: string;
+  accountId: string | null;
+  displayName: string;
+}) {
+  if (row.payer.startsWith("manual:")) return row.displayName;
+  const stored = row.payer.trim();
+  if (!row.accountId) return stored;
+  const suffix = `:${row.accountId}`;
+  const label = stored.toLowerCase().endsWith(suffix.toLowerCase())
+    ? stored.slice(0, -suffix.length).trim()
+    : stored;
+  // Older inferred keys discarded #123 and *456. Recover the exact reference
+  // from the original display label only when this is its old collapsed key.
+  const legacy = normalizedMerchant(row.displayName);
+  if (payrollDescriptor(label) === legacy && payrollDescriptor(row.displayName) !== legacy)
+    return row.displayName;
+  return label;
 }

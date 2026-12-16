@@ -5,7 +5,6 @@ import {
   financeBudgetBucketCategories,
   financeBudgetBuckets,
   financeBudgetTaxonomies,
-  financeBudgetVersions,
   financeCashBalanceBases,
   financeCategories,
   financeIncomeStreams,
@@ -17,8 +16,10 @@ import {
   financeTransactionCoverage,
 } from "@personal-os/database";
 import type { FinanceBudgetPlanContext, FinanceBudgetVersion } from "@personal-os/domain";
+import { financeSpendingAccount, selectedBudgetPayday } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import {
   createFinanceBalanceBasisService,
   financeCashflowReadLimit,
@@ -48,15 +49,14 @@ export async function readFinanceBudgetRoom(input: {
   budget: FinanceBudgetVersion;
 }) {
   const { db, tx, userId, asOf, context, budget } = input;
-  const stored = await tx.query.financeBudgetVersions.findFirst({
-    where: and(eq(financeBudgetVersions.userId, userId), eq(financeBudgetVersions.id, budget.id)),
-  });
-  if (!stored) throw new AppError("not_found", "The room budget was not found.");
+  const stored = await selectApplicableBudgetVersion(tx, userId, context.month);
+  if (!stored || stored.id !== budget.id)
+    throw new AppError("not_found", "The room budget was not found.");
   if (
     stored.planId !== budget.planId ||
     stored.version !== budget.version ||
     stored.effectiveFrom !== context.month ||
-    stored.status !== "active" ||
+    stored.status !== budget.status ||
     stored.approvedAt?.toISOString() !== budget.approvedAt
   )
     throw new AppError("conflict", "The current approved budget changed; reload it.");
@@ -132,19 +132,14 @@ export async function readFinanceBudgetRoom(input: {
       kind: financeAccounts.kind,
       provider: financeAccounts.provider,
       providerSubtype: financeAccounts.providerSubtype,
+      confirmedRole: financeAccounts.confirmedRole,
       providerItemRecordId: financeAccounts.providerItemRecordId,
       providerItemId: financeAccounts.providerItemId,
       includeInPlanning: financeAccounts.includeInPlanning,
     })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.kind, "cash")));
-  const funding = budgetRoomFunding(
-    accounts.map(({ providerItemRecordId, providerItemId, ...row }) => ({
-      ...row,
-      connectionId: providerItemRecordId ?? providerItemId ?? null,
-    })),
-    scope.accountIds,
-  );
+  const funding = budgetRoomFunding(accounts.map(financeSpendingAccount), scope.accountIds);
   sources.fundingAccountIds = funding.accountIds;
   sources.fundingAssumptions = funding.assumptions;
   sources.spending = await createFinanceSpendingService({ db, now }).readSpending(
@@ -171,17 +166,20 @@ export async function readFinanceBudgetRoom(input: {
   // A failed rollover read leaves the carry out and says so; it never fails the room. The
   // savepoint keeps a failed query from aborting the rest of this read.
   try {
-    sources.carriedInByCategory = carriedInByCategory(
-      await tx.transaction((savepoint) =>
-        readFinanceBudgetRollover({
-          db,
-          tx: savepoint,
-          userId,
-          asOf,
-          accountIds: scope.accountIds,
-        }),
-      ),
+    const rollover = await tx.transaction((savepoint) =>
+      readFinanceBudgetRollover({
+        db,
+        tx: savepoint,
+        userId,
+        asOf,
+        accountIds: scope.accountIds,
+      }),
     );
+    sources.carriedInByCategory = carriedInByCategory(rollover);
+    if (rollover.provisionalCarry?.lines.length) {
+      sources.provisionalByCategory = carriedInByCategory(rollover, true);
+      sources.carryUnavailable = true;
+    }
   } catch {
     sources.carryUnavailable = true;
   }
@@ -192,17 +190,12 @@ export async function readFinanceBudgetRoom(input: {
     scoped.ledger,
   );
   // Only the exact income identity explicitly attached to the approved resources is eligible.
-  // Missing or multiple identities remain unknown; do not guess from a recent bank deposit.
-  const income = budget.resources.filter((resource) => resource.kind === "income");
-  const identities = new Set(income.map((resource) => resource.sourceId));
-  const selectedIncomeStreamId =
-    income.length && identities.size === 1 ? (income[0]?.sourceId ?? null) : null;
-  const occurrences = createFinanceRecurringOccurrenceService({ db, now, scopedActuals: true });
+  const selectedIncomeStreamId = selectedBudgetPayday(budget.resources);
+  const occurrences = createFinanceRecurringOccurrenceService({ db, now });
   sources.cashflow = await createFinanceBalanceBasisService({
     db,
     now,
     readOccurrences: occurrences.listFinanceRecurringOccurrences,
-    scopedActuals: true,
   }).getFinanceCashflowProjection(
     userId,
     {

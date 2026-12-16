@@ -255,6 +255,11 @@ function Activity({ ownerId, readActivity, readEvidence }: Props) {
             <p>Some committed receipts have incomplete supporting evidence and are omitted.</p>
           ) : null}
           {page.coverage.reasons.includes(
+            "notification_delivery_without_complete_owned_evidence_not_projected",
+          ) ? (
+            <p>Delivery attempts without complete supporting records are omitted.</p>
+          ) : null}
+          {page.coverage.reasons.includes(
             "historical_decisions_without_causal_message_not_projected",
           ) ? (
             <p>Historical decisions without an immutable source message are omitted.</p>
@@ -397,7 +402,11 @@ function Activity({ ownerId, readActivity, readEvidence }: Props) {
       </ResponsiveDialog>
       {passiveLoading && !page ? <ContentSkeleton label="Loading activity…" rows={3} /> : null}
       {page?.entries.length === 0 ? (
-        <p>No recorded activity matches these filters. Coverage is partial.</p>
+        <p>
+          {page.nextCursor
+            ? "Some activity is missing. Check the next page for older records."
+            : "No recorded activity matches these filters. Coverage is partial."}
+        </p>
       ) : null}
       {page ? (
         <>

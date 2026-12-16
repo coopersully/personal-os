@@ -5,7 +5,7 @@ import { registerFinanceSetupMailAccountRoutes } from "./finance-setup-mail-acco
 
 const owner = "00000000-0000-4000-8000-000000000001";
 const findId = "00000000-0000-4000-8000-000000000002";
-function fixture(scopes = ["finances:read", "finances:write"]) {
+function fixture(scopes = ["finances:read", "finances:write", "mail:read"]) {
   const app = new Hono<AppEnv>();
   const context = { userId: owner };
   const mailAccounts = {
@@ -76,4 +76,11 @@ it("requires finance scopes", async () => {
   const f = fixture([]);
   expect((await f.app.request("/v1/finances/setup/mail-accounts")).status).toBe(403);
   expect((await f.app.request("/v1/finances/setup/mail-accounts/scan", post({}))).status).toBe(403);
+});
+
+it("does not expose or start a Mail scan with Finance scopes alone", async () => {
+  const f = fixture(["finances:read", "finances:write"]);
+  expect((await f.app.request("/v1/finances/setup/mail-accounts")).status).toBe(403);
+  expect((await f.app.request("/v1/finances/setup/mail-accounts/scan", post({}))).status).toBe(403);
+  expect(f.mailAccounts.scanFinanceMailAccounts).not.toHaveBeenCalled();
 });

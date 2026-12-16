@@ -19,6 +19,16 @@ const synced = (
 });
 
 describe("classifyFinanceSpendingAccounts", () => {
+  it("keeps imported wallet activity separate from live bank balances", () => {
+    expect(
+      classifyFinanceSpendingAccounts([
+        synced("checking", "checking"),
+        { ...synced("wallet", null, null), provider: "venmo" },
+        { ...synced("export", "checking", null), provider: "paypal", confirmedRole: "checking" },
+        { ...synced("savings", "savings", null), provider: "zelle" },
+      ]),
+    ).toEqual({ spendingIds: ["checking"], reserveIds: [], assumptions: [] });
+  });
   it("counts checking and keeps savings-like accounts as reserves", () => {
     expect(
       classifyFinanceSpendingAccounts([

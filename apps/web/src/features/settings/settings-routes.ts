@@ -6,6 +6,7 @@ export const settingsParents: Record<string, string> = {
   "ritual-history": "rituals",
   "completed-outcomes": "goals",
   "agent-connections": "connections",
+  "agent-settings": "connections",
   "workspace-access": "security",
   sessions: "security",
   invitations: "security",

@@ -26,6 +26,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { BriefingBoard } from "./board";
 import {
   distinctChecklist,
   glanceClock,
@@ -36,6 +37,8 @@ import {
   workspaceName,
 } from "./live-data";
 import { TodayRitualCard } from "./ritual-card";
+import { useTodaySetup } from "./setup-data";
+import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 
@@ -378,6 +381,13 @@ export default function TodayHome() {
   const [heroVisible, setLocalHeroVisible] = useState(true);
   const data = useTodayData();
   const glance = data.glance;
+  const setupFlow = useTodaySetupFlow(glance ?? null);
+  const setupRead = useTodaySetup();
+  // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
+  const refresh = async () => {
+    void setupRead.refetch();
+    await data.pull();
+  };
   if (!timezone)
     return (
       <Screen chrome>
@@ -399,7 +409,7 @@ export default function TodayHome() {
       chrome
       edgeToEdge
       fadingScrollbar
-      onRefresh={data.pull}
+      onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
@@ -493,10 +503,26 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
+              {setupFlow.step && setupFlow.setup && (
+                <TodaySetupPanel
+                  glance={glance}
+                  setup={setupFlow.setup}
+                  step={setupFlow.step}
+                  onStep={setupFlow.onStep}
+                />
+              )}
               <DecisionStack glance={glance} data={data} />
+              {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
-              <Checklist items={distinctChecklist(glance)} data={data} />
-              <ComingUp glance={glance} />
+              <BriefingBoard
+                key={data.owner}
+                tasks={
+                  distinctChecklist(glance).length ? (
+                    <Checklist items={distinctChecklist(glance)} data={data} />
+                  ) : null
+                }
+                schedule={glance.nextEvent || glance.money ? <ComingUp glance={glance} /> : null}
+              />
               {glance.handledCount > 0 && (
                 <Text style={{ color: t.secondary, fontSize: 13 }}>
                   Handled for you · {glance.handledCount} today

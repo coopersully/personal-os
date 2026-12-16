@@ -9,6 +9,7 @@ import type { createReminderService } from "./reminder-service.js";
 import { listPendingScheduleProposals } from "./routes/schedule-proposals.js";
 import type { createTaskService } from "./task-service.js";
 import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
+import { hasCommitmentRecords } from "./today-morning-briefing.js";
 import type { RequestLog } from "./types.js";
 
 export type TodayGlanceWiringDependencies = {
@@ -37,6 +38,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       principal.actorType === "agent" ||
       (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
     financeGlance: (userId) => dependencies.financeGlance.getFinanceGlance(userId),
+    hasCommitmentRecords: (userId) => hasCommitmentRecords(db, userId),
     listCalendars: (userId) => calendar.list(userId),
     listEvents: (userId, range) => calendar.listEvents(userId, range),
     // Only accounts in planning: an account excluded from planning is not part of the claim.
@@ -47,15 +49,17 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         health: account.health.state,
         lastSyncedAt: account.lastSyncedAt,
       })),
-    listReminders: async (userId, dueBefore) =>
+    listReminders: async (userId, dueBefore, signal) =>
       (
-        await collectPages((cursor) =>
-          reminders.list(userId, {
-            completed: false,
-            dueBefore,
-            limit: 100,
-            ...(cursor ? { cursor } : {}),
-          }),
+        await collectPages(
+          (cursor) =>
+            reminders.list(userId, {
+              completed: false,
+              dueBefore,
+              limit: 100,
+              ...(cursor ? { cursor } : {}),
+            }),
+          signal,
         )
       ).map((reminder) => ({
         dueAt: reminder.dueAt,
@@ -67,10 +71,12 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
       ((userId, workspace) => listPendingScheduleProposals(db, userId, workspace)),
-    listTasks: async (userId) =>
+    listTasks: async (userId, signal) =>
       (
-        await collectPages((cursor) =>
-          tasks.list(userId, { limit: 100, view: "today", ...(cursor ? { cursor } : {}) }),
+        await collectPages(
+          (cursor) =>
+            tasks.list(userId, { limit: 100, view: "today", ...(cursor ? { cursor } : {}) }),
+          signal,
         )
       )
         .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
@@ -89,9 +95,18 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         durationMs: entry.durationMs,
         errorName: entry.error instanceof Error ? entry.error.name : "UnknownError",
         ...(entry.error instanceof AppError ? { errorCode: entry.error.code } : {}),
-        event: "today_glance_source_failed",
-        method: "GET",
-        path: "/v1/today/glance",
+        // A background briefing read is not a person's request; keep the two apart in logs.
+        ...(entry.origin === "morning_briefing"
+          ? {
+              event: "today_briefing_source_failed" as const,
+              method: "SCHEDULER",
+              path: "/internal/native-push/today-briefing",
+            }
+          : {
+              event: "today_glance_source_failed" as const,
+              method: "GET",
+              path: "/v1/today/glance",
+            }),
         requestId: entry.requestId,
         source: entry.source,
         sourceOutcome: "failed",

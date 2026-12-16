@@ -1,6 +1,12 @@
 import { createServer } from "node:net";
 import { ConnectorError } from "./failures.js";
-import { createICloudConnector, createICloudSmtpTransport } from "./icloud.js";
+import {
+  caldavTimezoneId,
+  createICloudConnector,
+  createICloudSmtpTransport,
+  mailboxFingerprint,
+  parseMailboxCursor,
+} from "./icloud.js";
 import {
   calendarAttachmentProjectionOverflow,
   MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE,
@@ -86,6 +92,21 @@ function connector(client = davClient(), imap?: Record<string, unknown>) {
 }
 
 describe("iCloud connector", () => {
+  it("reads the IANA zone from CalDAV calendar-timezone metadata", () => {
+    const vtimezone = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VTIMEZONE",
+      "TZID:Asia/Tokyo",
+      "END:VTIMEZONE",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    expect(caldavTimezoneId(vtimezone)).toBe("Asia/Tokyo");
+    expect(caldavTimezoneId("Europe/Paris")).toBe("Europe/Paris");
+    expect(caldavTimezoneId("")).toBeUndefined();
+    expect(caldavTimezoneId(undefined)).toBeUndefined();
+    expect(caldavTimezoneId("TZID:Not/AZone")).toBeUndefined();
+  });
+
   it("submits a plain-text message once and closes the SMTP transport", async () => {
     const close = vi.fn();
     const sendMail = vi.fn(async () => ({ accepted: ["person@example.com"] }));
@@ -333,7 +354,13 @@ describe("iCloud connector", () => {
       kind: "upsert",
     });
     expect(sync.changes[1]).toMatchObject({
-      event: { allDay: true, status: "cancelled", title: "Untitled event" },
+      event: {
+        allDay: true,
+        status: "cancelled",
+        title: "Untitled event",
+        startsAt: new Date("2026-07-16T00:00:00Z"),
+        endsAt: new Date("2026-07-17T00:00:00Z"),
+      },
     });
 
     const updated = await value.updateEvent(
@@ -813,6 +840,45 @@ describe("iCloud connector", () => {
     expect(imap.logout).toHaveBeenCalledOnce();
   });
 
+  it("keeps every message and stable dates across retries with malformed MIME dates", async () => {
+    const envelope = new Date("2026-07-14T12:00:00Z");
+    const internalDate = new Date("2026-07-13T12:00:00Z");
+    const messages = [
+      { date: "bad-date", envelope: { date: envelope }, internalDate },
+      { date: "", envelope: { date: "bad-date" }, internalDate },
+      { date: "unreadable", internalDate: "bad-date" },
+      { date: "Wed, 15 Jul 2026\r\n 09:00:00 -0400", envelope: { date: envelope }, internalDate },
+    ];
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      fetch: async function* () {
+        for (const [index, { date, ...metadata }] of messages.entries()) {
+          yield {
+            ...metadata,
+            uid: index + 1,
+            source: Buffer.from(`Date: ${date}\r\n\r\nBody ${index + 1}`),
+          };
+        }
+      },
+      mailbox: { exists: messages.length, path: "INBOX", uidValidity: 777n },
+      getMailboxLock: async () => ({ release: vi.fn() }),
+      list: async () => [{ flags: new Set<string>(), name: "Inbox", path: "INBOX" }],
+      logout: vi.fn(async () => undefined),
+    };
+    const { value } = connector(davClient(), imap);
+    const expected = [envelope, internalDate, new Date(0), new Date("2026-07-15T13:00:00Z")];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { threads } = await value.syncMail(credentials, null);
+      expect(threads).toMatchObject(
+        expected.map((receivedAt, index) => ({
+          receivedAt,
+          bodyText: `Body ${index + 1}`,
+          messages: [{ receivedAt, remoteMessageId: `INBOX:777:${index + 1}` }],
+        })),
+      );
+    }
+  });
+
   it("keeps nested address comments out of synced sender and recipient identities", async () => {
     const imap = {
       connect: vi.fn(async () => undefined),
@@ -944,11 +1010,18 @@ describe("iCloud connector", () => {
     ]);
   });
 
-  it("bounds iCloud RFC822 retrieval before MIME parsing", async () => {
+  it.each([
+    [new Date(1000), new Date(2000), new Date(1000)],
+    ["2026-07-15T13:00:00.000Z", undefined, new Date("2026-07-15T13:00:00.000Z")],
+    ["bad-date", "2026-07-16T12:00:00Z", new Date("2026-07-16T12:00:00Z")],
+    [new Date(Number.NaN), "bad-date", new Date(0)],
+    [undefined, undefined, new Date(0)],
+  ])("bounds iCloud RFC822 retrieval and resolves envelope %s with internal date %s", async (date, internalDate, expected) => {
     const fetch = vi.fn(async function* () {
       yield {
+        internalDate,
         envelope: {
-          date: new Date("2026-07-15T13:00:00.000Z"),
+          date,
           from: [{ address: "organizer@example.com", name: "Organizer" }],
           subject: "Oversized source",
           to: [{ address: "user@example.com", name: "User" }],
@@ -984,6 +1057,8 @@ describe("iCloud connector", () => {
       }),
     );
     expect(mail.threads[0]).toMatchObject({
+      receivedAt: expected,
+      messages: [expect.objectContaining({ receivedAt: expected })],
       bodyText: "",
       from: { address: "organizer@example.com", name: "Organizer" },
       subject: "Oversized source",
@@ -1568,6 +1643,40 @@ describe("iCloud attachment retrieval", () => {
   });
 });
 
+it.each([
+  ["Asia/Tokyo", "2026-07-15T15:00:00Z", "2026-07-16T15:00:00Z"],
+  ["America/New_York", "2026-07-16T00:00:00Z", "2026-07-17T00:00:00Z"],
+])("preserves all-day source dates on edits in %s", async (timezone, startsAt, endsAt) => {
+  const client = davClient({
+    fetchCalendars: vi.fn(async () => [{ url: calendarId, timezone }]),
+    fetchCalendarObjects: vi.fn(async () => [
+      { data: allDayIcs, url: `${calendarId}event-2.ics`, etag: "etag-1" },
+    ]),
+  });
+  const { value } = connector(client);
+  const updated = await value.updateEvent(
+    credentials,
+    calendarId,
+    `${calendarId}event-2.ics`,
+    "etag-1",
+    {
+      startsAt,
+      endsAt,
+      allDay: true,
+      timezone,
+    },
+  );
+  expect(client.updateCalendarObject).toHaveBeenCalledWith(
+    expect.objectContaining({
+      calendarObject: expect.objectContaining({
+        data: expect.stringContaining("DTSTART;VALUE=DATE:20260716"),
+      }),
+    }),
+  );
+  expect(updated.endsAt.toISOString()).toBe("2026-07-17T00:00:00.000Z");
+  expect(updated.startsAt.toISOString()).toBe("2026-07-16T00:00:00.000Z");
+});
+
 describe("iCloud look through Mail", () => {
   const since = new Date("2025-12-06T00:00:00.000Z");
   const source = (text: string) =>
@@ -1705,7 +1814,11 @@ describe("iCloud look through Mail", () => {
         for (const uid of range.split(",").map(Number))
           yield uid === 4
             ? { uid }
-            : { uid, envelope: { from: [{ address: "alerts@chase.com" }] } };
+            : {
+                uid,
+                internalDate: uid === 1 ? "bad-date" : undefined,
+                envelope: { from: [{ address: "alerts@chase.com" }] },
+              };
       }),
       get mailbox() {
         return selected ? { path: selected, uidValidity: validity } : undefined;
@@ -1787,5 +1900,76 @@ describe("iCloud look through Mail", () => {
       connector(davClient(), f.imap).value.scanMailPage?.(credentials, query()),
     ).rejects.toBeInstanceOf(Error);
     expect(f.imap.close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("iCloud incremental Mail sync", () => {
+  function changingImap() {
+    const state = { modseq: 50n, uidNext: 8 };
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      fetch: vi.fn(async function* () {
+        yield { source: Buffer.from("Subject: Hello\r\n\r\nBody"), uid: 7 };
+      }),
+      mailbox: { exists: 1, path: "INBOX", uidValidity: 100n },
+      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      list: vi.fn(async () => [
+        {
+          flags: new Set<string>(),
+          name: "Inbox",
+          path: "INBOX",
+          status: {
+            highestModseq: state.modseq,
+            messages: 1,
+            uidNext: state.uidNext,
+            uidValidity: 100n,
+            unseen: 1,
+          },
+        },
+      ]),
+      logout: vi.fn(async () => undefined),
+    };
+    return { imap, state };
+  }
+
+  it("skips mailboxes whose CONDSTORE fingerprint is unchanged and refetches when it moves", async () => {
+    const { imap, state } = changingImap();
+    const { value } = connector(davClient(), imap);
+
+    const first = await value.syncMail(credentials, null);
+    expect(first).toMatchObject({ reset: true, threads: [expect.anything()] });
+    expect(first.nextSyncToken).toEqual(expect.any(String));
+
+    const unchanged = await value.syncMail(credentials, first.nextSyncToken);
+    expect(unchanged).toMatchObject({
+      mailboxes: [expect.objectContaining({ id: "INBOX", totalCount: 1 })],
+      reset: false,
+      threads: [],
+    });
+    expect(imap.fetch).toHaveBeenCalledTimes(1);
+
+    state.modseq = 51n;
+    const flagged = await value.syncMail(credentials, unchanged.nextSyncToken);
+    expect(flagged.threads).toHaveLength(1);
+    expect(imap.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("always refetches when the server cannot prove a mailbox unchanged", () => {
+    expect(mailboxFingerprint({ uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 5n }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint(undefined, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 0n, uidNext: 8, unseen: 1 }, "100", 1)).toBeNull();
+    expect(mailboxFingerprint({ highestModseq: 5n, uidNext: 8 }, "100", 1)).toBe("100:8:1:0:5");
+  });
+
+  it("ignores cursors it did not write", () => {
+    expect(parseMailboxCursor(null)).toBeNull();
+    expect(parseMailboxCursor("not json")).toBeNull();
+    expect(parseMailboxCursor("null")).toBeNull();
+    expect(parseMailboxCursor(JSON.stringify({ version: 2, mailboxes: {} }))).toBeNull();
+    expect(parseMailboxCursor(JSON.stringify({ version: 1 }))).toBeNull();
+    expect(
+      parseMailboxCursor(JSON.stringify({ version: 1, mailboxes: { INBOX: "a", Bad: 3 } })),
+    ).toEqual({ INBOX: "a" });
   });
 });

@@ -8,13 +8,26 @@ Release builds start with the hosted API at `https://nohmi-api.coopersully.me`. 
 
 Requests use the selected origin through native HTTP. Session credentials stay in Keychain; redirects never forward them. Switching servers requires a fresh sign-in and clears the previous account's ambient data. Pet, widget and notification preferences are saved per installation, server and account. Login registration is an installation preference.
 
-Closing the red window button hides the window and Dock icon. The menu-bar item remains available with Open nohmi, Quick access, Settings and Quit. Finder/Dock reopening restores the existing window; Command-comma opens Settings. Quit and Command-Q exit. Release preferences enable Open at login; debug builds leave it off. The actual macOS registration/approval state appears in settings.
+Closing the red window button hides the window and Dock icon. The menu-bar item remains available with Open nohmi, Quick access, Settings and Quit. Beside its icon it shows the Today needs-you count (nothing when clear, a dash when the briefing is stale), alongside Calendar’s countdown. A due ritual keeps its dot and first row. The briefing includes the verdict, up to five needs-you rows that open their records, the next event, the money line, the handled count, each source's last check and Open Today. The menu bar is not a lock-screen surface, so it shows titles from every workspace; finance rows and the money line appear only when Finances is among the widget workspaces, the same `financesVisible` gate the Finance widgets use. It refreshes with the resident loop, on wake and when nohmi comes forward. Finder/Dock reopening restores the existing window; Command-comma opens Settings. Quit and Command-Q exit. Release preferences enable Open at login; debug builds leave it off. The actual macOS registration/approval state appears in settings.
+
+## Mac controls
+
+With the macOS 26 SDK and Swift 6.2 or later, the main window on macOS 26 and
+later uses AppKit Liquid Glass for navigation and controls. Command-F opens
+Search nohmi across workspaces. Press / to search a supported page. Use the sidebar button to make
+room or double-click the rail divider to switch to a compact workspace menu.
+Choose **Show workspace rail** there to restore the rail. All workspaces share
+the same chat position, size and visibility on this Mac.
+
+Earlier systems retain the standard interface. A browser preview cannot show
+the native material, menu tracking or window activation. Use the packaged app
+for the [Mac walkthrough and acceptance checks](../../docs/engineering/mac-liquid-glass.md).
 
 ## Pet, widgets and notifications
 
 Settings → Desktop pet controls the animated creature, color, position reset and visible workspaces. The pet follows macOS Reduce Motion, can be dragged between displays, and opens a native Today menu with completion, meeting joins and quick capture. Finance summaries are opt-in. Widget workspace selection is independent of the pet.
 
-The WidgetKit extension contains Tasks & Reminders Today (small, medium, large) and Today at a Glance (medium, large). The host writes bounded, filtered App Group snapshots. Widgets show freshness and authentication states, update their date boundaries, and use identity-checked actions. Completing a widget item requires provisioned shared Keychain access. Native widgets appear in Edit Widgets only in a correctly signed, installed bundle containing the extension.
+The WidgetKit extension contains Tasks & Reminders Today (small, medium, large) and Today at a Glance (medium, large). Today at a Glance is verdict-first: it reads the Today glance (`/v1/today/glance`, version 1) and shows the verdict line, the needs-you rows that fit, the next eligible Calendar commitment with its start time, and a coverage hint. The widget and tray use Calendar’s redacted answer. Private events appear as “Busy” and a missing answer leaves the event out. The widget timeline and menu timer expire the verdict fifteen minutes after generation. A failed refresh can reuse a previously published glance only for the same server, account and session, marked stale. Rows from workspaces not selected under Widgets are never stored for widgets; they still count toward the verdict. The host writes bounded, filtered App Group snapshots. Widgets show freshness and authentication states, update their date boundaries, and use identity-checked actions. Completing a widget item requires provisioned shared Keychain access. Native widgets appear in Edit Widgets only in a correctly signed, installed bundle containing the extension.
 
 Settings → Notifications controls permission, due tasks/reminders, event lead time and calendars, mail accounts, sounds, private previews and quiet hours. The native process reconciles OS requests independently of the renderer and pet. It includes future incomplete reminders for a seven-day scheduling horizon, skips positively identified declined invitations, preserves eligible schedules offline, and validates notification actions against current identity and material state.
 
@@ -54,6 +67,8 @@ pnpm --filter @personal-os/desktop exec tauri build --debug --bundles app --ci
 `pnpm --filter @personal-os/desktop build:expo-demo` packages the unchanged Tauri/Rust host and Swift companion with the Expo web export (`apps/mobile/dist`) instead of the Vite bundle. `src-tauri/tauri.expo-demo.conf.json` overrides only the product name, bundle identifier (`app.personal-os.desktop.expo-demo`), deep-link scheme (`personal-os-demo`) and frontend build; CSP, windows, private API use and the updater key come from the release configuration, which still embeds `apps/web/dist`. The build is an unsigned debug app with no notarization, updater archive or release upload. It needs a local API on the worktree's `LOCAL_WEB_PORT`, which seeds the debug host's first-run server.
 
 The export runs with `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest; the build fails if any appear. The renderer's Expo features use the `desktop-bridge` transport: requests cross Tauri IPC, the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node --test apps/desktop/scripts/*.test.mjs` guards these invariants.
+
+The demo export also sets `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`, so the window opens in the Expo-native shell rather than the compatibility web host. The shell sends its requests through the same `desktop_request` command, and speaks the title bar contract from the Liquid Glass work: it posts which panes exist and are open through the `nohmiGlass` handler, and runs the `nohmi-command` events for the rail, sidebar, agent chat, Find, Go (Command-1 to 5) and File (new task, reminder, event). Compose and Workspace Automations stay disabled until the shell owns them.
 
 ## Signed releases
 

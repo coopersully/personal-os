@@ -1,9 +1,9 @@
-import type { FinanceAccount, UpdateFinanceAccountInput } from "@personal-os/domain";
+import type { FinanceAccount } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
@@ -11,10 +11,11 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
+import { financeUndo } from "./mutations";
 import { financeLabel } from "./presentation";
 
 export function AccountPreferences({ account }: { account: FinanceAccount }) {
-  const { api, owner } = useFinance();
+  const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const [joint, setJoint] = useState(false);
@@ -33,38 +34,77 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
   }, [owner]);
   const invalid =
     !share.trim() || !Number.isFinite(Number(share)) || Number(share) <= 0 || Number(share) > 100;
-  async function save(fields: Partial<UpdateFinanceAccountInput>) {
+  async function save(
+    fields:
+      | Pick<FinanceAccount, "ownershipType" | "ownershipShare">
+      | Pick<FinanceAccount, "includeInPlanning">,
+  ) {
     if (!owner || busy.current) return;
     const payload = JSON.stringify({ ...fields, expectedUpdatedAt: account.updatedAt });
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Updating account…");
+    const id = actionToast("Updating account…").loading();
     try {
       const result = await api.updateFinanceAccount(account.id, {
         ...fields,
         expectedUpdatedAt: account.updatedAt,
         idempotencyKey: attempt.current.key,
       });
-      if (active.current !== owner) {
-        toast.dismiss(id);
+      if (!currentSession() || active.current !== owner) {
+        dismissToast(id);
         return;
       }
       if (result.outcome !== "completed") {
         attempt.current = null;
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         void client.invalidateQueries({ queryKey: ["finances", owner] });
         return;
       }
       attempt.current = null;
       setJoint(false);
-      toast.success("Account updated", { id });
+      const saved = result.data;
+      const inverse =
+        "includeInPlanning" in fields
+          ? { includeInPlanning: account.includeInPlanning }
+          : { ownershipType: account.ownershipType, ownershipShare: account.ownershipShare };
+      if (!saved.updatedAt || saved.id !== account.id || saved.updatedAt === account.updatedAt)
+        actionToast("Account updated").success({ id });
+      else
+        confirmWithUndo(
+          "Account updated",
+          { id },
+          {
+            current: currentSession,
+            revert: () =>
+              financeUndo(async () => {
+                const back = await api.updateFinanceAccount(account.id, {
+                  ...inverse,
+                  expectedUpdatedAt: saved.updatedAt,
+                  idempotencyKey: randomUUID(),
+                });
+                if (!currentSession()) return false;
+                void client.invalidateQueries({ queryKey: ["finances", owner] });
+                return (
+                  back.outcome === "completed" &&
+                  back.data.id === account.id &&
+                  ("includeInPlanning" in fields
+                    ? back.data.includeInPlanning === account.includeInPlanning
+                    : back.data.ownershipType === account.ownershipType &&
+                      back.data.ownershipShare === account.ownershipShare)
+                );
+              }),
+          },
+        );
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch {
-      if (active.current === owner)
-        toast.error("Couldn’t confirm the change. Check the account before retrying.", { id });
-      else toast.dismiss(id);
+      if (currentSession() && active.current === owner)
+        actionToast("Couldn’t update account").error({
+          id,
+          description: "Couldn’t confirm the change. Check the account before retrying.",
+        });
+      else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

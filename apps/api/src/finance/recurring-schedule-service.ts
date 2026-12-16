@@ -18,7 +18,6 @@ import {
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
 export type CashflowTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -99,10 +98,9 @@ export function createFinanceRecurringScheduleService({
           operation: "finance.recurring.schedule.confirm",
           idempotencyKey: input.idempotencyKey,
           payload: input,
-          lockIdentities: [`finance-reimbursement-topology:${context.userId}`],
+          lockLedgerTopology: true,
         },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const table =
             input.source.kind === "income" ? financeIncomeStreams : financeRecurringObligations;
           if (input.accountId) {

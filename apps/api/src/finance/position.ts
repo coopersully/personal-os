@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import {
   classifyFinanceSpendingAccounts,
+  type FinanceAccountRole,
   type FinanceMoneyFact,
   type FinanceMoneyFactReasonCode,
   type FinancePositionEvidence,
   type FinanceRevisionRef,
   financeMoneyFactSchema,
+  financeOwnedBalanceCents,
   financePositionEvidenceSchema,
   financeRevisionRefSchema,
+  financeSpendingAccount,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.js";
 
@@ -15,8 +19,9 @@ export type PositionAccount = RecognitionInput["accounts"][number] & {
   balance: number | null;
   /** Spending-account inputs; see classifyFinanceSpendingAccounts. */
   name?: string | null;
-  /** "manual" for accounts the person entered; any other value is a synced provider. */
+  /** Bank connection, manually tracked account or imported wallet. */
   provider: string;
+  confirmedRole?: FinanceAccountRole | null;
   providerSubtype?: string | null;
   connectionId?: string | null;
   reasons: FinanceMoneyFactReasonCode[];
@@ -62,7 +67,10 @@ const qualificationReasons = {
 } as const;
 
 /** One immutable snapshot feeds every fact; callers cannot drop qualification at the seam. */
-export function buildFinancePosition(input: PositionInput) {
+export function buildFinancePosition(
+  input: PositionInput,
+  capture?: (input: RecognitionInput) => void,
+) {
   const scope = financePositionEvidenceSchema.shape.scope.parse({
     ...input.scope,
     accountIds: [...new Set(input.scope.accountIds)].toSorted(),
@@ -73,8 +81,14 @@ export function buildFinancePosition(input: PositionInput) {
     .filter((account) => accountIds.has(account.id) && account.includeInPlanning)
     .toSorted((a, b) => a.id.localeCompare(b.id));
   const includedIds = new Set(accounts.map((account) => account.id));
-  const transactions = input.transactions.filter((transaction) =>
-    includedIds.has(transaction.accountId),
+  // Resolve settlements against every planning account in the dependency
+  // closure. Restrict totals, balances and coverage to the requested scope.
+  const planning = input.accounts
+    .filter((account) => account.includeInPlanning)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const planningIds = new Set(planning.map((row) => row.id));
+  const transactions = input.transactions.filter(
+    (transaction) => transaction.userId === input.userId && planningIds.has(transaction.accountId),
   );
   const transactionIds = new Set(transactions.map((transaction) => transaction.id));
   const allocationById = new Map(
@@ -87,20 +101,25 @@ export function buildFinancePosition(input: PositionInput) {
     const allocation = allocationById.get(reimbursement.allocationId);
     return !allocation || transactionIds.has(allocation.transactionId);
   });
-  const activity = recognizeFinanceActivity({
+  const activityInput = {
     ...input,
-    accounts,
+    accounts: planning,
     transactions,
     allocations,
     reimbursements,
-    period: input.period ?? scope,
-  });
+    period: { ...(input.period ?? scope), accountIds: [...includedIds] },
+  };
+  const activity = recognizeFinanceActivity(activityInput);
+  capture?.(activityInput);
+  const evidenceIds = new Set([...includedIds, ...transactions.map((row) => row.accountId)]);
   const activitySources = [
     {
       id: input.userId,
       revision: positionRevision({
         activity: financeRevisionRefSchema.parse(input.activitySource),
-        accounts: accounts.map((account) => account.source),
+        accounts: planning
+          .filter((row) => evidenceIds.has(row.id))
+          .map((account) => account.source),
         scope,
       }),
     },
@@ -112,17 +131,7 @@ export function buildFinancePosition(input: PositionInput) {
   const sourceReasons = accounts.flatMap((account) => account.reasons);
   if (accounts.length === 0) sourceReasons.push("source_unavailable");
   // Classify over every planning account so a vault in scope still sees its checking sibling.
-  const split = classifyFinanceSpendingAccounts(
-    input.accounts.map((account) => ({
-      id: account.id,
-      name: account.name ?? null,
-      kind: account.kind,
-      provider: account.provider,
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.connectionId ?? null,
-      includeInPlanning: account.includeInPlanning,
-    })),
-  );
+  const split = classifyFinanceSpendingAccounts(input.accounts.map(financeSpendingAccount));
   const balanceFact = (
     kinds: PositionAccount["kind"][],
     only?: readonly string[],
@@ -135,18 +144,27 @@ export function buildFinancePosition(input: PositionInput) {
     let cents = 0;
     let supported = true;
     for (const account of selected) {
+      if (isFinanceExportProvider(account.provider)) reasons.push("stale_evidence");
       if (account.balance === null || account.currencyCode !== "USD") {
         supported = false;
         reasons.push(account.balance === null ? "source_unavailable" : "unsupported_account_type");
         continue;
       }
-      if (account.ownershipType === "unknown" || account.ownershipShareBps === null) {
-        reasons.push("incomplete_evidence");
-      }
-      const share = account.ownershipShareBps ?? 10_000;
-      cents += Math.round(
-        ((account.kind === "debt" ? Math.abs(account.balance) : account.balance) * share) / 10_000,
+      if (!Number.isSafeInteger(account.balance)) throw new Error("Invalid balance in cents.");
+      const owned = financeOwnedBalanceCents(
+        account.balance,
+        account.ownershipType === "unknown" ? null : account.ownershipShareBps,
       );
+      if (owned === null || !Number.isSafeInteger(cents + owned)) {
+        reasons.push("incomplete_evidence");
+        supported = false;
+        continue;
+      }
+      cents += owned;
+    }
+    if (only && accounts.every((account) => isFinanceExportProvider(account.provider))) {
+      supported = false;
+      reasons.push("source_unavailable");
     }
     if (accounts.length === 0) reasons.push("source_unavailable");
     return fact(

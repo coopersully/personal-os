@@ -17,7 +17,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
@@ -25,6 +25,7 @@ import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
+import { useLeaveGuard } from "../shell/leave-guard";
 import {
   actWithUndo,
   errorMessage,
@@ -114,8 +115,8 @@ export function TaskEditorRecord({
   useEffect(() => {
     if (!record.isError || record.errorUpdatedAt === reported.current) return;
     reported.current = record.errorUpdatedAt;
-    if (!recovery) return void toast.error(errorMessage(record.error));
-    toast.error(recovery.notice);
+    if (!recovery) return void actionToast(errorMessage(record.error)).error();
+    actionToast(recovery.notice).error();
     leaveRef.current(recovery.href);
   }, [record.isError, record.errorUpdatedAt, record.error, recovery]);
   if (params.id && (openedRecord !== recordIdentity || !record.data))
@@ -172,6 +173,10 @@ function TaskEditor({
   const [persisted, setPersisted] = useState(initial);
   const task = kind === "task" ? (persisted as Task | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
+  useLeaveGuard(edited, (proceed) =>
+    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
+  );
   const markEdited = () => setEdited(true);
   const [title, setTitle] = useDraftField(initial?.title ?? "", markEdited);
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);

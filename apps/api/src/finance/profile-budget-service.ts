@@ -7,7 +7,9 @@ import {
   financeBudgetVersions,
   financeCategories,
   financeGoals,
+  financeMutationRecords,
   financeProfileVersions,
+  financeRecurringObligations,
 } from "@personal-os/database";
 import type {
   ApproveFinanceBudgetInput,
@@ -19,18 +21,29 @@ import type {
   FinanceChange,
   FinanceGoal,
   FinanceProvenance,
+  FinanceSetupBudgetIntent,
+  FinanceSetupBudgetRecovery,
   FinanceToolResult,
   ManageFinanceGoalInput,
   ReviseFinanceBudgetInput,
   UpdateFinancialProfileInput,
 } from "@personal-os/domain";
 import {
+  financeBudgetLineIdentity,
   financeBudgetRolloverResponseSchema,
+  financePlanningEvidenceApplicability,
+  financeSetupBudgetStart,
   getFinanceBudgetApprovalReadiness,
+  idSchema,
+  selectedBudgetPayday,
+  setupBudgetResources,
+  setupGoalProgress,
+  setupGoalReview,
 } from "@personal-os/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { stableFinanceActionInput } from "../finance-action-identity.js";
 import { decimalToCents } from "./amounts.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { requireBudgetApproval } from "./budget-authority.js";
@@ -51,6 +64,11 @@ import {
 import { withFinanceBudgetPresentation } from "./presentation-service.js";
 import { lockFinanceProfileVersion } from "./profile-version-lock.js";
 import { appendFinanceProfile, profileValue } from "./profile-writer.js";
+import {
+  createFinanceSetupDraftService,
+  lockSetupSources,
+  readFinancePlanningDate,
+} from "./setup-draft-service.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = { db: Database; now: () => Date; executor?: FinanceTransaction };
@@ -124,11 +142,38 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     userId: string,
     allocations: FinanceBudgetAllocation[],
   ) {
+    const bills = allocations.flatMap((row) =>
+      row.kind === "spending" && row.obligationId ? [row.obligationId] : [],
+    );
+    if (bills.length) {
+      const rows = await executor
+        .select({ id: financeRecurringObligations.id })
+        .from(financeRecurringObligations)
+        .where(
+          and(
+            eq(financeRecurringObligations.userId, userId),
+            inArray(financeRecurringObligations.id, bills),
+            inArray(financeRecurringObligations.cadence, ["quarterly", "yearly"]),
+            eq(financeRecurringObligations.status, "active"),
+          ),
+        );
+      if (
+        rows.length !== bills.length ||
+        allocations.some((row) => row.kind === "spending" && row.obligationId && !row.setAside)
+      )
+        throw new AppError(
+          "invalid_request",
+          "Choose a distinct active yearly or quarterly bill for each linked set-aside.",
+        );
+    }
     const categoryIds = allocations.flatMap((allocation) =>
       allocation.kind === "spending" && allocation.categoryId ? [allocation.categoryId] : [],
     );
     if (
-      allocations.some((allocation) => allocation.kind === "spending" && !allocation.categoryId)
+      allocations.some(
+        (allocation) =>
+          allocation.kind === "spending" && !allocation.categoryId && !allocation.obligationId,
+      )
     ) {
       throw new AppError("invalid_request", "Every new spending allocation needs a category.");
     }
@@ -193,6 +238,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           kind: "spending",
           ...(allocation.legacyCategory ? { legacyCategory: allocation.legacyCategory } : {}),
           ...(allocation.setAside ? { setAside: true } : {}),
+          ...(allocation.obligationId ? { obligationId: allocation.obligationId } : {}),
         };
       }
       if (allocation.kind === "debt") {
@@ -237,8 +283,139 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     } satisfies FinanceBudgetVersion;
   }
 
+  async function readGoals(
+    tx: FinanceTransaction,
+    userId: string,
+    today: string,
+  ): Promise<FinanceGoal[]> {
+    const rows = await tx
+      .select()
+      .from(financeGoals)
+      .where(eq(financeGoals.userId, userId))
+      .orderBy(desc(financeGoals.updatedAt));
+    const latest = await planningEvidence.listLatestEvidence(
+      userId,
+      { goalIds: rows.map((row) => row.id), obligationIds: [] },
+      tx,
+    );
+    const statements = new Map(
+      latest.flatMap((entry) => (entry.kind === "goal" ? [[entry.goalId, entry] as const] : [])),
+    );
+    return rows.map((row) => {
+      const evidence = statements.get(row.id) ?? null;
+      const state = financePlanningEvidenceApplicability({
+        ownerUserId: userId,
+        today,
+        evidence,
+        source: {
+          kind: "goal",
+          ownerUserId: row.userId,
+          id: row.id,
+          version: row.version,
+          status: row.status,
+          progressAmountCents: row.currentAmount,
+          currencyCode: null,
+        },
+      });
+      return {
+        ...goalValue(row),
+        planningEvidence: evidence,
+        progress:
+          state.state === "unknown"
+            ? state
+            : evidence
+              ? {
+                  state: "applicable",
+                  version: evidence.goalVersion,
+                  evidenceId: evidence.evidenceId,
+                  asOf: evidence.asOf,
+                  amountCents: evidence.progressAmountCents,
+                  currencyCode: evidence.currencyCode,
+                }
+              : { state: "unknown", reason: "missing_evidence" },
+      };
+    });
+  }
+
+  async function checkSetupBudget(
+    tx: FinanceTransaction,
+    userId: string,
+    resources: FinanceBudgetResource[],
+    month: string,
+    allocations: FinanceBudgetAllocation[],
+  ) {
+    if (!resources.some((row) => row.setupRevision || row.setupGoals)) return;
+    await lockSetupSources(tx, userId);
+    const draft = await createFinanceSetupDraftService({ db, now }).readReviewedDraft(tx, userId);
+    const start = financeSetupBudgetStart(draft.asOf);
+    const expected = setupBudgetResources(draft, selectedBudgetPayday(resources));
+    if (
+      (month !== start.thisMonth && month !== start.nextMonth) ||
+      !expected ||
+      resources.length !== expected.length ||
+      expected.some((row, index) => {
+        const actual = resources[index];
+        return (
+          !actual ||
+          row.sourceId !== actual.sourceId ||
+          row.kind !== actual.kind ||
+          row.setupRevision !== actual.setupRevision ||
+          row.payday !== actual.payday ||
+          row.amount !== actual.amount ||
+          row.key !== actual.key ||
+          row.description !== actual.description
+        );
+      })
+    )
+      throw new AppError(
+        "conflict",
+        "The pay or account evidence changed. Review setup before approving this plan.",
+      );
+
+    // Setup stores its reviewed basis with the first income component only.
+    // No amount may be inferred from an unavailable read or stale progress.
+    const presented = resources[0]?.setupGoals;
+    const allocationsByGoal = allocations.flatMap((line) =>
+      (line.kind === "goal" || line.kind === "savings") && line.goalId ? [line.goalId] : [],
+    );
+    if (resources.slice(1).some((row) => row.setupGoals))
+      throw new AppError("invalid_request", "Review goals once per setup budget.");
+    if (presented?.mode === "without_goals") {
+      if (allocationsByGoal.length)
+        throw new AppError("conflict", "Remove goal allocations before continuing without goals.");
+      return;
+    }
+    const goals = await readGoals(tx, userId, draft.asOf);
+    const current = setupGoalReview(goals, draft.asOf);
+    // Older setup proposals can be approved only when there was no goal to fund.
+    if (!presented && !goals.some((goal) => goal.status === "active") && !allocationsByGoal.length)
+      return;
+    const eligible = new Set(
+      goals
+        .filter((goal) => {
+          const progress = setupGoalProgress(goal, draft.asOf);
+          return (
+            goal.status === "active" &&
+            goal.deadline &&
+            progress.state === "applicable" &&
+            progress.amountCents < decimalToCents(goal.targetAmount)
+          );
+        })
+        .map((goal) => goal.id),
+    );
+    if (
+      !presented ||
+      stableFinanceActionInput(current) !== stableFinanceActionInput(presented) ||
+      allocationsByGoal.some((id) => !eligible.has(id))
+    )
+      throw new AppError(
+        "conflict",
+        "Goal progress changed or is unconfirmed. Review the current plan before approving.",
+      );
+  }
+
   async function insertBudgetVersion(
-    executor: FinanceExecutor,
+    executor: FinanceTransaction,
     input: CreateFinanceBudgetVersionInput,
     context: FinanceMutationContext,
     existingPlan?: { id: string; latestVersion: number },
@@ -248,6 +425,13 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       orderBy: [desc(financeProfileVersions.version)],
       where: eq(financeProfileVersions.userId, context.userId),
     });
+    await checkSetupBudget(
+      executor,
+      context.userId,
+      input.resources,
+      input.effectiveFrom,
+      input.allocations,
+    );
     await validateAllocations(executor, context.userId, input.allocations);
     if (
       [...input.resources, ...input.allocations].some(
@@ -317,6 +501,8 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           input.allocations.map((allocation) => ({
             accountId: allocation.kind === "debt" ? allocation.accountId : null,
             allocationKey: allocation.key,
+            lineIdentity: financeBudgetLineIdentity(allocation),
+            obligationId: allocation.kind === "spending" ? (allocation.obligationId ?? null) : null,
             amount: decimalToCents(allocation.amount),
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,
@@ -400,6 +586,86 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
         },
         transaction,
       );
+    },
+
+    async recoverFinanceSetupBudget(
+      intent: FinanceSetupBudgetIntent,
+      context: FinanceMutationContext,
+    ): Promise<FinanceSetupBudgetRecovery> {
+      if (context.actorType !== "user" || context.actorId !== context.userId)
+        throw new AppError("forbidden", "Only the account owner can resume budget setup.");
+      const { userId } = context;
+      return db.transaction(async (tx): Promise<FinanceSetupBudgetRecovery> => {
+        // Wait for an in-flight creation/approval before looking for its receipt.
+        // Read the live version, never the status cached in a mutation response.
+        await lockFinanceProfileVersion(tx, userId);
+        const receipt = (key: string) =>
+          tx.query.financeMutationRecords.findFirst({
+            where: and(
+              eq(financeMutationRecords.userId, userId),
+              eq(financeMutationRecords.actorType, "user"),
+              eq(financeMutationRecords.actorId, context.actorId),
+              eq(financeMutationRecords.idempotencyKey, key),
+            ),
+          });
+        let versionId: string;
+        if ("create" in intent) {
+          const creation = await receipt(intent.create);
+          if (creation?.operation !== "create_finance_budget" || creation.status === "failed")
+            return { state: "missing" };
+          const saved = creation.response as { data?: { id?: unknown } } | null;
+          const id = idSchema.safeParse(saved?.data?.id);
+          if (creation.status !== "completed" || !id.success)
+            throw new AppError("conflict", "Check this budget again before continuing setup.");
+          versionId = id.data;
+        } else versionId = intent.agentVersionId;
+        const row = await tx.query.financeBudgetVersions.findFirst({
+          where: and(
+            eq(financeBudgetVersions.id, versionId),
+            eq(financeBudgetVersions.userId, userId),
+          ),
+        });
+        if (
+          !row ||
+          ("agentVersionId" in intent
+            ? row.createdByActorType !== "agent"
+            : row.createdByActorType !== "user")
+        )
+          return { state: "missing" };
+        if (row.status === "active") return { state: "active", month: row.effectiveFrom };
+        const changed = { state: "changed" as const, versionId };
+        if (row.status !== "proposed" || (await receipt(intent.approve))) return changed;
+        const latest = await tx.query.financeBudgetVersions.findFirst({
+          where: and(
+            eq(financeBudgetVersions.userId, userId),
+            eq(financeBudgetVersions.planId, row.planId),
+          ),
+          orderBy: [desc(financeBudgetVersions.version)],
+        });
+        const profile = await latestProfile(userId, tx);
+        const budget = await budgetValue(row, tx);
+        if (
+          !getFinanceBudgetApprovalReadiness({
+            budget,
+            currentProfileVersionId: profile?.id ?? null,
+            latestBudgetVersionId: latest?.id ?? null,
+          }).ready
+        )
+          return changed;
+        try {
+          await checkSetupBudget(
+            tx,
+            userId,
+            budget.resources,
+            budget.effectiveFrom,
+            budget.allocations,
+          );
+        } catch (error) {
+          if (error instanceof AppError && error.code === "conflict") return changed;
+          throw error;
+        }
+        return { state: "proposal", budget };
+      });
     },
 
     async getFinanceBudget(userId: string, planId?: string): Promise<FinanceBudgetReadResult> {
@@ -583,8 +849,16 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               orderBy: [desc(financeBudgetVersions.version)],
               where: eq(financeBudgetVersions.planId, version.planId),
             });
+            const presented = await budgetValue(version, tx);
+            await checkSetupBudget(
+              tx,
+              context.userId,
+              presented.resources,
+              version.effectiveFrom,
+              presented.allocations,
+            );
             const readiness = getFinanceBudgetApprovalReadiness({
-              budget: await budgetValue(version, tx),
+              budget: presented,
               currentProfileVersionId: currentProfile?.id ?? null,
               latestBudgetVersionId: latest?.id ?? null,
             });
@@ -747,26 +1021,13 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     },
 
     async listFinanceGoals(userId: string) {
-      const rows = await db
-        .select()
-        .from(financeGoals)
-        .where(eq(financeGoals.userId, userId))
-        .orderBy(desc(financeGoals.updatedAt));
-      const latest = await planningEvidence.listLatestEvidence(
-        userId,
-        { goalIds: rows.map((row) => row.id), obligationIds: [] },
-        transaction,
-      );
-      const evidenceById = new Map(
-        latest.flatMap((entry) => (entry.kind === "goal" ? [[entry.goalId, entry] as const] : [])),
-      );
-      return result({
-        data: rows.map((row) => ({
-          ...goalValue(row),
-          planningEvidence: evidenceById.get(row.id) ?? null,
-        })),
-        headline: `Found ${rows.length} financial goals.`,
-      });
+      const read = async (tx: FinanceTransaction) => {
+        const goals = await readGoals(tx, userId, await readFinancePlanningDate(tx, userId, now()));
+        return result({ data: goals, headline: `Found ${goals.length} financial goals.` });
+      };
+      return transaction
+        ? read(transaction)
+        : db.transaction(read, { accessMode: "read only", isolationLevel: "repeatable read" });
     },
 
     async manageFinanceGoal(input: ManageFinanceGoalInput, context: FinanceMutationContext) {
@@ -777,6 +1038,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
         {
           idempotencyKey: input.idempotencyKey,
           operation: `manage_finance_goal:${input.operation}`,
+          lockIdentities: [`finance-profile:${context.userId}`],
           payload: input,
         },
         async (tx) => {

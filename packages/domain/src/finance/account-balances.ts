@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { FinanceAccount, FinanceAccountSemantics } from "../finance.js";
-import { classifyFinanceSpendingAccounts } from "./spending-accounts.js";
+import {
+  classifyFinanceSpendingAccounts,
+  financeSpendingAccount,
+  isFinanceExportProvider,
+} from "./spending-accounts.js";
 
 export const accountBalanceMetricSchema = z.object({
   amount: z.number().finite().nullable(),
@@ -45,10 +49,31 @@ export const financeAccountBalancesSchema = z.object({
 export type AccountBalanceMetric = z.infer<typeof accountBalanceMetricSchema>;
 export type BalanceReason = AccountBalanceMetric["issues"][number]["reason"];
 
+/** Balances are signed in the provider's convention. Round a person's
+ * share once per account, symmetrically for overdrafts and card credits. */
+export function financeOwnedBalanceCents(
+  balance: number | null,
+  shareBps: number | null,
+): number | null {
+  if (
+    balance === null ||
+    shareBps === null ||
+    !Number.isSafeInteger(balance) ||
+    !Number.isInteger(shareBps) ||
+    shareBps < 0 ||
+    shareBps > 10000
+  )
+    return null;
+  const magnitude = Math.abs(balance);
+  const whole = Math.floor(magnitude / 10000) * shareBps;
+  return Math.sign(balance) * (whole + Math.round(((magnitude % 10000) * shareBps) / 10000));
+}
+
 /** Qualify each position independently. Never turn unavailable balances into zero or net currencies. */
 export function financeAccountBalances(
   accounts: readonly FinanceAccount[],
   semantics: FinanceAccountSemantics,
+  siblings: readonly FinanceAccount[] = accounts,
 ) {
   const included = accounts.filter((account) => account.includeInPlanning);
   const includedIds = new Set(included.map((account) => account.id));
@@ -59,17 +84,8 @@ export function financeAccountBalances(
   );
   // Every account is classified so a vault sees its connection's checking even when that
   // checking is left out of planning; only planning accounts land in either list.
-  const split = classifyFinanceSpendingAccounts(
-    accounts.map((account) => ({
-      id: account.id,
-      name: account.name,
-      kind: account.kind,
-      provider: account.provider,
-      providerSubtype: account.providerSubtype,
-      connectionId: account.providerConnectionId ?? null,
-      includeInPlanning: account.includeInPlanning,
-    })),
-  );
+  const split = classifyFinanceSpendingAccounts(siblings.map(financeSpendingAccount));
+  split.assumptions = split.assumptions.filter((row) => includedIds.has(row.accountId));
   const metric = (
     kind?: FinanceAccount["kind"],
     only?: readonly string[],
@@ -81,7 +97,10 @@ export function financeAccountBalances(
     const add = (reason: BalanceReason, ids: string[]) => {
       if (ids.length) issues.push({ reason, accountIds: ids });
     };
-    if (!included.length)
+    if (
+      !included.length ||
+      (only && included.every((account) => isFinanceExportProvider(account.provider)))
+    )
       return { amount: null, currency: null, issues: [{ reason: "no_accounts", accountIds: [] }] };
     // With no spending account to read, unknown cash types make the figure unknown, not zero.
     if (only === split.spendingIds && !selected.length)
@@ -125,16 +144,20 @@ export function financeAccountBalances(
     if (!currency) issues.push({ reason: "currency", accountIds: selected.map((a) => a.id) });
     // Provider balances use positive liabilities; a negative liability is a credit.
     // Preserve negative assets and overdrafts rather than inflating them with abs().
-    const amount = issues.length
-      ? null
-      : selected.reduce(
-          (sum, a) =>
-            sum +
-            (a.balance as number) *
-              (a.ownershipShare as number) *
-              (!kind && a.kind === "debt" ? -1 : 1),
-          0,
-        );
+    let total = 0;
+    for (const account of selected) {
+      const cents = financeOwnedBalanceCents(
+        account.balance === null ? null : Math.round(account.balance * 100),
+        account.ownershipShare == null ? null : Math.round(account.ownershipShare * 10000),
+      );
+      if (cents === null) {
+        if (!issues.length) add("balance", [account.id]);
+        continue;
+      }
+      total += !kind && account.kind === "debt" ? -cents : cents;
+      if (!Number.isSafeInteger(total)) add("balance", [account.id]);
+    }
+    const amount = issues.length ? null : total / 100;
     return { amount, currency, issues };
   };
   return {

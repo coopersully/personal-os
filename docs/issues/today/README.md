@@ -4,8 +4,8 @@ These files are the issue records for the Today work Cooper approved on December
 recommended"). By Cooper's instruction on December 9, 2026 they replace Linear issues for this work:
 "Go ahead and just mark the issues in Markdown files in each of these documents, and then you can
 merge them without Linear." Each issue file is added by the pull request that delivers it and kept
-current there. Related Linear issue: NOH-59 (ritual card). The scoped tracking exception is recorded
-in [work context](../../engineering/work-context.md#scoped-exception-today-issues-0109).
+current there. Related Linear issue: NOH-59 (ritual card). The [repository tracking lifecycle](../../engineering/work-context.md#mandatory-tracking-lifecycle)
+now supersedes the original Today exception.
 
 - Product contract: [master design 6.2](../../product/master-design.md#62-today-the-daily-operating-surface)
   and the ritual part of 6.6.

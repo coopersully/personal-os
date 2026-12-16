@@ -2,9 +2,10 @@
 import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FinanceSidebarNavigation, financeSectionFromPath } from "./navigation.js";
@@ -215,7 +216,7 @@ it("shows canonical unread count and an attention icon while Chat remains locked
   );
   expect(
     await screen.findByRole("group", { name: "Chat: 9007199254740993 unread messages" }),
-  ).toBeInTheDocument();
+  ).toHaveAttribute("data-compact-count", "99+");
   expect(screen.getByText("99+")).toBeInTheDocument();
   expect(screen.getByLabelText("Unread messages need attention")).toBeInTheDocument();
   expect(screen.getByLabelText("Chat verification required")).toBeInTheDocument();
@@ -281,4 +282,39 @@ it("does not reuse a prior session's cached unread count", async () => {
     </QueryClientProvider>,
   );
   expect(screen.queryByRole("group", { name: "Chat: 8 unread messages" })).not.toBeInTheDocument();
+});
+
+it("promotes Spending and Activity out of their original groups exactly once", async () => {
+  const onNavigate = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/finances/activity"]}>
+        <TooltipProvider>
+          <SidebarProvider>
+            <SidebarCards enabled>
+              <FinanceSidebarNavigation
+                section="activity"
+                ownerId="owner"
+                sessionKey="session"
+                reviewCount={0}
+                onNavigate={onNavigate}
+              />
+            </SidebarCards>
+          </SidebarProvider>
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const pinned = within(screen.getByRole("navigation", { name: "Pinned views" }));
+  const names = ["Overview", "Spending", "Activity"];
+  const links = pinned.getAllByRole("link");
+  expect(links).toHaveLength(names.length);
+  for (const [index, name] of names.entries()) expect(links[index]).toHaveAccessibleName(name);
+  expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Transactions" })).toHaveAttribute(
+    "href",
+    "/finances/transactions",
+  );
+  await userEvent.click(screen.getByRole("link", { name: "Spending" }));
+  expect(onNavigate).toHaveBeenCalledOnce();
 });

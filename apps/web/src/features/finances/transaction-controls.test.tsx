@@ -335,6 +335,32 @@ it("keeps a linked source with loading taxonomy distinct from uncategorized", as
 
 vi.spyOn(toast, "error");
 
+it("orders the desktop Account filter by display name like the filter dialog", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    const accounts = [
+      { id: "savings", name: "savings" },
+      { id: "checking", name: "Checking" },
+      { id: "brokerage", name: "Brokerage" },
+    ] as never;
+    render(
+      <MemoryRouter initialEntries={["/finances/transactions"]}>
+        <FinanceTransactionControls accounts={accounts} categories={[]} />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Account: All accounts" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "All accounts",
+      "Brokerage",
+      "Checking",
+      "savings",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps desktop transaction search independent from filters and clears stale details", async () => {
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
   try {

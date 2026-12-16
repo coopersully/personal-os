@@ -620,6 +620,12 @@ describe("Personal OS web app", () => {
     ["/finances/assistant?view=Activity", "Assistant", "page"],
   ])("names the Expo Finance page at %s in the shared header", async (url, title, mode) => {
     if (mode === "panes") localStorage.setItem("finance-chat-hidden", "false");
+    mocks.listAgentAccessWorkItems.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      unavailableDomains: [],
+      summary: { byDomain: { finances: 2 } },
+    });
     const pathname = new URL(url, "http://localhost").pathname;
     setup(url, {
       pathname,
@@ -634,6 +640,8 @@ describe("Personal OS web app", () => {
     const bar = screen.getByRole("navigation", { name: "Top navigation" });
     expect(bar.querySelector(".workspace-app-bar__title")).toHaveTextContent(title);
     expect(bar.closest(".workspace")).toHaveAttribute("data-content-mode", mode);
+    // Every Finance page keeps a review entry point, including a conversation without the chat pane.
+    expect(await within(bar).findByRole("button", { name: "2 items need review" })).toBeVisible();
     if (mode === "panes") {
       expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
       expect(screen.queryByRole("button", { name: /^(Open|Hide) agent chat$/ })).toBeNull();

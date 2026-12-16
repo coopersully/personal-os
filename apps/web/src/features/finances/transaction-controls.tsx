@@ -354,7 +354,10 @@ export function FinanceTransactionControls({
                 "accountId",
                 "Account",
                 params.get("accountId") ?? "",
-                [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as const)],
+                [
+                  ["", "All accounts"],
+                  ...byDisplayName(accounts, (a) => a.name).map((a) => [a.id, a.name] as const),
+                ],
                 (v) => change("accountId", v),
                 "",
                 multiple("accountId"),

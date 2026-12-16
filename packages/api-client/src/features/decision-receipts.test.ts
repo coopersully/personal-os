@@ -98,7 +98,14 @@ it("presents only actionable finance proposals with existing categories and veri
 });
 
 const reads = () => ({ getFinanceReviewHistoryItem: vi.fn(), getFinanceTransaction: vi.fn() });
-const source = { id: "t", amount: 12, categoryId: "c", category: "Lunch", updatedAt: "v3" };
+const source = {
+  id: "t",
+  amount: 12,
+  categoryId: "c",
+  category: "Lunch",
+  updatedAt: "v3",
+  editRevision: "e".repeat(64),
+};
 const review = {
   id: "r",
   status: "open",
@@ -139,7 +146,11 @@ it.each([
     await expect(applyTransactionReview(api, row)).resolves.toEqual(source);
     expect(api.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
       "r",
-      expect.objectContaining({ action: "approve", expectedTransactionUpdatedAt: "v3" }),
+      expect.objectContaining({
+        action: "approve",
+        expectedEditRevision: "e".repeat(64),
+        expectedTransactionUpdatedAt: "v3",
+      }),
     );
   }
 });

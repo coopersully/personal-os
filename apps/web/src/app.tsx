@@ -1632,6 +1632,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             hasGlass() &&
             !isMobileWorkspaceDock &&
             !isMessageView &&
+            !isFinanceConversation &&
             shellPathname !== "/finances/chat"
           }
         >

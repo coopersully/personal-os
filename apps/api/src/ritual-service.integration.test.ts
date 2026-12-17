@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  activeReminderPreferences,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
@@ -816,8 +817,18 @@ describe.sequential("ritual account lifecycle", () => {
       .set({ planningTimezone: "America/New_York" })
       .where(eq(users.id, userId));
   });
-  it("snapshots weekday steps and atomically creates only opted-in optional reminders once", async () => {
-    const ctx = await account("optional@example.com");
+  it.each([
+    true,
+    false,
+  ])("inherits Reminder default %s and creates opted-in optional reminders only once", async (activeReminder) => {
+    const ctx = await account(`optional-${activeReminder}@example.com`);
+    await database.db.insert(activeReminderPreferences).values({
+      userId: ctx.principal.userId,
+      defaultActiveReminder: false,
+      defaultTaskActiveReminder: !activeReminder,
+      defaultReminderActiveReminder: activeReminder,
+      revision: 1,
+    });
     clock = new Date("2026-10-16T12:00:00Z"); // Friday, 08:00 New York
     await save(
       "morning",
@@ -887,7 +898,12 @@ describe.sequential("ritual account lifecycle", () => {
       stepIds: ["optional"],
       dueAt: "2026-10-16T17:00:00.000Z",
     });
-    await service.act(id, action, ctx);
+    // Replays retain the accepted follow-up even after its creation default changes.
+    await database.db
+      .update(activeReminderPreferences)
+      .set({ defaultReminderActiveReminder: !activeReminder, revision: 2 })
+      .where(eq(activeReminderPreferences.userId, ctx.principal.userId));
+    expect(await service.act(id, action, ctx)).toEqual(result);
     const rows = await database.db
       .select()
       .from(reminders)
@@ -895,6 +911,7 @@ describe.sequential("ritual account lifecycle", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       title: "Optional journal",
+      activeReminder,
       timezone: "America/New_York",
       dueAt: new Date(action.optionalReminderAt),
       notes: "Morning · 2026-10-16",

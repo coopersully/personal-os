@@ -28,7 +28,10 @@ import {
   researchArticles,
   researchSourceDirectory,
 } from "../src/features/public-site/research.js";
-import { associationPath } from "../src/features/public-site/static-output.js";
+import {
+  activeCardPreviewFiles,
+  associationPath,
+} from "../src/features/public-site/static-output.js";
 import { writeStaticOutputManifest } from "./static-output-files.js";
 
 const root = new URL("../", import.meta.url);
@@ -300,6 +303,7 @@ async function requiredStaticFiles(): Promise<string[]> {
     "/brand/og.jpg",
     "/previews/tasks/index.html",
     "/previews/tasks/screen.js",
+    ...activeCardPreviewFiles,
     ...manifest.icons.map((icon) => icon.src),
   ];
 }

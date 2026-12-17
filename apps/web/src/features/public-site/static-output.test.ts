@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { legacyGuideChapters } from "./guide-pages.js";
 import { publicDocuments } from "./layout.js";
 import {
+  activeCardPreviewFiles,
   additionalMimeTypes,
   canonicalRoutes,
   contentTypeFor,
@@ -126,6 +128,37 @@ describe("static delivery contract", () => {
       contentType: "image/svg+xml",
       cacheControl: "no-cache",
     });
+  });
+
+  it("serves the card iframe and its sound pack without claiming unrelated files", () => {
+    const root = new URL("../../../public/", import.meta.url);
+    expect(readFileSync(new URL("active-cards-playground.html", root), "utf8")).toContain(
+      "nohmi:active-cards-ready",
+    );
+    const pack = readdirSync(new URL("sounds/active-cards/", root)).map(
+      (name) => `/sounds/active-cards/${name}`,
+    );
+    expect([...activeCardPreviewFiles].sort()).toEqual(
+      ["/active-cards-playground.html", ...pack].sort(),
+    );
+    for (const [path, contentType] of [
+      ["/active-cards-playground.html", "text/html"],
+      ["/sounds/active-cards/complete.wav", "audio/wav"],
+      ["/sounds/active-cards/manifest.json", "application/json"],
+      ["/sounds/active-cards/EARSHOT-LICENSE.txt", "text/plain"],
+    ] as const) {
+      expect(ownerOf(path)).toBe("public-preview");
+      expect(resolveStaticResponse(path, lookupIn([path]))).toMatchObject({
+        status: 200,
+        file: path,
+        shell: false,
+        cacheControl: "no-cache",
+        contentType,
+      });
+      expect(resolveStaticResponse(path, lookup)).toEqual({ status: 404 });
+    }
+    expect(ownerOf("/sounds/active-cards/unknown.wav")).toBeNull();
+    expect(ownerOf("/sounds/active-cards/extra.html")).toBeNull();
   });
 
   it("types files the stock nginx table lacks", () => {

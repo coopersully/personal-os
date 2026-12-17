@@ -1029,6 +1029,12 @@ placement, lifecycle views, and URL filters take precedence.
 
 Use the semantic identity glyph beside a workspace title. Size a leading title icon to the title font size and center it within the first line box. Wrapped lines align with the title text. The web pattern is `.title-with-icon`. On native, give the icon a first-line-height wrapper. Decorative glyphs share the title’s accessible name through the text alone.
 
+## Sound outside the app
+
+Desktop overlays, active cards, pets, and rituals must use the shared Earshot
+sound pack and interaction semantics in [feedback.md](feedback.md#shared-desktop-sound-pack).
+Treat audio, motion, mute, and volume as shared frontend behavior, not feature-specific decoration.
+
 ### Card surfaces and action hierarchy
 
 Nested shadcn Items use the secondary surface, visibly distinct from their containing Card

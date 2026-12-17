@@ -267,6 +267,20 @@
       "when": 1797546326888,
       "tag": "0230_finance_provider_item_fast_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797546822441,
+      "tag": "0231_active_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797546825554,
+      "tag": "0232_active_reminder_creation_defaults",
+      "breakpoints": true
     }
   ]
 }

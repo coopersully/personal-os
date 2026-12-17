@@ -41,6 +41,7 @@ function createTask(input: Partial<CreateTaskInput> & { title: string }): Task {
     revision: 1,
     source: { accountId: null, provider: "local", remoteId: id, revision: "1", sourceType: "task" },
     ...input,
+    activeReminder: input.activeReminder ?? false,
   };
 }
 const tasks = new Map(

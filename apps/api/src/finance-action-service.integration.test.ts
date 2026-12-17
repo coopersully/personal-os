@@ -444,8 +444,10 @@ describe.sequential("finance action service", () => {
       total: 2,
     });
     await expect(service.listQuestionsPage(owner.id, 10)).resolves.toEqual({
+      nextAfter: null,
       questions: [],
       total: 0,
+      unreadable: [],
     });
     expect([first.id, second.id]).toEqual(
       stored

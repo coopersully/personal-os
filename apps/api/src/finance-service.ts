@@ -10970,7 +10970,7 @@ export function createFinanceService({
                       ? "agent"
                       : "user",
                 needsReview: input.category === undefined ? undefined : input.category === null,
-                updatedAt: now(),
+                updatedAt: new Date(Math.max(now().getTime(), current.updatedAt.getTime() + 1)),
               })
               .where(eq(financeTransactions.id, before.id))
               .returning()

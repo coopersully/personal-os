@@ -1325,6 +1325,46 @@ describe.sequential("Finance status service", () => {
       "invalidFields",
     ]);
     expect(status.work.awaitingInput).toBeGreaterThanOrEqual(1);
+
+    // Paging to the total never fails on it: it is listed as unreadable, fields only.
+    const readable = financeQuestionSchema.parse({
+      actionKind: "categorization",
+      choices: [],
+      expectedAnswer: [],
+      id: crypto.randomUUID(),
+      prompt: "Which category is this?",
+      sourceRefs: [],
+      why: "The merchant is new.",
+    });
+    const [kept] = await database.db
+      .insert(financeAgentActionReviews)
+      .values({
+        actionKind: "question",
+        createdAt: new Date("2000-01-01T00:00:00.000Z"),
+        fingerprint: `readable-${crypto.randomUUID()}`,
+        privatePayload: { question: readable },
+        requestingAgentId: "finance-maintenance",
+        userId,
+      })
+      .returning({ id: financeAgentActionReviews.id });
+    const actions = createFinanceActionService({
+      db: database.db,
+      finances: {} as never,
+      now: () => new Date(),
+    });
+    const first = await actions.listQuestionsPage(userId, 1);
+    expect(first).toEqual({
+      nextAfter: question.id,
+      questions: [],
+      total: 2,
+      unreadable: [
+        { createdAt: expect.any(String), id: question.id, invalidFields: expect.any(Array) },
+      ],
+    });
+    const second = await actions.listQuestionsPage(userId, 1, first.nextAfter ?? undefined);
+    expect(second).toMatchObject({ questions: [{ id: kept?.id }], total: 2, unreadable: [] });
+    const last = await actions.listQuestionsPage(userId, 1, second.nextAfter ?? undefined);
+    expect(last).toEqual({ nextAfter: null, questions: [], total: 2, unreadable: [] });
   });
 
   it("separates an absent sibling and retains retired account warnings without gating the keeper", async () => {

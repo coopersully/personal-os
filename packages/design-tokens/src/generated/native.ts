@@ -90,6 +90,7 @@ export const radius = {
   md: 6,
   menu: 12,
   panel: 16,
+  pill: 999,
   sm: 4,
 } as const;
 

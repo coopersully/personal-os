@@ -201,3 +201,23 @@ export function FlatList<T>({
     </div>
   );
 }
+// Motion stand-ins: gestures are exercised through each component's buttons and accessibility actions.
+export const Animated = {
+  View,
+  Value: class {
+    setValue() {}
+    interpolate() {
+      return 0;
+    }
+  },
+  spring: () => ({ start: () => {} }),
+  timing: () => ({
+    start: (done?: (result: { finished: boolean }) => void) => done?.({ finished: true }),
+  }),
+};
+export const PanResponder = { create: () => ({ panHandlers: {} }) };
+// Reduce Motion stays on, as `useReduceMotion` assumes before the first read resolves.
+export const AccessibilityInfo = {
+  isReduceMotionEnabled: async () => true,
+  addEventListener: () => ({ remove: () => {} }),
+};

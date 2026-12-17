@@ -9,13 +9,13 @@ other agents now share.
 | # | Issue | PR | State |
 | --- | --- | --- | --- |
 | 1 | Spec: one hourly agent per workspace plus the coordinator, and who owns what | #525 | Ready |
-| 2 | One registry of agents; automation hosts recognized from it | #527 | Ready for review |
-| 3 | One shared host service; Mail moves onto it with no behavior change | #528 | Draft |
-| 4a | Shared channel carries author, record links and agent posts | #529 | Draft; migration 0226 |
-| 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Draft; migration 0227 |
-| 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Draft |
-| 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Draft |
-| 7 | Finance instructions as steps behind the shared loader | — | Not started |
+| 2 | One registry of agents; automation hosts recognized from it | #527 | Merged |
+| 3 | One shared host service; Mail moves onto it with no behavior change | #528 | Merged |
+| 4a | Shared channel carries author, record links and agent posts | #529 | Merged; migration 0226 |
+| 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Merged; migration 0227 |
+| 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Merged |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Ready for review |
+| 7 | Finance instructions as steps; editable steps | #607, #614 | #607 merged; #614 in review |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |
 | 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | After the coordinator (Cooper, December 8) |

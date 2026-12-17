@@ -197,7 +197,7 @@ describe("Mail maintenance orchestration edges", () => {
     [
       snapshot({ evidenceLimited: true }),
       "completed",
-      "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the first 500 outstanding threads; get_mail_status reports evidenceLimited until the rest are maintained.",
+      "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the 500 least recently updated outstanding threads, and another all-outstanding pass rereads the same ones. Maintain the rest with window passes; get_mail_status reports evidenceLimited until 500 or fewer threads are outstanding.",
       "passed",
     ],
     [
@@ -223,7 +223,7 @@ describe("Mail maintenance orchestration edges", () => {
     Object.assign(activeRun, { scope });
     await expect(service.maintain(userId, { scope })).resolves.toMatchObject({
       summary:
-        "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the first 500 threads in its scope; the rest were not maintained.",
+        "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them. This pass read the 500 least recently updated threads in its scope; the rest were not maintained. Split the scope into smaller windows to reach them.",
     });
   });
 

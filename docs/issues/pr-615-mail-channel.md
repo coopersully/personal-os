@@ -24,3 +24,13 @@ PR: https://github.com/coopersully/personal-os/pull/615 (draft).
   — 45 passed
 - `pnpm exec vitest run apps/mcp packages/domain packages/api-client` — 1653 passed
 - `tsc --noEmit` clean for domain, api-client, api, mcp, web, integration; biome clean on changed files
+
+## Rollback
+
+Mail v5 tells the owner's subscription listener to call `process_workspace_chat`. That
+listener lives in the owner's Claude or Codex setup, so rolling nohmi back past this PR does
+not rewrite it. After a rollback, scheduled runs load v4 and keep answering, and queued
+messages stay queued, but between-run wakeups stop until the listener is switched back to
+`process_mail_chat` or a release with `process_workspace_chat` is restored. The rollback
+step is: switch the listener to `process_mail_chat` (it stays an alias on this release, so
+the switch is safe to make before rolling back).

@@ -46,13 +46,16 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { auditValues } from "../audit.js";
-import { financeHostSchedule } from "../automation-host-grant.js";
+import { type AuditMutation, auditValues } from "../audit.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
 import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
-import { createWorkspaceMaintenanceService } from "../workspace-maintenance-service.js";
+import {
+  createBlockedRunSweep,
+  createWorkspaceMaintenanceService,
+} from "../workspace-maintenance-service.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
 import {
   captureFinanceConversationBatch,
@@ -84,6 +87,21 @@ const activeStatuses = [
   "blocked",
   "failed_recoverable",
 ] as const;
+
+/** Blocks whose saved evidence is stale: resuming would only compare it again and re-block. */
+const staleEvidenceCodes = new Set([
+  "finance_position_evidence_unavailable",
+  "finance_position_evidence_missing",
+  "finance_position_evidence_changed",
+  "finance_budget_evaluation_unavailable",
+  "finance_budget_evaluation_missing",
+  "finance_budget_evaluation_changed",
+  "finance_canonical_evidence_changed",
+]);
+
+function blockedSweepPrincipal(userId: string): AuditMutation["principal"] {
+  return { actorId: "finance-maintenance-scheduler", actorType: "system", userId };
+}
 
 function runValue(row: typeof workspaceMaintenanceRuns.$inferSelect): MaintenanceRun {
   return maintenanceRunSchema.parse({
@@ -382,10 +400,11 @@ export function createFinanceMaintenanceIntentService({
   async function resumeBlocked(
     tx: Transaction,
     row: typeof workspaceMaintenanceRuns.$inferSelect,
-    principal: Principal,
+    principal: AuditMutation["principal"],
+    current?: Awaited<ReturnType<FinanceStatusService["getFinanceStatus"]>>,
   ) {
     if (row.status !== "blocked") return row;
-    const observed = await status.getFinanceStatus(row.userId, row.scope, tx);
+    const observed = current ?? (await status.getFinanceStatus(row.userId, row.scope, tx));
     const remainsBlocked = observed.state === "blocked" || observed.freshness.blockers.length > 0;
     if (row.rulebookVersion !== observed.details.rulebookVersion) {
       if (!(await canRecoverFinancePreflight(tx, row))) return row;
@@ -811,7 +830,131 @@ export function createFinanceMaintenanceIntentService({
       return bindConversation(run, recovery, !previousRun);
     });
   }
+  /**
+   * A host-bound run resumes in place only while its schedule and connection grant are live;
+   * scheduled dispatch would otherwise run it without the original host's authority.
+   */
+  async function hostAuthorityIsLive(
+    tx: Transaction,
+    row: typeof workspaceMaintenanceRuns.$inferSelect,
+  ): Promise<boolean> {
+    if (!row.automationScheduleId && !row.authorizationConnectionId) return true;
+    if (!row.automationScheduleId || !row.authorizationConnectionId) return false;
+    const [grant] = await tx
+      .select({ id: accessTokens.id })
+      .from(automationHostSchedules)
+      .innerJoin(
+        accessTokens,
+        and(
+          eq(accessTokens.userId, automationHostSchedules.userId),
+          eq(
+            accessTokens.authorizationConnectionId,
+            automationHostSchedules.authorizationConnectionId,
+          ),
+        ),
+      )
+      .where(
+        and(
+          eq(automationHostSchedules.id, row.automationScheduleId),
+          eq(automationHostSchedules.userId, row.userId),
+          eq(automationHostSchedules.authorizationConnectionId, row.authorizationConnectionId),
+          financeHostSchedule,
+          sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+          sql`${accessTokens.scopes} @> '["finances:maintain"]'::jsonb`,
+          activeHostConnectionGrant(now()),
+        ),
+      )
+      .limit(1);
+    return grant !== undefined;
+  }
+  /**
+   * Re-check one parked run under the owner's execution and maintenance locks. A run whose
+   * blockers have cleared resumes in place when its evidence still applies; otherwise it closes
+   * as superseded so the next canonical start opens a fresh run under the current rulebook.
+   */
+  async function reconcileBlockedRun(
+    candidate: MaintenanceRun,
+  ): Promise<"resumed" | "superseded" | "unchanged"> {
+    return db.transaction(async (tx) => {
+      await guardFinanceExecutionTransaction(tx, candidate.userId, { hostSchedules: true });
+      await lock(tx, candidate.userId);
+      const row = await ownedRun(tx, candidate.userId, candidate.id);
+      if (row?.status !== "blocked") return "unchanged";
+      const observed = await status.getFinanceStatus(row.userId, row.scope, tx);
+      if (observed.state === "blocked" || observed.freshness.blockers.length > 0)
+        return "unchanged";
+      const principal = blockedSweepPrincipal(row.userId);
+      const requestId = `finance-blocked-sweep:${row.id}`;
+      const before = { rulebookVersion: row.rulebookVersion, status: row.status };
+      const settledCode = (row.settledResult as { code?: unknown } | null)?.code;
+      // Resuming re-blocks on the same unsupported scope; leave it for its owner.
+      if (settledCode === "finance_position_scope_unsupported") return "unchanged";
+      const supersededBecause =
+        typeof settledCode === "string" && staleEvidenceCodes.has(settledCode)
+          ? "evidence_changed"
+          : !(await hostAuthorityIsLive(tx, row))
+            ? "host_authority_lapsed"
+            : row.rulebookVersion !== observed.details.rulebookVersion &&
+                !(await canRecoverFinancePreflight(tx, row))
+              ? "rulebook_changed"
+              : null;
+      if (!supersededBecause) {
+        const resumed = await resumeBlocked(tx, row, principal, observed);
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "finance.maintenance_blockers_cleared",
+            entityId: row.id,
+            entityType: "workspace_maintenance_run",
+            principal,
+            requestId,
+            before,
+            after: { rulebookVersion: resumed.rulebookVersion, status: resumed.status },
+          }),
+        );
+        return "resumed";
+      }
+      // The row lock above keeps it blocked until this transaction commits.
+      await tx
+        .update(workspaceMaintenanceRuns)
+        .set({
+          settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${{
+            recovery: "superseded_blockers_cleared",
+          }}::jsonb`,
+          status: "failed_terminal",
+          updatedAt: sql`NOW()`,
+        })
+        .where(eq(workspaceMaintenanceRuns.id, row.id));
+      await tx.insert(auditEvents).values(
+        auditValues({
+          action: "finance.maintenance_superseded",
+          entityId: row.id,
+          entityType: "workspace_maintenance_run",
+          principal,
+          requestId,
+          before,
+          after: {
+            reason: supersededBecause,
+            recovery: "superseded_blockers_cleared",
+            rulebookVersion: observed.details.rulebookVersion,
+            status: "failed_terminal",
+          },
+        }),
+      );
+      return "superseded";
+    });
+  }
   return {
+    /**
+     * Requeue parked runs whose blockers have cleared, or supersede them when their evidence or
+     * host authority no longer applies. Runs on the scheduled maintenance tick before dispatch.
+     */
+    resumeClearedBlockedRuns: createBlockedRunSweep({
+      domain: "finances",
+      now,
+      outcomes: ["resumed", "superseded"],
+      reconcile: reconcileBlockedRun,
+      workspace: createWorkspaceMaintenanceService({ db, now }),
+    }),
     async maintainFinances(input: FinanceMaintenanceInput, principal: Principal) {
       if (!principal.scopes.has("finances:maintain"))
         throw new AppError(

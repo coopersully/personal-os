@@ -4,22 +4,26 @@ import type { RequestLog } from "../types.js";
 /**
  * One scheduled Finance maintenance tick.
  *
- * Maintenance recovery and dispatch run first and never wait on, or fail with,
- * owner-approved batch execution. A batch failure is logged here; its own durable
+ * Maintenance recovery, the re-check of blocked runs, and dispatch run first and never wait on,
+ * or fail with, owner-approved batch execution. A blocked run whose blockers cleared is requeued
+ * before dispatch, so it resumes in the same tick. A batch failure is logged here; its own durable
  * retry bound decides when that approval stops.
  */
 export async function runFinanceMaintenanceTick({
   recoverAcceptedWork,
+  resumeClearedBlockedRuns,
   dispatchDue,
   processApprovedBatches,
   log,
 }: {
   recoverAcceptedWork: () => Promise<{ failedRecoveries: number }>;
+  resumeClearedBlockedRuns: () => Promise<{ failed: number }>;
   dispatchDue: () => Promise<unknown>;
   processApprovedBatches: () => Promise<unknown>;
   log?: ((entry: RequestLog) => void) | undefined;
 }) {
   const recovery = await recoverAcceptedWork();
+  const blocked = await resumeClearedBlockedRuns();
   await dispatchDue();
   const startedAt = Date.now();
   try {
@@ -38,4 +42,6 @@ export async function runFinanceMaintenanceTick({
   }
   if (recovery.failedRecoveries)
     throw new Error("Some Finance maintenance handoffs could not be recovered.");
+  if (blocked.failed)
+    throw new Error("Some blocked Finance maintenance runs could not be re-checked.");
 }

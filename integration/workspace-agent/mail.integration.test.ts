@@ -1,4 +1,5 @@
 import {
+  auditEvents,
   automationHostSchedules,
   calendarAccounts,
   mailMessages,
@@ -8,6 +9,8 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { eq, sql } from "drizzle-orm";
+import { mailAgentHostConfig } from "../../apps/api/src/mail-host-service.js";
+import { createWorkspaceAgentHostService } from "../../apps/api/src/workspace-agent-host-service.js";
 import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
@@ -380,7 +383,16 @@ describe("Manage Mail host binding", () => {
       hostAutomationId: "scheduled-mail",
       trigger: { type: "scheduled" as const, timeZone: "America/New_York", localTimes: ["12:30"] },
     };
-    const registered = await agent.api.registerManagedMailHost(registration);
+    const registeredTool = await agent.client.callTool({
+      name: "register_workspace_agent",
+      arguments: { workspace: "mail", ...registration },
+    });
+    expect(registeredTool.isError, JSON.stringify(registeredTool)).not.toBe(true);
+    const registered = (
+      registeredTool.structuredContent as {
+        result: Awaited<ReturnType<typeof agent.api.registerManagedMailHost>>;
+      }
+    ).result;
     expect(registered.schedule.nextExpectedAt).toBe("2026-10-11T16:30:00.000Z");
     expect((await agent.api.registerManagedMailHost(registration)).schedule.id).toBe(
       registered.schedule.id,
@@ -407,6 +419,38 @@ describe("Manage Mail host binding", () => {
       "2026-10-11T15:00:00.000Z",
     );
   });
+  it("rejects a host configured with another workspace's grants", () => {
+    expect(() =>
+      createWorkspaceAgentHostService(f.db, () => new Date(), {
+        ...mailAgentHostConfig,
+        key: "tasks",
+      }),
+    ).toThrow(/registry/);
+  });
+  it("keeps incompatible schedules out of Mail setup and channel turns", async () => {
+    const { api } = await f.connectAgent(["mail:read", "mail:write"]);
+    const { schedule } = await api.registerManagedMailHost({
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "mail-surface-check",
+      trigger: { type: "scheduled", timeZone: "UTC", localTimes: ["18:00"] },
+    });
+    const binding = { scheduleId: schedule.id, expectedVersion: schedule.version };
+    // Simulate incompatible stored records without changing the owner, grant or schedule ID.
+    for (const change of [
+      { trigger: { type: "event", expectedMaximumLatencyMinutes: 5 }, nextExpectedAt: null },
+      { hostSurface: "codex_desktop" },
+    ]) {
+      await f.db
+        .update(automationHostSchedules)
+        .set({ schedule: sql`${JSON.stringify({ ...schedule, ...change })}::jsonb` })
+        .where(eq(automationHostSchedules.id, schedule.id));
+      expect((await api.getManagedMailHostSetup()).schedules).toEqual([]);
+      await expect(api.mailChatTurn(binding)).rejects.toMatchObject({ status: 404 });
+      await expect(api.loadManagedMailHostInstructions(binding)).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+  });
   it("installs on the calling connection, reads fresh instructions, and isolates the host from other credentials", async () => {
     const agent = await f.connectAgent(["mail:read", "mail:write"]);
     const input = {
@@ -421,6 +465,17 @@ describe("Manage Mail host binding", () => {
     await expect(
       agent.api.registerManagedMailHost({ ...input, nextExpectedAt: "2026-10-11T14:59:00Z" }),
     ).rejects.toMatchObject({ status: 400 });
+    const limited = await f.connectAgent(["mail:read"]);
+    const names = (await limited.client.listTools()).tools.map((tool) => tool.name);
+    expect(names).not.toContain("register_workspace_agent");
+    expect(names).not.toContain("load_workspace_instructions");
+    for (const args of [input, { ...input, workspace: "tasks" }]) {
+      const invalid = await agent.client.callTool({
+        name: "register_workspace_agent",
+        arguments: args,
+      });
+      expect(invalid.isError).toBe(true);
+    }
     const setup = await agent.client.callTool({
       name: "get_managed_mail_host_setup",
       arguments: {},
@@ -443,6 +498,25 @@ describe("Manage Mail host binding", () => {
     ).result;
     expect(schedule.lastObservedAt).toBeNull();
     expect(bootstrap).toContain(schedule.id);
+    // A valid old row may store scopes in either order. Never match additional scopes.
+    const setScopes = async (scopes: string[]) => {
+      await f.db
+        .update(automationHostSchedules)
+        .set({
+          schedule: sql`jsonb_set(schedule, '{effectiveScopes}', ${JSON.stringify(scopes)}::jsonb)`,
+        })
+        .where(eq(automationHostSchedules.id, schedule.id));
+    };
+    await setScopes(["mail:read", "mail:write", "finances:maintain"]);
+    expect((await agent.api.getManagedMailHostSetup()).schedules).toEqual([]);
+    await setScopes(["mail:write", "mail:read"]);
+    const replay = await agent.client.callTool({
+      name: "register_workspace_agent",
+      arguments: { workspace: "mail", ...input },
+    });
+    expect(replay.structuredContent).toMatchObject({
+      result: { schedule: { id: schedule.id }, bootstrap },
+    });
     expect((await agent.api.registerManagedMailHost(input)).schedule.id).toBe(schedule.id);
     const load = {
       scheduleId: schedule.id,
@@ -457,10 +531,34 @@ describe("Manage Mail host binding", () => {
     await expect(
       agent.api.loadManagedMailHostInstructions({ ...load, expectedVersion: 99 }),
     ).rejects.toMatchObject({ status: 409 });
+    const genericLoad = {
+      name: "load_workspace_instructions",
+      arguments: { workspace: "mail", ...load },
+    };
+    expect((await other.client.callTool(genericLoad)).isError).toBe(true);
+    expect(
+      (
+        await agent.client.callTool({
+          ...genericLoad,
+          arguments: { ...load, workspace: "tasks" },
+        })
+      ).isError,
+    ).toBe(true);
+    const current = await agent.client.callTool(genericLoad);
     const loaded = await agent.client.callTool({
       name: "load_mail_host_instructions",
       arguments: load,
     });
+    expect(current.structuredContent).toEqual(loaded.structuredContent);
+    const events = await f.db
+      .select({ action: auditEvents.action })
+      .from(auditEvents)
+      .where(eq(auditEvents.entityId, schedule.id));
+    expect(events.map(({ action }) => action).sort()).toEqual([
+      "mail.host.instructions_loaded",
+      "mail.host.instructions_loaded",
+      "mail.host.register",
+    ]);
     expect(loaded.structuredContent).toMatchObject({
       result: {
         version: 4,

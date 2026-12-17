@@ -36,6 +36,16 @@ export function agentOperationRequiredCapabilities(
   return definition.capabilities;
 }
 
+const mailHostOperation = {
+  readOnly: false,
+  legacyScopes: ["mail:read", "mail:write"],
+  scopeMatch: "all",
+  capabilities: ["routines"],
+  workspace: "mail",
+  supportingRead: false,
+  risk: "ordinary",
+} as const satisfies AgentOperationDefinition;
+
 /** API-owned classification. New operations require explicit review; missing names fail closed. */
 export const agentOperationDefinitions = {
   apply_calendar_provider_snapshot: {
@@ -2357,15 +2367,9 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  register_managed_mail_host: {
-    readOnly: false,
-    legacyScopes: ["mail:read", "mail:write"],
-    scopeMatch: "all",
-    capabilities: ["routines"],
-    workspace: "mail",
-    supportingRead: false,
-    risk: "ordinary",
-  },
+  register_workspace_agent: mailHostOperation,
+  load_workspace_instructions: mailHostOperation,
+  register_managed_mail_host: mailHostOperation,
   process_mail_chat: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],
@@ -2375,15 +2379,7 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  load_mail_host_instructions: {
-    readOnly: false,
-    legacyScopes: ["mail:read", "mail:write"],
-    scopeMatch: "all",
-    capabilities: ["routines"],
-    workspace: "mail",
-    supportingRead: false,
-    risk: "ordinary",
-  },
+  load_mail_host_instructions: mailHostOperation,
   publish_mail_inbox_status: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],

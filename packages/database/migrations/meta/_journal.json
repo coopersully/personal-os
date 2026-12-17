@@ -253,6 +253,13 @@
       "when": 1797544551961,
       "tag": "0223_seal_invitation_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797545941633,
+      "tag": "0228_knowledge_usage_events",
+      "breakpoints": true
     }
   ]
 }

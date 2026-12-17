@@ -59,6 +59,7 @@ import {
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
+  specialistWorkspaceSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -74,6 +75,7 @@ import {
   updateWorkspaceSettingsSchema,
   upsertManagedMailDecisionSchema,
   weeklyPreferenceSchema,
+  workspaceChatTurnSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -213,6 +215,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 id: idSchema,
                 text: z.string(),
                 direction: z.enum(["outbound", "inbound"]),
+                authorKind: z.enum(["person", "agent"]),
+                author: z.string().optional(),
+                answeredBy: z.string().nullable().optional(),
               }),
             ),
           }),
@@ -221,26 +226,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
         ),
         MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
-        MailChatTurn: z.toJSONSchema(
-          z.object({
-            scheduleId: idSchema,
-            expectedVersion: z.int().positive(),
-            waitSeconds: z.int().min(0).max(10).optional(),
-            reply: z
-              .object({
-                deliveryId: idSchema,
-                messageId: idSchema,
-                text: z.string().min(1).max(4000),
-              })
-              .optional(),
-          }),
-        ),
+        MailChatTurn: z.toJSONSchema(workspaceChatTurnSchema, { io: "input" }),
         MailChatPending: z.toJSONSchema(
           z.object({
             recent: z
-              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .array(
+                z.object({
+                  id: idSchema,
+                  text: z.string(),
+                  replyTo: idSchema.nullable(),
+                  authorKind: z.enum(["person", "agent"]),
+                  author: z.string().optional(),
+                  answeredBy: z.string().nullable().optional(),
+                }),
+              )
               .optional(),
             pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+            reply: z
+              .object({
+                id: idSchema.nullable(),
+                author: z.string(),
+                answeredBy: z.string(),
+              })
+              .optional(),
           }),
         ),
         ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
@@ -1536,9 +1544,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           true,
         ),
       },
+      "/v1/workspaces/{workspace}/chat/turn": {
+        post: {
+          ...workspaceOperation(
+            "Read or answer queued messages in a workspace's channel as its agent. Mail is served; other workspaces answer 404 until their channel moves here.",
+            "MailChatPending",
+            ["mail:read", "mail:write"],
+            "MailChatTurn",
+            200,
+            false,
+          ),
+          parameters: [
+            {
+              name: "workspace",
+              in: "path",
+              required: true,
+              schema: { type: "string", enum: [...specialistWorkspaceSchema.options] },
+            },
+          ],
+        },
+      },
       "/v1/mail/chat/turn": {
         post: workspaceOperation(
-          "Read or answer queued Mail chat",
+          "Read or answer queued Mail chat (alias of the workspace channel turn)",
           "MailChatPending",
           ["mail:read", "mail:write"],
           "MailChatTurn",

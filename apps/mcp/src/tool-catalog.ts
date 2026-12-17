@@ -529,6 +529,7 @@ export const personalOsToolCatalog = {
   register_workspace_agent: workspaceHostTool,
   load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
+  process_workspace_chat: write("mail", ["mail:read", "mail:write"]),
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {

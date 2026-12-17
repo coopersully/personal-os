@@ -17,6 +17,7 @@ import {
   type RegisterWorkspaceAgentHostInput,
   type SpecialistWorkspace,
   type WorkspaceAgentKey,
+  workspaceAgents,
 } from "@personal-os/domain";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -24,7 +25,7 @@ import { activeHostConnectionGrant, workspaceHostSchedules } from "./automation-
 import { coordinatorGrantScopes } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
-import { workspaceChat } from "./workspace-chat.js";
+import { answeredByLabel, workspaceChat } from "./workspace-chat.js";
 import {
   createWorkspaceMaintenanceService,
   openMaintenanceStatuses,
@@ -297,17 +298,26 @@ export function createWorkspaceAgentHostService(
     ) {
       const read = (answer?: { deliveryId: string; messageId: string; text: string }) =>
         db.transaction(async (tx) => {
-          await boundHost(tx, principal, host, now());
-          const chat = workspaceChat(tx, principal.userId, ownWorkspace());
+          const row = await boundHost(tx, principal, host, now());
+          const workspace = ownWorkspace();
+          const chat = workspaceChat(tx, principal.userId, workspace);
           if (answer) {
-            await chat.reply(
+            const saved = await chat.reply(
               host.scheduleId,
               answer.deliveryId,
               answer.messageId,
               answer.text,
               now(),
             );
-            return { pending: [] };
+            // The reply speaks as the workspace's agent and names the run that answered.
+            return {
+              pending: [],
+              reply: {
+                id: saved?.id ?? null,
+                author: workspaceAgents[workspace].name,
+                answeredBy: answeredByLabel(row.schedule),
+              },
+            };
           }
           const pending = await chat.claim(host.scheduleId, now());
           return pending.length ? { pending, recent: await chat.recent() } : { pending };

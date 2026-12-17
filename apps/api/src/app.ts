@@ -185,6 +185,7 @@ import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
+import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -1821,6 +1822,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerWorkspaceAgentChatRoutes(app, {
+    mail: { hosts: managedMailHosts, scope: "mail:write" },
+  });
   registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({
     app,

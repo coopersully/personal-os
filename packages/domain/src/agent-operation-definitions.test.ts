@@ -462,45 +462,45 @@ describe("unconsumed agent operation contracts", () => {
   );
 });
 
-it.each([
-  "register_workspace_agent",
-  "load_workspace_instructions",
-] as const)("keeps both grant paths distinct for %s", (operation) => {
-  const definition = agentOperationDefinitions[operation];
-  expect(agentOperationConnectionSelected(definition, new Set(coordinatorHostScopes))).toBe(true);
-  expect(agentOperationConnectionSelected(definition, new Set(["mail:read", "mail:write"]))).toBe(
-    true,
-  );
-  expect(
-    agentOperationConnectionSelected(
-      definition,
-      new Set([...coordinatorHostScopes, "tasks:write"]),
-    ),
-  ).toBe(false);
-  for (const omitted of coordinatorHostScopes)
+it.each(["register_workspace_agent", "load_workspace_instructions"] as const)(
+  "keeps both grant paths distinct for %s",
+  (operation) => {
+    const definition = agentOperationDefinitions[operation];
+    expect(agentOperationConnectionSelected(definition, new Set(coordinatorHostScopes))).toBe(true);
+    expect(agentOperationConnectionSelected(definition, new Set(["mail:read", "mail:write"]))).toBe(
+      true,
+    );
     expect(
       agentOperationConnectionSelected(
         definition,
-        new Set(coordinatorHostScopes.filter((s) => s !== omitted)),
+        new Set([...coordinatorHostScopes, "tasks:write"]),
       ),
     ).toBe(false);
-  const action = {
-    operation,
-    workspace: null,
-    ownerId: connection.ownerId,
-    risk: "ordinary" as const,
-    requiredCapabilities: [],
-  };
-  const enabled = { ...policy, capabilities: { ...policy.capabilities, routines: true } };
-  expect(resolveAgentPermission(policy, connection, action).reason).toBe("missing_capability");
-  expect(resolveAgentPermission(enabled, connection, action).allowed).toBe(true);
-  expect(resolveAgentPermission(enabled, connection, { ...action, workspace: "mail" }).reason).toBe(
-    "workspace_not_selected",
-  );
-  expect(
-    resolveAgentPermission(enabled, connection, {
-      ...action,
-      operation: "register_managed_mail_host",
-    }).allowed,
-  ).toBe(false);
-});
+    for (const omitted of coordinatorHostScopes)
+      expect(
+        agentOperationConnectionSelected(
+          definition,
+          new Set(coordinatorHostScopes.filter((s) => s !== omitted)),
+        ),
+      ).toBe(false);
+    const action = {
+      operation,
+      workspace: null,
+      ownerId: connection.ownerId,
+      risk: "ordinary" as const,
+      requiredCapabilities: [],
+    };
+    const enabled = { ...policy, capabilities: { ...policy.capabilities, routines: true } };
+    expect(resolveAgentPermission(policy, connection, action).reason).toBe("missing_capability");
+    expect(resolveAgentPermission(enabled, connection, action).allowed).toBe(true);
+    expect(
+      resolveAgentPermission(enabled, connection, { ...action, workspace: "mail" }).reason,
+    ).toBe("workspace_not_selected");
+    expect(
+      resolveAgentPermission(enabled, connection, {
+        ...action,
+        operation: "register_managed_mail_host",
+      }).allowed,
+    ).toBe(false);
+  },
+);

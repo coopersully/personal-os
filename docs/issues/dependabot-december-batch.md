@@ -26,20 +26,57 @@ updates need separate migration work. GitHub owns PR and check status.
   `pg`, `@types/pg`, `jose`, the MCP SDK packages, `express`, `mailparser`, `@types/mailparser`,
   `nodemailer`, `tsdav`, `twilio`, `libphonenumber-js`, `tsx`, `turbo` and
   `@testcontainers/postgresql`.
-- [ ] Remaining #589 updates need their own change. Its CI showed four independent failures:
-  - Biome 2.6 adds lint findings across tests.
-  - `mdast-util-from-markdown` 2.1.0 breaks the mobile `message-body.tsx` type check.
-  - The web entry chunk grows past the 2 MiB PWA precache limit (React 19.3, Base UI, Radix, Vite
-    8.4 and related UI updates).
-  - Web tests fail on navigation, focus and `pointer-events` (React 19.3 and testing-library).
-  - React Native 0.89 and the Expo 58.1 line need native build verification.
+- [x] Remaining #589 updates, in the follow-up batch below, except the React Native 0.89 group.
+
+## Follow-up batch: rest of #589 and #590
+
+Branch `claude/project-thread-mife77-deps2`. Supersedes
+[#589](https://github.com/coopersully/personal-os/pull/589) and
+[#590](https://github.com/coopersully/personal-os/pull/590).
+
+- [x] Apply every remaining #589 update (React 19.3.1, Base UI, Radix, Vite 8.4, Biome 2.6,
+  TanStack Query 5.108, Sonner 2.0.8, reicon 1.2.7, Expo 58.1, testing-library and related) and
+  jsdom 31 from #590. Regenerate the lockfile with `pnpm install` and `pnpm dedupe`; dedupe removes
+  117 stale duplicates, including the `mdast-util-from-markdown` 2.0.3 copy behind the mobile type
+  error.
+- [x] Hold back `react-native` 0.89, `react-native-reanimated` 4.8, `react-native-worklets` 0.14,
+  `react-native-gesture-handler` 3.5 and `react-native-svg` 15.16.2. Expo SDK 58.1's
+  `bundledNativeModules.json` pins React Native 0.88, Reanimated 4.7.1, Worklets 0.13 and Gesture
+  Handler 3.3; they need the next SDK and an iOS build. `@expo/ui` moves to 58.2, the SDK's pin, which
+  Expo Router 58.1.1 requires as a peer.
+- [x] Biome 2.6: migrate the schema; keep Markdown and YAML formatting off (2.6 newly formats them,
+  which would rewrite 266 documents); configure `noReactNativeRawText` with the mobile text
+  components and turn it off for DOM code (web, docs, `.web.tsx` and tests); allow test-local
+  components for `noComponentHookFactories`; justify `lazyPage`'s module-scope factory; apply the
+  new formatter output.
+- [x] TanStack Query 5.108 and Radix types under `exactOptionalPropertyTypes`: type
+  `setQueryData` explicitly, pass empty mutate options instead of `undefined`, and forward
+  `modal` to the drawer only when set.
+- [x] Web bundle: Rolldown 1.4 (Vite 8.4) folds every chunk the app entry shares with lazy pages
+  into the entry, making a 2.21 MB file the 2 MiB Workbox precache refuses. Set
+  `experimental.chunkOptimization.avoidRedundantChunkLoads: false` to keep the Vite 8.2 chunk
+  graph (entry 601 kB); the precache limit stays.
+- [x] jsdom 31: live computed styles make Radix and vaul wait for an `animationend` jsdom never
+  fires, so the test setup declares no animations; its native pointer capture throws for
+  synthetic pointers, so the inert stubs stay. Name markup gets explicit spaces between label
+  spans (Tasks create menu, settings search, global search, finance setup, review buttons,
+  research pager, pet overlay headings).
+- [x] Sonner 2.0.8 replays active toasts to a new Toaster, so tests dismiss toasts between cases.
+- [x] reicon 1.2.7 emits SVG markup with whitespace text; tests compare trimmed text.
+- [x] Workspace switcher: showing the rail no longer races the menu's focus restoration.
+
+### Follow-up acceptance
+
+- [x] `pnpm install --frozen-lockfile`, `pnpm audit --prod`, `pnpm lint`, `pnpm typecheck`.
+- [x] Web unit tests: 3,772 passed. Mobile unit tests: 3,385 passed. Shared packages and scripts:
+  1,839 passed.
+- [x] Web production build: entry 601.54 kB, 144 precache entries.
+- [ ] iOS native build with Expo 58.1 before merge.
+- [ ] Hosted CI and frozen-candidate verification before merge.
 
 ## Left for a separate migration
 
-- [ ] [#590 — jsdom 26 to 31](https://github.com/coopersully/personal-os/pull/590). jsdom 31 changes
-  accessible-name computation: `Review<span> Merchant 1</span>` is named `ReviewMerchant 1`, so
-  queries such as "Review Merchant 1" fail across finance, settings and texting tests. Decide whether
-  to adjust markup or tests before upgrading.
+- [ ] React Native 0.89 with the next Expo SDK (held back above).
 
 ## Acceptance
 

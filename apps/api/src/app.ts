@@ -58,6 +58,7 @@ import { createEmailDelivery } from "./email-delivery.js";
 import { AppError, errorResponse } from "./errors.js";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
+import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
@@ -143,6 +144,7 @@ import { registerCalendarRoutes } from "./routes/calendar.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
+import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
@@ -1933,6 +1935,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       }),
   });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
+  registerFinanceAgentStepsRoutes({
+    app,
+    steps: createFinanceAgentStepsService({ db: dependencies.db, now }),
+  });
 
   registerReminderRoutes({ app, mutationContext, reminders });
 

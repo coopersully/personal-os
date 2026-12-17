@@ -210,6 +210,11 @@ export const workspaceApiExceptions = {
     reason:
       "Live conversation history belongs to the human owner; agents receive only the fixed batch captured by canonical maintenance, never a pre-start queue scan.",
   },
+  updateFinanceAgentSteps: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person turns the Finance agent's steps on or off, rewords them or adds their own. Agents read the same steps through get_finance_agent_steps and cannot change their own instructions.",
+  },
   sendFinanceConversationMessage: {
     kind: "owner_interaction",
     reason:

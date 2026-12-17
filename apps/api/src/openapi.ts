@@ -11,6 +11,7 @@ import {
   coordinatorHostScopes,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
+  financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
   financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
@@ -68,6 +69,7 @@ import {
   todaySetupSchema,
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
+  updateFinanceAgentStepsInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -271,6 +273,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceAgentSteps: z.toJSONSchema(financeAgentStepsSchema, { io: "input" }),
+        UpdateFinanceAgentSteps: z.toJSONSchema(updateFinanceAgentStepsInputSchema, {
+          io: "input",
+        }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
@@ -553,6 +559,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceAttention",
           ["finances:read"],
         ),
+      },
+      "/v1/finances/agent-steps": {
+        get: workspaceOperation(
+          "The Finance agent's hourly steps as the person sees them: defaults with titles and locked flags, the person's own steps, and the overlay version. Served with Cache-Control: no-store",
+          "FinanceAgentSteps",
+          ["finances:read"],
+        ),
+        put: {
+          ...workspaceOperation(
+            "Signed-in person only: save which steps are on, reworded or added, at the expected version. Locked steps can't change; a stale version returns 409",
+            "FinanceAgentSteps",
+            ["finances:write"],
+            "UpdateFinanceAgentSteps",
+          ),
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+        },
       },
       "/v1/finances/glance": {
         get: workspaceOperation(

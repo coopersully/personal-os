@@ -669,15 +669,7 @@ export function createFinanceReviewBatchService({
           }
           if (executionDenied) item.reasons.push("execution_not_authorized");
           else if (!approvalReady) item.reasons.push("approval_required");
-          if (decision.kind === "transfer_pair") {
-            item.reasons.push("approval_required");
-          }
-          work.push({
-            id: String(index),
-            sourceReady,
-            evidenceReady,
-            approvalReady: decision.kind === "transfer_pair" ? false : approvalReady,
-          });
+          work.push({ id: String(index), sourceReady, evidenceReady, approvalReady });
           items.push(item);
         }
         const selected = selectFinanceMaintenanceWork(work);
@@ -1063,16 +1055,20 @@ export function createFinanceReviewBatchService({
                         decision.kind === "transfer_pair" &&
                         !!item.transactionSummary &&
                         !!transferCounterpart?.summary &&
-                        context.principal.actorType === "user" &&
-                        context.principal.actorId === context.principal.userId &&
-                        (input.confirmTransferPairs === true ||
-                          (await hasFinanceBatchTransferAttestation(
-                            itemTx,
-                            context,
-                            row.id,
-                            row.fingerprint,
-                            index,
-                          ))),
+                        // The owner confirms by attestation. An agent confirms under the owner's
+                        // standing consent: execute mode already required its current
+                        // finances:execute grant and the persisted review bypass.
+                        ((context.principal.actorType === "user" &&
+                          context.principal.actorId === context.principal.userId &&
+                          (input.confirmTransferPairs === true ||
+                            (await hasFinanceBatchTransferAttestation(
+                              itemTx,
+                              context,
+                              row.id,
+                              row.fingerprint,
+                              index,
+                            )))) ||
+                          (context.principal.actorType === "agent" && row.actorType === "agent")),
                       transferReview: transferReview?.transferReview === true,
                       ...(currentCounterpart ? { transferCounterpart: currentCounterpart } : {}),
                       reviewId: decision.kind === "review" ? decision.reviewId : null,

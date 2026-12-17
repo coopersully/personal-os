@@ -8,6 +8,10 @@ function tick(overrides: Partial<Parameters<typeof runFinanceMaintenanceTick>[0]
       order.push("recover");
       return { failedRecoveries: 0 };
     }),
+    resumeClearedBlockedRuns: vi.fn(async () => {
+      order.push("blocked");
+      return { failed: 0 };
+    }),
     dispatchDue: vi.fn(async () => {
       order.push("dispatch");
     }),
@@ -24,7 +28,7 @@ describe("Finance maintenance tick", () => {
   it("recovers and dispatches maintenance before approved batches run", async () => {
     const { order, log, run } = tick();
     await run();
-    expect(order).toEqual(["recover", "dispatch", "batches"]);
+    expect(order).toEqual(["recover", "blocked", "dispatch", "batches"]);
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -53,6 +57,14 @@ describe("Finance maintenance tick", () => {
       recoverAcceptedWork: vi.fn(async () => ({ failedRecoveries: 2 })),
     });
     await expect(run()).rejects.toThrow("could not be recovered");
-    expect(order).toEqual(["dispatch", "batches"]);
+    expect(order).toEqual(["blocked", "dispatch", "batches"]);
+  });
+
+  it("dispatches before reporting blocked runs that could not be re-checked", async () => {
+    const { order, run } = tick({
+      resumeClearedBlockedRuns: vi.fn(async () => ({ failed: 1 })),
+    });
+    await expect(run()).rejects.toThrow("could not be re-checked");
+    expect(order).toEqual(["recover", "dispatch", "batches"]);
   });
 });

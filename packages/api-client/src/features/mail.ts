@@ -64,7 +64,10 @@ export type MailApiClient = {
   getMailSenderScreening(): Promise<MailSenderScreening>;
   listScreenedMailSenders(): Promise<MailScreenedSender[]>;
   /** Every new sender the card is waiting on, newest first. */
-  listWaitingMailSenders(): Promise<MailWaitingSenders>;
+  listWaitingMailSenders(query?: {
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  }): Promise<MailWaitingSenders>;
   /** Several card answers applied together or not at all. */
   screenMailSenders(
     items: Array<{ address: string; decision: MailSenderDecision | null }>,
@@ -269,8 +272,12 @@ export function createMailApiClient(
       );
       return response.senders;
     },
-    async listWaitingMailSenders() {
-      return request<MailWaitingSenders>("/v1/mail/senders/waiting");
+    async listWaitingMailSenders(query = {}) {
+      const search = new URLSearchParams();
+      if (query.cursor) search.set("cursor", query.cursor);
+      if (query.limit !== undefined) search.set("limit", String(query.limit));
+      const suffix = search.toString() ? `?${search}` : "";
+      return request<MailWaitingSenders>(`/v1/mail/senders/waiting${suffix}`);
     },
     async screenMailSenders(items) {
       const response = await request<{

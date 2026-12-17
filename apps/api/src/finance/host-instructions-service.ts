@@ -9,6 +9,7 @@ import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { readFinanceAgentStepOverlay } from "./agent-steps-service.js";
 import {
   FINANCE_HOST_INSTRUCTION_VERSION,
   renderFinanceHostInstructions,
@@ -143,6 +144,9 @@ export function createFinanceHostInstructionService({
             "conflict",
             "Retry this instruction load through its original credential.",
           );
+        // The person's overlay is read in the same transaction, so the receipt records exactly
+        // the text served, including their own steps.
+        const steps = existing ? null : await readFinanceAgentStepOverlay(tx, principal.userId);
         const [receipt] = existing
           ? [existing]
           : await tx
@@ -155,7 +159,7 @@ export function createFinanceHostInstructionService({
                 operationId: input.operationId,
                 scheduleVersion: host.schedule.version,
                 instructionVersion: FINANCE_HOST_INSTRUCTION_VERSION,
-                text: renderFinanceHostInstructions(host.schedule),
+                text: renderFinanceHostInstructions(host.schedule, steps?.overlay),
                 servedAt: now(),
               })
               .returning();

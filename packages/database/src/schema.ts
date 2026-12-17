@@ -8541,6 +8541,30 @@ export const managedMailDismissals = pgTable(
   ],
 );
 
+/**
+ * The person's own changes to a workspace agent's default steps: steps turned off, reworded or
+ * added. Only the person writes it; the instruction loader applies it to the pack it serves.
+ */
+export const workspaceAgentStepOverlays = pgTable(
+  "workspace_agent_step_overlays",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").notNull(),
+    overlay: jsonb("overlay")
+      .$type<import("@personal-os/domain").FinanceAgentStepOverlay>()
+      .notNull(),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace] }),
+    check("workspace_agent_step_overlays_workspace_check", sql`${table.workspace} IN ('finances')`),
+    check("workspace_agent_step_overlays_version_check", sql`${table.version} > 0`),
+  ],
+);
+
 // One owner-scoped inbox for each workspace agent. Replies reference exactly one queued message.
 export const workspaceChatMessages = pgTable(
   "workspace_chat_messages",

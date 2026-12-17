@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
   accessTokens,
   auditEvents,
+  automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
@@ -1569,5 +1570,346 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
     expect(
       await f.service.maintainFinances({ operation: "resume", runId }, f.principal),
     ).toMatchObject({ data: { run: { id: runId, status: "queued" } } });
+  });
+
+  describe("scheduled re-check of blocked runs", () => {
+    const clearStatus = {
+      details: { rulebookVersion: "test-v1" },
+      state: "needs_work",
+      freshness: { blockers: [] },
+    } as unknown as FinanceStatus;
+    const parkedAt = () => new Date(Date.now() - 60 * 60_000);
+    async function parkedPreflightRun(userId: string, rulebookVersion: string) {
+      // The shape of production run 476b94d7: blocked after preflight with questions recorded.
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          rulebookVersion,
+          status: "blocked",
+          checkpoint: { completedStep: "preflight" },
+          settledResult: {
+            applied: { transfers: 0, categorizations: 0 },
+            questions: { total: 10, created: 0 },
+            verification: { state: "blocked", freshness: "partial", duplicateActions: 0 },
+          },
+          updatedAt: parkedAt(),
+        })
+        .returning();
+      const runId = required(run).id;
+      await database.db.insert(workspaceMaintenanceSteps).values({
+        runId,
+        stepName: "preflight",
+        status: "completed",
+        attemptClaimId: randomUUID(),
+        idempotencyKey: "finance:preflight",
+        safeResult: { freshness: "partial" },
+      });
+      return runId;
+    }
+    async function sweepClock() {
+      let at = new Date("2026-12-16T12:00:00Z");
+      const f = await fixture({ now: () => at });
+      return {
+        ...f,
+        advance: () => {
+          at = new Date(at.getTime() + 6 * 60_000);
+        },
+      };
+    }
+    async function hostBinding(userId: string, state: "active" | "paused") {
+      const authorizationConnectionId = randomUUID();
+      const [token] = await database.db
+        .insert(accessTokens)
+        .values({
+          userId,
+          authorizationConnectionId,
+          name: "Finance host",
+          tokenHash: randomUUID(),
+          scopes: ["finances:maintain"],
+        })
+        .returning();
+      const [schedule] = await database.db
+        .insert(automationHostSchedules)
+        .values({
+          userId,
+          authorizationConnectionId,
+          schedule: {
+            state,
+            effectiveScopes: ["finances:maintain"],
+          } as unknown as typeof automationHostSchedules.$inferInsert.schedule,
+        } as typeof automationHostSchedules.$inferInsert)
+        .returning();
+      return {
+        authorizationConnectionId,
+        automationScheduleId: required(schedule).id as string | null,
+        tokenId: required(token).id,
+      };
+    }
+    async function bindRun(
+      runId: string,
+      binding: { authorizationConnectionId: string; automationScheduleId: string | null },
+    ) {
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs
+         SET authorization_connection_id = $2, automation_schedule_id = $3,
+             updated_at = NOW() - INTERVAL '1 hour'
+         WHERE id = $1`,
+        [runId, binding.authorizationConnectionId, binding.automationScheduleId],
+      );
+    }
+    async function runRow(runId: string) {
+      const [row] = await database.db
+        .select()
+        .from(workspaceMaintenanceRuns)
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      return required(row);
+    }
+
+    it("resumes a parked run in place once its blockers clear, with no manual data change", async () => {
+      const f = await sweepClock();
+      const runId = await parkedPreflightRun(f.userId, "test-v1");
+      f.getFinanceStatus.mockResolvedValue({
+        details: { rulebookVersion: "test-v1" },
+        state: "blocked",
+        freshness: { blockers: [{ code: "legacy_maintenance_unverified" }] },
+      } as unknown as FinanceStatus);
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        evaluated: 1,
+        failed: 0,
+        resumed: 0,
+        superseded: 0,
+      });
+      expect((await runRow(runId)).status).toBe("blocked");
+
+      // Recording the stated decisions clears the last blocker; the next sweep resumes the run.
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({ evaluated: 0 });
+      f.advance();
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toEqual({
+        evaluated: 1,
+        failed: 0,
+        resumed: 1,
+        superseded: 0,
+      });
+      expect(await runRow(runId)).toMatchObject({
+        status: "queued",
+        rulebookVersion: "test-v1",
+        checkpoint: { completedStep: "preflight" },
+        settledResult: null,
+      });
+      expect(
+        await database.db
+          .select()
+          .from(workspaceMaintenanceSteps)
+          .where(eq(workspaceMaintenanceSteps.runId, runId)),
+      ).toHaveLength(1);
+      expect(
+        await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+      ).toEqual([
+        expect.objectContaining({
+          action: "finance.maintenance_blockers_cleared",
+          actorId: "finance-maintenance-scheduler",
+          actorType: "system",
+          before: { rulebookVersion: "test-v1", status: "blocked" },
+          after: { rulebookVersion: "test-v1", status: "queued" },
+          userId: f.userId,
+        }),
+      ]);
+      const history = await f.service.getRun(f.userId, runId);
+      expect(history.run).toMatchObject({ id: runId, status: "queued" });
+    });
+
+    it("rebases a preflight-only run whose rulebook moved on before resuming it", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const runId = await parkedPreflightRun(f.userId, "legacy-v1");
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({ resumed: 1 });
+      expect(await runRow(runId)).toMatchObject({ status: "queued", rulebookVersion: "test-v1" });
+      expect(
+        (await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId))).map(
+          (event) => event.action,
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          "finance.maintenance_preflight_recovered",
+          "finance.maintenance_blockers_cleared",
+        ]),
+      );
+    });
+
+    it("supersedes a run whose evidence no longer applies so a fresh canonical run can start", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: f.userId,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "legacy-v1",
+          status: "blocked",
+          sourceSnapshot: { captured: true },
+          settledResult: { code: "historical_source_missing" },
+          updatedAt: parkedAt(),
+        })
+        .returning();
+      const runId = required(run).id;
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toEqual({
+        evaluated: 1,
+        failed: 0,
+        resumed: 0,
+        superseded: 1,
+      });
+      expect(await runRow(runId)).toMatchObject({
+        status: "failed_terminal",
+        rulebookVersion: "legacy-v1",
+        settledResult: {
+          code: "historical_source_missing",
+          recovery: "superseded_blockers_cleared",
+        },
+      });
+      expect(
+        await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+      ).toEqual([
+        expect.objectContaining({
+          action: "finance.maintenance_superseded",
+          actorType: "system",
+          before: { rulebookVersion: "legacy-v1", status: "blocked" },
+          after: {
+            reason: "rulebook_changed",
+            recovery: "superseded_blockers_cleared",
+            rulebookVersion: "test-v1",
+            status: "failed_terminal",
+          },
+        }),
+      ]);
+      const fresh = await f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      );
+      expect(fresh.data.run).toMatchObject({ status: "queued", rulebookVersion: "test-v1" });
+      expect(fresh.data.run?.id).not.toBe(runId);
+    });
+
+    it("supersedes a run blocked on stale evidence instead of resuming it to re-block", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const runId = await parkedPreflightRun(f.userId, "test-v1");
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ settledResult: { code: "finance_canonical_evidence_changed" } })
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+        [runId],
+      );
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        resumed: 0,
+        superseded: 1,
+      });
+      expect((await runRow(runId)).status).toBe("failed_terminal");
+      expect(
+        await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+      ).toEqual([
+        expect.objectContaining({
+          action: "finance.maintenance_superseded",
+          after: expect.objectContaining({ reason: "evidence_changed" }),
+        }),
+      ]);
+    });
+
+    it("leaves an unsupported-scope block for its owner", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const runId = await parkedPreflightRun(f.userId, "test-v1");
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs
+         SET settled_result = '{"code":"finance_position_scope_unsupported"}'::jsonb,
+             updated_at = NOW() - INTERVAL '1 hour'
+         WHERE id = $1`,
+        [runId],
+      );
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        evaluated: 1,
+        resumed: 0,
+        superseded: 0,
+      });
+      expect((await runRow(runId)).status).toBe("blocked");
+    });
+
+    it("resumes a host-bound run only while its host grant is live", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const live = await hostBinding(f.userId, "active");
+      const liveRunId = await parkedPreflightRun(f.userId, "test-v1");
+      await bindRun(liveRunId, live);
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        resumed: 1,
+        superseded: 0,
+      });
+      expect((await runRow(liveRunId)).status).toBe("queued");
+
+      for (const lapse of ["paused", "token_revoked", "half_bound"] as const) {
+        const g = await sweepClock();
+        g.getFinanceStatus.mockResolvedValue(clearStatus);
+        const binding = await hostBinding(g.userId, lapse === "paused" ? "paused" : "active");
+        if (lapse === "token_revoked")
+          await database.db
+            .update(accessTokens)
+            .set({ revokedAt: new Date() })
+            .where(eq(accessTokens.id, binding.tokenId));
+        const runId = await parkedPreflightRun(g.userId, "test-v1");
+        await bindRun(
+          runId,
+          lapse === "half_bound" ? { ...binding, automationScheduleId: null } : binding,
+        );
+        await expect(g.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+          resumed: 0,
+          superseded: 1,
+        });
+        expect(
+          await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+        ).toEqual([
+          expect.objectContaining({
+            after: expect.objectContaining({ reason: "host_authority_lapsed" }),
+          }),
+        ]);
+      }
+    });
+
+    it("leaves fresh, foreign-domain and unclear runs alone and isolates a failing re-check", async () => {
+      const f = await sweepClock();
+      const other = await fixture();
+      const failingRunId = await parkedPreflightRun(other.userId, "test-v1");
+      const [fresh] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: f.userId,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "test-v1",
+          status: "blocked",
+        })
+        .returning();
+      await database.db.insert(workspaceMaintenanceRuns).values({
+        userId: f.userId,
+        domain: "mail",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "mail-v1",
+        status: "blocked",
+        updatedAt: parkedAt(),
+      });
+      f.getFinanceStatus.mockRejectedValue(new Error("status unavailable"));
+      // Older suites may leave parked runs behind; every one evaluated here fails its status read.
+      const sweep = await f.service.resumeClearedBlockedRuns(100);
+      expect(sweep).toMatchObject({ resumed: 0, superseded: 0 });
+      expect(sweep.failed).toBe(sweep.evaluated);
+      expect(sweep.evaluated).toBeGreaterThanOrEqual(1);
+      expect((await runRow(failingRunId)).status).toBe("blocked");
+      expect((await runRow(required(fresh).id)).status).toBe("blocked");
+    });
   });
 });

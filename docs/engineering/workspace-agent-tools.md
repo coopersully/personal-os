@@ -9818,7 +9818,7 @@ List canonical merchants and provider aliases before renaming or merging.
 
 ## list_finance_questions
 
-Read outstanding Finance questions, including the evidence required to answer each, with total pending. When fewer questions than total have been read, pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
+Read outstanding Finance questions, including the evidence required to answer each, with total pending. A pending question whose stored form no longer reads is listed under unreadable with its failing field paths instead of failing the page; questions plus unreadable add up to total. Pass nextAfter as after until it is null. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -10258,6 +10258,16 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "accountIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
     "budgetId": {
       "type": "string",
       "format": "uuid",
@@ -10270,8 +10280,58 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "categoryIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "merchantIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "uncategorized": {
+      "description": "Include uncategorized rows alongside any categoryIds.",
+      "type": "boolean"
+    },
+    "flow": {
+      "type": "string",
+      "enum": [
+        "in",
+        "out",
+        "transfer"
+      ]
+    },
+    "minAmount": {
+      "description": "Inclusive minimum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "maxAmount": {
+      "description": "Inclusive maximum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "hasNotes": {
+      "type": "boolean"
+    },
     "cursor": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 600
     },
     "from": {
@@ -11117,7 +11177,7 @@ List and search executable Tasks by List, Project, lifecycle, timing, or system 
 
 ## list_waiting_mail_senders
 
-List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. get_mail_sender_screening shows only the first.
+List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. Pass nextCursor as cursor until it is null. get_mail_sender_screening shows only the first.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -11127,7 +11187,19 @@ List every new sender the new-sender card is waiting on, newest first, each with
 ```json
 {
   "type": "object",
-  "properties": {},
+  "properties": {
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```

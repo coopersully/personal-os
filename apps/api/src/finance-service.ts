@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PlaidConnector, PlaidTransactionSnapshot } from "@personal-os/connectors";
 import {
   attentionItems,
@@ -133,6 +134,7 @@ import {
   lte,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -437,6 +439,71 @@ type TransactionCursor = {
 };
 type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirection"> &
   Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
+
+/** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
+function transactionFilterConditions(
+  query: Pick<
+    FinanceTransactionQuery,
+    | "accountId"
+    | "accountIds"
+    | "categoryId"
+    | "categoryIds"
+    | "flow"
+    | "hasNotes"
+    | "maxAmount"
+    | "merchantIds"
+    | "minAmount"
+    | "uncategorized"
+  >,
+): SQL[] {
+  const conditions: SQL[] = [];
+  if (
+    query.minAmount !== undefined &&
+    query.maxAmount !== undefined &&
+    query.minAmount > query.maxAmount
+  )
+    throw new AppError("invalid_request", "The smallest amount is larger than the largest.");
+  if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
+  if (query.accountIds) conditions.push(inArray(financeTransactions.accountId, query.accountIds));
+  // A split may contain several shares in a category. Match before paging without
+  // multiplying the parent, and never revive invalidated allocations.
+  const allocated = sql`select 1 from ${financeTransactionAllocations} where ${financeTransactionAllocations.transactionId}=${financeTransactions.id} and ${financeTransactionAllocations.userId}=${financeTransactions.userId}`;
+  const inCategories = (categoryIds: string[]) =>
+    sql`(exists (${allocated} and ${financeTransactionAllocations.state}='active' and ${inArray(financeTransactionAllocations.categoryId, categoryIds)}) or (not exists (${allocated}) and ${inArray(financeTransactions.categoryId, categoryIds)}))`;
+  if (query.categoryId) conditions.push(inCategories([query.categoryId]));
+  if (query.categoryIds || query.uncategorized) {
+    const either = or(
+      query.categoryIds ? inCategories(query.categoryIds) : undefined,
+      query.uncategorized
+        ? sql`(not exists (${allocated}) and ${isNull(financeTransactions.categoryId)})`
+        : undefined,
+    );
+    if (either) conditions.push(either);
+  }
+  if (query.merchantIds)
+    conditions.push(inArray(financeTransactions.merchantId, query.merchantIds));
+  if (query.flow)
+    conditions.push(
+      eq(
+        financeTransactions.direction,
+        query.flow === "in" ? "income" : query.flow === "out" ? "expense" : "transfer",
+      ),
+    );
+  // Whole cents. Compare magnitudes, so a range never depends on how a provider signed it.
+  if (query.minAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) >= ${Math.round(query.minAmount * 100)}`,
+    );
+  if (query.maxAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) <= ${Math.round(query.maxAmount * 100)}`,
+    );
+  if (query.hasNotes !== undefined)
+    conditions.push(
+      sql`(coalesce(${financeTransactions.notes}, '') ~ '[^[:space:]]') = ${query.hasNotes}`,
+    );
+  return conditions;
+}
 
 export function categoryGroup(name: string) {
   if (["Income", "Transfers", "Investments"].includes(name)) return "Financial";
@@ -891,6 +958,21 @@ export function createFinanceService({
         ),
       )
       .digest("hex")}`;
+  function sourceAuditSnapshots(response: FinanceProviderSourceAdmissionResult) {
+    return {
+      before: {
+        entries: response.entries.map(({ transactionId, before }) => ({
+          transactionId,
+          ...before,
+        })),
+      },
+      after: {
+        sourceHash: response.sourceHash,
+        responseHash: sourceDigest(response),
+        entries: response.entries.map(({ transactionId, after }) => ({ transactionId, ...after })),
+      },
+    };
+  }
   const sourceOperation = (input: SourceInput, sourceHash: string, principal: Principal) => ({
     idempotencyKey: input.idempotencyKey,
     operation: "finance.transaction.admit_source_facts",
@@ -978,12 +1060,14 @@ export function createFinanceService({
         ),
       );
     const audit = audits.length === 1 ? audits[0] : undefined;
+    const expected = sourceAuditSnapshots(parsed.data);
     if (
       !audit ||
       audit.actorId !== context.principal.actorId ||
       audit.actorType !== context.principal.actorType ||
-      audit.after?.sourceHash !== parsed.data.sourceHash ||
-      audit.after?.responseHash !== sourceDigest(parsed.data)
+      audit.entityType !== "finance_source_admission" ||
+      !isDeepStrictEqual(audit.before, expected.before) ||
+      !isDeepStrictEqual(audit.after, expected.after)
     )
       throw new AppError("conflict", "The source admission audit does not match its receipt.");
     return parsed.data;
@@ -2684,16 +2768,8 @@ export function createFinanceService({
     }
     const sortBy = query.sortBy ?? "date";
     const sortDirection = query.sortDirection ?? "desc";
-    if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
+    for (const condition of transactionFilterConditions(query)) conditions.push(condition);
     const displayName = sql<string>`coalesce((select ${financeMerchants.displayName} from ${financeMerchants} where ${financeMerchants.id}=${financeTransactions.merchantId} and ${financeMerchants.userId}=${financeTransactions.userId}), ${financeTransactions.merchant})`;
-    if (query.categoryId) {
-      // A split may contain several shares in the category. Match before paging
-      // without multiplying the parent, and never revive invalidated allocations.
-      const allocated = sql`select 1 from ${financeTransactionAllocations} where ${financeTransactionAllocations.transactionId}=${financeTransactions.id} and ${financeTransactionAllocations.userId}=${financeTransactions.userId}`;
-      conditions.push(
-        sql`(exists (${allocated} and ${financeTransactionAllocations.state}='active' and ${financeTransactionAllocations.categoryId}=${query.categoryId}) or (not exists (${allocated}) and ${financeTransactions.categoryId}=${query.categoryId}))`,
-      );
-    }
     if (query.search) {
       const literal = `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
       const match = or(
@@ -4708,20 +4784,7 @@ export function createFinanceService({
                 entityType: "finance_source_admission",
                 entityId: receipt.id,
                 action: "finance.source_facts_admitted",
-                before: {
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.before,
-                  })),
-                },
-                after: {
-                  sourceHash,
-                  responseHash: sourceDigest(response),
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.after,
-                  })),
-                },
+                ...sourceAuditSnapshots(response),
               });
               await sourceAuthority(tx, context);
               return response;

@@ -1447,7 +1447,12 @@ export function createFinanceApi(request: FinanceRequest) {
     /** A page of pending questions with the pending total; page with the last ID as after. */
     async listFinanceQuestionsPage(
       input: { after?: string | undefined; limit?: number } = {},
-    ): Promise<{ questions: FinanceQuestion[]; total: number }> {
+    ): Promise<{
+      nextAfter: string | null;
+      questions: FinanceQuestion[];
+      total: number;
+      unreadable: Array<{ createdAt: string; id: string; invalidFields: string[] }>;
+    }> {
       return request(
         `/v1/finances/questions?limit=${encodeURIComponent(input.limit ?? 50)}${input.after ? `&after=${encodeURIComponent(input.after)}` : ""}`,
       );

@@ -6,7 +6,10 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
+import {
+  createBlockedRunSweep,
+  createWorkspaceMaintenanceService,
+} from "./workspace-maintenance-service.js";
 
 describe.sequential("workspace maintenance service", () => {
   let container: StartedPostgreSqlContainer;
@@ -736,6 +739,155 @@ describe.sequential("workspace maintenance service", () => {
       status: "failed_recoverable",
     });
     await expect(service.claim(run.id)).resolves.toBeNull();
+  });
+
+  it("lists only idle blocked runs of one domain and supersedes them under the current rulebook", async () => {
+    const service = createWorkspaceMaintenanceService({ db: database.db, now: () => new Date() });
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Blocked sweep owner",
+        email: `blocked-sweep-${crypto.randomUUID()}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Blocked sweep owner was not created.");
+    const parked = await service.createOrResume(
+      owner.id,
+      "calendar",
+      { type: "all_outstanding" },
+      "rules:old",
+    );
+    const claim = await service.claim(parked.id);
+    if (!claim) throw new Error("Maintenance run was not claimed.");
+    await service.settle({
+      claimId: claim.claimId,
+      result: { blocker: "source" },
+      runId: parked.id,
+      status: "blocked",
+    });
+    await expect(
+      service.listBlockedRuns("calendar", { idleMilliseconds: 60_000, limit: 10 }),
+    ).resolves.toEqual([]);
+    await database.pool.query(
+      `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+      [parked.id],
+    );
+    const listed = await service.listBlockedRuns("calendar", {
+      idleMilliseconds: 60_000,
+      limit: 0,
+    });
+    expect(listed.map((run) => run.id)).toContain(parked.id);
+    expect(listed.length).toBe(1);
+    await expect(
+      service.listBlockedRuns("tasks", { idleMilliseconds: -5, limit: 500 }),
+    ).resolves.not.toEqual(expect.arrayContaining([expect.objectContaining({ id: parked.id })]));
+
+    const successor = await service.restartBlocked({
+      expectedRulebookVersion: "rules:old",
+      recovery: "superseded_blockers_cleared",
+      runId: parked.id,
+      successorRulebookVersion: "rules:new",
+    });
+    expect(successor).toMatchObject({
+      domain: "calendar",
+      rulebookVersion: "rules:new",
+      status: "queued",
+    });
+    await expect(service.getOwnedRun(owner.id, parked.id)).resolves.toMatchObject({
+      settledResult: { blocker: "source", recovery: "superseded_blockers_cleared" },
+      status: "failed_terminal",
+    });
+  });
+
+  it("sweeps past runs that stay blocked and skips host-bound Mail runs", async () => {
+    const service = createWorkspaceMaintenanceService({ db: database.db, now: () => new Date() });
+    const owners: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          displayName: `Rotation owner ${index}`,
+          email: `rotation-${crypto.randomUUID()}@example.com`,
+          passwordHash: "unused",
+          planningTimezone: "UTC",
+        })
+        .returning();
+      if (!owner) throw new Error("Rotation owner was not created.");
+      owners.push(owner.id);
+      await database.pool.query(
+        `INSERT INTO workspace_maintenance_runs
+           (user_id, domain, scope, status, rulebook_version, updated_at)
+         VALUES ($1, 'tasks', '{"type":"all_outstanding"}', 'blocked', 'rules:rotation',
+                 NOW() - INTERVAL '1 hour')`,
+        [owner.id],
+      );
+    }
+    let at = new Date("2026-12-16T12:00:00Z");
+    const seen: string[][] = [];
+    const sweep = createBlockedRunSweep({
+      domain: "tasks",
+      now: () => at,
+      outcomes: ["resumed"],
+      reconcile: async () => "unchanged",
+      workspace: {
+        listBlockedRuns: async (domain, input) => {
+          const runs = await service.listBlockedRuns(domain, input);
+          seen.push(runs.map((run) => run.userId));
+          return runs;
+        },
+      },
+    });
+    for (let pass = 0; pass < 3; pass += 1) {
+      await sweep(2);
+      at = new Date(at.getTime() + 6 * 60_000);
+    }
+    expect(seen.map((page) => page.length)).toEqual([2, 1, 2]);
+    expect(new Set(seen.slice(0, 2).flat())).toEqual(new Set(owners));
+
+    const [mailOwner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Host mail owner",
+        email: `host-mail-${crypto.randomUUID()}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!mailOwner) throw new Error("Mail owner was not created.");
+    const scheduleId = crypto.randomUUID();
+    await database.pool.query(
+      `INSERT INTO automation_host_schedules (id, user_id, authorization_connection_id, schedule)
+       VALUES ($1, $2, $3, '{"state":"active"}')`,
+      [scheduleId, mailOwner.id, crypto.randomUUID()],
+    );
+    await database.pool.query(
+      `INSERT INTO workspace_maintenance_runs
+         (user_id, domain, scope, status, rulebook_version, automation_schedule_id, updated_at)
+       VALUES ($1, 'mail', '{"type":"all_outstanding"}', 'blocked', 'rules:mail', $2,
+               NOW() - INTERVAL '1 hour')`,
+      [mailOwner.id, scheduleId],
+    );
+    const mail = await service.listBlockedRuns("mail", { idleMilliseconds: 0, limit: 100 });
+    expect(mail.map((run) => run.userId)).not.toContain(mailOwner.id);
+  });
+
+  it("counts a failed blocked-run listing without throwing", async () => {
+    const sweep = createBlockedRunSweep({
+      domain: "tasks",
+      now: () => new Date(),
+      outcomes: ["resumed"],
+      reconcile: async () => "resumed",
+      workspace: {
+        listBlockedRuns: async () => {
+          throw new Error("database unavailable");
+        },
+      },
+    });
+    await expect(sweep(5)).resolves.toEqual({ evaluated: 0, failed: 1, resumed: 0 });
+    // The spacing window applies after a failure too, so a broken listing is not hammered.
+    await expect(sweep(5)).resolves.toEqual({ evaluated: 0, failed: 0, resumed: 0 });
   });
 
   it("restarts blocked work as a successor without deleting the prior run evidence", async () => {

@@ -69,6 +69,8 @@ import { AppError } from "./errors.js";
 import {
   financeQuestionRevision,
   projectFinanceActionQuestion,
+  type UnreadableFinanceQuestion,
+  unreadableFinanceQuestion,
 } from "./finance/action-question-projection.js";
 import { isActiveBudgetAction } from "./finance/budget-authority.js";
 import { monthlyBudgetImpact } from "./finance/budget-impact.js";
@@ -3969,12 +3971,26 @@ export function createFinanceActionService({
       const { rows, total } = await pendingPage(userId, false, limit, after);
       return { reviews: rows.map(reviewFromRow), total };
     },
-    /** Pending questions plus the number pending, as listReviewsPage. */
+    /**
+     * Pending questions plus the number pending, as listReviewsPage. A question whose stored
+     * form no longer parses is listed under `unreadable` with its failing field paths, so the
+     * page never fails on it and `questions` plus `unreadable` add up to `total` by the end.
+     * Follow `nextAfter`, the page's last row whether readable or not, until it is null.
+     */
     async listQuestionsPage(userId: string, limit = 50, after?: string) {
       const { rows, total } = await pendingPage(userId, true, limit, after);
+      const unreadable: UnreadableFinanceQuestion[] = [];
+      const questions: FinanceQuestion[] = [];
+      for (const row of rows) {
+        const failed = unreadableFinanceQuestion(row);
+        if (failed) unreadable.push(failed);
+        else questions.push(await projectFinanceActionQuestion(db, row));
+      }
       return {
-        questions: await Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row))),
+        nextAfter: rows.length === limit ? (rows.at(-1)?.id ?? null) : null,
+        questions,
         total,
+        unreadable,
       };
     },
     async listQuestions(userId: string, limit = 50, id?: string, after?: string) {

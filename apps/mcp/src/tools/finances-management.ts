@@ -128,7 +128,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance questions",
       description:
-        "Read outstanding Finance questions, including the evidence required to answer each, with total pending. When fewer questions than total have been read, pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
+        "Read outstanding Finance questions, including the evidence required to answer each, with total pending. A pending question whose stored form no longer reads is listed under unreadable with its failing field paths instead of failing the page; questions plus unreadable add up to total. Pass nextAfter as after until it is null. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         questionId: idSchema.optional(),

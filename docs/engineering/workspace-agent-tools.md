@@ -15981,7 +15981,7 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
 
 Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Refused for possible transfers, splits and reimbursements, and for relationship and other changes; those still need review in nohmi. Open reviews on the transaction stay open. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
 
-- Domain: finances; stage: commit; policy: approve_each.
+- Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:read, finances:write, finances:execute.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceStatedDecisions`.
@@ -21492,7 +21492,7 @@ Remove one linked destination block without deleting the source event.
 
 Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
 
-- Domain: finances; stage: recover; policy: approve_each.
+- Domain: finances; stage: recover; policy: approved_rule.
 - Grants (all): finances:read, finances:write, finances:execute.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinanceStatedDecision`.

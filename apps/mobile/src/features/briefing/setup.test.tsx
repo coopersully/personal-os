@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
   push_state: null as null | { enabled: boolean; mailEnabled: boolean },
   platform: { OS: "ios" },
   focus: vi.fn(),
+  share: vi.fn(async (_content: { message: string }) => ({ action: "sharedAction" as string })),
   pickMinute: 6 * 60 + 45,
   toast: {
     loading: vi.fn(() => "toast-1"),
@@ -41,6 +42,7 @@ vi.mock("react-native", async () => {
     ...native,
     Platform: h.platform,
     AccessibilityInfo: { sendAccessibilityEvent: h.focus },
+    Share: { share: h.share, dismissedAction: "dismissedAction" },
     // Headers keep their ref so the focus move can be observed.
     Text: ({
       children,
@@ -167,6 +169,7 @@ function setup(overrides: Partial<TodaySetup> = {}): TodaySetup {
     morningBriefing: { enabled: true, minute: 450 },
     status: "not_started",
     agentOrderAskedAt: null,
+    agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: true },
     workspaceSetUp: true,
     ...overrides,
   };
@@ -229,6 +232,7 @@ beforeEach(() => {
       saved = { ...saved, morningBriefing: { ...saved.morningBriefing, ...change } };
       return saved;
     }),
+    getCoordinatorHostSetup: vi.fn(async () => ({ bootstrap: "Run nohmi hourly", schedules: [] })),
     listRituals: vi.fn(async () => ({ rituals: [] as RitualDefinition[] })),
     saveRitual: vi.fn(async () => ({})),
   };
@@ -288,6 +292,45 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed");
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("offers nohmi first when it isn't added, and moves on once the message is shared", async () => {
+  saved = setup({ agents: { ...setup().agents, coordinator: false } });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  expect(screen.getByRole("heading", { name: "Add nohmi to your Claude or Codex?" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Share message" }));
+  await waitFor(() => expect(h.share).toHaveBeenCalledWith({ message: "Run nohmi hourly" }));
+  expect(
+    await screen.findByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
+  ).toBeVisible();
+});
+
+it("keeps the nohmi question when sharing is dismissed, and Not now moves on", async () => {
+  saved = setup({ agents: { ...setup().agents, coordinator: false } });
+  h.share.mockResolvedValueOnce({ action: "dismissedAction" });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Share message" }));
+  await waitFor(() => expect(h.share).toHaveBeenCalled());
+  expect(screen.getByRole("heading", { name: "Add nohmi to your Claude or Codex?" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(
+    screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
+  ).toBeVisible();
+});
+
+it("reports a failed nohmi message with one Sonner error and stays on the question", async () => {
+  saved = setup({ agents: { ...setup().agents, coordinator: false } });
+  h.api.getCoordinatorHostSetup = vi.fn(async () => {
+    throw new Error("Offline");
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Share message" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(h.share).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Add nohmi to your Claude or Codex?" })).toBeVisible();
 });
 
 it("changes the briefing time with the picker, no typing", async () => {

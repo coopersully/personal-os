@@ -1,8 +1,11 @@
 import type { AgentCapability, AgentWorkspace } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
+import { coordinatorHostScopes, isCoordinatorHostScopeSet } from "./workspace-agents.js";
 
 export type AgentOperationDefinition = {
   legacyHumanOnly?: boolean;
+  /** The two shared host tools have a separate exact-grant variant. */
+  coordinatorVariant?: AgentOperationDefinition;
   /** Granular material-reading selection for global domains outside the four workspaces. */
   connectionReadScopes?: readonly AccessScope[];
   /** OR alternatives only for bounded supporting reads; never applies to mutations. */
@@ -20,6 +23,7 @@ export function agentOperationConnectionSelected(
   definition: AgentOperationDefinition,
   scopes: ReadonlySet<AccessScope>,
 ) {
+  if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])) return true;
   return (definition.connectionReadScopes ?? []).every((scope) => scopes.has(scope));
 }
 export function agentOperationRequiredCapabilities(
@@ -44,6 +48,17 @@ const mailHostOperation = {
   workspace: "mail",
   supportingRead: false,
   risk: "ordinary",
+} as const satisfies AgentOperationDefinition;
+
+const workspaceHostOperation = {
+  ...mailHostOperation,
+  connectionReadScopes: mailHostOperation.legacyScopes,
+  coordinatorVariant: {
+    ...mailHostOperation,
+    workspace: null,
+    legacyScopes: coordinatorHostScopes,
+    connectionReadScopes: coordinatorHostScopes,
+  },
 } as const satisfies AgentOperationDefinition;
 
 /** API-owned classification. New operations require explicit review; missing names fail closed. */
@@ -2367,8 +2382,8 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  register_workspace_agent: mailHostOperation,
-  load_workspace_instructions: mailHostOperation,
+  register_workspace_agent: workspaceHostOperation,
+  load_workspace_instructions: workspaceHostOperation,
   register_managed_mail_host: mailHostOperation,
   process_mail_chat: {
     readOnly: false,

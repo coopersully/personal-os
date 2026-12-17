@@ -3,6 +3,7 @@ import {
   type AutomationHostSurface,
   automationHostOwner,
   automationHostScheduleSchema,
+  coordinatorHostScopes,
   isManagedMailHostScopeSet,
   isTextingRoutineScopeSet,
   managedMailHostScopes,
@@ -53,6 +54,16 @@ describe("automationHostOwner", () => {
     expect(automationHostOwner(host(["mail:read", "mail:write", "tasks:read"], "scheduled"))).toBe(
       null,
     );
+  });
+
+  it("recognizes the coordinator by its exact scope set on a schedule", () => {
+    const scopes = [...coordinatorHostScopes].reverse();
+    expect(automationHostOwner(host(scopes, "recurring"))).toBe("coordinator");
+    expect(automationHostOwner(host(scopes, "scheduled"))).toBe("coordinator");
+    expect(automationHostOwner(host(scopes, "event"))).toBeNull();
+    expect(automationHostOwner(host(scopes.slice(1), "recurring"))).toBeNull();
+    // A coordinator grant never reads as Finance's: it holds no finances:maintain.
+    expect(coordinatorHostScopes).not.toContain("finances:maintain");
   });
 
   it("keeps the texting reply routine: exact scopes, event trigger, Claude routine", () => {

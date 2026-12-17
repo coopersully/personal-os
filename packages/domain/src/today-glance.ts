@@ -156,6 +156,8 @@ export type TodayGlanceVerdict = z.infer<typeof todayGlanceVerdictSchema>;
 export const todayGlanceSchema = z.object({
   version: z.literal(TODAY_GLANCE_VERSION),
   verdict: todayGlanceVerdictSchema,
+  /** All current yes/no rows, including decisions below the glance limit. */
+  decisions: z.array(todayGlanceItemSchema).optional(),
   needsYou: z.array(todayGlanceItemSchema).max(TODAY_GLANCE_NEEDS_YOU_LIMIT),
   /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),

@@ -1,11 +1,18 @@
-import { type Database, todayDashboardSettings } from "@personal-os/database";
 import {
+  automationHostSchedules,
+  type Database,
+  todayDashboardSettings,
+} from "@personal-os/database";
+import {
+  automationHostOwner,
   TODAY_MORNING_DEFAULT_MINUTE,
   type TodaySetup,
+  type TodaySetupAgents,
   todayMorningBriefingUpdateSchema,
   todaySetupStepSchema,
+  workspaceAgentKeys,
 } from "@personal-os/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { AppError } from "../errors.js";
 import type { AppEnv, RequestLog } from "../types.js";
@@ -49,14 +56,36 @@ export function workspaceSetUpSignal(
   };
 }
 
+/** Which registry agents have an active hourly automation for this account. */
+export async function addedAgents(db: Store, userId: string): Promise<TodaySetupAgents> {
+  const rows = await db
+    .select({ schedule: automationHostSchedules.schedule })
+    .from(automationHostSchedules)
+    .where(
+      and(
+        eq(automationHostSchedules.userId, userId),
+        sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+      ),
+    );
+  const added = Object.fromEntries(
+    workspaceAgentKeys.map((key) => [key, false]),
+  ) as TodaySetupAgents;
+  for (const { schedule } of rows) {
+    const owner = automationHostOwner(schedule);
+    if (owner && owner !== "texting") added[owner] = true;
+  }
+  return added;
+}
+
 async function readSetup(
   db: Store,
   userId: string,
   workspaceSetUp: Promise<boolean | null>,
 ): Promise<TodaySetup> {
-  const [[row], setUp] = await Promise.all([
+  const [[row], setUp, agents] = await Promise.all([
     db.select().from(todayDashboardSettings).where(eq(todayDashboardSettings.userId, userId)),
     workspaceSetUp,
+    addedAgents(db, userId),
   ]);
   return {
     morningBriefing: {
@@ -66,6 +95,7 @@ async function readSetup(
     status: row?.setupCompletedAt ? "completed" : row?.setupSeenAt ? "seen" : "not_started",
     agentOrderAskedAt: row?.agentOrderAskedAt?.toISOString() ?? null,
     workspaceSetUp: setUp,
+    agents,
   };
 }
 

@@ -2,7 +2,7 @@ import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@persona
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
@@ -19,7 +19,14 @@ import {
   useTodaySetupStep,
 } from "./setup-data";
 
-export type SetupStep = "day" | "briefing" | "morning" | "evening";
+export type SetupStep = "day" | "agent" | "briefing" | "morning" | "evening";
+
+/**
+ * The coordinator is the first agent, offered right after the day (decided December 8). Skip the
+ * question when it is already added.
+ */
+export const stepAfterDay = (setup: TodaySetup): SetupStep =>
+  setup.agents.coordinator ? "briefing" : "agent";
 
 function Card({ title, children }: PropsWithChildren<{ title: string }>) {
   const t = useTheme();
@@ -170,10 +177,40 @@ export function TodaySetupPanel({
           This is your real briefing. Add any workspace you haven't set up from the bottom.
         </Text>
         <Row>
-          <Choice primary label="Next" onPress={() => onStep("briefing")} />
+          <Choice primary label="Next" onPress={() => onStep(stepAfterDay(setup))} />
         </Row>
       </Card>
     );
+
+  if (step === "agent") {
+    const share = async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const { bootstrap } = await session.api().getCoordinatorHostSetup();
+        const result = await Share.share({ message: bootstrap });
+        if (result.action !== Share.dismissedAction) onStep("briefing");
+      } catch (error) {
+        actionToast("Couldn’t share the message").error(
+          error instanceof Error && error.message ? error.message : "Try again in a moment.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <Card title="Add nohmi to your Claude or Codex?">
+        <Text style={{ color: t.secondary, fontSize: 15 }}>
+          Paste one message into a new chat. Every hour nohmi puts what needs you first and brings
+          you yes or no questions. It never changes mail, tasks, events or money itself.
+        </Text>
+        <Row>
+          <Choice primary label="Share message" disabled={busy} onPress={() => void share()} />
+          <Choice label="Not now" disabled={busy} onPress={() => onStep("briefing")} />
+        </Row>
+      </Card>
+    );
+  }
 
   if (step === "briefing") {
     const valid = Number.isInteger(minute) && minute >= 0 && minute <= 1439;

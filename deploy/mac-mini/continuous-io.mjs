@@ -179,6 +179,47 @@ export function controllerIO(repository, overrides = {}) {
       if (!Array.isArray(data.workflow_runs)) throw new Error("Invalid CI response.");
       return data.workflow_runs;
     },
+    greenMain: async () => {
+      const url = `https://api.github.com/repos/coopersully/personal-os/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=10`;
+      const response = await request(url, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "nohmi-production-controller",
+        },
+        signal: AbortSignal.timeout(30_000),
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("Public CI request failed.");
+      const reader = response.body.getReader();
+      let bytes = 0,
+        body = "";
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.length;
+          if (bytes > 1024 * 1024) throw new Error("CI response exceeded limit.");
+          body += decoder.decode(value, { stream: true });
+        }
+      } finally {
+        await reader.cancel();
+      }
+      const data = JSON.parse(body + decoder.decode());
+      if (!Array.isArray(data.workflow_runs)) throw new Error("Invalid CI response.");
+      const shas = [];
+      for (const run of [...data.workflow_runs].sort((a, b) => b.id - a.id))
+        if (
+          run.head_branch === "main" &&
+          run.event === "push" &&
+          run.path === ".github/workflows/ci.yml" &&
+          /^[a-f0-9]{40}$/.test(run.head_sha) &&
+          !shas.includes(run.head_sha)
+        )
+          shas.push(run.head_sha);
+      return shas;
+    },
     build: async (sha, runtime) => {
       const manifest = join(runtime.root, `build-${randomUUID()}.json`);
       try {

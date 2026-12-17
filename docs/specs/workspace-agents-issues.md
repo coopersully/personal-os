@@ -13,6 +13,7 @@ other agents now share.
 | 3 | One shared host service; Mail moves onto it with no behavior change | #528 | Draft |
 | 4a | Shared channel carries author, record links and agent posts | #529 | Draft; migration renumbers after #522 |
 | 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Draft; migration renumbers after #522 |
+| 4d | Mail on process_workspace_chat and the shared loader | #615 | Draft |
 | 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Draft |
 | 6 | Coordinator in first-run onboarding, offering each workspace agent | — | Not started |
 | 7 | Finance instructions as steps behind the shared loader | — | Not started |

@@ -117,8 +117,7 @@ export function FinanceSetupPage({
               })
             }
           >
-            {title}{" "}
-            <span className="text-xs font-normal text-muted-foreground">{status[id]}</span>
+            {title} <span className="text-xs font-normal text-muted-foreground">{status[id]}</span>
           </Button>
         ))}
       </nav>

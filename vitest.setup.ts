@@ -58,6 +58,6 @@ if (typeof window !== "undefined") {
   const { afterEach, vi } = await import("vitest");
   afterEach(async () => {
     const { toast } = await import("sonner");
-    if (!vi.isMockFunction(toast.dismiss)) toast.dismiss();
+    if (typeof toast?.dismiss === "function" && !vi.isMockFunction(toast.dismiss)) toast.dismiss();
   });
 }

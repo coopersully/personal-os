@@ -1,5 +1,15 @@
 # nohmi — Implementation Log
 
+## 2026-12-17 — Agents record stated categories without per-call approval
+
+- Decided by Cooper: an agent with full Finance access (`finances:read`, `finances:write`,
+  `finances:execute`, an active grant and the owner's review bypass) records and undoes the
+  categories the person stated without a per-call approval. `record_finance_stated_decisions` and
+  `undo_finance_stated_decision` now carry the `approved_rule` MCP policy, like
+  `apply_finance_categorizations`, instead of `approve_each`. The ledger guards still refuse
+  possible transfers, splits and reimbursements, each record is labeled as the owner's decision
+  relayed by the agent, and every record stays undoable.
+
 ## 2026-12-16 — Blocked maintenance runs resume on their own (NOH-317)
 
 - The scheduled Finance and Mail maintenance ticks re-check blocked runs. When a blocked run's

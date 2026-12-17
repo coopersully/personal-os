@@ -262,15 +262,18 @@ export const personalOsToolCatalog = {
     stage: "prepare",
     idempotent: true,
   }),
+  // Decided by Cooper, Dec 17 2026: an authorized agent records and undoes the
+  // categories the person stated without a per-call approval, under the same
+  // standing consent as agent categorization (active grant, review bypass).
   record_finance_stated_decisions: write(
     "finances",
     ["finances:read", "finances:write", "finances:execute"],
-    { policy: "approve_each", idempotent: false },
+    { policy: "approved_rule", idempotent: false },
   ),
   undo_finance_stated_decision: write(
     "finances",
     ["finances:read", "finances:write", "finances:execute"],
-    { policy: "approve_each", stage: "recover", idempotent: false },
+    { policy: "approved_rule", stage: "recover", idempotent: false },
   ),
   execute_finance_review_batch_undo: write(
     "finances",

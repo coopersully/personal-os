@@ -33,7 +33,7 @@
     "@base-ui/react": "^1.6.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource/baskervville": "5.3.0",
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "@personal-os/api-client": "workspace:*",
     "@personal-os/client-features": "workspace:*",
     "@personal-os/design-tokens": "workspace:*",

@@ -177,10 +177,12 @@ function Consumer() {
   const data = useTodayData();
   hook = data;
   const [pulled, setPulled] = useState("");
+  const [decided, setDecided] = useState("");
   return (
     <>
       <span>{data.glance ? "Loaded" : "Waiting"}</span>
       <span>{pulled}</span>
+      <span>{decided}</span>
       <button type="button" onClick={() => void data.toggleChecklist(checklistItem("task"))}>
         Check task
       </button>
@@ -210,7 +212,12 @@ function Consumer() {
       <button type="button" onClick={() => void data.retryLoad()}>
         Try again
       </button>
-      <button type="button" onClick={() => void data.decide(decision, "accept")}>
+      <button
+        type="button"
+        onClick={() =>
+          void data.decide(decision, "accept").then((result) => setDecided(JSON.stringify(result)))
+        }
+      >
         Yes
       </button>
     </>
@@ -505,9 +512,10 @@ it("answers an agent decision and rereads the decision, task and calendar reads"
   for (const queryKey of [["decisions", "owner"], ["calendar", "owner"], ["tasks"]])
     client.setQueryData(queryKey, {});
   fireEvent.click(screen.getByText("Yes"));
-  await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
-  );
+  // The shared DecisionStack owns the toast; the hook reports a result with no Undo, because a
+  // schedule proposal has no server inverse.
+  await screen.findByText(JSON.stringify({ outcome: "applied", title: "Schedule updated" }));
+  expect(h.toast.loading).not.toHaveBeenCalledWith("Saving decision…");
   expect(h.api.answerScheduleProposal).toHaveBeenCalledWith(
     "calendar",
     decision.recordId,
@@ -540,7 +548,7 @@ it("keeps a decision answered in one account out of the next account", async () 
   );
   view.client.setQueryData(["decisions", "owner"], {});
   await act(async () => answer?.());
-  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+  await screen.findByText(JSON.stringify({ outcome: "abandoned" }));
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(view.client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(false);
 });
@@ -812,23 +820,30 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
   await screen.findByText("Loaded");
   h.api.answerScheduleProposal.mockRejectedValue(new Error("Lost response"));
   h.api.getScheduleProposal.mockResolvedValueOnce({ status: "stale" });
-  await act(() => hook.decide(decision, "decline"));
-  expect(h.toast.info).toHaveBeenLastCalledWith(
-    "The decision changed. Check the latest proposal.",
-    { id: "toast-1" },
+  await act(async () =>
+    expect(await hook.decide(decision, "decline")).toEqual({ outcome: "stale" }),
   );
   h.api.getScheduleProposal.mockResolvedValueOnce({ status: "pending" });
-  await act(() => hook.decide(decision, "decline"));
-  expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t confirm this decision. You can retry.", {
-    id: "toast-1",
-  });
+  await act(async () =>
+    expect(await hook.decide(decision, "decline")).toEqual({ outcome: "unconfirmed" }),
+  );
   h.api.answerScheduleProposal.mockResolvedValue({});
   h.api.getScheduleProposal.mockResolvedValueOnce({ status: "declined" });
-  await act(() => hook.decide(decision, "decline"));
-  expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined", { id: "toast-1" });
+  await act(async () =>
+    expect(await hook.decide(decision, "decline")).toEqual({
+      outcome: "applied",
+      title: "Proposal declined",
+    }),
+  );
+  // Toasts belong to the shared stack, not the hook.
+  expect(h.toast.info).not.toHaveBeenCalled();
 
   h.api.answerScheduleProposal.mockClear();
-  await act(() => hook.decide({ ...decision, workspace: "mail" }, "accept"));
+  await act(async () =>
+    expect(await hook.decide({ ...decision, workspace: "mail" }, "accept")).toEqual({
+      outcome: "unconfirmed",
+    }),
+  );
   expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
 });
 

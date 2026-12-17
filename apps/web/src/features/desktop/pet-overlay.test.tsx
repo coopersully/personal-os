@@ -807,7 +807,8 @@ it("uses calendar colors for shared timed and all-day cards in one scroll area",
   fireEvent.click(pin);
   await waitFor(() => expect(pin).toHaveAttribute("aria-pressed", "true"));
   expect(pin).toHaveAttribute("data-variant", "secondary");
-  expect(pin.querySelector('path[fill="currentColor"]')).not.toBeNull();
+  // The filled glyph paints with currentColor; the outline glyph strokes with fill="none".
+  expect(pin.querySelector('[fill="currentColor"]')).not.toBeNull();
 });
 
 it("dismisses calendar color errors when the calendar workspace is removed", async () => {

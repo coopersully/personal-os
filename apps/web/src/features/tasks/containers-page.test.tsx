@@ -270,7 +270,7 @@ it("offers only list-relevant sorting and persists a chosen order", async () => 
   expect(
     screen
       .getAllByRole("listitem")
-      .map((item) => within(item).getAllByRole("link")[0]?.textContent),
+      .map((item) => within(item).getAllByRole("link")[0]?.textContent?.trim()),
   ).toEqual(["Home", "Work"]);
 });
 it("keeps a project with unavailable list context inspectable", async () => {

@@ -190,7 +190,7 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
                     className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   />
                   <span>
-                    <span className="block text-sm font-medium">{field.label}</span>
+                    <span className="block text-sm font-medium">{field.label}</span>{" "}
                     <span className="block text-xs text-muted-foreground">
                       {section.label}
                       {field.reveal?.length ? " · Opens the relevant form" : ""}
@@ -221,7 +221,7 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
                       className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                     />
                     <span>
-                      <span className="block text-sm font-medium">{label}</span>
+                      <span className="block text-sm font-medium">{label}</span>{" "}
                       <span className="block text-xs text-muted-foreground">
                         {settingsDescriptions[id]}
                       </span>

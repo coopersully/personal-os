@@ -301,7 +301,7 @@ it("recovers the compact bank control and labels a development connection before
   const connect = await screen.findByRole("button", {
     name: "Reconnect Checking · Development test bank",
   });
-  expect(connect.textContent).toBe("");
+  expect(connect.textContent?.trim()).toBe("");
   act(() => connect.click());
   expect(await screen.findByRole("button", { name: "Connecting bank" })).toBeDisabled();
   expect(request).toHaveBeenCalledExactlyOnceWith("checking");
@@ -319,7 +319,7 @@ it("keeps the compact account control unavailable if the bank service is not con
     name: "Bank connection unavailable: Plaid needs keys",
   });
   expect(button).toBeDisabled();
-  expect(button.textContent).toBe("");
+  expect(button.textContent?.trim()).toBe("");
 });
 
 it("retries the saved authorizations read and prevents resubmitting a busy receipt", async () => {

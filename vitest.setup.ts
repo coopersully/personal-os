@@ -31,8 +31,33 @@ if (typeof window !== "undefined" && !window.matchMedia) {
   });
 }
 
+// jsdom 31 implements pointer capture but only for pointers it saw become active, and events
+// dispatched by tests never activate one, so its setPointerCapture throws NotFoundError. Keep the
+// inert stand-ins every jsdom version used before.
 if (typeof HTMLElement !== "undefined") {
-  HTMLElement.prototype.setPointerCapture ??= () => {};
-  HTMLElement.prototype.releasePointerCapture ??= () => {};
-  HTMLElement.prototype.hasPointerCapture ??= () => false;
+  HTMLElement.prototype.setPointerCapture = () => {};
+  HTMLElement.prototype.releasePointerCapture = () => {};
+  HTMLElement.prototype.hasPointerCapture = () => false;
+}
+
+// jsdom 31 returns live computed styles, so Radix Presence and vaul now see the exit animation
+// their own stylesheets declare and wait for an `animationend` that jsdom never dispatches: a
+// closed dialog would stay mounted and keep the page aria-hidden. jsdom runs no animations, so
+// declare none, as a browser with finished (or reduced) motion would report.
+if (typeof document !== "undefined") {
+  const noAnimation = document.createElement("style");
+  noAnimation.dataset.testEnvironment = "no-animation";
+  noAnimation.textContent = "*, *::before, *::after { animation: none !important; }";
+  document.head.append(noAnimation);
+}
+
+// Sonner keeps its toasts in module state, and since 2.0.8 a newly mounted Toaster replays the
+// toasts that are still active. A test that ends with a toast on screen would leak it into the
+// next test's Toaster. Dismiss them between tests, unless the file mocks Sonner.
+if (typeof window !== "undefined") {
+  const { afterEach, vi } = await import("vitest");
+  afterEach(async () => {
+    const { toast } = await import("sonner");
+    if (!vi.isMockFunction(toast.dismiss)) toast.dismiss();
+  });
 }

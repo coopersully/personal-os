@@ -285,13 +285,13 @@ export function ResearchArticlePage({
               <nav aria-label="More research" className="public-research-pager">
                 {previous && (
                   <a href={`/docs/research/${previous.slug}/`} rel="prev">
-                    <span className="site-label">previous essay</span>
+                    <span className="site-label">previous essay</span>{" "}
                     <span>{previous.title}</span>
                   </a>
                 )}
                 {next && (
                   <a href={`/docs/research/${next.slug}/`} rel="next">
-                    <span className="site-label">next essay</span>
+                    <span className="site-label">next essay</span>{" "}
                     <span>{next.title}</span>
                   </a>
                 )}

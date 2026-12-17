@@ -2754,6 +2754,8 @@ function WorkspaceSwitcher({
       : (workspace?.icon ?? GridIcon);
 
   const navigate = useNavigate();
+  // Showing the rail moves focus into it; the menu must not then return focus to its trigger.
+  const showingRail = useRef(false);
   if (hasGlass()) {
     const go = (path: string) => () => {
       onNavigate();
@@ -2823,6 +2825,11 @@ function WorkspaceSwitcher({
             align="start"
             aria-label="Switch workspace"
             className={compact ? "w-56" : "w-[--radix-popper-anchor-width]"}
+            onCloseAutoFocus={(event) => {
+              if (!showingRail.current) return;
+              showingRail.current = false;
+              event.preventDefault();
+            }}
           >
             <DropdownMenuGroup>
               <WorkspaceMenuItem
@@ -2879,7 +2886,14 @@ function WorkspaceSwitcher({
             {onShowRail ? (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={onShowRail}>Show workspace rail</DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    showingRail.current = true;
+                    onShowRail();
+                  }}
+                >
+                  Show workspace rail
+                </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>

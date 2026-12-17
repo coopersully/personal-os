@@ -33,6 +33,23 @@ describe("Finance maintenance MCP catalog", () => {
     });
   });
 
+  it("lets an authorized agent record and undo stated categories like agent categorization", () => {
+    const execute = ["finances:read", "finances:write", "finances:execute"];
+    expect(personalOsToolCatalog.apply_finance_categorizations.policy).toBe("approved_rule");
+    expect(personalOsToolCatalog.record_finance_stated_decisions).toMatchObject({
+      policy: "approved_rule",
+      readOnly: false,
+      requiredScopes: execute,
+      stage: "commit",
+    });
+    expect(personalOsToolCatalog.undo_finance_stated_decision).toMatchObject({
+      policy: "approved_rule",
+      readOnly: false,
+      requiredScopes: execute,
+      stage: "recover",
+    });
+  });
+
   it("advertises Finance intents only to authorized writable connections", () => {
     expect(availableToolNames(new Set(["finances:read"]), false)).toContain("get_finance_status");
     expect(availableToolNames(new Set(["finances:read"]), false)).not.toContain(

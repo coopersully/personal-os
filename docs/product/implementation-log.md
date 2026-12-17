@@ -1,5 +1,15 @@
 # nohmi — Implementation Log
 
+## 2026-12-17 — Agents record stated categories without per-call approval
+
+- Decided by Cooper: an agent with full Finance access (`finances:read`, `finances:write`,
+  `finances:execute`, an active grant and the owner's review bypass) records and undoes the
+  categories the person stated without a per-call approval. `record_finance_stated_decisions` and
+  `undo_finance_stated_decision` now carry the `approved_rule` MCP policy, like
+  `apply_finance_categorizations`, instead of `approve_each`. The ledger guards still refuse
+  possible transfers, splits and reimbursements, each record is labeled as the owner's decision
+  relayed by the agent, and every record stays undoable.
+
 ## 2026-12-16 — Blocked maintenance runs resume on their own (NOH-317)
 
 - The scheduled Finance and Mail maintenance ticks re-check blocked runs. When a blocked run's
@@ -205,6 +215,20 @@ decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft
   the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
   Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
   VoiceOver.
+
+## 2026-12-07 — iPhone briefing (reconciled December 12, draft)
+
+The [iPhone briefing](../issues/today/08-iphone-widgets-siri.md) adds four Today families to the
+shared widget target. The medium widget offers unlocked task and reminder completion and schedule
+decisions. Record links use the mobile parser, translating Today’s reminder path for the editor.
+The app adds three phrases to Mail and Calendar’s four, plus briefing, count and check-in actions.
+Capture goes to the Tasks inbox. Settings explains manual alarm and CarPlay setup.
+
+The shared decoder reads version-one coverage, including a failed workspace with no timestamp.
+Each Today read uses the Keychain credentials for the captured session marker. A separate generation
+binds cache fallback and widget controls across account switches. Cached verdicts cannot say clear.
+The widget schedules expiry after 15 minutes. Locked titles default off and locked speech excludes
+money. See the issue for verification and remaining on-device acceptance.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

@@ -462,17 +462,60 @@ describe.sequential("durable Finance review batches", () => {
       ]),
     );
   });
-  it("does not treat a unique heuristic transfer candidate as authority to exclude spending", async () => {
+  it("lets an agent confirm its own transfer pair only under the owner's standing consent", async () => {
     const f = await pairFixture();
     const preview = await f.service.preview(
       { idempotencyKey: randomUUID(), decisions: [f.pairDecision] },
       f.agentContext,
     );
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, f.userId));
     await expect(
       f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
     ).rejects.toMatchObject({ code: "forbidden" });
     expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
-    expect(await transaction(f.right.id)).toMatchObject({ needsReview: true });
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: true })
+      .where(eq(executionPolicySettings.userId, f.userId));
+    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, f.agentContext);
+    expect(qualified.items[0]?.reasons).not.toContain("approval_required");
+    expect(
+      await f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
+    ).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+    const left = await transaction(f.left.id);
+    expect(left).toMatchObject({ needsReview: false, reconciliationStatus: "confirmed" });
+    expect(left?.transferGroupId).toBeTruthy();
+    expect((await transaction(f.right.id))?.transferGroupId).toBe(left?.transferGroupId);
+    // The agent applied this pair under its own authority, so it can reverse it exactly.
+    const correction = await f.service.previewUndo(
+      { batchId: preview.id, outcomeIndexes: [0], idempotencyKey: randomUUID() },
+      f.agentContext,
+    );
+    expect(
+      await f.service.executeUndo(
+        correction.id,
+        { fingerprint: correction.fingerprint },
+        f.agentContext,
+      ),
+    ).toMatchObject({ status: "completed" });
+    expect(await transaction(f.left.id)).toMatchObject({
+      needsReview: true,
+      transferGroupId: null,
+    });
+  });
+  it("never lets an agent confirm another actor's transfer preview", async () => {
+    const f = await pairFixture();
+    const preview = await f.service.preview(
+      { idempotencyKey: randomUUID(), decisions: [f.pairDecision] },
+      f.context,
+    );
+    await expect(
+      f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
   });
   it("rejects direct owner execution without an explicit transfer attestation", async () => {
     const f = await pairFixture();
@@ -1406,10 +1449,11 @@ describe.sequential("durable Finance review batches", () => {
     for (const decision of f.decisions)
       expect(await transaction(decision.transactionId)).toMatchObject({ needsReview: true });
   });
-  it("keeps a transfer pair behind owner approval when qualifying and rejects unknown transactions", async () => {
+  it("keeps a transfer pair behind approval without execution consent and rejects unknown transactions", async () => {
     const f = await pairFixture();
-    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, f.agentContext);
-    expect(qualified.items[0]?.reasons).toContain("approval_required");
+    const reader = await agent(f.userId, false);
+    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, reader);
+    expect(qualified.items[0]?.reasons).toContain("execution_not_authorized");
     expect(qualified.items[0]?.state).not.toBe("qualified");
     await expect(
       f.service.preview(
@@ -1436,6 +1480,7 @@ describe.sequential("durable Finance review batches", () => {
   it("confirms or restores a pair only inside an exact owner-confirmed batch", async () => {
     const f = await pairFixture();
     const scope = { transactionId: f.left.id, reviewId: null };
+    const reader = await agent(f.userId, false);
     await database.db.transaction(async (tx) => {
       await expect(
         f.finance.applyVerifiedTransferPair(f.pairDecision, f.context, tx),
@@ -1452,15 +1497,13 @@ describe.sequential("durable Finance review batches", () => {
         ),
       ).rejects.toMatchObject({
         code: "forbidden",
-        message: expect.stringContaining("Ask the owner"),
+        message: expect.stringContaining("Confirm both displayed legs"),
       });
       await expect(
         f.finance.applyVerifiedTransferPair(
           f.pairDecision,
-          {
-            ...f.agentContext,
-            financeReviewBatchScope: { ...scope, ownerConfirmedTransferPair: true },
-          },
+          // An agent without the owner's standing execution consent cannot confirm a pair.
+          { ...reader, financeReviewBatchScope: { ...scope, ownerConfirmedTransferPair: true } },
           tx,
         ),
       ).rejects.toMatchObject({ code: "forbidden" });

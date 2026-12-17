@@ -4929,14 +4929,16 @@ export function createFinanceService({
       if (!context.financeReviewBatchScope || !executor)
         throw new AppError("forbidden", "An exact Finance batch is required.");
       const decision = financeTransferPairDecisionSchema.parse(raw);
+      const owner =
+        context.principal.actorType === "user" &&
+        context.principal.actorId === context.principal.userId;
       if (
-        context.principal.actorType !== "user" ||
-        context.principal.actorId !== context.principal.userId ||
+        (!owner && context.principal.actorType !== "agent") ||
         !context.financeReviewBatchScope.ownerConfirmedTransferPair
       )
         throw new AppError(
           "forbidden",
-          "A matching candidate is not proof of an internal transfer. Ask the owner to confirm both displayed legs.",
+          "A matching candidate is not proof of an internal transfer. Confirm both displayed legs from an exact batch.",
         );
       await requireWorkspaceExecution(executor, context.principal, "finances", now());
       const proof = await readTransferPairEvidence(
@@ -10968,7 +10970,7 @@ export function createFinanceService({
                       ? "agent"
                       : "user",
                 needsReview: input.category === undefined ? undefined : input.category === null,
-                updatedAt: now(),
+                updatedAt: new Date(Math.max(now().getTime(), current.updatedAt.getTime() + 1)),
               })
               .where(eq(financeTransactions.id, before.id))
               .returning()

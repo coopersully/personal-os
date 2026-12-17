@@ -275,23 +275,6 @@ struct SnoozeThreadIntent: AppIntent {
   }
 }
 
-struct NohmiShortcuts: AppShortcutsProvider {
-  static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: WhatNeedsMeIntent(), phrases: ["What needs me in \(.applicationName)?"],
-      shortTitle: "What needs me?", systemImageName: "tray")
-    AppShortcut(
-      intent: DraftReplyIntent(), phrases: ["Draft a reply to \(\.$person) in \(.applicationName)"],
-      shortTitle: "Draft a reply", systemImageName: "arrowshape.turn.up.left")
-    AppShortcut(
-      intent: WhatsNextIntent(), phrases: ["What's next in \(.applicationName)?"],
-      shortTitle: "What's next?", systemImageName: "calendar")
-    AppShortcut(
-      intent: WhenAmIFreeIntent(), phrases: ["When am I free today in \(.applicationName)?"],
-      shortTitle: "When am I free?", systemImageName: "clock")
-  }
-}
-
 /// `{"until": "2026-12-08T08:00:00Z"}` for `POST /v1/mail/threads/:id/snooze`.
 func mailSnoozeBody(until: Date) throws -> Data {
   let formatter = ISO8601DateFormatter()

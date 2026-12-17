@@ -237,7 +237,7 @@ enum MailGlanceLoader {
 }
 
 /// The session's Authorization header never follows a redirect to another origin.
-private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
+final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

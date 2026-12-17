@@ -75,6 +75,7 @@ import { createFinanceConversationService } from "./finance/conversation-persist
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceForecastScoringService } from "./finance/forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
@@ -855,6 +856,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     periodReviews: financePeriodReviews,
     position: financePosition,
     status: financeStatus,
+    forecasts: createFinanceForecastScoringService({ db: dependencies.db, finances }),
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
     db: dependencies.db,

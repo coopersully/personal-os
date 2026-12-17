@@ -58,8 +58,9 @@ describe.sequential("schema baseline migration", () => {
         // finance_glance_verdicts (0183), and friendships, project_invites and
         // project_members (0185), finance_account_gaps (0190), finance_plaid_link_intents (0197),
         // finance_account_repairs (0198), the two waitlist tables (0220, 0222),
-        // knowledge_usage_events (0228) and active_reminder_preferences (0231).
-      ).toEqual([{ count: 222 }]);
+        // knowledge_usage_events (0228), active_reminder_preferences (0231),
+        // finance_balance_snapshots (0233) and finance_forecast_predictions (0234).
+      ).toEqual([{ count: 224 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

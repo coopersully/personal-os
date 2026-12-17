@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
+
+- Every bank sync records each account's reported balance in the same transaction that projects
+  it (`finance_balance_snapshots`, migration 0233).
+- Safe to spend, the glance and the forecast withhold the amount when a spending account's posted
+  transactions do not explain its balance change over the last 35 days (settled days only, one
+  cent tolerance). The glance names the account; ledger health lists each account's
+  reconciliation and suggests a repair. Too little history does not withhold.
+- Completed Finance maintenance records the day's forecast and scores it against later daily
+  balances once payday has passed (`finance_forecast_predictions`, migration 0234); ledger health
+  reports the hit rate. Replaces stale draft #533. See the
+  [checklist](../issues/finance-balance-reconciliation.md). Not yet released.
+
 ## 2026-12-17 — Agents record stated categories without per-call approval
 
 - Decided by Cooper: an agent with full Finance access (`finances:read`, `finances:write`,

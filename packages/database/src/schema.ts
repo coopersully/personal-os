@@ -6745,6 +6745,77 @@ export const financesWorkspaceSettings = pgTable(
 );
 
 /**
+ * The balance a bank reported for an account on each successful sync, written in the same
+ * transaction that projects it. Snapshots let nohmi check that the transactions it holds explain
+ * the bank's own balance, and later score forecasts against what the balance actually did.
+ */
+export const financeBalanceSnapshots = pgTable(
+  "finance_balance_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    /** The owner's planning day when the balance was observed; the last one each day closes it. */
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    /** The bank's reported current balance in cents, unadjusted for ownership share. */
+    balanceCents: bigint("balance_cents", { mode: "number" }),
+    currencyCode: text("currency_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_balance_snapshots_account_observed_idx").on(
+      table.accountId,
+      table.observedAt,
+    ),
+    index("finance_balance_snapshots_user_account_day_idx").on(
+      table.userId,
+      table.accountId,
+      table.observedOn,
+    ),
+  ],
+);
+
+/**
+ * What a Safe to spend forecast predicted, recorded at most once per owner per planning day by
+ * Finance maintenance, and scored once its period has ended against the balance snapshots.
+ */
+export const financeForecastPredictions = pgTable(
+  "finance_forecast_predictions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordedOn: date("recorded_on", { mode: "string" }).notNull(),
+    untilDate: date("until_date", { mode: "string" }).notNull(),
+    /** The lowest projected spending balance through `untilDate`, in owned cents. */
+    predictedLowestCents: bigint("predicted_lowest_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    /** The spending accounts behind the forecast and the owner's share of each. */
+    accounts: jsonb("accounts").$type<{ accountId: string; shareBps: number }[]>().notNull(),
+    actualLowestCents: bigint("actual_lowest_cents", { mode: "number" }),
+    outcome: text("outcome").$type<"hit" | "miss" | "unmeasured">(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_forecast_predictions_user_day_idx").on(table.userId, table.recordedOn),
+    index("finance_forecast_predictions_unscored_idx")
+      .on(table.userId, table.untilDate)
+      .where(sql`${table.scoredAt} IS NULL`),
+    check(
+      "finance_forecast_predictions_outcome_check",
+      sql`(${table.outcome} IS NULL AND ${table.scoredAt} IS NULL) OR (${table.outcome} IN ('hit', 'miss', 'unmeasured') AND ${table.scoredAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
  * The last Finances glance verdict per person. A read that finds a different state records the
  * change here in the same transaction; a later widget refresh push keys off it.
  */

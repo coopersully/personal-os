@@ -39,6 +39,7 @@ import {
 } from "./connector-sync-health.js";
 import { AppError } from "./errors.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
+import { recordFinanceBalanceSnapshots } from "./finance/balance-evidence.js";
 import { reconcileCardPurposeReviews } from "./finance/card-purpose-review.js";
 import {
   type FinanceRefreshDispatch,
@@ -1051,6 +1052,11 @@ export function createFinanceProviderItemSyncService(options: Options) {
       let projected = 0;
       const currentAccountIds: string[] = [];
       const missingAccountIds: string[] = [];
+      const balances: {
+        accountId: string;
+        balanceCents: number | null;
+        currencyCode: string | null;
+      }[] = [];
       for (const linkedAccount of linkedAccounts) {
         const snapshot = linkedAccount.providerAccountId
           ? snapshotByProviderId.get(linkedAccount.providerAccountId)
@@ -1078,9 +1084,17 @@ export function createFinanceProviderItemSyncService(options: Options) {
             updatedAt: now(),
           })
           .where(eq(financeAccounts.id, linkedAccount.id));
+        balances.push({
+          accountId: linkedAccount.id,
+          balanceCents:
+            snapshot.balanceCurrent === null ? null : Math.round(snapshot.balanceCurrent * 100),
+          currencyCode: normalizedCurrencyCode(snapshot.currencyCode),
+        });
         projected += 1;
         currentAccountIds.push(linkedAccount.id);
       }
+      // The bank's own balance, kept as evidence the ledger is checked against.
+      await recordFinanceBalanceSnapshots(tx, input.context.principal.userId, now(), balances);
       await rememberGaps(
         tx,
         item.id,

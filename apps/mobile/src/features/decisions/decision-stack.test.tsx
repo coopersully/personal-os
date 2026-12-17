@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { type DecisionResult, DecisionStack, type StackDecision } from "./decision-stack";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("react-native", async () => {
+  const native = await import("../../../test/native");
+  type Gesture = { dx: number; dy: number };
+  type Handlers = Record<string, (event: unknown, gesture: Gesture) => unknown>;
+  return {
+    ...native,
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => h.reduceMotion,
+      addEventListener: () => ({ remove: () => {} }),
+    },
+    Animated: {
+      ...native.Animated,
+      View: ({ children, swipe }: PropsWithChildren<{ swipe?: (dx: number) => void }>) => (
+        <div>
+          {children}
+          {swipe && (
+            <>
+              <button type="button" onClick={() => swipe(5)}>
+                Short swipe
+              </button>
+              <button type="button" onClick={() => swipe(120)}>
+                Swipe right
+              </button>
+              <button type="button" onClick={() => swipe(-120)}>
+                Swipe left
+              </button>
+            </>
+          )}
+        </div>
+      ),
+      spring: () => ({ start: h.spring }),
+    },
+    PanResponder: {
+      create: (handlers: Handlers) => ({
+        panHandlers: {
+          swipe: (dx: number) => {
+            const gesture = { dx, dy: 0 };
+            if (handlers.onMoveShouldSetPanResponder?.({}, gesture))
+              handlers.onPanResponderMove?.({}, gesture);
+            handlers.onPanResponderRelease?.({}, gesture);
+          },
+          terminate: () => handlers.onPanResponderTerminate?.({}, { dx: 0, dy: 0 }),
+        },
+      }),
+    },
+    // VoiceOver's custom actions become buttons so a test can invoke them by name.
+    Text: ({
+      children,
+      accessibilityActions,
+      onAccessibilityAction,
+    }: PropsWithChildren<{
+      accessibilityActions?: { name: string; label: string }[];
+      onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+    }>) => (
+      <span>
+        {children}
+        {accessibilityActions?.map((action) => (
+          <button
+            key={action.name}
+            type="button"
+            aria-label={`Action ${action.label}`}
+            onClick={() => onAccessibilityAction?.({ nativeEvent: { actionName: action.name } })}
+          />
+        ))}
+      </span>
+    ),
+  };
+});
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+const h = vi.hoisted(() => ({
+  reduceMotion: true,
+  spring: vi.fn(),
+  toast: {
+    loading: vi.fn(() => "toast-1"),
+    success: vi.fn((_title: string, _options?: Record<string, unknown>) => "toast-1"),
+    error: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+afterEach(() => {
+  h.reduceMotion = true;
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const card = (n: number, extra: Partial<StackDecision> = {}): StackDecision => ({
+  key: `finances:${n}:1`,
+  workspace: "finances",
+  question: `Use Groceries ${n}?`,
+  detail: `Market ${n} · $22.00`,
+  reason: `Every Market charge ${n} was groceries`,
+  ...extra,
+});
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const inlineResults = /Saving decision|Category accepted|Couldn’t confirm|changed|undone/i;
+
+it("answers the top card with Yes and No buttons and counts the cards waiting behind it", async () => {
+  const decide = vi.fn(
+    async (_card: StackDecision, side: "yes" | "no"): Promise<DecisionResult> => ({
+      outcome: "applied",
+      title: side === "yes" ? "Category accepted" : "Proposal declined",
+    }),
+  );
+  render(<DecisionStack decisions={[card(1), card(2), card(3)]} decide={decide} />);
+  expect(screen.getByText("Use Groceries 1?")).toBeVisible();
+  expect(screen.getByText("Finances")).toBeVisible();
+  expect(screen.getByText("Every Market charge 1 was groceries")).toBeVisible();
+  expect(screen.getByText("2 more waiting")).toBeVisible();
+  expect(screen.queryByText("Use Groceries 2?")).toBeNull();
+
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  expect(decide).toHaveBeenCalledWith(card(1), "yes");
+  await screen.findByText("Use Groceries 2?");
+  expect(h.toast.loading).toHaveBeenCalledWith("Saving decision…");
+  expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" });
+  expect(screen.getByText("1 more waiting")).toBeVisible();
+
+  fireEvent.click(button("No: Use Groceries 2?"));
+  expect(decide).toHaveBeenLastCalledWith(card(2), "no");
+  await screen.findByText("Use Groceries 3?");
+  expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined", { id: "toast-1" });
+  expect(screen.queryByText(/more waiting/)).toBeNull();
+  expect(screen.queryByText(inlineResults)).toBeNull();
+});
+
+it("offers Yes and No as VoiceOver actions and withholds Yes while it can't be honored", async () => {
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Proposal declined" }),
+  );
+  const view = render(
+    <DecisionStack
+      decisions={[card(1, { yesLabel: "Accept", noLabel: "Decline" })]}
+      decide={decide}
+    />,
+  );
+  fireEvent.click(button("Action Accept"));
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:1:1" }), "yes");
+  await waitFor(() => expect(screen.queryByText("Use Groceries 1?")).toBeNull());
+  view.unmount();
+
+  decide.mockClear();
+  render(<DecisionStack decisions={[card(4, { canYes: false })]} decide={decide} />);
+  expect(screen.queryByRole("button", { name: "Action Yes" })).toBeNull();
+  expect(button("Yes: Use Groceries 4?")).toBeDisabled();
+  fireEvent.click(button("Action No"));
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:4:1" }), "no");
+});
+
+it("offers Undo only with a real inverse, calls it once, and brings the card back", async () => {
+  const undo = vi.fn(async () => "undone" as const);
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Rule enabled", undo }),
+  );
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Rule enabled",
+      expect.objectContaining({
+        id: "toast-1",
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText("Use Groceries 1?")).toBeNull();
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => {
+    action.onClick();
+    action.onClick();
+  });
+  await screen.findByText("Use Groceries 1?");
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(h.toast.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ description: "Change undone." }),
+  );
+  expect(screen.queryByText(inlineResults)).toBeNull();
+});
+
+it("shows no Undo for a result without an inverse", async () => {
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Schedule updated" }),
+  );
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("No: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
+  );
+});
+
+it("returns the card with one Sonner error when the answer fails or isn't confirmed", async () => {
+  const decide = vi
+    .fn<() => Promise<DecisionResult>>()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ outcome: "unconfirmed" });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
+    id: "toast-1",
+  });
+  expect(screen.getByText("Use Groceries 1?")).toBeVisible();
+  await waitFor(() => expect(button("Yes: Use Groceries 1?")).toBeEnabled());
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Use Groceries 1?")).toBeVisible();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(inlineResults)).toBeNull();
+});
+
+it("reports a changed decision as info and drops the toast when the account changed", async () => {
+  const decide = vi
+    .fn<() => Promise<DecisionResult>>()
+    .mockResolvedValueOnce({ outcome: "stale" })
+    .mockResolvedValueOnce({ outcome: "abandoned" });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("No: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith("The decision changed. Check the latest proposal.", {
+      id: "toast-1",
+    }),
+  );
+  await waitFor(() => expect(button("No: Use Groceries 1?")).toBeEnabled());
+  fireEvent.click(button("No: Use Groceries 1?"));
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("renders nothing without a decision", () => {
+  const { container } = render(<DecisionStack decisions={[]} decide={vi.fn()} />);
+  expect(container).toBeEmptyDOMElement();
+});
+
+it.each([
+  ["with motion", false],
+  ["with Reduce Motion", true],
+])("answers by swipe %s and springs back a short or refused swipe", async (_name, reduce) => {
+  h.reduceMotion = reduce;
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Proposal declined" }),
+  );
+  render(<DecisionStack decisions={[card(1, { canYes: false }), card(2)]} decide={decide} />);
+  // Let the Reduce Motion read settle before swiping.
+  await act(async () => {});
+  fireEvent.click(button("Short swipe"));
+  fireEvent.click(button("Swipe right"));
+  expect(decide).not.toHaveBeenCalled();
+  expect(h.spring).toHaveBeenCalledTimes(reduce ? 0 : 2);
+  fireEvent.click(button("Swipe left"));
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:1:1" }), "no");
+  await screen.findByText("Use Groceries 2?");
+  fireEvent.click(button("Swipe right"));
+  expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:2:1" }), "yes");
+  await waitFor(() => expect(screen.queryByText("Use Groceries 2?")).toBeNull());
+});

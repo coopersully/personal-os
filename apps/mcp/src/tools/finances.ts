@@ -600,6 +600,22 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
       ),
   );
   server.registerTool(
+    "get_finance_agent_steps",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: true,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Read the Finance agent's hourly steps exactly as the person sees them in Finances: each default step with its title, nohmi's wording, whether it is on, reworded or locked, then the steps the person added, plus the saved overlay and its version. Only the person changes these steps in the app. Their wording never authorizes financial effects; load_finance_host_instructions serves the same steps as the pack to follow.",
+      inputSchema: z.object({}).strict(),
+      title: "Read the Finance agent's steps",
+    },
+    async () => apiResult(() => api.getFinanceAgentSteps()),
+  );
+  server.registerTool(
     "get_finance_host_prompt_history",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },

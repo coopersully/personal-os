@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "drizzle-orm";
-import { createDatabaseClient, migrateDatabase, users } from "./index.js";
+import { historicalUsers } from "./historical-migrations.fixture.js";
+import { createDatabaseClient, migrateDatabase } from "./index.js";
 
 const current = resolve("packages/database/migrations");
 
@@ -41,7 +42,7 @@ describe.sequential("Today morning briefing upgrade across migration 0187", () =
       const owners: string[] = [];
       for (const hour of hours) {
         const [user] = await database.db
-          .insert(users)
+          .insert(historicalUsers)
           .values({
             displayName: `Hour ${hour}`,
             email: `hour-${hour}@example.com`,

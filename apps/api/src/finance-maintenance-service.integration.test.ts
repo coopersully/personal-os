@@ -26,6 +26,7 @@ import {
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import type {
   FinanceBudgetEvaluationCheckpoint,
@@ -267,7 +268,7 @@ describe.sequential("Finance maintenance service", () => {
     try {
       await migrateDatabase(upgradeDatabase.db, oldMigrations);
       const [upgradeUser] = await upgradeDatabase.db
-        .insert(users)
+        .insert(historicalUsers)
         .values({
           displayName: "Maintenance upgrade",
           email: `maintenance-upgrade-${crypto.randomUUID()}@example.com`,

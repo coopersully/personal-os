@@ -7,9 +7,11 @@ import {
   mailSnoozes,
   mailThreads,
   migrateDatabase,
-  users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  historicalMigrations,
+  historicalUsers,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { migrationsWithout } from "./test-migrations.js";
@@ -102,7 +104,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
 
   it("retires legacy source identity without cascading user-owned thread references", async () => {
     const [user] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "iCloud migration",
         email: "icloud-migration@example.com",

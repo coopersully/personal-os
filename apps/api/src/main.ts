@@ -14,6 +14,8 @@ import {
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
 
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+
 const config = loadConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl);
 const runtimeLifecycle = createRuntimeLifecycle();
@@ -22,6 +24,8 @@ const migrationsFolder =
   process.env.MIGRATIONS_DIR ?? resolve(currentDirectory, "../../../packages/database/migrations");
 
 await migrateDatabase(database.db, migrationsFolder);
+await sealLegacySignupPhones(database.db, config.encryptionKey);
+await purgeWaitlistChallenges(database.db, new Date());
 
 let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
@@ -55,6 +59,9 @@ runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
   await app.dispatchNativePush();
 });
 const scheduler = setInterval(() => {
+  runtimeLifecycle.startBackgroundTask("waitlist-expiry", () =>
+    purgeWaitlistChallenges(database.db, new Date()),
+  );
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {

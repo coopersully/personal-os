@@ -225,6 +225,34 @@
       "when": 1797392268356,
       "tag": "0226_workspace_chat_authors",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797544545445,
+      "tag": "0220_waitlist_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797544547937,
+      "tag": "0221_waitlist_contact_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797544549898,
+      "tag": "0222_waitlist_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797544551961,
+      "tag": "0223_seal_invitation_phones",
+      "breakpoints": true
     }
   ]
 }

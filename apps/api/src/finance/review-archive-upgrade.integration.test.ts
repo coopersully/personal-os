@@ -7,11 +7,11 @@ import {
   financeProviderEvidenceRows,
   financeReviewArchives,
   migrateDatabase,
-  users,
 } from "@personal-os/database";
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
@@ -54,7 +54,7 @@ it("upgrades a database that already applied the first published 0105 archive", 
     await migrateDatabase(database.db, oldMigrations);
 
     const [owner] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Archive upgrade",
         email: `archive-upgrade-${randomUUID()}@example.com`,

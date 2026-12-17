@@ -592,7 +592,8 @@ const mocks = vi.hoisted(() => ({
   updateTaskProject: vi.fn(),
   upsertDomainProfile: vi.fn(),
   updateUser: vi.fn(),
-  validateInvitation: vi.fn(),
+  invitationDetails: vi.fn(),
+  startInvitationPhoneVerification: vi.fn(),
   checkTextingVerification: vi.fn(),
 }));
 
@@ -1493,7 +1494,7 @@ function defaults() {
     redeemedBy: null,
   });
   mocks.confirmEmailVerification.mockResolvedValue(user);
-  mocks.validateInvitation.mockResolvedValue(true);
+  mocks.invitationDetails.mockResolvedValue({ valid: true });
   mocks.requestPasswordReset.mockResolvedValue(undefined);
   mocks.resendEmailVerification.mockResolvedValue(undefined);
   mocks.resetPassword.mockResolvedValue(undefined);

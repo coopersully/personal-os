@@ -1,22 +1,7 @@
 import { z } from "zod";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
-
-export const managedMailHostScopes = ["mail:read", "mail:write"] as const;
-export function isManagedMailHostScopeSet(scopes: readonly string[]) {
-  return (
-    scopes.length === managedMailHostScopes.length &&
-    managedMailHostScopes.every((scope) => scopes.includes(scope))
-  );
-}
-export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
-
-export function isTextingRoutineScopeSet(scopes: readonly string[]) {
-  return (
-    scopes.length === textingAgentScopes.length &&
-    textingAgentScopes.every((scope) => scopes.includes(scope))
-  );
-}
+import { automationHostOwner } from "./workspace-agents.js";
 
 export const automationHostSurfaceSchema = z.enum(["codex_desktop", "claude_code_routine"]);
 export type AutomationHostSurface = z.infer<typeof automationHostSurfaceSchema>;
@@ -104,6 +89,9 @@ export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface",
     .strict(),
 ]);
 export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
+/** Every workspace agent registers the same way Mail does. */
+export const registerWorkspaceAgentHostSchema = registerManagedMailHostSchema;
+export type RegisterWorkspaceAgentHostInput = RegisterManagedMailHostInput;
 export const loadManagedMailHostSchema = z
   .object({
     scheduleId: idSchema,
@@ -112,6 +100,8 @@ export const loadManagedMailHostSchema = z
   })
   .strict();
 export type LoadManagedMailHostInput = z.input<typeof loadManagedMailHostSchema>;
+export const loadWorkspaceAgentInstructionsSchema = loadManagedMailHostSchema;
+export type LoadWorkspaceAgentInstructionsInput = LoadManagedMailHostInput;
 
 const automationHostScheduleCreateCommonFields = {
   registrationId: idSchema.optional(),
@@ -300,15 +290,7 @@ export const automationHostScheduleSchema = z
       .strict(),
   ])
   .superRefine((input, context) => {
-    if (
-      !input.effectiveScopes.includes("finances:maintain") &&
-      !(isManagedMailHostScopeSet(input.effectiveScopes) && input.trigger.type !== "event") &&
-      !(
-        input.hostSurface === "claude_code_routine" &&
-        input.trigger.type === "event" &&
-        isTextingRoutineScopeSet(input.effectiveScopes)
-      )
-    ) {
+    if (automationHostOwner(input) === null) {
       context.addIssue({
         code: "custom",
         message:

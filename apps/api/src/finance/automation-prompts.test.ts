@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { financeMaintenanceInputSchema } from "@personal-os/domain";
 import {
+  financeInstructionSteps,
   renderFinanceAutomationPrompt,
   renderFinanceHostInstructions,
 } from "./automation-prompts.js";
@@ -114,4 +116,63 @@ it("loads the profile, goals and playbook before financial work and records stat
     expect(text).toContain("Recorded facts never grant permission");
     expect(text.length).toBeLessThan(20_000);
   }
+});
+
+describe("Finance instruction steps", () => {
+  // SHA-256 of the text served before the pack was split into steps (version 5). Splitting must
+  // not change a byte; a deliberate wording change bumps FINANCE_HOST_INSTRUCTION_VERSION and
+  // these hashes together.
+  const before = {
+    codex: "66c939e055ac2933f8def99fac4c02566c7771c8e83e680f48c681ae279e1e40",
+    claudeScheduled: "afd3ae9d38044e40d587001cd1684e0ef4e31bd40a2646f6be4b22b0b04c819c",
+    claudeEvent: "73f93bf9caf722e418c8abfcacf4c0703d47d64bb2b5d2b12e48467de0e5a018",
+  };
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+  it("renders exactly the instructions served before the split", () => {
+    expect(
+      sha(renderFinanceHostInstructions({ id: "sched-1", hostSurface: "codex_desktop" })),
+    ).toBe(before.codex);
+    expect(
+      sha(
+        renderFinanceHostInstructions({
+          id: "sched-2",
+          hostSurface: "claude_code_routine",
+          trigger: {
+            type: "scheduled",
+            localTimes: ["08:00", "20:00"],
+            timeZone: "America/New_York",
+          } as never,
+        }),
+      ),
+    ).toBe(before.claudeScheduled);
+    expect(
+      sha(
+        renderFinanceHostInstructions({
+          id: "sched-3",
+          hostSurface: "claude_code_routine",
+          trigger: { type: "event" } as never,
+        }),
+      ),
+    ).toBe(before.claudeEvent);
+  });
+
+  it("keeps eight ordered, titled steps with distinct ids", () => {
+    expect(financeInstructionSteps.map((step) => step.id)).toEqual([
+      "chat",
+      "connection",
+      "maintenance",
+      "context",
+      "monthly",
+      "budget",
+      "inbox",
+      "report",
+    ]);
+    for (const step of financeInstructionSteps) {
+      expect(step.title.length).toBeGreaterThan(0);
+      expect(step.text({ id: "x", observation: "y" }).trim()).toBe(
+        step.text({ id: "x", observation: "y" }),
+      );
+    }
+  });
 });

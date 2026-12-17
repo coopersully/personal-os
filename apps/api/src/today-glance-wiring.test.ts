@@ -222,3 +222,57 @@ describe("createTodayGlanceWiring", () => {
     expect(log.mock.calls[0]?.[0]).not.toHaveProperty("errorCode");
   });
 });
+
+describe("createTodayGlanceWiring pagination", () => {
+  it("follows Tasks and Reminders cursors through every page", async () => {
+    const openTask = (id: string) => ({
+      deletedAt: null,
+      dueAt: "2026-12-07T13:00:00.000Z",
+      id,
+      lifecycle: "open",
+      scheduledAt: null,
+      title: `Task ${id.slice(-1)}`,
+    });
+    const openReminder = (id: string) => ({
+      dueAt: "2026-12-07T13:30:00.000Z",
+      id,
+      title: `Reminder ${id.slice(-1)}`,
+    });
+    const taskIds = [
+      "00000000-0000-4000-8000-000000000961",
+      "00000000-0000-4000-8000-000000000962",
+    ];
+    const reminderIds = [
+      "00000000-0000-4000-8000-000000000971",
+      "00000000-0000-4000-8000-000000000972",
+    ];
+    const tasks = {
+      list: vi.fn(async (_userId: string, query: { cursor?: string }) =>
+        query.cursor === "tasks-2"
+          ? { items: [openTask(taskIds[1] as string)], nextCursor: null }
+          : { items: [openTask(taskIds[0] as string)], nextCursor: "tasks-2" },
+      ),
+    };
+    const reminders = {
+      list: vi.fn(async (_userId: string, query: { cursor?: string }) =>
+        query.cursor === "reminders-2"
+          ? { items: [openReminder(reminderIds[1] as string)], nextCursor: null }
+          : { items: [openReminder(reminderIds[0] as string)], nextCursor: "reminders-2" },
+      ),
+    };
+    const result = await createTodayGlanceWiring(
+      dependencies({ reminders, tasks } as never),
+    ).glance(caller, "UTC", "request-pages");
+    expect(tasks.list).toHaveBeenLastCalledWith(
+      userId,
+      expect.objectContaining({ cursor: "tasks-2" }),
+    );
+    expect(reminders.list).toHaveBeenLastCalledWith(
+      userId,
+      expect.objectContaining({ cursor: "reminders-2" }),
+    );
+    expect(result.needsYou.map((item) => item.recordId).sort()).toEqual(
+      [...taskIds, ...reminderIds].sort(),
+    );
+  });
+});

@@ -884,3 +884,392 @@ describe("Finance economic recognition", () => {
     );
   });
 });
+
+describe("Finance economic recognition edge evidence", () => {
+  const relationship = (
+    id: string,
+    changes: Partial<Parameters<typeof recognizeFinanceActivity>[0]["relationships"][number]>,
+  ) => ({
+    createdAt: "2026-09-15T12:00:00.000Z",
+    eventId: `${id}-event`,
+    eventUserId: userId,
+    id,
+    provenance: { actorType: "user" as const },
+    provenanceValidated: true,
+    relationship: "transfer" as const,
+    transactionIds: [] as string[],
+    userId,
+    ...changes,
+  });
+  const debtAccount = {
+    currencyCode: "USD",
+    id: "card",
+    includeInPlanning: true,
+    kind: "debt" as const,
+    ownershipShareBps: 10_000,
+    ownershipType: "individual" as const,
+  };
+  const september = { from: "2026-09-01", through: "2026-09-30" };
+
+  it("falls back to the ledger direction and counts in-period investment legs", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      period: september,
+      relationships: [
+        relationship("contribution", { transactionIds: ["cash-out", "brokerage-in"] }),
+      ],
+      reimbursements: [],
+      transactions: [
+        transaction("cash-out", { providerDirection: null }),
+        transaction("brokerage-in", {
+          accountId: "investment",
+          direction: "income",
+          providerDirection: null,
+        }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({
+      investmentContributionsCents: 1_000,
+      observedIncomeCents: 0,
+      postedSpendCents: 0,
+    });
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("excludes an investment leg dated outside the period from the contribution", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      period: september,
+      relationships: [relationship("late-leg", { transactionIds: ["cash-out", "brokerage-in"] })],
+      reimbursements: [],
+      transactions: [
+        transaction("cash-out"),
+        transaction("brokerage-in", {
+          accountId: "investment",
+          direction: "income",
+          providerDirection: "income",
+          transactionDate: "2026-10-02",
+        }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({ investmentContributionsCents: 0, postedSpendCents: 0 });
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("recognizes a card payment transfer without counting a contribution", () => {
+    const result = recognizeFinanceActivity({
+      accounts: [...accounts, debtAccount],
+      allocations: [],
+      matches: [],
+      relationships: [relationship("card-payment", { transactionIds: ["card-leg", "cash-leg"] })],
+      reimbursements: [],
+      transactions: [
+        transaction("card-leg", { accountId: "card" }),
+        transaction("cash-leg", { direction: "income", providerDirection: "income" }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({
+      investmentContributionsCents: 0,
+      observedIncomeCents: 0,
+      postedSpendCents: 0,
+    });
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("ignores a transfer relationship whose rows all fall outside the period", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      period: september,
+      relationships: [relationship("august-transfer", { transactionIds: ["august-leg"] })],
+      reimbursements: [],
+      transactions: [transaction("august-leg", { transactionDate: "2026-08-20" })],
+      userId,
+    });
+
+    expect(result).toMatchObject({ grossPostedExpenseCents: 0, postedSpendCents: 0 });
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("counts a transfer once when a relationship and a reconciled group describe the same rows", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [relationship("linked", { transactionIds: ["cash-leg", "investment-leg"] })],
+      reimbursements: [],
+      transactions: [
+        transaction("cash-leg", {
+          direction: "transfer",
+          reconciliationStatus: "confirmed",
+          transferGroupId: "group",
+        }),
+        transaction("investment-leg", {
+          accountId: "investment",
+          direction: "transfer",
+          providerDirection: "income",
+          reconciliationStatus: "confirmed",
+          transferGroupId: "group",
+        }),
+      ],
+      userId,
+    });
+
+    expect(result.investmentContributionsCents).toBe(1_000);
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("breaks a same-time tie on one event by the greater relationship id", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [
+        relationship("rel-z", { eventId: "shared-event", transactionIds: ["credit"] }),
+        relationship("rel-a", {
+          eventId: "shared-event",
+          relationship: "refund",
+          transactionIds: ["credit"],
+        }),
+      ],
+      reimbursements: [],
+      transactions: [transaction("credit", { direction: "income", providerDirection: "income" })],
+      userId,
+    });
+
+    expect(result).toMatchObject({ observedIncomeCents: 1_000, refundCreditsCents: 0 });
+    expect(result.qualifications).toEqual([
+      { code: "transfer_evidence_incomplete", sourceIds: ["shared-event"] },
+    ]);
+  });
+
+  it("keeps the latest relationship for a transaction set even when it arrives first", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [
+        relationship("later-refund", {
+          createdAt: "2026-09-16T12:00:00.000Z",
+          relationship: "refund",
+          transactionIds: ["credit"],
+        }),
+        relationship("earlier-transfer", { transactionIds: ["credit"] }),
+      ],
+      reimbursements: [],
+      transactions: [transaction("credit", { direction: "income", providerDirection: "income" })],
+      userId,
+    });
+
+    expect(result).toMatchObject({ observedIncomeCents: 0, refundCreditsCents: 1_000 });
+    expect(result.qualifications).toEqual([]);
+  });
+
+  it("qualifies reimbursements whose allocation evidence is missing or foreign, but not out-of-period ones", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [
+        {
+          amount: 1_000,
+          id: "foreign-allocation",
+          state: "active",
+          transactionId: "foreign-purchase",
+          treatment: "reimbursable",
+        },
+        {
+          amount: 1_000,
+          id: "august-allocation",
+          state: "invalidated",
+          transactionId: "august-purchase",
+          treatment: "reimbursable",
+        },
+      ],
+      matches: [],
+      period: september,
+      relationships: [],
+      reimbursements: [
+        {
+          allocationId: "foreign-allocation",
+          expectedAmount: 1_000,
+          id: "foreign-reimbursement",
+          receivedAmount: 0,
+          status: "expected",
+        },
+        {
+          allocationId: "missing-allocation",
+          expectedAmount: 500,
+          id: "missing-reimbursement",
+          receivedAmount: 0,
+          status: "expected",
+        },
+        {
+          allocationId: "august-allocation",
+          expectedAmount: 700,
+          id: "august-reimbursement",
+          receivedAmount: 0,
+          status: "expected",
+        },
+      ],
+      transactions: [
+        transaction("foreign-purchase", { userId: "user-2" }),
+        transaction("august-purchase", { transactionDate: "2026-08-10" }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({ reimbursementExpectedCents: 0, postedSpendCents: 0 });
+    expect(result.qualifications).toEqual([
+      {
+        code: "reimbursement_allocation_unresolved",
+        sourceIds: ["foreign-reimbursement", "missing-reimbursement"],
+      },
+    ]);
+  });
+
+  it("keeps a split parent visible when a split child is missing", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [
+        relationship("split", {
+          relationship: "split",
+          transactionIds: ["split-parent", "split-a", "split-missing"],
+        }),
+      ],
+      reimbursements: [],
+      transactions: [
+        transaction("split-parent", { amount: 3_000 }),
+        transaction("split-a", { amount: 1_000 }),
+      ],
+      userId,
+    });
+
+    expect(result.postedSpendCents).toBe(4_000);
+  });
+
+  it("skips a reimbursement relationship that references a missing transaction", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [
+        relationship("repayment", {
+          relationship: "reimbursement",
+          transactionIds: ["purchase", "credit", "gone"],
+        }),
+      ],
+      reimbursements: [],
+      transactions: [
+        transaction("purchase"),
+        transaction("credit", { amount: 600, direction: "income", providerDirection: "income" }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({
+      observedIncomeCents: 600,
+      postedSpendCents: 1_000,
+      reimbursementReceivedCents: 0,
+    });
+  });
+
+  it("applies a reimbursement relationship to an allocated expense without received allocation cash", () => {
+    const result = recognizeFinanceActivity({
+      accounts,
+      allocations: [
+        {
+          amount: 1_000,
+          id: "personal",
+          state: "active",
+          transactionId: "purchase",
+          treatment: "personal",
+        },
+      ],
+      matches: [],
+      relationships: [
+        relationship("repayment", {
+          relationship: "reimbursement",
+          transactionIds: ["purchase", "credit"],
+        }),
+      ],
+      reimbursements: [],
+      transactions: [
+        transaction("purchase"),
+        transaction("credit", { amount: 600, direction: "income", providerDirection: "income" }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({
+      observedIncomeCents: 0,
+      postedSpendCents: 400,
+      reimbursementReceivedCents: 600,
+    });
+  });
+
+  it.each([
+    {
+      name: "an excluded expense account",
+      accounts: [...accounts, { ...debtAccount, includeInPlanning: false }],
+      purchase: { accountId: "card" },
+      credit: {},
+      spend: 0,
+      income: 600,
+    },
+    {
+      name: "a foreign-currency credit",
+      accounts,
+      purchase: {},
+      credit: { currencyCode: "EUR" },
+      spend: 1_000,
+      income: 0,
+    },
+  ])("recognizes no reimbursement capacity from $name", ({
+    accounts: inputAccounts,
+    purchase,
+    credit,
+    spend,
+    income,
+  }) => {
+    const result = recognizeFinanceActivity({
+      accounts: inputAccounts,
+      allocations: [],
+      matches: [],
+      relationships: [
+        relationship("repayment", {
+          relationship: "reimbursement",
+          transactionIds: ["purchase", "credit"],
+        }),
+      ],
+      reimbursements: [],
+      transactions: [
+        transaction("purchase", purchase),
+        transaction("credit", {
+          amount: 600,
+          direction: "income",
+          providerDirection: "income",
+          ...credit,
+        }),
+      ],
+      userId,
+    });
+
+    expect(result).toMatchObject({
+      observedIncomeCents: income,
+      postedSpendCents: spend,
+      reimbursementReceivedCents: 0,
+    });
+  });
+});

@@ -261,6 +261,30 @@ it("shows installed build metadata", () => {
   expect(screen.getByText("2.4.1")).toBeTruthy();
   expect(screen.getByText("81")).toBeTruthy();
 });
+it("falls back to the bundle's config, then to plain placeholders, for build metadata", async () => {
+  const { default: constants } = (await import("expo-constants")) as unknown as {
+    default: Record<string, unknown>;
+  };
+  const installed = { ...constants };
+  try {
+    Object.assign(constants, {
+      nativeAppVersion: null,
+      nativeBuildVersion: null,
+      expoConfig: { version: "2.5.0", ios: { buildNumber: "90" } },
+    });
+    const view = render(<AboutSettingsScreen />);
+    expect(screen.getByText("2.5.0")).toBeTruthy();
+    expect(screen.getByText("90")).toBeTruthy();
+    view.unmount();
+    constants.expoConfig = null;
+    render(<AboutSettingsScreen />);
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("Development")).toBeTruthy();
+  } finally {
+    for (const key of Object.keys(constants)) delete constants[key];
+    Object.assign(constants, installed);
+  }
+});
 
 it("renders Profile on Hermes without Intl.supportedValuesOf", () => {
   const descriptor = Object.getOwnPropertyDescriptor(Intl, "supportedValuesOf");

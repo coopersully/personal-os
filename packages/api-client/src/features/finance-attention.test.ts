@@ -45,4 +45,35 @@ describe("Finance attention client", () => {
     );
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: "{}" });
   });
+  it("records and undoes stated decisions through their own paths", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async () => Response.json({ recorded: [] }));
+    const api = createApiClient({ baseUrl: "https://example.test", token: "fixture", fetch });
+    const input = {
+      decisions: [
+        {
+          effectId: id,
+          transactionId: id,
+          expectedTransactionUpdatedAt: "2026-12-01T00:00:00.000Z",
+          categoryId: id,
+          statement: "Joe's Pizza is Dining.",
+          statedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    };
+    await api.recordFinanceStatedDecisions(input);
+    await api.undoFinanceStatedDecision("id/ ?", {
+      expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z",
+    });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/stated-decisions",
+      "https://example.test/v1/finances/stated-decisions/id%2F%20%3F/undo",
+    ]);
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual(input);
+    expect(fetch.mock.calls[1]?.[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z" }),
+    });
+  });
 });

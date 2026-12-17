@@ -13,6 +13,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
 import { createDesktopActivityService, recordDesktopMailSync } from "./desktop-activity-service.js";
 
 describe("desktop mail activity", () => {
@@ -178,5 +179,27 @@ describe("desktop mail activity", () => {
       receivedAt,
     );
     expect((await service.list(userId, initial.cursor)).events).toHaveLength(1);
+  });
+  it("ignores synced messages for a thread nohmi has not stored", async () => {
+    const service = createDesktopActivityService(database.db);
+    const head = (await service.list(userId, undefined)).cursor;
+    await recordDesktopMailSync(
+      database.db,
+      userId,
+      accountId,
+      [
+        {
+          remoteThreadId: "not-stored",
+          messages: [{ remoteMessageId: "ghost", receivedAt: new Date(base.getTime() + 600_000) }],
+        },
+      ] as MailSyncResult["value"]["threads"],
+      new Date(base.getTime() + 660_000),
+    );
+    expect(await service.list(userId, head)).toEqual({ events: [], cursor: head, hasMore: false });
+    const ghosts = await database.db
+      .select()
+      .from(desktopMailActivity)
+      .where(eq(desktopMailActivity.remoteMessageId, "ghost"));
+    expect(ghosts).toEqual([]);
   });
 });

@@ -55,6 +55,8 @@ const h = vi.hoisted(() => ({
     disconnectFinanceAccount: vi.fn(),
     getFinanceAccountDuplicatePreview: vi.fn(),
     resolveFinanceAccountDuplicate: vi.fn(),
+    requestFinanceAccountRepair: vi.fn(),
+    applyFinanceAccountRepair: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -600,6 +602,26 @@ it("offers only the actions that apply to a manual account", async () => {
   expect(screen.queryByRole("button", { name: "Review duplicate" })).toBeNull();
 });
 
+it("offers no repair for a bank account that has no current Plaid Item", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      {
+        ...linked,
+        synchronization: {
+          ...synchronization,
+          failureCode: "finance_provider_item_migration_required",
+          state: "blocked",
+          message: "This Plaid account must be linked to an authoritative Provider Item.",
+        },
+      },
+    ]),
+  );
+  mount(<FinanceAccountScreen />);
+  expect(await screen.findByRole("button", { name: "Sync account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Repair account" })).toBeNull();
+});
+
 it("shows the history gap and opens Spending for statement checks", async () => {
   h.params = { id: linked.id };
   const message = "Some transactions may be missing from August.";
@@ -647,6 +669,42 @@ it("syncs a connected account with one toast and refreshes its freshness", async
     }),
   );
   expect(h.loading).toHaveBeenCalledTimes(2);
+  expectNoInlineResult();
+});
+
+it("starts a repair as background work with one toast and no inline result", async () => {
+  h.params = { id: linked.id };
+  h.api.requestFinanceAccountRepair
+    .mockResolvedValueOnce({ id: "r-1", status: "queued" })
+    .mockRejectedValueOnce(rejection(400))
+    .mockRejectedValueOnce(new Error("timeout"));
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Repair account" }));
+  expect(h.loading).toHaveBeenCalledWith("Starting repair…");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.api.requestFinanceAccountRepair).toHaveBeenCalledWith(linked.id);
+  for (const expected of [
+    "This account can’t be repaired now. Reconnect it if the bank asks you to sign in.",
+    "Couldn’t confirm the repair started. Check Ledger checks before trying again.",
+  ]) {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Repair account" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    press("Repair account");
+    await waitFor(() =>
+      expect(
+        [...h.success.mock.calls, ...h.error.mock.calls].map(([message]) => message),
+      ).toContain(expected),
+    );
+  }
   expectNoInlineResult();
 });
 
@@ -1131,6 +1189,138 @@ it("presents a CSV account as kept by hand, never as needing a reconnect", async
   );
   mount(<FinanceAccountScreen />);
   expect(await screen.findByText("$42.17")).toBeTruthy();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+it("shows an unsynced duplicate without a number and says when nothing leaves planning", async () => {
+  h.params = { id: linked.id };
+  const stale = {
+    ...linked,
+    accountMask: null,
+    lastSyncedAt: null,
+    synchronization: { ...synchronization, state: "failed" },
+  };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([stale, twin], [[linked.id, twin.id]]));
+  h.api.getFinanceAccountDuplicatePreview.mockResolvedValue(
+    completed({ ...preview, redundantAccount: stale, uniqueRedundantTransactionCount: 0 }),
+  );
+  mount(<FinanceAccountDuplicate />);
+  await screen.findByRole("button", { name: /Stop tracking duplicate/ });
+  expect(screen.getByText(/^Example bank · Record .* · Account number unavailable$/)).toBeTruthy();
+  expect(screen.getByText(/^never · /)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`^Only in ${linked.name} · Record `))).toBeTruthy();
+  expect(screen.getAllByText("0").length).toBeGreaterThan(0);
+});
+
+it("says when a duplicate resolution needs review and keeps the page", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([linked, twin], [[linked.id, twin.id]]));
+  h.api.getFinanceAccountDuplicatePreview.mockResolvedValue(completed(preview));
+  h.api.resolveFinanceAccountDuplicate.mockResolvedValue({
+    outcome: "needs_review",
+    communication: { headline: "Waiting for the bank to finish syncing." },
+  });
+  mount(<FinanceAccountDuplicate />);
+  fireEvent.click(await screen.findByRole("button", { name: /Stop tracking duplicate/ }));
+  confirm("Stop tracking");
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith("Waiting for the bank to finish syncing.", {
+      id: "feedback",
+    }),
+  );
+  expect(h.back).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("only dismisses its toast when a duplicate resolution lands after the page closed", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([linked, twin], [[linked.id, twin.id]]));
+  h.api.getFinanceAccountDuplicatePreview.mockResolvedValue(completed(preview));
+  for (const settle of ["resolve", "reject"] as const) {
+    const resolving = deferred<unknown>();
+    h.api.resolveFinanceAccountDuplicate.mockReturnValueOnce(resolving.promise);
+    const view = mount(<FinanceAccountDuplicate />);
+    fireEvent.click(await screen.findByRole("button", { name: /Stop tracking duplicate/ }));
+    confirm("Stop tracking");
+    await waitFor(() => expect(h.api.resolveFinanceAccountDuplicate).toHaveBeenCalled());
+    view.unmount();
+    await act(async () =>
+      settle === "resolve"
+        ? resolving.resolve(completed(linked))
+        : resolving.reject(rejection(500)),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    h.api.resolveFinanceAccountDuplicate.mockReset();
+  }
+});
+
+it("sends a changed institution and type, and keeps the draft when the save is refused", async () => {
+  h.params = { id: manual.id };
+  h.api.updateFinanceAccount
+    .mockRejectedValueOnce(rejection(422))
+    .mockResolvedValueOnce(completed(manual));
+  mount(<FinanceAccountEditor />);
+  await screen.findByLabelText("Institution");
+  type("Institution", " Harbor Bank ");
+  press("Account type, Cash");
+  press("Investments");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save this account. Your draft is still here.", {
+      id: "feedback",
+    }),
+  );
+  expect(screen.getByLabelText("Institution")).toHaveProperty("value", " Harbor Bank ");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account updated", { id: "feedback" }),
+  );
+  const [first, retry] = h.api.updateFinanceAccount.mock.calls.map(([, input]) => input);
+  expect(first).toMatchObject({ institution: "Harbor Bank", kind: "investment" });
+  // A refused save wrote nothing, so the retry is a new attempt.
+  expect(retry.idempotencyKey).not.toBe(first.idempotencyKey);
+  expectNoInlineResult();
+});
+
+it("only dismisses an account save or add that lands after the editor closed", async () => {
+  for (const [id, call, settle] of [
+    [manual.id, h.api.updateFinanceAccount, "resolve"],
+    [manual.id, h.api.updateFinanceAccount, "reject"],
+    [undefined, h.api.createFinanceAccount, "resolve"],
+    [undefined, h.api.createFinanceAccount, "reject"],
+  ] as const) {
+    h.params = id ? { id } : {};
+    const pending = deferred<unknown>();
+    call.mockReturnValueOnce(pending.promise);
+    const view = mount(<FinanceAccountEditor />);
+    await screen.findByLabelText("Name");
+    type("Name", "Renamed fund");
+    type("Institution", "Harbor Credit Union");
+    press("Save changes");
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    view.unmount();
+    await act(async () =>
+      settle === "resolve" ? pending.resolve(completed(manual)) : pending.reject(new Error("x")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+  }
 });
 
 it("keeps uncertain account creation blocked when the lookup fails and allows discarding the draft", async () => {

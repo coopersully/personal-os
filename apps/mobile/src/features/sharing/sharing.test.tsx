@@ -50,6 +50,10 @@ const h = vi.hoisted(() => ({
     | { friends: Friend[]; blocked: { displayName: string; userId: string }[] },
   friendsPending: false,
   settingsRuns: [] as string[],
+  settingsOk: true,
+  canGoBack: true,
+  signedIn: true,
+  refetch: vi.fn(),
 }));
 vi.mock("expo-router", () => ({
   router: {
@@ -57,7 +61,7 @@ vi.mock("expo-router", () => ({
     replace: h.replace,
     back: h.back,
     dismissAll: h.dismissAll,
-    canGoBack: () => true,
+    canGoBack: () => h.canGoBack,
   },
   useLocalSearchParams: () => h.params,
   Stack: { Screen: () => null },
@@ -77,7 +81,7 @@ vi.mock("sonner-native", () => ({
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { status: "signedIn", user: { id: me } },
+    state: h.signedIn ? { status: "signedIn", user: { id: me } } : { status: "signedOut" },
     session: { epoch: () => 1 },
   }),
 }));
@@ -113,12 +117,13 @@ vi.mock("../settings/data", () => ({
     data: h.friends,
     isPending: h.friendsPending,
     isError: !h.friends && !h.friendsPending,
-    refetch: vi.fn(),
+    refetch: h.refetch,
   }),
   useSettingsAction: () => ({
     pending: false,
     run: async (action: (api: unknown) => Promise<unknown>, success?: string) => {
       await action(h.api);
+      if (!h.settingsOk) return { ok: false };
       if (success) h.settingsRuns.push(success);
       return { ok: true, value: undefined };
     },
@@ -215,6 +220,9 @@ beforeEach(() => {
   h.undo = undefined;
   h.friends = undefined;
   h.friendsPending = false;
+  h.settingsOk = true;
+  h.canGoBack = true;
+  h.signedIn = true;
   h.api = {
     listSharedProjects: vi.fn(async () => [sharedProject()]),
     listProjectInvites: vi.fn(async () => [invite, { ...invite, id: "second" }]),
@@ -562,7 +570,11 @@ it("lists friends and blocked people, and unblocks", async () => {
     blocked: [{ userId: "blocked", displayName: "Jordan" }],
   };
   await wrap(<FriendsSettingsScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Sam Lee" }));
+  const row = screen.getByRole("button", { name: "Sam Lee" });
+  fireEvent.mouseDown(row);
+  fireEvent.mouseUp(row);
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Jordan, blocked" }));
+  fireEvent.click(row);
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/settings/friends/person",
     params: { id: sam },
@@ -601,4 +613,63 @@ it("removes or blocks one friend from their page", async () => {
   h.params = { id: "gone" };
   await wrap(<FriendSettingsScreen />);
   expect(screen.getByText("You’re not friends with this person anymore.")).toBeVisible();
+});
+
+it("marks only friend and shared-task reads stale after a friend change", async () => {
+  h.friends = { friends: [friend], blocked: [{ userId: "blocked", displayName: "Jordan" }] };
+  await wrap(<FriendsSettingsScreen />);
+  const keys = [
+    ["settings", me, 1, "friends"],
+    ["settings", me, 1, "security"],
+    ["tasks", "shared"],
+    ["tasks", "invites"],
+    ["tasks", "friends"],
+    ["tasks", "list"],
+    ["mail", "friends"],
+  ];
+  for (const key of keys) client.setQueryData(key, { cached: true });
+  fireEvent.click(screen.getByRole("button", { name: "Jordan, blocked" }));
+  await waitFor(() => expect(client.getQueryState(["tasks", "friends"])?.isInvalidated).toBe(true));
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
+});
+
+it("stays on a friend's page when removing fails and leaves through Friends without history", async () => {
+  h.friends = { friends: [friend], blocked: [] };
+  h.params = { id: sam };
+  h.settingsOk = false;
+  await wrap(<FriendSettingsScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Remove friend" }));
+  await waitFor(() => expect(h.api.removeFriend).toHaveBeenCalledWith(sam));
+  fireEvent.click(screen.getByRole("button", { name: "Block" }));
+  await waitFor(() => expect(h.api.blockPerson).toHaveBeenCalledWith(sam));
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
+  h.settingsOk = true;
+  h.canGoBack = false;
+  fireEvent.click(screen.getByRole("button", { name: "Block" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/settings/friends"));
+  expect(h.back).not.toHaveBeenCalled();
+});
+
+it("offers a retry when a friend's page could not load, and renders nothing signed out", async () => {
+  h.params = { id: sam };
+  await wrap(<FriendSettingsScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
+  expect(h.refetch).toHaveBeenCalledOnce();
+  cleanup();
+  h.signedIn = false;
+  h.friends = { friends: [friend], blocked: [] };
+  const friendsView = await wrap(<FriendsSettingsScreen />);
+  expect(friendsView.container.textContent).toBe("");
+  cleanup();
+  const pageView = await wrap(<FriendSettingsScreen />);
+  expect(pageView.container.textContent).toBe("");
 });

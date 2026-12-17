@@ -46,3 +46,60 @@ it("navigates section starts, clamps the last section, and respects reduced moti
   fireEvent.scroll(viewport);
   expect(scrollTo).toHaveBeenCalledTimes(3); // Ordinary scrolling is owned by native proximity snapping.
 });
+
+it("gives sections without anchors runway and re-measures on resize", () => {
+  const observers: Array<() => void> = [];
+  const observe = vi.fn();
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe = observe;
+      disconnect = disconnect;
+    },
+  );
+  try {
+    const { container, unmount } = render(
+      <TooltipProvider>
+        <PetSectionScroll>
+          <p>Plain content</p>
+        </PetSectionScroll>
+      </TooltipProvider>,
+    );
+    const viewport = container.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const content = container.querySelector<HTMLElement>("[data-pet-scroll-content]");
+    if (!viewport || !content) throw new Error("Missing scroll area");
+    expect(content.style.paddingBottom).toBe("48px");
+    Object.defineProperties(viewport, { clientHeight: { value: 400 } });
+    observers[0]?.();
+    expect(content.style.paddingBottom).toBe("388px");
+    expect(observe).toHaveBeenCalledWith(viewport);
+    expect(observe).toHaveBeenCalledWith(content);
+    expect(screen.getByRole("button", { name: "Next section" })).toBeDisabled();
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("measures once without ResizeObserver support", () => {
+  vi.stubGlobal("ResizeObserver", undefined);
+  try {
+    const { container } = render(
+      <TooltipProvider>
+        <PetSectionScroll>
+          <section data-pet-scroll-anchor>Only</section>
+        </PetSectionScroll>
+      </TooltipProvider>,
+    );
+    const content = container.querySelector<HTMLElement>("[data-pet-scroll-content]");
+    expect(content?.style.paddingBottom).toBe("48px");
+    expect(screen.getByRole("button", { name: "Previous section" })).toBeDisabled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

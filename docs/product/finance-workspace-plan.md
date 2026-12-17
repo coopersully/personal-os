@@ -404,6 +404,13 @@ Use revision guards, fenced leases, stable operation IDs and transactional outbo
 work outlives the request. Verify scope and tenant ownership before lookup or mutation, including
 nested references and knowledge retrieval.
 
+### Interactive transaction revisions
+
+A signed-in transaction edit must supply `expectedTransactionUpdatedAt` and `expectedEditRevision`,
+and both must match the locked row before notes, category or date change. A stale request returns
+409 and preserves the later edit. Each accepted edit advances the revision even within the same
+millisecond.
+
 ## 6. Release evidence
 
 | Gate | Observable evidence |

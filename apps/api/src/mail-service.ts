@@ -26,6 +26,7 @@ import type {
   CreateMailDraftInput,
   CreateMailRuleInput,
   KeepMailInInboxInput,
+  ListMailWaitingSendersQuery,
   MailAddress,
   Mailbox,
   MailDraft,
@@ -40,12 +41,16 @@ import type {
   MailRulePreview,
   MailRuleSummary,
   MailScreenedSender,
+  MailSenderDecision,
+  MailSenderScreenCandidate,
   MailSenderScreening,
   MailSetupContext,
   MailSummaryCursor,
   MailThread,
+  MailWaitingSenders,
   PreviewMailRuleInput,
   ScreenMailSenderInput,
+  ScreenMailSendersInput,
   SendMailDraftInput,
   UndoMailRecapItemInput,
   UpdateMailDraftInput,
@@ -99,6 +104,7 @@ import { AppError } from "./errors.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
+import { decodeCursor, encodeCursor } from "./pagination.js";
 import {
   auditAttentionItemMetadata,
   auditMailRuleMetadata,
@@ -902,18 +908,20 @@ export function createMailService({
    * whose first message arrived within the screening window, whom the person has never
    * written to and has not answered yet. Newest first. `accountIds` narrows the inbox searched.
    */
-  async function senderScreening(
+  async function screeningCandidates(
     userId: string,
     accountIds?: string[],
-  ): Promise<MailSenderScreening> {
+  ): Promise<MailSenderScreenCandidate[]> {
     const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
     const inbox = await threadConditions(userId, {
       accountIds,
       mailboxRole: "inbox",
     } as MailListQuery);
     const sender = screenedSenderSql;
+    // One row per sender, their newest qualifying thread, with no cap: every sender the card
+    // waits on is counted and listed, however many threads a busier sender has.
     const rows = await db
-      .select({
+      .selectDistinctOn([sender], {
         from: mailThreads.from,
         id: mailThreads.id,
         receivedAt: mailThreads.receivedAt,
@@ -958,27 +966,50 @@ export function createMailService({
           )`,
         ),
       )
-      .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
-      .limit(500);
-    const newest = new Map<string, (typeof rows)[number]>();
-    for (const row of rows) {
-      const address = row.from.address.trim().toLowerCase();
-      if (!newest.has(address)) newest.set(address, row);
-    }
-    const [first] = newest.entries();
-    return {
-      next: first
-        ? {
-            address: first[0],
-            name: first[1].from.name?.trim() || null,
-            receivedAt: first[1].receivedAt.toISOString(),
-            snippet: first[1].snippet,
-            subject: first[1].subject,
-            threadId: first[1].id,
-          }
-        : null,
-      pending: newest.size,
-    };
+      .orderBy(sender, desc(mailThreads.receivedAt), desc(mailThreads.id));
+    rows.sort(
+      (left, right) =>
+        right.receivedAt.getTime() - left.receivedAt.getTime() || right.id.localeCompare(left.id),
+    );
+    return rows.map((row) => ({
+      address: row.from.address.trim().toLowerCase(),
+      name: row.from.name?.trim() || null,
+      receivedAt: row.receivedAt.toISOString(),
+      snippet: row.snippet,
+      subject: row.subject,
+      threadId: row.id,
+    }));
+  }
+
+  /**
+   * One Activity event for new-sender answers. Sender answers have no row ID of their own, so
+   * the event belongs to the owner's screening list: entity type `mail_sender_screening`, ID
+   * the owner's. `before` holds each address's earlier answer, or null when it had none.
+   */
+  function screeningAudit(
+    context: MutationContext,
+    items: Array<{ address: string; decision: MailSenderDecision | null }>,
+    previous: (address: string) => MailSenderDecision | null,
+  ) {
+    return auditValues({
+      action: items.length === 1 ? "mail.sender_screened" : "mail.senders_screened",
+      after: { items: items.map((item) => ({ address: item.address, decision: item.decision })) },
+      before: {
+        items: items.map((item) => ({ address: item.address, decision: previous(item.address) })),
+      },
+      entityId: context.principal.userId,
+      entityType: "mail_sender_screening",
+      principal: context.principal,
+      requestId: context.requestId,
+    });
+  }
+
+  async function senderScreening(
+    userId: string,
+    accountIds?: string[],
+  ): Promise<MailSenderScreening> {
+    const candidates = await screeningCandidates(userId, accountIds);
+    return { next: candidates[0] ?? null, pending: candidates.length };
   }
 
   /** The latest finished sync of any connected inbox in scope, or null before the first one. */
@@ -1288,22 +1319,116 @@ export function createMailService({
     senderScreening(userId: string): Promise<MailSenderScreening> {
       return senderScreening(userId);
     },
+    /**
+     * Every sender the card is waiting on, newest first, so none is only a count. Paged by a
+     * `(receivedAt, threadId)` cursor in the same order; `total` always counts every sender.
+     */
+    async waitingSenders(
+      userId: string,
+      query: ListMailWaitingSendersQuery = { limit: 100 },
+    ): Promise<MailWaitingSenders> {
+      const candidates = await screeningCandidates(userId);
+      const boundary = query.cursor ? decodeCursor(query.cursor) : null;
+      const remaining = boundary
+        ? candidates.filter((candidate) => {
+            const at = new Date(candidate.receivedAt).getTime();
+            const before = boundary.createdAt.getTime();
+            return at < before || (at === before && candidate.threadId < boundary.id);
+          })
+        : candidates;
+      const senders = remaining.slice(0, query.limit);
+      const last = senders.at(-1);
+      return {
+        nextCursor:
+          last && remaining.length > senders.length
+            ? encodeCursor({ createdAt: new Date(last.receivedAt), id: last.threadId })
+            : null,
+        senders,
+        total: candidates.length,
+      };
+    },
+    /**
+     * Several card answers in one transaction: all are recorded, or none is. One audit event
+     * records every answer with the decision it replaced, so a batch is visible in Activity.
+     */
+    async screenSenders(context: MutationContext, input: ScreenMailSendersInput) {
+      const userId = context.principal.userId;
+      const at = now();
+      await db.transaction(async (tx) => {
+        const addresses = input.items.map((item) => item.address);
+        const previous = await tx
+          .select({ address: mailSenderScreens.address, decision: mailSenderScreens.decision })
+          .from(mailSenderScreens)
+          .where(
+            and(
+              eq(mailSenderScreens.userId, userId),
+              inArray(mailSenderScreens.address, addresses),
+            ),
+          );
+        const cleared = input.items.filter((item) => item.decision === null);
+        const decided = input.items.flatMap((item) =>
+          item.decision === null
+            ? []
+            : [{ address: item.address, decidedAt: at, decision: item.decision, userId }],
+        );
+        if (cleared.length)
+          await tx.delete(mailSenderScreens).where(
+            and(
+              eq(mailSenderScreens.userId, userId),
+              inArray(
+                mailSenderScreens.address,
+                cleared.map((item) => item.address),
+              ),
+            ),
+          );
+        if (decided.length)
+          await tx
+            .insert(mailSenderScreens)
+            .values(decided)
+            .onConflictDoUpdate({
+              set: { decidedAt: at, decision: sql`excluded.decision` },
+              target: [mailSenderScreens.userId, mailSenderScreens.address],
+            });
+        const before = new Map(previous.map((row) => [row.address, row.decision]));
+        await tx
+          .insert(auditEvents)
+          .values(screeningAudit(context, input.items, (address) => before.get(address) ?? null));
+      });
+      return {
+        items: input.items.map((item) => ({ address: item.address, decision: item.decision })),
+      };
+    },
     /** Records the card's answer, or clears it so the sender is treated as new again. */
-    async screenSender(userId: string, input: ScreenMailSenderInput) {
-      if (input.decision === null)
-        await db
-          .delete(mailSenderScreens)
+    async screenSender(context: MutationContext, input: ScreenMailSenderInput) {
+      const userId = context.principal.userId;
+      await db.transaction(async (tx) => {
+        const [previous] = await tx
+          .select({ decision: mailSenderScreens.decision })
+          .from(mailSenderScreens)
           .where(
             and(eq(mailSenderScreens.userId, userId), eq(mailSenderScreens.address, input.address)),
           );
-      else
-        await db
-          .insert(mailSenderScreens)
-          .values({ address: input.address, decidedAt: now(), decision: input.decision, userId })
-          .onConflictDoUpdate({
-            set: { decidedAt: now(), decision: input.decision },
-            target: [mailSenderScreens.userId, mailSenderScreens.address],
-          });
+        if (input.decision === null)
+          await tx
+            .delete(mailSenderScreens)
+            .where(
+              and(
+                eq(mailSenderScreens.userId, userId),
+                eq(mailSenderScreens.address, input.address),
+              ),
+            );
+        else
+          await tx
+            .insert(mailSenderScreens)
+            .values({ address: input.address, decidedAt: now(), decision: input.decision, userId })
+            .onConflictDoUpdate({
+              set: { decidedAt: now(), decision: input.decision },
+              target: [mailSenderScreens.userId, mailSenderScreens.address],
+            });
+        await tx
+          .insert(auditEvents)
+          .values(screeningAudit(context, [input], () => previous?.decision ?? null));
+      });
       return { address: input.address, decision: input.decision };
     },
     /** Every answered sender, newest answer first, so settings can reverse one. */

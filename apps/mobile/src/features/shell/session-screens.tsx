@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 50,
     // Shared buttons use pill radii (docs/design/system.md).
-    borderRadius: 25,
+    borderRadius: radius.pill,
     justifyContent: "center",
     alignItems: "center",
     marginTop: spacing.sm,

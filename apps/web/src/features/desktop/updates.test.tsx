@@ -222,3 +222,50 @@ it("reports a manual check failure through Sonner without an inline action resul
   expect(screen.queryByText(/Could not read update status/)).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+it.each([
+  [null, "Could not check for updates"],
+  ["Update server rejected the signature", "Update server rejected the signature"],
+])("explains a blocking startup update failure (%s)", async (error, text) => {
+  status.phase = "error";
+  status.error = error;
+  mount(
+    <DesktopStartupGate>
+      <input aria-label="Your work" />
+    </DesktopStartupGate>,
+  );
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Your work")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open now" })).toBeEnabled();
+});
+it("renders no update controls outside the desktop app", () => {
+  mocks.desktop = false;
+  const { container } = mount(<DesktopUpdates />);
+  expect(container).toBeEmptyDOMElement();
+  expect(mocks.invoke).not.toHaveBeenCalled();
+});
+it("keeps the restart confirmation open while installation is pending", async () => {
+  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "desktop_update_status") return { ...status };
+    if (command === "desktop_update_restart") return new Promise(() => {});
+  });
+  mount(<DesktopUpdates />);
+  fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Restart to update" }));
+  const installing = await within(dialog).findByRole("button", { name: "Installing update" });
+  expect(installing).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Not now" })).toBeDisabled();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.pointerDown(document.body);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+it("dismisses the idle restart confirmation with Escape", async () => {
+  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+  mount(<DesktopUpdates />);
+  fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+});

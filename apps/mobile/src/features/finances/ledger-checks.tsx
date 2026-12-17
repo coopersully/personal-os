@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { RepairSuggestions } from "./account-repair";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedRecord, confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -147,6 +148,7 @@ export function LedgerChecks() {
                 />
               </Card>
               <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
+              <RepairSuggestions suggestions={checks.repairSuggestions ?? []} disabled={locked} />
             </>
           ) : (
             <Copy secondary>Ledger checks are unavailable.</Copy>

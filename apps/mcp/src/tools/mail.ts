@@ -11,6 +11,7 @@ import {
   mailRuleSchema,
   mailSenderDecisionSchema,
   screenMailSenderInputSchema,
+  screenMailSendersInputSchema,
   updateMailThreadInputSchema,
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
@@ -89,7 +90,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "List or search cached conversations across connected accounts. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.",
+        "List or search cached conversations across connected accounts, newest first. When a page returns limit conversations, pass the last one's receivedAt and id as beforeReceivedAt and beforeId to read the next page; stop when a page is shorter. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.",
       inputSchema: z.object({
         listId: id.optional(),
         accountIds: z.array(id).optional(),
@@ -106,10 +107,17 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
             "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
           ),
         unread: z.boolean().optional(),
+        beforeReceivedAt: isoDateTimeSchema.optional(),
+        beforeId: id.optional(),
       }),
       title: "List mail",
     },
-    async (input) => apiResult(() => api.listMailThreads(input)),
+    async (input) =>
+      apiResult(async () => {
+        if (Boolean(input.beforeReceivedAt) !== Boolean(input.beforeId))
+          throw new Error("Pass beforeReceivedAt and beforeId together.");
+        return api.listMailThreads(input);
+      }),
   );
   server.registerTool(
     "read_mail",
@@ -282,6 +290,43 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "List screened mail senders",
     },
     async () => apiResult(() => api.listScreenedMailSenders()),
+  );
+  server.registerTool(
+    "list_waiting_mail_senders",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. Pass nextCursor as cursor until it is null. get_mail_sender_screening shows only the first.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(200).default(100),
+        cursor: z.string().min(1).max(512).optional(),
+      }),
+      title: "List waiting mail senders",
+    },
+    async ({ cursor, limit }) => apiResult(() => api.listWaitingMailSenders({ cursor, limit })),
+  );
+  server.registerTool(
+    "screen_mail_senders",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Answer the new-sender card for up to 100 addresses at once, all or none: allowed lets a sender in, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Answer each address once, and record only what the user decided.",
+      inputSchema: z.object({
+        items: screenMailSendersInputSchema.shape.items,
+      }),
+      title: "Screen mail senders",
+    },
+    async ({ items }) => apiResult(() => api.screenMailSenders(items)),
   );
   server.registerTool(
     "screen_mail_sender",

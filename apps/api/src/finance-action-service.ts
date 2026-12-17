@@ -69,6 +69,8 @@ import { AppError } from "./errors.js";
 import {
   financeQuestionRevision,
   projectFinanceActionQuestion,
+  type UnreadableFinanceQuestion,
+  unreadableFinanceQuestion,
 } from "./finance/action-question-projection.js";
 import { isActiveBudgetAction } from "./finance/budget-authority.js";
 import { monthlyBudgetImpact } from "./finance/budget-impact.js";
@@ -3400,11 +3402,12 @@ export function createFinanceActionService({
     limit: number,
     id?: string,
     after?: string,
+    executor: Pick<Database, "select"> = db,
   ) {
     if (id && after)
       throw new AppError("invalid_request", "Request an exact Finance item or a page.");
     const rows = financeAgentActionReviews;
-    return db
+    return executor
       .select()
       .from(rows)
       .where(
@@ -3423,6 +3426,28 @@ export function createFinanceActionService({
       )
       .orderBy(desc(rows.createdAt), desc(rows.id))
       .limit(limit);
+  }
+
+  function pendingPage(userId: string, questions: boolean, limit: number, after?: string) {
+    return db.transaction(
+      async (tx) => {
+        const rows = await actionRows(userId, questions, limit, undefined, after, tx);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(financeAgentActionReviews)
+          .where(
+            and(
+              eq(financeAgentActionReviews.userId, userId),
+              questions
+                ? eq(financeAgentActionReviews.actionKind, "question")
+                : ne(financeAgentActionReviews.actionKind, "question"),
+              eq(financeAgentActionReviews.status, "pending"),
+            ),
+          );
+        return { rows, total: count?.total ?? 0 };
+      },
+      { accessMode: "read only", isolationLevel: "repeatable read" },
+    );
   }
 
   return {
@@ -3937,6 +3962,36 @@ export function createFinanceActionService({
     },
     async listReviews(userId: string, limit = 50, id?: string, after?: string) {
       return (await actionRows(userId, false, limit, id, after)).map(reviewFromRow);
+    },
+    /**
+     * Pending reviews plus the number pending, read in one snapshot so the total always
+     * agrees with the page. Follow the last ID as after to the end.
+     */
+    async listReviewsPage(userId: string, limit = 50, after?: string) {
+      const { rows, total } = await pendingPage(userId, false, limit, after);
+      return { reviews: rows.map(reviewFromRow), total };
+    },
+    /**
+     * Pending questions plus the number pending, as listReviewsPage. A question whose stored
+     * form no longer parses is listed under `unreadable` with its failing field paths, so the
+     * page never fails on it and `questions` plus `unreadable` add up to `total` by the end.
+     * Follow `nextAfter`, the page's last row whether readable or not, until it is null.
+     */
+    async listQuestionsPage(userId: string, limit = 50, after?: string) {
+      const { rows, total } = await pendingPage(userId, true, limit, after);
+      const unreadable: UnreadableFinanceQuestion[] = [];
+      const questions: FinanceQuestion[] = [];
+      for (const row of rows) {
+        const failed = unreadableFinanceQuestion(row);
+        if (failed) unreadable.push(failed);
+        else questions.push(await projectFinanceActionQuestion(db, row));
+      }
+      return {
+        nextAfter: rows.length === limit ? (rows.at(-1)?.id ?? null) : null,
+        questions,
+        total,
+        unreadable,
+      };
     },
     async listQuestions(userId: string, limit = 50, id?: string, after?: string) {
       const rows = await actionRows(userId, true, limit, id, after);

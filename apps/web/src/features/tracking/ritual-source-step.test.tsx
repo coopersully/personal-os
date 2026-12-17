@@ -116,3 +116,42 @@ it("points to nohmi when no loader is given and says when a source is empty or f
   expect(await screen.findByText("Couldn’t load this right now.")).toBeTruthy();
   expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 });
+
+it("lists items without a destination as text and marks a finished decision", async () => {
+  const decided = {
+    ...state,
+    current: {
+      ...state.current!,
+      responses: [
+        {
+          id: "r1",
+          requestId: "r1",
+          stepId: "needs",
+          value: true,
+          submitted: true,
+          observedAt: "2026-12-15T07:31:00Z",
+          recordedAt: "2026-12-15T07:31:00Z",
+        },
+      ],
+    },
+  } as unknown as RitualState;
+  wrap(
+    <RitualChecklist
+      state={decided}
+      saveResponse={vi.fn()}
+      act={vi.fn()}
+      loadSource={async (reads) =>
+        reads === "today"
+          ? ({
+              ...today,
+              needsYou: [{ id: "n2", title: "Sign the lease", context: null, path: null }],
+            } as unknown as TodayGlance)
+          : finance
+      }
+    />,
+  );
+  expect(await screen.findByText("Sign the lease")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Sign the lease/ })).toBeNull();
+  const button = screen.getByRole("button", { name: "Decided" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+});

@@ -20,6 +20,36 @@ export function financeQuestionRevision(row: typeof financeAgentActionReviews.$i
   });
 }
 
+/** A pending question whose stored form no longer parses, named by its failing field paths only. */
+export type UnreadableFinanceQuestion = {
+  createdAt: string;
+  id: string;
+  invalidFields: string[];
+};
+
+/**
+ * Null when the stored question still reads as a question; otherwise the failing field paths,
+ * never their private contents, so a list can show it instead of failing on it.
+ */
+export function unreadableFinanceQuestion(
+  row: typeof financeAgentActionReviews.$inferSelect,
+): UnreadableFinanceQuestion | null {
+  const payload = row.privatePayload as { question?: unknown };
+  const parsed = financeQuestionSchema.safeParse({
+    ...(payload.question as object),
+    id: row.id,
+    revision: financeQuestionRevision(row),
+  });
+  if (parsed.success) return null;
+  return {
+    createdAt: row.createdAt.toISOString(),
+    id: row.id,
+    invalidFields: [
+      ...new Set(parsed.error.issues.map((issue) => issue.path.join(".") || "question")),
+    ].sort(),
+  };
+}
+
 /** Repair the read projection only. Current references are navigation, never approval evidence. */
 export async function projectFinanceActionQuestion(
   db: Pick<Database, "select">,

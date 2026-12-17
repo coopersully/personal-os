@@ -26,6 +26,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { DecisionStack } from "../decisions/decision-stack";
 import { BriefingBoard } from "./board";
 import {
   distinctChecklist,
@@ -199,42 +200,31 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
   );
 }
 
-/** Agent-only: the single yes/no decision stack, one card at a time. */
-function DecisionStack({ glance, data }: { glance: TodayGlance; data: Data }) {
+/**
+ * Agent-only: the single yes/no decision stack, one card at a time through the shared
+ * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
+ */
+function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
   const decisions = glance.needsYou.filter((item) => item.action === "yes_no");
-  const top = decisions[0];
-  if (!glance.agentConnected || !top) return null;
+  if (!glance.agentConnected || !decisions.length) return null;
   return (
-    <Section title={decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}>
-      <View style={{ padding: spacing.md, gap: spacing.sm }}>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{top.title}</Text>
-        {!!top.context && <Text style={{ color: t.ink }}>{top.context}</Text>}
-        {!!top.reason && <Text style={{ color: t.secondary }}>{top.reason}</Text>}
-        <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          {(["accept", "decline"] as const).map((side) => (
-            <Pressable
-              key={side}
-              accessibilityRole="button"
-              accessibilityLabel={`${side === "accept" ? "Yes" : "No"}: ${top.title}`}
-              disabled={data.deciding}
-              onPress={() => void data.decide(top, side)}
-              style={{
-                minHeight: 44,
-                paddingHorizontal: spacing.lg,
-                justifyContent: "center",
-                borderRadius: 99,
-                backgroundColor: side === "accept" ? t.ink : t.canvas,
-              }}
-            >
-              <Text style={{ color: side === "accept" ? t.canvas : t.ink, fontWeight: "600" }}>
-                {side === "accept" ? "Yes" : "No"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-    </Section>
+    <View style={{ gap: spacing.xs }}>
+      <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
+        {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
+      </Text>
+      <DecisionStack
+        decisions={decisions.map((item) => ({
+          key: item.id,
+          workspace: item.workspace,
+          question: item.title,
+          detail: item.context,
+          reason: item.reason,
+          item,
+        }))}
+        decide={(card, side) => data.decide(card.item, side === "yes" ? "accept" : "decline")}
+      />
+    </View>
   );
 }
 
@@ -511,7 +501,7 @@ export default function TodayHome() {
                   onStep={setupFlow.onStep}
                 />
               )}
-              <DecisionStack glance={glance} data={data} />
+              <Decisions glance={glance} data={data} />
               {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
               <BriefingBoard

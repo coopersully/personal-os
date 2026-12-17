@@ -1,18 +1,26 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { type Database, workspaceChatMessages as messages } from "@personal-os/database";
-import type { SpecialistWorkspace } from "@personal-os/domain";
+import {
+  type SpecialistWorkspace,
+  type WorkspaceChatAgentPost,
+  workspaceChatAgentPostSchema,
+} from "@personal-os/domain";
 import { and, asc, count, desc, eq, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AppError } from "./errors.js";
 
+import { validateFinanceChannelLinks } from "./finance/conversation-context.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const replies = alias(messages, "replies");
 export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorkspace) {
   const channel = and(eq(messages.userId, userId), eq(messages.workspace, workspace));
+  // Only the person's messages wait for an answer; an agent's own post never does.
   const unanswered = and(
     channel,
+    eq(messages.authorKind, "person"),
     isNull(messages.replyTo),
     notExists(
       tx
@@ -58,7 +66,12 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
     },
     async recent() {
       const rows = await tx
-        .select({ id: messages.id, text: messages.body, replyTo: messages.replyTo })
+        .select({
+          id: messages.id,
+          text: messages.body,
+          replyTo: messages.replyTo,
+          authorKind: messages.authorKind,
+        })
         .from(messages)
         .where(channel)
         .orderBy(desc(messages.createdAt), desc(messages.id))
@@ -99,7 +112,10 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
         messages: page.reverse().map((row) => ({
           id: row.id,
           text: row.body,
-          direction: row.replyTo ? "outbound" : "inbound",
+          direction: row.authorKind === "agent" ? "outbound" : "inbound",
+          authorKind: row.authorKind,
+          recordRefs: row.recordRefs,
+          createdAt: row.createdAt.toISOString(),
         })),
       };
     },
@@ -114,7 +130,7 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
           .select()
           .from(messages)
           .where(and(channel, eq(messages.id, id)));
-        if (saved?.body !== text || saved.replyTo)
+        if (saved?.body !== text || saved.authorKind !== "person")
           throw new AppError("conflict", "This message ID already has a different message.");
       }
       return { id, created: !!inserted.length };
@@ -123,7 +139,14 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
       const [source] = await tx
         .select()
         .from(messages)
-        .where(and(channel, eq(messages.id, replyTo), isNull(messages.replyTo)))
+        .where(
+          and(
+            channel,
+            eq(messages.id, replyTo),
+            eq(messages.authorKind, "person"),
+            isNull(messages.replyTo),
+          ),
+        )
         .for("update");
       if (!source) throw new AppError("not_found", "Queued message not found.");
       if (source.deliveryId !== deliveryId || source.deliveryHostId !== hostId)
@@ -146,6 +169,7 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
           workspace,
           replyTo,
           body: text,
+          authorKind: "agent",
           createdAt: sql`greatest(clock_timestamp(),${source.createdAt.toISOString()}::timestamptz + interval '1 millisecond')`,
         })
         .returning({ id: messages.id });
@@ -160,6 +184,51 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
         });
       }
       return saved;
+    },
+    /** The agent posts on its own, such as a run summary or a card. A retry is stored once. */
+    async post(input: WorkspaceChatAgentPost) {
+      const post = workspaceChatAgentPostSchema.parse(input);
+      // A retry of an accepted post survives deletion of a linked record. A concurrent
+      // insert may still win after this read, so check the same payload on conflict.
+      const replay = async () => {
+        const [saved] = await tx
+          .select()
+          .from(messages)
+          .where(
+            and(
+              channel,
+              eq(messages.authorKind, "agent"),
+              eq(messages.idempotencyKey, post.idempotencyKey),
+            ),
+          );
+        if (!saved) return;
+        if (saved.body !== post.text || !isDeepStrictEqual(saved.recordRefs, post.recordRefs))
+          throw new AppError("conflict", "This post key already has a different message.");
+        return { id: saved.id, created: false };
+      };
+      const existing = await replay();
+      if (existing) return existing;
+      if (post.recordRefs.length) {
+        if (workspace !== "finances")
+          throw new AppError("invalid_request", "This channel does not support record links.");
+        await validateFinanceChannelLinks(tx, userId, post.recordRefs);
+      }
+      const inserted = await tx
+        .insert(messages)
+        .values({
+          userId,
+          workspace,
+          body: post.text,
+          authorKind: "agent",
+          recordRefs: post.recordRefs,
+          idempotencyKey: post.idempotencyKey,
+        })
+        .onConflictDoNothing()
+        .returning({ id: messages.id });
+      if (inserted[0]) return { id: inserted[0].id, created: true };
+      const winner = await replay();
+      if (!winner) throw new AppError("conflict", "The post could not be recorded.");
+      return winner;
     },
   };
 }

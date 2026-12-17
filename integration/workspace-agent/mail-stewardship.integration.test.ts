@@ -38,6 +38,15 @@ describe("Mail stewardship through MCP", () => {
       arguments: { reviewId: run.settledResult.reviewId },
     });
     expect(review.isError, JSON.stringify(review)).not.toBe(true);
+    expect(review.structuredContent).toMatchObject({
+      result: {
+        currentItems: {
+          obligations: { items: [], nextCursor: null, total: 0 },
+          questions: { items: [], nextCursor: null, total: 0 },
+        },
+        id: run.settledResult.reviewId,
+      },
+    });
   });
   it("uses real populated thread, obligation, question, brief and feedback queries", async () => {
     await f.setBypass(true);
@@ -162,6 +171,17 @@ describe("Mail stewardship through MCP", () => {
     if (!question) throw Error("Missing question");
     expect(await call("get_mail_question", { questionId: question.id })).toMatchObject({
       status: "open",
+    });
+    // Counts always come with their items: both lists carry total and a cursor.
+    expect(await call("list_mail_obligations", {})).toMatchObject({
+      items: [expect.objectContaining({ id: obligation.id, state: "waiting" })],
+      nextCursor: null,
+      total: 1,
+    });
+    expect(await call("list_mail_questions", {})).toMatchObject({
+      items: [expect.objectContaining({ id: question.id })],
+      nextCursor: null,
+      total: 1,
     });
     expect(
       await call("answer_mail_question", {

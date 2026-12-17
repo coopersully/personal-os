@@ -128,7 +128,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance questions",
       description:
-        "Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
+        "Read outstanding Finance questions, including the evidence required to answer each, with total pending. A pending question whose stored form no longer reads is listed under unreadable with its failing field paths instead of failing the page; questions plus unreadable add up to total. Pass nextAfter as after until it is null. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         questionId: idSchema.optional(),
@@ -136,14 +136,18 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
       },
     },
     async ({ limit, questionId, after }) =>
-      apiResult(() => api.listFinanceQuestions(limit, questionId, after)),
+      apiResult(() =>
+        questionId
+          ? api.listFinanceQuestions(limit, questionId, after)
+          : api.listFinanceQuestionsPage({ after, limit }),
+      ),
   );
   server.registerTool(
     "list_finance_action_reviews",
     {
       title: "List finance action reviews",
       description:
-        "Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
+        "Inspect pending Finance action reviews with total pending. When fewer reviews than total have been read, pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         reviewId: idSchema.optional(),
@@ -158,7 +162,11 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
           if (!reviewId) throw new Error("A review ID is required for a manifest.");
           return api.getFinanceReviewManifest(reviewId, cursor);
         });
-      return apiResult(() => api.listFinanceActionReviews(limit, reviewId, after));
+      return apiResult(() =>
+        reviewId
+          ? api.listFinanceActionReviews(limit, reviewId, after)
+          : api.listFinanceActionReviewsPage({ after, limit }),
+      );
     },
   );
   server.registerTool(

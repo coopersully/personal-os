@@ -287,6 +287,15 @@ The [complete tool dictionary](engineering/workspace-agent-tools.md) contains di
 required grants, descriptions and adapter links. The [capability and test inventory](engineering/workspace-agent-capabilities.md)
 distinguishes runtime execution evidence, provider simulations, semantic equivalents, and owner controls.
 
+The read-only `list_finance_transactions` tool accepts up to 50 UUIDs each in `accountIds`,
+`categoryIds` and `merchantIds`. Choose any ID within a list. Lists intersect with other
+filters, including single account or category constraints. Set `uncategorized` to include rows
+without a category alongside `categoryIds`, or alone to select only those rows. Use `flow`
+(`in`, `out`, `transfer`) and `hasNotes` (true or false) independently. The inclusive
+`minAmount` and `maxAmount` compare unsigned dollar amounts before splits, from 0 to
+100,000,000 with at most two decimal places. Reversed bounds are rejected. Keep filters
+unchanged when passing the next cursor. HTTP callers use comma-separated IDs.
+
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
 are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a
@@ -461,6 +470,23 @@ remains visible but excluded from planning, which may change past spending total
 are merged, provider access revoked, or billing cancelled. Retain the same key for uncertain retries;
 refresh the preview after a conflict. Preview requires only `finances:read` and remains available in
 read-only discovery; resolution does not.
+`request_finance_account_repair` starts a background re-read of one connected account's bank
+history in small date windows (one to 24 months, 12 by default) and changes nothing. Poll
+`get_finance_account_repair` until the repair is `preview_ready` (or `failed`, with a reason). The
+preview lists posted transactions the ledger lacks, rows missing the bank's direction or currency,
+facts that disagree, and rows the bank no longer returns. `apply_finance_account_repair` applies
+that exact revision before `previewExpiresAt` (one day; after that, repair again): it adds the missing posted rows and fills in missing direction and currency on
+rows unchanged since the preview. It never edits or deletes existing transactions or decisions;
+disagreeing facts and rows the bank no longer returns become Review items, except questions the
+person already resolved. A bank that needs a new sign-in fails the repair as
+`bank_reconnect_required`. Request needs
+`finances:write`; apply also needs `finances:execute`; agents need Finance execution authority.
+Read-only diagnosis tools, each naming one next step: `explain_finance_upkeep_blocker` (why upkeep
+is blocked or waiting), `find_finance_leftover_accounts` (accounts left behind by a reconnect, with
+the duplicate revision), `find_finance_missing_source_facts` (rows missing bank direction or
+currency per account), `find_finance_stale_balances` (stale balances still counted in planning),
+`get_finance_connection_health` (stuck, replay-failed, reconnect-required or overdue connections)
+and `get_activity_volume` (activity counts by action, flagging routine noise; `audit:read`).
 `create_finance_attention_item` is the bounded transaction-linked attention operation: it locks one owned transaction, derives provider/account/remote/revision attribution
 server-side, deduplicates the same open transaction/kind item, and writes a redacted audit in the
 same transaction. The audit carries `approved_rule` policy and privacy-safe source attribution
@@ -785,6 +811,80 @@ also guide the existing handshake. Failed delivery/acknowledgment stops a bootst
 The stable bootstrap and dynamic instruction version are independent. Host scheduling and actual
 obedience remain external evidence, never inferred from issuance or acknowledgment.
 
+
+### Complete lists and stated decisions
+
+The agent interface shows everything the app shows (code standard CS-19). `get_finance_status`
+lists every historical change that still needs an explicit financial decision in
+`details.unverifiedEffects` (`total` and `items`). Each item gives the effect, its legacy run,
+its transactions with date, merchant, amount and current category, its repair link, and
+`acceptsStatedDecision`. Blockers count the whole stack and never name one representative.
+
+`record_finance_stated_decisions` records up to 50 categories the person stated to the agent for
+unverified historical category changes. Each decision binds the effect, the transaction's current
+`updatedAt`, the stated category, the person's words and when they said them. The immutable
+transaction revision and the `finance.stated_decision_recorded` audit event keep the agent as
+actor and record `decidedBy: owner`. They are never relabeled as an in-app user decision. The
+decision confirms or corrects the category and clears that blocker.
+
+A stated decision passes the same ledger guards as an agent categorization. It is refused for a
+possible transfer (a `candidate` reconciliation or an open `possible_transfer` review), a split
+(current breakdown or legacy split relationship) and reimbursement evidence; the error tells the
+agent to ask the person to use Finances Review. A correction moves the single personal allocation
+with the category, so spending stays consistent, and records an agent classification decision.
+Other open reviews on the transaction stay open and keep `needsReview` set.
+
+`undo_finance_stated_decision` restores every field the decision changed: category and category
+ID, source, confidence, decision time, rationale, the review flag and the allocation. The
+classification decision is retracted and the change becomes unverified again. Undo takes the
+`transactionUpdatedAt` the record returned and is refused unless the transaction, its category ID
+and its revisions are exactly as the decision left them, so it never overwrites a later choice by
+the owner. A signed-in owner may retract a stated decision through
+`POST /v1/finances/stated-decisions/{id}/undo`; the retraction reopens the change and is not
+itself a decision.
+
+Decided by Cooper, Dec 17 2026: an authorized agent records and undoes stated categories without
+a per-call approval. Recording and undoing need `finances:read`, `finances:write` and
+`finances:execute`, with the same `approved_rule` MCP policy as `apply_finance_categorizations`.
+Like an agent categorization, an agent also needs an active, unexpired grant and the owner's review
+bypass (`requireWorkspaceExecution`); a signed-in owner can always retract. The record is labeled
+as the owner's decision relayed by the agent, and every record can be undone. Recording works only
+with an agent credential, and only for categorization effects; possible transfers, splits and
+reimbursements are always refused. Relationship and other historical
+changes, budget approvals, starting months and declines keep their owner-only or review paths. The
+agent must record only what the person actually said.
+
+Capped lists report their totals. `get_finance_review_queue` and `list_attention_items` return
+`total` and `nextOffset`. `list_finance_questions` and `list_finance_action_reviews` return pending
+items with the pending `total` and page with `after`. `get_finance_status` lists pending questions
+whose stored form no longer reads in `details.unreadableQuestions`, with the fields that failed,
+and counts them as awaiting input instead of dropping them. `list_activity` pages to the oldest
+event with `nextCursor`. `read_text_conversation` pages older history with `beforeCursor`.
+
+Mail lists its items behind every count. `get_mail_status` shows the first 100 open questions and
+`details.openQuestionsNextCursor`; `list_mail_questions` continues from it and lists answered or
+dismissed questions too. `list_mail_obligations` lists obligations by state. Both return `total`
+and `nextCursor`. `get_mail_review` adds `currentItems`, the open questions and unresolved
+obligations as they stand now, since a review stores counts only. `get_mail_status` lists each
+derived question that maintenance has not stored yet in `details.pendingQuestions`. When more
+than 500 outstanding threads match, one maintenance pass reads the 500 least recently updated,
+status reports `details.evidenceLimited` and is never clean, and the maintenance summary says so.
+Another all-outstanding pass rereads the same 500 threads, so window passes reach the rest. `list_mail`
+continues after a full page with the last row's `receivedAt` and `id` as `beforeReceivedAt` and
+`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on,
+newest first, with `total` and `nextCursor` (pages of up to 200). `screen_mail_senders` answers up
+to 100 of them at once, all or none. Every new-sender answer, single or batch, records one Activity
+event (`mail.sender_screened` or `mail.senders_screened`) with each address's earlier answer.
+`list_finance_questions` lists a pending question whose stored form no longer reads under
+`unreadable` with its failing field paths, never failing the page; follow `nextAfter` as `after`.
+
+Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
+question and obligation cursors carry the exact microsecond timestamp and ID, so they need no
+lookup and survive deletion of the boundary row. Task list, project, reminder, Task and activity
+cursors compare against the boundary row's stored timestamp, read only from the rows that list
+can return: the owner's, or a shared Project owner's for that Project's Tasks. If that row was
+deleted they fall back to the cursor's millisecond. Which rows a list returns is decided
+by its own owner and visibility conditions, not by the anchor lookup.
 
 ### Finance attention, evidence and corrections
 

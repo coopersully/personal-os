@@ -318,4 +318,25 @@ describe("Mail workspace stewardship", () => {
     ).toBeVisible();
     expect(screen.getByRole("heading", { name: "Clean" })).toBeVisible();
   });
+
+  it("lists the focused question first and labels a targeted review scope", async () => {
+    const first = { ...question, id: "77777777-7777-4777-8777-777777777777", reason: "First" };
+    const focused = { ...question, reason: "Focused" };
+    const last = { ...question, id: "88888888-8888-4888-8888-888888888888", reason: "Last" };
+    mocks.getMailStatus.mockResolvedValue({
+      ...status,
+      details: { ...status.details, openQuestionCount: 3, openQuestions: [first, focused, last] },
+    } satisfies MailStatus);
+    mocks.getMailReview.mockResolvedValue({
+      ...review,
+      scope: { type: "target", entityType: "mail_thread", id: threadId },
+    } as MailReview);
+    renderPage();
+    const reasons = (await screen.findAllByText(/^(First|Focused|Last)$/)).map(
+      (element) => element.textContent,
+    );
+    expect(reasons[0]).toBe("Focused");
+    expect(reasons).toHaveLength(3);
+    expect(await screen.findByText("Target")).toBeVisible();
+  });
 });

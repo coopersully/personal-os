@@ -118,11 +118,16 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     "list_activity",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
-      description: "List recent audited actions by people, agents, and connectors.",
-      inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
-      title: "List recent activity",
+      description:
+        "List audited actions by people, agents, and connectors, newest first. Returns events and nextCursor; pass nextCursor as cursor to read older activity until it is null.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(100).default(50),
+        cursor: z.string().min(1).max(512).optional(),
+      }),
+      title: "List activity",
     },
-    async (input) => result(await api.listActivity(input.limit)),
+    async (input) =>
+      result(await api.listActivityPage({ cursor: input.cursor, limit: input.limit })),
   );
 
   server.registerTool(

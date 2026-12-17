@@ -286,3 +286,29 @@ it("asks for confirmation when provider details match without claiming verified 
   ).toBeVisible();
   expect(screen.queryByText(/provider identifies these as the same/)).not.toBeInTheDocument();
 });
+
+it("closes on Escape when idle and stays open while a comparison is pending", async () => {
+  mount();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+  cleanup();
+  close.mockClear();
+  let finish!: (value: ReturnType<typeof envelope>) => void;
+  api.getFinanceAccountDuplicatePreview.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mount();
+  fireEvent.change(screen.getByLabelText("Account to keep tracking"), {
+    target: { value: kept.id },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Preview comparison" }));
+  await waitFor(() => expect(api.getFinanceAccountDuplicatePreview).toHaveBeenCalled());
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  finish(envelope({ ...preview, keptAccount: { ...kept, accountMask: null } }));
+  expect(await screen.findByRole("region", { name: "Keep tracking" })).toHaveTextContent(
+    "Account number unavailable",
+  );
+});

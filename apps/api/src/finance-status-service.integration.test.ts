@@ -1292,7 +1292,7 @@ describe.sequential("Finance status service", () => {
     expect(prioritized.details.missingFacts).toEqual([]);
   });
 
-  it("omits malformed durable questions instead of failing status", async () => {
+  it("surfaces malformed durable questions instead of failing status or dropping them", async () => {
     const userId = await makeUser("Malformed Finance question");
     const [question] = await database.db
       .insert(financeAgentActionReviews)
@@ -1311,6 +1311,68 @@ describe.sequential("Finance status service", () => {
     expect(status.details.questions).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: question.id })]),
     );
+    // Still owed an answer: listed with which fields failed, never their contents.
+    expect(status.details.unreadableQuestions).toEqual({
+      items: [
+        expect.objectContaining({
+          id: question.id,
+          invalidFields: expect.arrayContaining(["prompt"]),
+        }),
+      ],
+      total: 1,
+    });
+    expect(Object.keys(status.details.unreadableQuestions?.items[0] ?? {}).sort()).toEqual([
+      "createdAt",
+      "id",
+      "invalidFields",
+    ]);
+    expect(status.work.awaitingInput).toBeGreaterThanOrEqual(1);
+
+    // Paging to the total never fails on it: it is listed as unreadable, fields only.
+    const readable = financeQuestionSchema.parse({
+      actionKind: "categorization",
+      choices: [],
+      expectedAnswer: [],
+      id: crypto.randomUUID(),
+      prompt: "Which category is this?",
+      sourceRefs: [],
+      why: "The merchant is new.",
+    });
+    const [kept] = await database.db
+      .insert(financeAgentActionReviews)
+      .values({
+        actionKind: "question",
+        createdAt: new Date("2000-01-01T00:00:00.000Z"),
+        fingerprint: `readable-${crypto.randomUUID()}`,
+        privatePayload: { question: readable },
+        requestingAgentId: "finance-maintenance",
+        userId,
+      })
+      .returning({ id: financeAgentActionReviews.id });
+    const actions = createFinanceActionService({
+      db: database.db,
+      finances: {} as never,
+      now: () => new Date(),
+    });
+    // Questions page oldest first, so the older readable question leads.
+    const first = await actions.listQuestionsPage(userId, 1);
+    expect(first).toMatchObject({
+      nextAfter: kept?.id,
+      questions: [{ id: kept?.id }],
+      total: 2,
+      unreadable: [],
+    });
+    const second = await actions.listQuestionsPage(userId, 1, first.nextAfter ?? undefined);
+    expect(second).toEqual({
+      nextAfter: question.id,
+      questions: [],
+      total: 2,
+      unreadable: [
+        { createdAt: expect.any(String), id: question.id, invalidFields: expect.any(Array) },
+      ],
+    });
+    const last = await actions.listQuestionsPage(userId, 1, second.nextAfter ?? undefined);
+    expect(last).toEqual({ nextAfter: null, questions: [], total: 2, unreadable: [] });
   });
 
   it("separates an absent sibling and retains retired account warnings without gating the keeper", async () => {

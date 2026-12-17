@@ -6,6 +6,7 @@ import type {
   UpdateFinanceAccountInput,
 } from "@personal-os/domain";
 import {
+  financeAccountRepairAvailable,
   financeAccountRoleEdit,
   financeAccountRoleOptions,
   isFinanceExportProvider,
@@ -51,6 +52,7 @@ import { SettingsFeedbackContext } from "../../lib/settings-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { usePreferenceSession } from "../workspace-settings/account-save-session";
 import { AccountDuplicateDialog } from "./account-duplicate-dialog";
+import { AccountRepairs } from "./account-repairs";
 import { FinanceAccountsView } from "./accounts-view";
 import { financeAccountNeedsConnectionAttention } from "./attention";
 import { BankAccount } from "./bank-account";
@@ -80,6 +82,17 @@ export function FinanceAccountsPage() {
   const sync = useFeedbackMutation({
     feedback: { action: "sync this account", safeToRetry: true },
     mutationFn: (id: string) => api.syncFinanceAccount(id),
+    onSuccess: () => refreshFinancePosition(client),
+  });
+  // Starts a background bank re-read; its preview is applied from Account repairs below.
+  const repair = useFeedbackMutation({
+    feedback: { action: "start a repair for this account", safeToRetry: true },
+    mutationFn: (id: string) => api.requestFinanceAccountRepair(id),
+    resultFeedback: () => ({
+      resolved: true,
+      message:
+        "Repair started. nohmi is reading the bank’s history; Account repairs on this page shows what it finds.",
+    }),
     onSuccess: () => refreshFinancePosition(client),
   });
   const accounts = useQuery({
@@ -161,6 +174,8 @@ export function FinanceAccountsPage() {
           {accounts.data ? (
             <>
               <MutationFeedback feedback={sync.feedback} />
+              <MutationFeedback feedback={repair.feedback} />
+              <AccountRepairs accounts={accounts.data.accounts} />
               {accounts.data.accounts.length ? (
                 <FinanceAccountsView
                   accounts={accounts.data.accounts}
@@ -168,50 +183,67 @@ export function FinanceAccountsPage() {
                   duplicateGroups={accounts.data.accountSemantics.possibleDuplicateGroups}
                   onEdit={(account) => openManual("edit", account)}
                   onCompareDuplicates={(account) => openManual("compare", account)}
-                  attentionAction={(account, iconOnly = false) =>
-                    financeAccountNeedsConnectionAttention(account) ? (
-                      account.status === "needs_reauth" ? (
-                        <PlaidConnectButton
-                          {...([
-                            "finance_account_disconnected",
-                            "finance_account_legacy_disconnected",
-                          ].includes(account.synchronization.failureCode ?? "")
-                            ? {}
-                            : { accountId: account.id })}
-                          label={`Reconnect ${account.name}`}
-                          iconOnly={iconOnly}
-                          onConnected={() => refreshFinancePosition(client)}
-                        />
-                      ) : (
-                        <>
-                          {account.synchronization.failureCode === "plaid_account_history_gap" &&
-                          account.currencyCode === "USD" ? (
+                  attentionAction={(account, iconOnly = false) => (
+                    <>
+                      {financeAccountNeedsConnectionAttention(account) ? (
+                        account.status === "needs_reauth" ? (
+                          <PlaidConnectButton
+                            {...([
+                              "finance_account_disconnected",
+                              "finance_account_legacy_disconnected",
+                            ].includes(account.synchronization.failureCode ?? "")
+                              ? {}
+                              : { accountId: account.id })}
+                            label={`Reconnect ${account.name}`}
+                            iconOnly={iconOnly}
+                            onConnected={() => refreshFinancePosition(client)}
+                          />
+                        ) : (
+                          <>
+                            {account.synchronization.failureCode === "plaid_account_history_gap" &&
+                            account.currencyCode === "USD" ? (
+                              <Button
+                                asChild
+                                size={iconOnly ? "icon-sm" : "sm"}
+                                variant={iconOnly ? "ghost" : "outline"}
+                              >
+                                <Link
+                                  to="/finances/spending"
+                                  aria-label={`Check statements for ${account.name}`}
+                                >
+                                  {iconOnly ? (
+                                    <HistoryIcon aria-hidden="true" />
+                                  ) : (
+                                    "Check statements"
+                                  )}
+                                </Link>
+                              </Button>
+                            ) : null}
                             <Button
-                              asChild
                               size={iconOnly ? "icon-sm" : "sm"}
                               variant={iconOnly ? "ghost" : "outline"}
+                              aria-label={iconOnly ? `Sync ${account.name}` : undefined}
+                              disabled={sync.isPending}
+                              onClick={() => sync.mutate(account.id)}
                             >
-                              <Link
-                                to="/finances/spending"
-                                aria-label={`Check statements for ${account.name}`}
-                              >
-                                {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Check statements"}
-                              </Link>
+                              {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
                             </Button>
-                          ) : null}
-                          <Button
-                            size={iconOnly ? "icon-sm" : "sm"}
-                            variant={iconOnly ? "ghost" : "outline"}
-                            aria-label={iconOnly ? `Sync ${account.name}` : undefined}
-                            disabled={sync.isPending}
-                            onClick={() => sync.mutate(account.id)}
-                          >
-                            {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
-                          </Button>
-                        </>
-                      )
-                    ) : null
-                  }
+                          </>
+                        )
+                      ) : null}
+                      {financeAccountRepairAvailable(account) ? (
+                        <Button
+                          size={iconOnly ? "icon-sm" : "sm"}
+                          variant={iconOnly ? "ghost" : "outline"}
+                          aria-label={iconOnly ? `Repair ${account.name}` : undefined}
+                          disabled={repair.isPending}
+                          onClick={() => repair.mutate(account.id)}
+                        >
+                          {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Repair account"}
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
                 />
               ) : (
                 <Empty>

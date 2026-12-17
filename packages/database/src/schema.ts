@@ -82,6 +82,7 @@ import type {
   TodayOverrides,
   TransactionDirection,
   WeeklyReview,
+  WorkspaceChatRecordRef,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -7857,6 +7858,75 @@ export const financeEvidenceRefreshRequests = pgTable(
   ],
 );
 
+/**
+ * Durable "Repair account" work. The bank read runs in the background window by window; the
+ * preview it leaves is applied only on request and only as additions and fill-ins.
+ */
+export const financeAccountRepairs = pgTable(
+  "finance_account_repairs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    /**
+     * The Plaid Item and account that supply this repair's evidence. A relink to another Item
+     * ends the repair: evidence from two Items is never combined or applied across a relink.
+     */
+    providerItemRecordId: uuid("provider_item_record_id").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    status: text("status")
+      .$type<import("@personal-os/domain").FinanceAccountRepairStatus>()
+      .notNull()
+      .default("queued"),
+    historyStart: date("history_start", { mode: "string" }).notNull(),
+    historyEnd: date("history_end", { mode: "string" }).notNull(),
+    /** The next unread day; null once every window has been read. */
+    nextWindowStart: date("next_window_start", { mode: "string" }),
+    windowsRead: integer("windows_read").notNull().default(0),
+    /** The window size that last read cleanly, so a dense account is not re-split every pass. */
+    windowDays: integer("window_days").notNull().default(14),
+    findings: jsonb("findings")
+      .$type<import("@personal-os/domain").FinanceAccountRepairFindings>()
+      .notNull(),
+    revision: text("revision"),
+    result: jsonb("result").$type<import("@personal-os/domain").FinanceAccountRepairResult>(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    /** When this repair last called the bank; paces every repair on the same Plaid Item. */
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    requestedByActorType: text("requested_by_actor_type").$type<ActorType>().notNull(),
+    requestedByActorId: text("requested_by_actor_id").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "finance_account_repairs_status_check",
+      sql`${table.status} in ('queued', 'running', 'preview_ready', 'applied', 'failed')`,
+    ),
+    check(
+      "finance_account_repairs_window_check",
+      sql`${table.historyStart} <= ${table.historyEnd}`,
+    ),
+    uniqueIndex("finance_account_repairs_active_account_unique")
+      .on(table.accountId)
+      .where(sql`${table.status} in ('queued', 'running')`),
+    index("finance_account_repairs_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} in ('queued', 'running')`),
+    index("finance_account_repairs_account_idx").on(table.userId, table.accountId, table.createdAt),
+  ],
+);
+
 /** Explicit signed opening statements are facts, never fabricated ledger transactions. */
 export const financeOpeningStatements = pgTable(
   "finance_opening_statements",
@@ -8481,6 +8551,12 @@ export const workspaceChatMessages = pgTable(
     workspace: text("workspace").notNull(),
     id: uuid("id").notNull().defaultRandom(),
     body: text("body").notNull(),
+    /** Who wrote it. Agents both reply to the person and post on their own. */
+    authorKind: text("author_kind").$type<"person" | "agent">().notNull().default("person"),
+    /** Records the message points at; each workspace validates its own kinds. */
+    recordRefs: jsonb("record_refs").$type<WorkspaceChatRecordRef[]>().notNull().default([]),
+    /** Set on agent posts so a retried post is stored once. */
+    idempotencyKey: text("idempotency_key"),
     deliveryId: uuid("delivery_id"),
     deliveryHostId: uuid("delivery_host_id"),
     deliveryUntil: timestamp("delivery_until", { withTimezone: true }),
@@ -8495,5 +8571,16 @@ export const workspaceChatMessages = pgTable(
       foreignColumns: [t.userId, t.workspace, t.id],
     }),
     index("workspace_chat_history_idx").on(t.userId, t.workspace, t.createdAt, t.id),
+    uniqueIndex("workspace_chat_idempotency_idx").on(
+      t.userId,
+      t.workspace,
+      t.authorKind,
+      t.idempotencyKey,
+    ),
+    check("workspace_chat_author_kind_check", sql`${t.authorKind} IN ('person', 'agent')`),
+    check(
+      "workspace_chat_reply_author_check",
+      sql`${t.replyTo} IS NULL OR ${t.authorKind} = 'agent'`,
+    ),
   ],
 );

@@ -8,13 +8,36 @@ import type {
   FinanceEvidenceRefresh,
   FinanceOpeningPosition,
   FinanceOpeningStatement,
+  FinanceStatedDecisionsResult,
+  FinanceStatedDecisionUndo,
   PrepareFinanceEvidenceRefreshInput,
   PreviewFinanceBudgetStartInput,
+  RecordFinanceStatedDecisionsInput,
+  UndoFinanceStatedDecisionInput,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
 export function createFinanceAttentionApi(request: FinanceRequest) {
   const path = "/v1/finances";
   return {
+    /** Agent only: records categories the person stated for unverified historical changes. */
+    recordFinanceStatedDecisions(
+      input: RecordFinanceStatedDecisionsInput,
+    ): Promise<FinanceStatedDecisionsResult> {
+      return request(`${path}/stated-decisions`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    /** Agent with finances:execute, or the signed-in owner: exact undo of a stated decision. */
+    undoFinanceStatedDecision(
+      decisionId: string,
+      input: UndoFinanceStatedDecisionInput,
+    ): Promise<FinanceStatedDecisionUndo> {
+      return request(`${path}/stated-decisions/${encodeURIComponent(decisionId)}/undo`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
     getFinanceAttention(): Promise<FinanceAttentionSnapshot> {
       return request(`${path}/attention`);
     },

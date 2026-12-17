@@ -244,6 +244,78 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
+  it("rejects stale interactive transaction edits without losing a later save", async ({
+    onTestFinished,
+  }) => {
+    // Keep the shared app's fixed-clock registration quota and maintenance backlog untouched.
+    const registration = await request("/v1/auth/register", {
+      auth: "none",
+      headers: { "x-forwarded-for": "192.0.2.49" },
+      body: {
+        displayName: "Revision owner",
+        email: "revision-owner@example.test",
+        password: "LocalTestOnly123!",
+        planningTimezone: "UTC",
+      },
+    });
+    expect(registration.status).toBe(201);
+    const { user, sessionToken } = await payload(registration);
+    onTestFinished(async () => {
+      await database.db.delete(users).where(eq(users.id, user.id));
+    });
+    const headers = { authorization: `Session ${sessionToken}` };
+    const send = (path: string, body: unknown, method = "POST") =>
+      request(path, { auth: "none", headers, body, method });
+    const { account } = await payload(
+      await send("/v1/finances/accounts", {
+        balance: 125,
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      }),
+    );
+    const { transaction } = await payload(
+      await send("/v1/finances/transactions", {
+        accountId: account.id,
+        amount: 12.5,
+        category: "Groceries",
+        categoryConfidence: null,
+        date: "2026-07-13",
+        direction: "expense",
+        merchant: "Market",
+        notes: null,
+      }),
+    );
+    const path = `/v1/finances/transactions/${transaction.id}`;
+    type Revision = { updatedAt: string; editRevision: string };
+    const patch = (revision: Revision, fields: Record<string, unknown>) =>
+      send(
+        path,
+        {
+          expectedTransactionUpdatedAt: revision.updatedAt,
+          expectedEditRevision: revision.editRevision,
+          ...fields,
+        },
+        "PATCH",
+      );
+    const { transaction: saved } = await payload(await patch(transaction, { notes: "First" }));
+    const { transaction: later } = await payload(
+      await patch(saved, { notes: "Later", category: "Shopping" }),
+    );
+    expect(later.updatedAt).not.toBe(saved.updatedAt);
+    for (const edit of [{ notes: null }, { category: "Groceries" }, { date: "2026-07-12" }]) {
+      expect((await patch(saved, edit)).status).toBe(409);
+    }
+    const current = await payload(await request(path, { auth: "none", headers }));
+    expect(current.data).toMatchObject({
+      notes: "Later",
+      category: "Shopping",
+      updatedAt: later.updatedAt,
+    });
+    const { transaction: restored } = await payload(await patch(later, { notes: "First" }));
+    expect(restored).toMatchObject({ notes: "First", category: "Shopping", date: "2026-07-13" });
+  });
+
   it("lets only the interactive owner recover a manual creation without exposing the payload", async ({
     onTestFinished,
   }) => {
@@ -7445,6 +7517,12 @@ describe.sequential("Personal OS API", () => {
       ]),
     );
     expect(JSON.stringify(auditOnlyFinanceEvents)).not.toContain("Private medical category");
+    const volume = (await payload(await request("/v1/audit/volume?days=2", { auth: "agent" })))
+      .volume;
+    expect(volume.total).toBeGreaterThan(0);
+    expect(JSON.stringify(volume)).not.toContain("knowledge.");
+    expect((await request("/v1/audit/volume?days=99", { auth: "agent" })).status).toBe(400);
+    expect(await app.runFinanceAccountRepairs()).toEqual({ processed: 0 });
 
     expect(
       JSON.stringify(
@@ -7491,6 +7569,7 @@ describe.sequential("Personal OS API", () => {
     expect((await request("/v1/tasks", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/goals", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/audit", { auth: "agent" })).status).toBe(403);
+    expect((await request("/v1/audit/volume", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/mailboxes", { auth: "agent" })).status).toBe(403);
     expect((await request("/v1/daily-brief", { auth: "agent" })).status).toBe(403);
     agentToken = fullAgentToken;

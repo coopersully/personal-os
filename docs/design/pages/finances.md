@@ -85,6 +85,20 @@ link sits opposite the Coming next heading and retains the exact agenda range.
 Unavailable recurring records appear in the Coming next header description as items not included yet, with dates/amounts to confirm in Cash flow. Open upcoming money and Open Activity use small ghost arrow icon links opposite their section headings, with accessible names and tooltips. Expected movements are not booked money or a safe-to-spend
 total. Complete plan is a single status/allocation/unassigned summary linking to Budget; rationale and allocation details stay on Budget. Remove the duplicate forecast, wealth-priority and generic next-step/navigation prompts. Show a reimbursement summary only for a positive outstanding amount. What changed shows only the latest recorded period review and maintenance status with Activity navigation; use one empty-state line when neither exists.
 
+### Transaction filters and iPhone Spending
+
+Transactions supports money in, money out or transfers, an inclusive amount range and
+transactions with or without notes. Web links preserve these filters and let people remove
+linked account, category and merchant selections. On iPhone, people can select multiple
+accounts and categories, include Uncategorized and remove each selection from the list.
+Invalid amounts leave the last valid range in effect. A CSV export follows that view across
+pages, up to 5,000 rows.
+
+The iPhone Spending period menu offers Today, This week, This month and Custom dates.
+The list ranks the current groups by descending net spend, preserving server order for ties.
+Show five by default, all six when there are six, and a count of additional groups for longer
+lists. A group always opens its original transaction detail.
+
 ### Spending dashboard
 
 The fresh Spending selection defaults to **this week** with **automatic grouping**

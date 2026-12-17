@@ -1860,4 +1860,210 @@ describe.sequential("Finance Provider Item service", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(sync).not.toHaveBeenCalled();
   });
+  it("refuses historical reads when the stored Item credential has no access token", async () => {
+    await service().upsertConnection({
+      accessToken: "history-empty-token",
+      accounts: [remoteAccount("history-empty-account")],
+      context: { principal: principal(userId), requestId: "history-empty" },
+      institution: "Fixture",
+      itemId: "history-empty-item",
+    });
+    await database.db
+      .update(financeProviderItems)
+      .set({ encryptedCredentials: encryptJson({ accessToken: "" }, encryptionKey) })
+      .where(eq(financeProviderItems.providerItemId, "history-empty-item"));
+    const [item] = await database.db
+      .select()
+      .from(financeProviderItems)
+      .where(eq(financeProviderItems.providerItemId, "history-empty-item"));
+    if (!item) throw new Error("Fixture item missing.");
+    const read = vi.fn();
+    const reader = createFinanceProviderItemService({
+      db: database.db,
+      encryptionKey,
+      now: () => now,
+    });
+    await expect(
+      reader.readTransactionHistory(
+        {
+          userId,
+          itemRecordId: item.id,
+          expectedUpdatedAt: item.updatedAt.toISOString(),
+          targets: [{ accountId: "history-empty-account", transactionId: "history-transaction" }],
+          startDate: "2026-08-01",
+          endDate: "2026-08-16",
+        },
+        {
+          ...createPlaidConnector({
+            clientId: "fixture",
+            secret: "fixture",
+            environment: "sandbox",
+          }),
+          readTransactionHistory: read,
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "service_unavailable",
+      message: "Historical provider evidence is unavailable.",
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("never matches a nameless stored account by composite metadata, only by persistent identity", async () => {
+    const [account] = await service().upsertConnection({
+      accessToken: "nameless-token",
+      accounts: [
+        {
+          ...remoteAccount("nameless-account"),
+          institutionId: "ins_nameless",
+          mask: "0001",
+          persistentAccountId: "persistent-nameless",
+        },
+      ],
+      context: { principal: principal(userId), requestId: "nameless-connect" },
+      institution: "Fixture",
+      itemId: "nameless-item",
+    });
+    if (!account) throw new Error("Fixture account missing.");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerAccountName: null })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service().findDuplicateAccounts(userId, [
+        { institutionId: "ins_nameless", mask: "0001", name: "" },
+        { institutionId: "ins_nameless", mask: "0001", name: "Account nameless-account" },
+      ]),
+    ).resolves.toEqual([]);
+    await expect(
+      service().findDuplicateAccounts(userId, [
+        { name: "Renamed", persistentAccountId: "persistent-nameless" },
+      ]),
+    ).resolves.toEqual([account.id]);
+  });
+
+  it("refuses to adopt a legacy account that an old runtime is still synchronizing", async () => {
+    const [legacy] = await database.db
+      .insert(financeAccounts)
+      .values({
+        encryptedCredentials: encryptJson({ accessToken: "legacy-claimed" }, encryptionKey),
+        institution: "Legacy Bank",
+        name: "Legacy claimed",
+        provider: "plaid",
+        providerAccountId: "legacy-claimed-account",
+        providerItemId: "legacy-claimed-group",
+        status: "connected",
+        syncClaimExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
+        syncClaimId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        userId,
+      })
+      .returning();
+    if (!legacy) throw new Error("Legacy fixture missing.");
+    await expect(
+      service().upsertConnection({
+        accessToken: "adopting-token",
+        accounts: [remoteAccount("legacy-claimed-account")],
+        context: { principal: principal(userId), requestId: "adopt-claimed" },
+        institution: "Legacy Bank",
+        itemId: "adopting-item",
+      }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Plaid connection is synchronizing. Try again.",
+    });
+    expect(
+      (
+        await database.db
+          .select({ itemId: financeAccounts.providerItemRecordId })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.id, legacy.id))
+      )[0]?.itemId,
+    ).toBeNull();
+    expect(await database.db.$count(financeProviderItems)).toBe(0);
+    expect(await database.db.$count(auditEvents)).toBe(0);
+  });
+
+  it("refuses to backfill a late sibling into an Item linked to a non-Plaid account", async () => {
+    await insertLegacyGroup("legacy-cross-provider", ["cursor-a"]);
+    await service().backfillLegacyItems();
+    const [existingItem] = await database.db.select().from(financeProviderItems);
+    if (!existingItem) throw new Error("The initial Item was not created.");
+    await database.db.insert(financeAccounts).values({
+      institution: "Manual Pointer",
+      name: "Manual pointer",
+      provider: "manual",
+      providerItemRecordId: existingItem.id,
+      status: "manual",
+      userId,
+    });
+    const [lateSibling] = await insertLegacyGroup(
+      "legacy-cross-provider",
+      ["cursor-a"],
+      ["token-legacy-cross-provider"],
+      1,
+    );
+    if (!lateSibling) throw new Error("The late sibling was not created.");
+    const auditsBefore = await database.db.$count(auditEvents);
+    await expect(service().backfillLegacyItems()).rejects.toMatchObject({
+      code: "conflict",
+      message: "The Plaid connection topology is inconsistent.",
+    });
+    expect(
+      (
+        await database.db
+          .select({ itemId: financeAccounts.providerItemRecordId })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.id, lateSibling.id))
+      )[0]?.itemId,
+    ).toBeNull();
+    expect(await database.db.$count(auditEvents)).toBe(auditsBefore);
+  });
+
+  it("blocks an existing Item when a late sibling has no stored credential", async () => {
+    await insertLegacyGroup("legacy-missing-credential", ["cursor-a"]);
+    await service().backfillLegacyItems();
+    const [existingItem] = await database.db.select().from(financeProviderItems);
+    if (!existingItem) throw new Error("The initial Item was not created.");
+    const [lateSibling] = await database.db
+      .insert(financeAccounts)
+      .values({
+        encryptedCredentials: null,
+        institution: "Legacy Bank",
+        name: "legacy-missing-credential-1",
+        provider: "plaid",
+        providerAccountId: "legacy-missing-credential-account-1",
+        providerItemId: "legacy-missing-credential",
+        status: "connected",
+        syncCursor: "cursor-a",
+        userId,
+      })
+      .returning();
+    if (!lateSibling) throw new Error("The late sibling was not created.");
+    await expect(service().backfillLegacyItems()).resolves.toEqual({
+      blocked: 1,
+      complete: true,
+      created: 0,
+      linked: 0,
+      replayDue: 0,
+    });
+    await expect(
+      database.db
+        .select({
+          code: financeProviderItems.syncErrorCode,
+          state: financeProviderItems.syncState,
+        })
+        .from(financeProviderItems)
+        .where(eq(financeProviderItems.id, existingItem.id)),
+    ).resolves.toEqual([
+      { code: "finance_provider_item_legacy_credential_invalid", state: "blocked" },
+    ]);
+    expect(
+      (
+        await database.db
+          .select({ itemId: financeAccounts.providerItemRecordId })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.id, lateSibling.id))
+      )[0]?.itemId,
+    ).toBeNull();
+  });
 });

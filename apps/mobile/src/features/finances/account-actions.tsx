@@ -1,4 +1,4 @@
-import type { FinanceAccount } from "@personal-os/domain";
+import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -8,6 +8,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
+import { useAccountRepair } from "./account-repair";
 import { isCsvProvider } from "./csv-import";
 import { useFinance } from "./data";
 import { useManualCreation } from "./manual-creation";
@@ -36,6 +37,7 @@ export function AccountActions({
     };
   }, [owner]);
   const tracked = account.provider === "plaid" && !trackingStopped(account);
+  const repair = useAccountRepair();
 
   async function run(loading: string, action: (id: string | number) => Promise<void>) {
     if (!owner || busy.current) return;
@@ -128,6 +130,14 @@ export function AccountActions({
       icon: "refresh",
       disabled: pending,
       onPress: () => void sync(),
+    });
+  if (financeAccountRepairAvailable(account))
+    actions.push({
+      id: "repair",
+      label: "Repair account",
+      icon: "history",
+      disabled: pending || repair.pending,
+      onPress: () => void repair.start(account.id),
     });
   if (duplicate)
     actions.push({

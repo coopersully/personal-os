@@ -23,3 +23,21 @@ it("renders the selected calendar day and local time exactly as reviewed", () =>
     }),
   ).toBe("Any morning except Friday.");
 });
+
+it("keeps impossible dates and malformed times exactly as written, and shows midnight as 12 AM", () => {
+  expect(
+    managedReplyText({
+      id: "edge",
+      label: "Edge",
+      segments: [
+        { kind: "date", value: "2026-02-30" },
+        { kind: "text", value: " / " },
+        { kind: "time", value: "9:30" },
+        { kind: "text", value: " / " },
+        { kind: "time", value: "00:05" },
+        { kind: "text", value: " / " },
+        { kind: "time", value: "12:00" },
+      ],
+    }),
+  ).toBe("2026-02-30 / 9:30 / 12:05 AM / 12:00 PM");
+});

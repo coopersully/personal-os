@@ -9,13 +9,14 @@ const h = vi.hoisted(() => ({
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
   set: vi.fn(),
-  get: vi.fn((): string | null => null),
+  get: vi.fn((_key: string): string | null => null),
   remove: vi.fn(),
   groups: [] as string[],
   reloadWidget: vi.fn(),
   digest: vi.fn(async (_: string, value: string) => `digest(${value})`),
 }));
 vi.mock("expo-crypto", () => ({
+  randomUUID: () => crypto.randomUUID(),
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   digestStringAsync: (algorithm: string, value: string) => h.digest(algorithm, value),
 }));
@@ -86,7 +87,7 @@ it("never lets an unprovisioned Keychain group fail the app's sign-in", async ()
   await expect(shareSessionWithWidgets("https://api.example.test", "session")).resolves.toBe(
     undefined,
   );
-  expect(h.set).not.toHaveBeenCalled();
+  expect(h.set).not.toHaveBeenCalledWith("mailGlanceIdentity", expect.anything());
   expect(h.reloadWidget).toHaveBeenCalledOnce();
 });
 
@@ -104,7 +105,7 @@ it("lets a later withdrawal win over an earlier share that is still in flight", 
     () => new Promise<string>((resolve) => (finishDigest = () => resolve("slow"))),
   );
   const order: string[] = [];
-  h.set.mockImplementation(() => order.push("share marker"));
+  h.set.mockImplementation((key) => order.push(key));
   h.remove.mockImplementation(() => order.push("withdraw marker"));
   h.deleteItemAsync.mockImplementation(async () => order.push("withdraw token"));
   h.setItemAsync.mockResolvedValue(undefined);
@@ -115,7 +116,13 @@ it("lets a later withdrawal win over an earlier share that is still in flight", 
   expect(h.remove).not.toHaveBeenCalled();
   finishDigest();
   await Promise.all([share, withdraw]);
-  expect(order).toEqual(["withdraw marker", "share marker", "withdraw marker", "withdraw token"]);
+  expect(order).toEqual([
+    "withdraw marker",
+    "todaySessionGeneration",
+    "mailGlanceIdentity",
+    "withdraw marker",
+    "withdraw token",
+  ]);
 });
 
 it("leaves widgets signed out, not on the previous person, when a switch cannot be written", async () => {
@@ -131,14 +138,43 @@ it("leaves widgets signed out, not on the previous person, when a switch cannot 
   await expect(shareSessionWithWidgets("https://b.test", "token-b")).resolves.toBeUndefined();
   // The old marker goes before the write, and again with the old token after it fails.
   expect(order).toEqual(["withdraw marker", "write token", "withdraw marker", "withdraw token"]);
-  expect(h.set).not.toHaveBeenCalled();
+  expect(h.set).not.toHaveBeenCalledWith("mailGlanceIdentity", expect.anything());
   expect(h.reloadWidget).toHaveBeenCalledOnce();
 });
 
 it("keeps the same person's marker in place while refreshing their session", async () => {
   h.setItemAsync.mockResolvedValue(undefined);
-  h.get.mockReturnValue("https://a.test|digest(token-a)");
+  h.get.mockImplementation((key) =>
+    key === "mailGlanceIdentity"
+      ? "https://a.test|digest(token-a)"
+      : key === "todaySessionGeneration"
+        ? "stable"
+        : null,
+  );
   await shareSessionWithWidgets("https://a.test", "token-a");
   expect(h.remove).not.toHaveBeenCalled();
+  expect(h.set).toHaveBeenCalledTimes(1);
   expect(h.set).toHaveBeenCalledWith("mailGlanceIdentity", "https://a.test|digest(token-a)");
+});
+
+it("rotates Today generations across switches and sign-out even when a token returns", async () => {
+  const values = new Map<string, string>();
+  h.set.mockImplementation((k, v) => values.set(k, v));
+  h.get.mockImplementation((key) => values.get(key) ?? null);
+  h.remove.mockImplementation((k) => values.delete(k));
+  h.setItemAsync.mockResolvedValue(undefined);
+  const share = async (token: string | null) => {
+    await shareSessionWithWidgets("https://a.test", token);
+    return values.get("todaySessionGeneration");
+  };
+  const a = await share("a");
+  expect(a).toBeTruthy();
+  expect(await share("a")).toBe(a);
+  values.set("todayRejectedGeneration", a ?? "");
+  expect(await share("a")).not.toBe(a);
+  const b = await share("b");
+  const again = await share("a");
+  await share(null);
+  expect(values.has("mailGlanceIdentity")).toBe(false);
+  expect(new Set([a, b, again, await share("a")]).size).toBe(4);
 });

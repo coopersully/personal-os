@@ -93,3 +93,27 @@ it.each([
   expect(screen.getByText("Domain task")).toBeTruthy();
   expect(screen.queryByText("Setup route")).toBeNull();
 });
+
+it.each([
+  ["/finances/transactions?financeTask=import", "Import your records"],
+  ["/finances/plan?financeTask=approve", "Review your budget approval"],
+])("keeps the %s setup task open with its label", (path, label) => {
+  mocks.state.snapshot = { existingAccess: false, completedAt: null };
+  mocks.state.readiness = { workspaceAccessible: false };
+  mocks.state.isPending = false;
+  show(path);
+  expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.getByText("Domain task")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Return to setup" }).getAttribute("href")).toBe(
+    "/finances/setup",
+  );
+});
+
+it("offers setup without a retry when setup evidence is simply absent", () => {
+  mocks.state.isPending = false;
+  show("/finances/spending");
+  expect(screen.queryByRole("button", { name: "Retry Finance setup" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Open setup" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Manage accounts" })).toBeTruthy();
+  expect(mocks.error).not.toHaveBeenCalled();
+});

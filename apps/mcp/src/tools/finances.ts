@@ -29,6 +29,7 @@ import {
   financeSetupInputSchema,
   financeSpendingQuerySchema,
   financeSpendingReferenceFilterSchema,
+  financeTransactionFlowSchema,
   maintenanceRunStatusSchema,
   manageFinanceGoalInputSchema,
   manageFinanceRecurringItemInputSchema,
@@ -37,6 +38,8 @@ import {
   previewFinanceRuleInputSchema,
   refreshFinanceMaintenanceExecutionInputSchema,
   removeFinanceTransactionInputSchema,
+  transactionAmountSchema,
+  transactionIdsSchema,
   updateFinanceTransactionInputSchema,
   utcIsoDateTimeSchema,
 } from "@personal-os/domain";
@@ -938,7 +941,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
+        "Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
       inputSchema: {},
       title: "Get Finance Inbox",
     },
@@ -1213,9 +1216,24 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
         "List ledger transactions for investigation, accounting, or audit. Treat cursor as opaque and pass it back unchanged.",
       inputSchema: {
         accountId: id.optional(),
+        accountIds: transactionIdsSchema.optional(),
         budgetId: id.optional(),
         categoryId: id.optional(),
-        cursor: z.string().max(600).optional(),
+        categoryIds: transactionIdsSchema.optional(),
+        merchantIds: transactionIdsSchema.optional(),
+        uncategorized: z
+          .boolean()
+          .optional()
+          .describe("Include uncategorized rows alongside any categoryIds."),
+        flow: financeTransactionFlowSchema.optional(),
+        minAmount: transactionAmountSchema
+          .optional()
+          .describe("Inclusive minimum magnitude in dollars before splits."),
+        maxAmount: transactionAmountSchema
+          .optional()
+          .describe("Inclusive maximum magnitude in dollars before splits."),
+        hasNotes: z.boolean().optional(),
+        cursor: z.string().min(1).max(600).optional(),
         from: z.iso.date().optional(),
         limit: z.number().int().min(1).max(200).default(50),
         pending: z.boolean().optional(),

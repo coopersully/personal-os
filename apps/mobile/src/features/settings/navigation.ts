@@ -102,6 +102,13 @@ export const settingsDestinations = [
     keywords: "permission alerts reminders",
   },
   {
+    id: "widgets",
+    label: "Widgets & Siri",
+    group: "App",
+    icon: "grid",
+    keywords: "lock screen titles shortcuts automation briefing carplay alarm",
+  },
+  {
     id: "texting",
     label: "Texting",
     group: "App",

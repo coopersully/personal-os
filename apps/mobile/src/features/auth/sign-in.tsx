@@ -13,7 +13,7 @@ import {
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Wordmark } from "../../components/wordmark";
-import { spacing, useTheme } from "../../theme";
+import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "./auth-field";
 import { useAuth } from "./context";
 
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 50,
     // Shared buttons use pill radii (docs/design/system.md).
-    borderRadius: 25,
+    borderRadius: radius.pill,
     justifyContent: "center",
     alignItems: "center",
     marginTop: spacing.sm,

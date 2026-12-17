@@ -60,6 +60,28 @@ function rollbackKeep(state, ...revisions) {
   };
 }
 
+/** A candidate stays releasable while it is main or an ancestor of current main. */
+export async function stillOnMain(io, candidate) {
+  const main = await io.main();
+  if (!commit.test(main)) throw new Error("Invalid main ref.");
+  return main === candidate || (await io.history(candidate, main));
+}
+
+/**
+ * The newest commit with successful exact-SHA main push CI between the deployed
+ * release (exclusive) and current main (inclusive). Checks one candidate's full
+ * run history so a later failed re-run still blocks it; bounded for anonymous API use.
+ */
+export async function newestGreenAncestor(io, deployed, main) {
+  for (const sha of await io.greenMain()) {
+    if (!commit.test(sha) || sha === deployed || sha === main) continue;
+    if (!(await io.history(deployed, sha)) || !(await io.history(sha, main))) continue;
+    const runs = await io.ci(sha);
+    return eligibleRelease({ candidate: sha, deployed, descendant: true, runs }) ? sha : null;
+  }
+  return null;
+}
+
 export function eligibleRelease({ candidate, deployed, descendant, runs }) {
   if (!commit.test(candidate) || !commit.test(deployed) || candidate === deployed || !descendant)
     return false;
@@ -321,12 +343,22 @@ export async function tick(configPath, io, now = Date.now()) {
         if (!override) throw error;
         runs = [];
       }
-      const normalEligibility = eligibleRelease({
+      let normalEligibility = eligibleRelease({
         candidate,
         deployed: state.deployed,
         descendant,
         runs,
       });
+      // Busy main rarely has green CI at its tip. Fall back to the newest main commit
+      // with green push CI that is still a descendant of the release and an ancestor
+      // of main, so frequent merges cannot starve deployment.
+      if (!normalEligibility && !override && io.greenMain) {
+        const fallback = await newestGreenAncestor(io, state.deployed, candidate);
+        if (fallback) {
+          candidate = fallback;
+          normalEligibility = true;
+        }
+      }
       if (!normalEligibility && !override) {
         state.error = "awaiting-successful-main-ci";
         save();
@@ -361,7 +393,7 @@ export async function tick(configPath, io, now = Date.now()) {
       if (io.checkImages) await io.checkImages(next);
       // The build consumed space; measure again before stopping any writer.
       await ensureDockerHeadroom(io, runtime, state, retained, minimumDockerFree, now);
-      if (maintenance() || (await io.main()) !== candidate) {
+      if (maintenance() || !(await stillOnMain(io, candidate))) {
         state.phase = "idle";
         state.error = "candidate-superseded-or-maintenance";
         save();
@@ -389,13 +421,13 @@ export async function tick(configPath, io, now = Date.now()) {
       // No release/schema mutation has happened yet. A new main or failed Git
       // recheck can safely resume the exact old release; maintenance keeps it
       // intentionally stopped. Save the phase before any startup attempt.
-      let currentMain;
+      let onMain;
       try {
-        currentMain = await io.main();
+        onMain = await stillOnMain(io, candidate);
       } catch {
-        currentMain = null;
+        onMain = false;
       }
-      if (maintenance() || currentMain !== candidate) {
+      if (maintenance() || !onMain) {
         state.phase = "resuming-previous";
         state.error = "candidate-superseded-or-maintenance";
         save();

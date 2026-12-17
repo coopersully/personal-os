@@ -260,6 +260,13 @@
       "when": 1797545941633,
       "tag": "0228_knowledge_usage_events",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797546326888,
+      "tag": "0230_finance_provider_item_fast_sync",
+      "breakpoints": true
     }
   ]
 }

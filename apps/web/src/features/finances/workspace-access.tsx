@@ -8,12 +8,14 @@ import {
   financeSetupTask,
   safeFinanceReturnTo,
 } from "./finance-workspace-access";
+import { useFinanceOpenSync } from "./use-finance-open-sync";
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
 /** Presentation routing only; each underlying task retains canonical server authorization. */
 export function FinanceWorkspaceAccess({ children }: { children: ReactNode }) {
   const location = useLocation();
   const state = useFinanceWorkspaceReadiness();
+  useFinanceOpenSync();
   const notified = useRef<unknown>(null);
   useEffect(() => {
     if (state.isError && state.error !== notified.current) {

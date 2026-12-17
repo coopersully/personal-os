@@ -343,6 +343,8 @@ type Options = {
   plaidEnvironment?: "sandbox" | "development" | "production";
   /** Added to a Link token only when the iPhone app asks for one. */
   plaidIosRedirectUri?: string;
+  /** Public webhook destination for new Link tokens and existing Items; unset, none is sent. */
+  plaidWebhookUrl?: string;
   providerItems?: ReturnType<typeof createFinanceProviderItemService>;
   searchReceiptCandidates?: (
     userId: string,
@@ -895,6 +897,7 @@ export function createFinanceService({
   plaid,
   plaidEnvironment,
   plaidIosRedirectUri,
+  plaidWebhookUrl,
   providerItems: configuredProviderItems,
   searchReceiptCandidates,
 }: Options) {
@@ -1081,6 +1084,7 @@ export function createFinanceService({
       providerItems.findDuplicateAccounts(userId, metadata),
     ...(encryptionKey ? { encryptionKey } : {}),
     ...(plaid ? { plaid } : {}),
+    ...(plaidWebhookUrl ? { webhookUrl: plaidWebhookUrl } : {}),
     preparePersistence: async (item, context) => {
       const accounts = await getPlaid().getAccounts(item.accessToken);
       await requireFinanceExecution(db, context, now());
@@ -4675,6 +4679,7 @@ export function createFinanceService({
     ...(log ? { log } : {}),
     now,
     ...(plaid ? { plaid } : {}),
+    ...(plaidWebhookUrl ? { webhookUrl: plaidWebhookUrl } : {}),
     prepareTransaction: prepareProviderTransaction,
     resolveProjectionLookups: resolveProviderProjectionLookups,
     resolveScopeAccountId: maintenanceScopeAccountId,
@@ -5940,6 +5945,7 @@ export function createFinanceService({
         products: ["transactions"],
         // Plaid requires a return address for bank OAuth in a native iOS app, in update mode too.
         ...(client === "ios" && plaidIosRedirectUri ? { redirectUri: plaidIosRedirectUri } : {}),
+        ...(plaidWebhookUrl ? { webhook: plaidWebhookUrl } : {}),
         transactions: { daysRequested: 730 },
         userId,
       });
@@ -6301,6 +6307,14 @@ export function createFinanceService({
       }
       await onProgress?.();
       return providerItemSync.syncDueItemsForUser(userId, scope, context, onProgress);
+    },
+    /** Verified Plaid webhook: mark the Item due. The webhook itself never syncs or writes. */
+    requestPlaidWebhookSync(providerItemId: string) {
+      return providerItemSync.requestSyncForProviderItem(providerItemId);
+    },
+    /** Finances opened: ask the scheduler for a sync of stale Items, never the paid refresh. */
+    requestFinanceSyncOnOpen(userId: string) {
+      return providerItemSync.requestSyncForUser(userId);
     },
     async syncDuePlaidAccounts(): Promise<FinanceSyncBatchResult> {
       await accountHandoff.expireAbandoned();

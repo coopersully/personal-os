@@ -173,6 +173,12 @@ The coordinator is the first agent, set up during first-run onboarding (decided 
 Its first message in the main chat offers each workspace agent that isn't set up yet as a one-tap
 row, so connecting Claude or Codex once leads into every other agent.
 
+Shipped first (slice 6): Today setup asks "Add nohmi to your Claude or Codex?" right after the day,
+with one message to share, and the "You're set up" screen offers one row for each agent not yet
+added (nohmi, Mail, Finances). `GET /v1/today/setup` reports which agents are added. Tasks and
+Calendar rows appear once their agents exist. The main-chat message follows when the coordinator
+answers the main chat itself; today the texting routine still does.
+
 ## Build order
 
 Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are never merged.

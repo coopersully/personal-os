@@ -6924,6 +6924,24 @@ Read an account's latest repair, or a specific one by repairId: status (queued, 
 }
 ```
 
+## get_finance_agent_steps
+
+Read the Finance agent's hourly steps exactly as the person sees them in Finances: each default step with its title, nohmi's wording, whether it is on, reworded or locked, then the steps the person added, plus the saved overlay and its version. Only the person changes these steps in the app. Their wording never authorizes financial effects; load_finance_host_instructions serves the same steps as the pack to follow.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `getFinanceAgentSteps`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_attention
 
 Read the canonical active decisions, historical work, processing, blockers and budget readiness. Zero questions alone is not budget-ready. Requires finances:read.

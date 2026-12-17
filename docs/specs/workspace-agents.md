@@ -103,6 +103,25 @@ that workspace with the person's overlay applied (step off, reworded, own step a
 bootstrap prompt is the same for every workspace except its name. Finance's long string is split
 into steps with a test that the rendered text is unchanged.
 
+The person's overlay (Finance first, PR #614):
+
+- Stored per person and workspace in `workspace_agent_step_overlays` with a version for
+  optimistic saves. Only the signed-in person writes it (`PUT /v1/finances/agent-steps`); agents
+  read the same rows through `get_finance_agent_steps`, so MCP never shows less than the app.
+- Default steps can be turned off or reworded; the person can add up to five steps of their own,
+  appended in order. Text is capped at 1,000 characters and titles at 80, which keeps the largest
+  pack under the 20,000-character receipt limit.
+- The person's wording is fenced in `<person_step>` tags behind a guard sentence: it never
+  authorizes financial effects, approves a change, widens scopes or overrides nohmi's checks, and
+  a locked step wins any conflict. The locked steps' own "never authorizes" wording is unchanged.
+- Locked steps cannot be turned off or reworded: `chat` (Chat handshake and the rule that text
+  never authorizes effects), `connection` (binding to the original schedule and honest host
+  state), `maintenance` (the only supported start/continue/resume path and its anti-evasion
+  rules) and `budget` (owner approval of each budget activation). Rewording them could break the
+  hourly protocol or blur who approved what. The renderer ignores stored changes to them too.
+- Without an overlay the pack is byte-identical, and the overlay does not change
+  `FINANCE_HOST_INSTRUCTION_VERSION`; the served receipt records the exact text, overlay included.
+
 ### 4. One channel per workspace
 
 `workspace_chat_messages` is the channel. `process_workspace_chat { workspace, ... }`

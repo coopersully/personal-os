@@ -702,6 +702,7 @@ export const personalOsToolCatalog = {
     "inspect",
     { openWorld: false },
   ),
+  get_finance_agent_steps: read("finances", ["finances:read"], "inspect", { openWorld: false }),
   get_finance_host_prompt_history: read("finances", ["finances:maintain"], "inspect", {
     openWorld: false,
   }),

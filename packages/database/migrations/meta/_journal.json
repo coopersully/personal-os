@@ -232,6 +232,13 @@
       "when": 1797392437885,
       "tag": "0227_finance_channel_copy",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797540314688,
+      "tag": "0228_workspace_agent_step_overlays",
+      "breakpoints": true
     }
   ]
 }

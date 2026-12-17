@@ -308,9 +308,13 @@ Direct URLs, reloads, and links from compatibility pages can enter the shared ro
   (`font-urls.mjs`) and the same-origin `/v1`, `/health` and `/mcp` proxy in development
   (`dev-proxy.cjs`). Native platforms resolve the web host to an empty module, so the DOM UI
   never enters the iOS bundle.
-- `apps/mobile/scripts/sync-web-public.mjs` copies `apps/web/public` assets and the Geist font
-  files into the ignored `apps/mobile/public/`; `public/index.html` mirrors the web document
-  without Expo's react-native-web scroll reset.
+- `apps/mobile/scripts/sync-web-public.mjs` refreshes generated assets in `apps/mobile/public/`.
+  Put shared assets in `apps/web/public/`. Sync keeps the Expo `index.html` and records the
+  hashes of matching assets and installed fonts in the ignored `apps/mobile/.expo/web-public.json`.
+  It removes retired files only when they still match the previous record. Unrelated files,
+  edited copies and unknown leftovers from before tracking survive. A conflicting local file
+  stops sync. Review that file and move any local work outside the public directory before
+  retrying. Files kept in the public directory may be served or included in an export.
 
 Environment mapping: `import.meta.env.DEV`/`PROD`/`MODE` follow `NODE_ENV`; `VITE_<KEY>` becomes
 `EXPO_PUBLIC_<KEY>` (for example `EXPO_PUBLIC_API_BASE_URL`). An unmapped key fails the build.

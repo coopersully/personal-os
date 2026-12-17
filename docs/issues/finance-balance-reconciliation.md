@@ -1,6 +1,6 @@
 # Finance balance reconciliation and forecast scoring
 
-PR_LINK_PLACEHOLDER. This Markdown checklist is the task record for this effort. It replaces the
+[PR #628 — Finance balance reconciliation](https://github.com/coopersully/personal-os/pull/628). This Markdown checklist is the task record for this effort. It replaces the
 stale draft [#533](https://github.com/coopersully/personal-os/pull/533), rebuilt against the
 current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
 

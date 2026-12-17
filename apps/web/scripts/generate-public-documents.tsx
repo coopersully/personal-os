@@ -160,6 +160,7 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
   const darkTokens = theme.match(/^\.dark \{([\s\S]*?)^\}/m)?.[1];
   if (!darkTokens) throw new Error("Missing shared dark theme tokens.");
   const guideScript = await readFile(new URL("content/public/guide.js", root), "utf8");
+  const manifestoScript = await readFile(new URL("content/public/manifesto.js", root), "utf8");
   const documents = new Map<
     string,
     { eyebrow: string; title: string; intro: string; content: string }
@@ -204,7 +205,13 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
     ) : (
       <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
     );
-    const script = hub ? hubScript : slug === "docs/guide" ? guideScript : undefined;
+    const script = hub
+      ? hubScript
+      : slug === "docs/guide"
+        ? guideScript
+        : slug === "manifesto"
+          ? manifestoScript
+          : undefined;
     pages.set(slug, htmlDocument(metadata, stylesheets, darkTokens, body, script));
   }
   for (const article of articles) {

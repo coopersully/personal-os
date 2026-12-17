@@ -16,7 +16,7 @@ const badgeVariants = cva(
         outline:
           "bg-secondary text-secondary-foreground [a]:hover:bg-muted [a]:hover:text-foreground",
         ghost: "hover:bg-muted hover:text-muted-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-primary hover:bg-accent hover:text-accent-foreground",
       },
     },
     defaultVariants: {

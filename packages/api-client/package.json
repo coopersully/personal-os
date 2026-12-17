@@ -7,6 +7,7 @@
     ".": "./src/client.ts",
     "./decisions": "./src/features/finance-decision.ts",
     "./rituals": "./src/features/rituals.ts",
+    "./waitlist": "./src/features/waitlist.ts",
     "./session": "./src/session.ts"
   },
   "scripts": {

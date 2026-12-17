@@ -41,24 +41,23 @@ function account(overrides: Partial<FinanceAccount> = {}): FinanceAccount {
 }
 
 describe("Finance account planning semantics", () => {
-  it.each([
-    "stale",
-    "retrying",
-    "blocked",
-  ] as const)("qualifies totals for a %s source while preserving useful account balances", (state) => {
-    const healthy = account({ name: "Healthy", balance: 250 });
-    const failed = account({ name: "Failed", balance: 100 });
-    failed.synchronization.state = state;
-    expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
-      accountSemantics: { trustworthy: false },
-      totals: { cash: null, netWorth: null },
-    });
-    failed.includeInPlanning = false;
-    expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
-      accountSemantics: { trustworthy: true },
-      totals: { cash: 250 },
-    });
-  });
+  it.each(["stale", "retrying", "blocked"] as const)(
+    "qualifies totals for a %s source while preserving useful account balances",
+    (state) => {
+      const healthy = account({ name: "Healthy", balance: 250 });
+      const failed = account({ name: "Failed", balance: 100 });
+      failed.synchronization.state = state;
+      expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
+        accountSemantics: { trustworthy: false },
+        totals: { cash: null, netWorth: null },
+      });
+      failed.includeInPlanning = false;
+      expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
+        accountSemantics: { trustworthy: true },
+        totals: { cash: 250 },
+      });
+    },
+  );
 
   it("does not verify a missing balance as zero", () => {
     expect(summarizeFinanceAccounts([account({ balance: null })])).toMatchObject({

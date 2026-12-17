@@ -90,19 +90,18 @@ it("never supplies a currency fallback or rounds subcent input into supported mo
   expect(screen.getByText(/Amount is not exact supported cents/)).toBeVisible();
 });
 
-it.each([
-  "JPY",
-  "KWD",
-  "ZZZ",
-])("keeps unsupported currency %s out of equivalent amounts", (currencyCode) => {
-  show([fixture()], [{ id: "account-1", name: "Foreign", currencyCode }]);
-  expect(screen.getAllByText("Unavailable")).toHaveLength(2);
-  expect(
-    screen.getByText(
-      currencyCode === "ZZZ" ? /Currency not recognized/ : /Currency minor units unsupported/,
-    ),
-  ).toBeVisible();
-});
+it.each(["JPY", "KWD", "ZZZ"])(
+  "keeps unsupported currency %s out of equivalent amounts",
+  (currencyCode) => {
+    show([fixture()], [{ id: "account-1", name: "Foreign", currencyCode }]);
+    expect(screen.getAllByText("Unavailable")).toHaveLength(2);
+    expect(
+      screen.getByText(
+        currencyCode === "ZZZ" ? /Currency not recognized/ : /Currency minor units unsupported/,
+      ),
+    ).toBeVisible();
+  },
+);
 
 it("shows an empty comparison when only savings exist", () => {
   show([fixture({ kind: "savings" })]);

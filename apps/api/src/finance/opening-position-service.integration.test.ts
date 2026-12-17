@@ -66,50 +66,50 @@ describe.sequential("Finance opening statements", () => {
       db: database.db,
       now: () => new Date("2026-11-12T16:00:00Z"),
     });
-  it.each([
-    "identity",
-    "account_stale",
-  ])("rejects inconsistent connected opening evidence: %s", async (problem) => {
-    const f = await fixture();
-    const at = new Date("2026-11-12T16:00:00Z");
-    const [item] = await database.db
-      .insert(financeProviderItems)
-      .values({
-        userId: f.context.principal.userId,
-        provider: "plaid",
-        providerItemId: "fixture-item",
-        encryptedCredentials: { ciphertext: "unused", iv: "unused", tag: "unused", version: 1 },
-        syncState: "current",
-        lastSyncedAt: at,
-      })
-      .returning();
-    const [account] = await database.db
-      .update(financeAccounts)
-      .set({
-        provider: "plaid",
-        status: "connected",
-        providerItemRecordId: item?.id,
-        providerItemId: problem === "identity" ? "wrong-item" : "fixture-item",
-        providerAccountId: "fixture-account",
-        providerPersistentAccountId: "fixture-persistent",
-        syncState: problem === "account_stale" ? "stale" : "current",
-        lastSyncedAt: at,
-      })
-      .where(eq(financeAccounts.id, f.account.id))
-      .returning();
-    if (!account) throw new Error("Missing account");
-    await service().confirmOpeningStatement(f.context, {
-      accountId: account.id,
-      month: "2026-11",
-      expectedAccountRevision: account.contextualRevision.toString(),
-      expectedStatementRevision: 0,
-      signedOpeningBalanceCents: 125000,
-      idempotencyKey: crypto.randomUUID(),
-    });
-    expect(
-      (await service().readOpeningPosition(f.context.principal.userId, "2026-11")).qualified,
-    ).toBe(false);
-  });
+  it.each(["identity", "account_stale"])(
+    "rejects inconsistent connected opening evidence: %s",
+    async (problem) => {
+      const f = await fixture();
+      const at = new Date("2026-11-12T16:00:00Z");
+      const [item] = await database.db
+        .insert(financeProviderItems)
+        .values({
+          userId: f.context.principal.userId,
+          provider: "plaid",
+          providerItemId: "fixture-item",
+          encryptedCredentials: { ciphertext: "unused", iv: "unused", tag: "unused", version: 1 },
+          syncState: "current",
+          lastSyncedAt: at,
+        })
+        .returning();
+      const [account] = await database.db
+        .update(financeAccounts)
+        .set({
+          provider: "plaid",
+          status: "connected",
+          providerItemRecordId: item?.id,
+          providerItemId: problem === "identity" ? "wrong-item" : "fixture-item",
+          providerAccountId: "fixture-account",
+          providerPersistentAccountId: "fixture-persistent",
+          syncState: problem === "account_stale" ? "stale" : "current",
+          lastSyncedAt: at,
+        })
+        .where(eq(financeAccounts.id, f.account.id))
+        .returning();
+      if (!account) throw new Error("Missing account");
+      await service().confirmOpeningStatement(f.context, {
+        accountId: account.id,
+        month: "2026-11",
+        expectedAccountRevision: account.contextualRevision.toString(),
+        expectedStatementRevision: 0,
+        signedOpeningBalanceCents: 125000,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      expect(
+        (await service().readOpeningPosition(f.context.principal.userId, "2026-11")).qualified,
+      ).toBe(false);
+    },
+  );
   it("binds a statement key to its values and refuses stale account or statement revisions", async () => {
     const f = await fixture();
     const input = {
@@ -357,66 +357,66 @@ describe.sequential("Finance opening statements", () => {
     });
     expect(await attention.getBudgetStart(f.context.principal.userId)).toBeNull();
   });
-  it.each([
-    "manual",
-    "paypal",
-  ] as const)("carries %s cash into the next month only with complete movement evidence and coverage", async (provider) => {
-    const f = await fixture(provider);
-    await service().confirmOpeningStatement(f.context, {
-      accountId: f.account.id,
-      month: "2026-11",
-      expectedAccountRevision: f.account.contextualRevision.toString(),
-      expectedStatementRevision: 0,
-      signedOpeningBalanceCents: 125000,
-      idempotencyKey: crypto.randomUUID(),
-    });
-    const owner = await database.db.query.users.findFirst({
-      where: eq(users.id, f.context.principal.userId),
-    });
-    if (!owner) throw new Error("Missing owner");
-    const december = createFinanceOpeningPositionService({
-      db: database.db,
-      now: () => new Date("2026-12-02T16:00:00Z"),
-    });
-    const [movement] = await database.db
-      .insert(financeTransactions)
-      .values({
+  it.each(["manual", "paypal"] as const)(
+    "carries %s cash into the next month only with complete movement evidence and coverage",
+    async (provider) => {
+      const f = await fixture(provider);
+      await service().confirmOpeningStatement(f.context, {
+        accountId: f.account.id,
+        month: "2026-11",
+        expectedAccountRevision: f.account.contextualRevision.toString(),
+        expectedStatementRevision: 0,
+        signedOpeningBalanceCents: 125000,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const owner = await database.db.query.users.findFirst({
+        where: eq(users.id, f.context.principal.userId),
+      });
+      if (!owner) throw new Error("Missing owner");
+      const december = createFinanceOpeningPositionService({
+        db: database.db,
+        now: () => new Date("2026-12-02T16:00:00Z"),
+      });
+      const [movement] = await database.db
+        .insert(financeTransactions)
+        .values({
+          userId: owner.id,
+          accountId: f.account.id,
+          merchant: "Synthetic transfer",
+          amount: 2500,
+          direction: "transfer",
+          transactionDate: "2026-11-30T09:00:00Z",
+          currencyCode: "USD",
+          providerDirection: "expense",
+        })
+        .returning();
+      expect((await december.readOpeningPosition(owner.id, "2026-12")).qualified).toBe(false);
+      if (!owner) throw new Error("Missing owner");
+      await database.db.insert(financeTransactionCoverage).values({
         userId: owner.id,
         accountId: f.account.id,
-        merchant: "Synthetic transfer",
-        amount: 2500,
-        direction: "transfer",
-        transactionDate: "2026-11-30T09:00:00Z",
+        fromDate: "2026-11-01",
+        throughDate: "2026-11-30",
+        timezone: owner.planningTimezone,
         currencyCode: "USD",
-        providerDirection: "expense",
-      })
-      .returning();
-    expect((await december.readOpeningPosition(owner.id, "2026-12")).qualified).toBe(false);
-    if (!owner) throw new Error("Missing owner");
-    await database.db.insert(financeTransactionCoverage).values({
-      userId: owner.id,
-      accountId: f.account.id,
-      fromDate: "2026-11-01",
-      throughDate: "2026-11-30",
-      timezone: owner.planningTimezone,
-      currencyCode: "USD",
-      evidenceRef: "synthetic-full-statement",
-      recordedAt: new Date("2026-12-01T16:00:00Z"),
-    });
-    expect(await december.readOpeningPosition(owner.id, "2026-12")).toMatchObject({
-      qualified: true,
-      accounts: [{ openingBalanceCents: 122500 }],
-    });
-    if (!movement) throw new Error("Missing movement");
-    await database.db
-      .update(financeTransactions)
-      .set({ providerDirection: null })
-      .where(eq(financeTransactions.id, movement.id));
-    expect(await december.readOpeningPosition(owner.id, "2026-12")).toMatchObject({
-      qualified: false,
-      reasons: expect.arrayContaining(["movement_evidence_missing"]),
-    });
-  });
+        evidenceRef: "synthetic-full-statement",
+        recordedAt: new Date("2026-12-01T16:00:00Z"),
+      });
+      expect(await december.readOpeningPosition(owner.id, "2026-12")).toMatchObject({
+        qualified: true,
+        accounts: [{ openingBalanceCents: 122500 }],
+      });
+      if (!movement) throw new Error("Missing movement");
+      await database.db
+        .update(financeTransactions)
+        .set({ providerDirection: null })
+        .where(eq(financeTransactions.id, movement.id));
+      expect(await december.readOpeningPosition(owner.id, "2026-12")).toMatchObject({
+        qualified: false,
+        reasons: expect.arrayContaining(["movement_evidence_missing"]),
+      });
+    },
+  );
   it("does not accept an agent assertion as a personal statement or cross-owner account", async () => {
     const f = await fixture();
     const other = await fixture();

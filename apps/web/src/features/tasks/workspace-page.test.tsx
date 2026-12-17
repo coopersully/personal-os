@@ -774,34 +774,34 @@ it("switches the header between Inbox, Today, Upcoming, and All", async () => {
   }
 });
 
-it.each([
-  "/tasks?list=work",
-  "/tasks?view=retired&list=work&list=inbox",
-])("names the selected list in the header and clears its scope when switching views from %s", async (path) => {
-  mocks.listTaskLists.mockResolvedValue({
-    items: [
-      { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
-      { id: "work", name: "Work projects", kind: "custom", availability: "active" },
-    ],
-    nextCursor: null,
-  });
-  const { browser } = setup(path);
-  await waitFor(() =>
-    expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
-      expect.objectContaining({ listId: "work" }),
-    ),
-  );
-  await browser.click(await screen.findByRole("button", { name: "Tasks view: Work projects" }));
-  expect(screen.queryByRole("menuitemradio", { name: "Work projects" })).not.toBeInTheDocument();
-  await browser.click(screen.getByRole("menuitemradio", { name: "Today" }));
-  expect(await screen.findByRole("button", { name: "Tasks view: Today" })).toBeVisible();
-  await waitFor(() =>
-    expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
-      expect.objectContaining({ view: "today" }),
-    ),
-  );
-  expect(mocks.listTaskWorkspace.mock.lastCall?.[0].listId).toBeUndefined();
-});
+it.each(["/tasks?list=work", "/tasks?view=retired&list=work&list=inbox"])(
+  "names the selected list in the header and clears its scope when switching views from %s",
+  async (path) => {
+    mocks.listTaskLists.mockResolvedValue({
+      items: [
+        { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
+        { id: "work", name: "Work projects", kind: "custom", availability: "active" },
+      ],
+      nextCursor: null,
+    });
+    const { browser } = setup(path);
+    await waitFor(() =>
+      expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({ listId: "work" }),
+      ),
+    );
+    await browser.click(await screen.findByRole("button", { name: "Tasks view: Work projects" }));
+    expect(screen.queryByRole("menuitemradio", { name: "Work projects" })).not.toBeInTheDocument();
+    await browser.click(screen.getByRole("menuitemradio", { name: "Today" }));
+    expect(await screen.findByRole("button", { name: "Tasks view: Today" })).toBeVisible();
+    await waitFor(() =>
+      expect(mocks.listTaskWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({ view: "today" }),
+      ),
+    );
+    expect(mocks.listTaskWorkspace.mock.lastCall?.[0].listId).toBeUndefined();
+  },
+);
 
 it("separates the destructive row action from ordinary actions", async () => {
   const { browser } = setup();
@@ -857,28 +857,28 @@ it.each([
   expect(onEdit).not.toHaveBeenCalled();
 });
 
-it.each([
-  "why",
-  "targetDate",
-] as const)("shows scoped project %s without requiring the other metadata", async (field) => {
-  mocks.listTaskProjects.mockResolvedValue({
-    items: [
-      {
-        id: "launch",
-        name: "Launch",
-        listId: "inbox",
-        availability: "active",
-        lifecycle: "open",
-        [field]: field === "why" ? "Ship carefully" : "2026-10-10",
-      },
-    ],
-    nextCursor: null,
-  });
-  setup("/tasks?list=inbox&project=launch");
-  expect(
-    await screen.findByText(field === "why" ? "Ship carefully" : "Target Oct 10, 2026"),
-  ).toBeVisible();
-});
+it.each(["why", "targetDate"] as const)(
+  "shows scoped project %s without requiring the other metadata",
+  async (field) => {
+    mocks.listTaskProjects.mockResolvedValue({
+      items: [
+        {
+          id: "launch",
+          name: "Launch",
+          listId: "inbox",
+          availability: "active",
+          lifecycle: "open",
+          [field]: field === "why" ? "Ship carefully" : "2026-10-10",
+        },
+      ],
+      nextCursor: null,
+    });
+    setup("/tasks?list=inbox&project=launch");
+    expect(
+      await screen.findByText(field === "why" ? "Ship carefully" : "Target Oct 10, 2026"),
+    ).toBeVisible();
+  },
+);
 
 it.each(["list", "project"] as const)("uses known %s names for grouped rows", async (group) => {
   mocks.listTaskProjects.mockResolvedValue({
@@ -915,26 +915,26 @@ it("opens a retained task deep link and retains list and project context in a sy
   expect(screen.getByText(/Inbox \/ Launch/)).toBeVisible();
 });
 
-it.each([
-  "archived",
-  "completed",
-] as const)("opens retained project scope for %s projects", async (state) => {
-  mocks.listTaskProjects.mockResolvedValue({
-    items: [
-      {
-        id: "launch",
-        name: "Launch",
-        listId: "inbox",
-        availability: state === "archived" ? "archived" : "active",
-        lifecycle: state === "completed" ? "completed" : "open",
-      },
-    ],
-    nextCursor: null,
-  });
-  setupLegacy("/tasks?archive=project&project=launch");
-  expect(await screen.findByText("Nothing here yet")).toBeVisible();
-  expect(mocks.listTasks).toHaveBeenCalledWith(expect.objectContaining({ projectId: "launch" }));
-});
+it.each(["archived", "completed"] as const)(
+  "opens retained project scope for %s projects",
+  async (state) => {
+    mocks.listTaskProjects.mockResolvedValue({
+      items: [
+        {
+          id: "launch",
+          name: "Launch",
+          listId: "inbox",
+          availability: state === "archived" ? "archived" : "active",
+          lifecycle: state === "completed" ? "completed" : "open",
+        },
+      ],
+      nextCursor: null,
+    });
+    setupLegacy("/tasks?archive=project&project=launch");
+    expect(await screen.findByText("Nothing here yet")).toBeVisible();
+    expect(mocks.listTasks).toHaveBeenCalledWith(expect.objectContaining({ projectId: "launch" }));
+  },
+);
 
 it("completes one listed task through the shared contract with one Sonner toast", async () => {
   const loading = vi.spyOn(toast, "loading").mockReturnValue("completion");
@@ -977,40 +977,43 @@ it.each([
   ["/tasks?archive=all", "Task Archive"],
   ["/tasks?list=work", "Today"],
   ["/tasks?list=work&project=launch", "History"],
-])("distinguishes built-in desktop task pages and preserves custom names at %s", async (path, title) => {
-  vi.stubGlobal("isTauri", true);
-  try {
-    const client = authenticatedClient();
-    client.setQueryData(["task-lists"], {
-      items: [
-        { id: "inbox", kind: "inbox", name: "Inbox", availability: "active" },
-        { id: "work", kind: "standard", name: "Today", availability: "active" },
-      ],
-    });
-    client.setQueryData(["task-projects"], {
-      items: [
-        {
-          id: "launch",
-          listId: "work",
-          name: "History",
-          availability: "active",
-          lifecycle: "open",
-        },
-      ],
-    });
-    client.setDefaultOptions({ queries: { staleTime: Infinity } });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <TasksAppBarControls search={null} timeZone="America/New_York" />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(screen.getByTitle(title)).toHaveTextContent(title);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
+])(
+  "distinguishes built-in desktop task pages and preserves custom names at %s",
+  async (path, title) => {
+    vi.stubGlobal("isTauri", true);
+    try {
+      const client = authenticatedClient();
+      client.setQueryData(["task-lists"], {
+        items: [
+          { id: "inbox", kind: "inbox", name: "Inbox", availability: "active" },
+          { id: "work", kind: "standard", name: "Today", availability: "active" },
+        ],
+      });
+      client.setQueryData(["task-projects"], {
+        items: [
+          {
+            id: "launch",
+            listId: "work",
+            name: "History",
+            availability: "active",
+            lifecycle: "open",
+          },
+        ],
+      });
+      client.setDefaultOptions({ queries: { staleTime: Infinity } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[path]}>
+            <TasksAppBarControls search={null} timeZone="America/New_York" />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByTitle(title)).toHaveTextContent(title);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it("matches all selected task dimensions across server pages without displaying other rows", async () => {
   const filtered = {

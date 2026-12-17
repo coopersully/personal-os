@@ -118,26 +118,26 @@ describe("agent account routes", () => {
     expect(accounts.link).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "user",
-    "agent",
-  ] as const)("enforces the service's own-connection guard over HTTP for %s", async (actorType) => {
-    const { app, accounts, principal } = fixture(actorType);
-    if (actorType === "agent") delete principal.authorizationConnectionId;
-    // These guards must reject before persistence is touched.
-    const db = {} as Parameters<typeof createAgentAccountService>[0]["db"];
-    const service = createAgentAccountService({ db });
-    accounts.current.mockImplementation(service.current);
-    accounts.register.mockImplementation(service.register);
-    for (const method of ["GET", "POST"]) {
-      const response = await app.request("/v1/agent-accounts/current", {
-        method,
-        ...(method === "POST" ? { body: "{}" } : {}),
-      });
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ error: { code: "forbidden" } });
-    }
-  });
+  it.each(["user", "agent"] as const)(
+    "enforces the service's own-connection guard over HTTP for %s",
+    async (actorType) => {
+      const { app, accounts, principal } = fixture(actorType);
+      if (actorType === "agent") delete principal.authorizationConnectionId;
+      // These guards must reject before persistence is touched.
+      const db = {} as Parameters<typeof createAgentAccountService>[0]["db"];
+      const service = createAgentAccountService({ db });
+      accounts.current.mockImplementation(service.current);
+      accounts.register.mockImplementation(service.register);
+      for (const method of ["GET", "POST"]) {
+        const response = await app.request("/v1/agent-accounts/current", {
+          method,
+          ...(method === "POST" ? { body: "{}" } : {}),
+        });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ error: { code: "forbidden" } });
+      }
+    },
+  );
 
   it("rejects malformed route IDs and JSON before calling the service", async () => {
     const { app, accounts } = fixture("user");

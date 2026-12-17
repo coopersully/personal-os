@@ -273,36 +273,36 @@ describe("projectPaydayCycle", () => {
     expect(reasons(input)).toContain("mixed_currency");
   });
 
-  it.each([
-    "current",
-    "available",
-  ] as const)("replaces matched expectations and respects explicit %s reflection independently of pending status", (basis) => {
-    const input = fixture();
-    input.balances = [{ ...first(input.balances), basis }];
-    input.occurrences = [
-      first(input.occurrences),
-      occurrence({
-        id: "bill",
-        direction: "outgoing",
-        classification: "external_expense",
-        localDate: "2026-10-20",
-        amountMinorUnits: 600,
-        remainingExpectedMinorUnits: 400,
-        matches: [{ actualMovementId: "actual", replacedExpectedMinorUnits: 200 }],
-      }),
-    ];
-    input.actualMovements = [actual({ postingStatus: "pending" })];
-    let result = projectPaydayCycle(input);
-    expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(900);
-    expect(
-      result.status === "estimated" && result.days[0]?.events.map((event) => event.kind),
-    ).toEqual(["pending", "expected"]);
-    input.actualMovements = [actual({ postingStatus: "pending", balanceReflection: "included" })];
-    result = projectPaydayCycle(input);
-    expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1100);
-    input.actualMovements = [actual({ balanceReflection: "unknown" })];
-    expect(reasons(input)).toContain("unknown_reflection");
-  });
+  it.each(["current", "available"] as const)(
+    "replaces matched expectations and respects explicit %s reflection independently of pending status",
+    (basis) => {
+      const input = fixture();
+      input.balances = [{ ...first(input.balances), basis }];
+      input.occurrences = [
+        first(input.occurrences),
+        occurrence({
+          id: "bill",
+          direction: "outgoing",
+          classification: "external_expense",
+          localDate: "2026-10-20",
+          amountMinorUnits: 600,
+          remainingExpectedMinorUnits: 400,
+          matches: [{ actualMovementId: "actual", replacedExpectedMinorUnits: 200 }],
+        }),
+      ];
+      input.actualMovements = [actual({ postingStatus: "pending" })];
+      let result = projectPaydayCycle(input);
+      expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(900);
+      expect(
+        result.status === "estimated" && result.days[0]?.events.map((event) => event.kind),
+      ).toEqual(["pending", "expected"]);
+      input.actualMovements = [actual({ postingStatus: "pending", balanceReflection: "included" })];
+      result = projectPaydayCycle(input);
+      expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1100);
+      input.actualMovements = [actual({ balanceReflection: "unknown" })];
+      expect(reasons(input)).toContain("unknown_reflection");
+    },
+  );
 
   it("rejects unknown residuals, invalid replacement and repeated actual identities", () => {
     const input = fixture();
@@ -446,38 +446,38 @@ describe("projectPaydayCycle", () => {
     expect(projectPaydayCycle(input).status).toBe("unavailable");
   });
 
-  it.each([
-    "internal_transfer",
-    "card_payment",
-  ] as const)("counts only scoped %s legs, exactly once", (classification) => {
-    const input = fixture();
-    input.occurrences = [first(input.occurrences)];
-    input.actualMovements = [
-      actual({ id: "debit", classification, pairedMovementId: "credit" }),
-      actual({
-        id: "credit",
-        accountId: "outside",
-        direction: "incoming",
-        classification,
-        pairedMovementId: "debit",
-        balanceReflection: "unknown",
-      }),
-    ];
-    let result = projectPaydayCycle(input);
-    expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1300);
-    input.balances = [
-      ...input.balances,
-      { ...first(input.balances), accountId: "outside", amountMinorUnits: 0 },
-    ];
-    input.actualMovements = input.actualMovements.map((row) => ({
-      ...row,
-      balanceReflection: "not_included" as const,
-    }));
-    result = projectPaydayCycle(input);
-    expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1500);
-    input.actualMovements = [first(input.actualMovements)];
-    expect(reasons(input)).toContain("unpaired_transfer");
-  });
+  it.each(["internal_transfer", "card_payment"] as const)(
+    "counts only scoped %s legs, exactly once",
+    (classification) => {
+      const input = fixture();
+      input.occurrences = [first(input.occurrences)];
+      input.actualMovements = [
+        actual({ id: "debit", classification, pairedMovementId: "credit" }),
+        actual({
+          id: "credit",
+          accountId: "outside",
+          direction: "incoming",
+          classification,
+          pairedMovementId: "debit",
+          balanceReflection: "unknown",
+        }),
+      ];
+      let result = projectPaydayCycle(input);
+      expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1300);
+      input.balances = [
+        ...input.balances,
+        { ...first(input.balances), accountId: "outside", amountMinorUnits: 0 },
+      ];
+      input.actualMovements = input.actualMovements.map((row) => ({
+        ...row,
+        balanceReflection: "not_included" as const,
+      }));
+      result = projectPaydayCycle(input);
+      expect(result.status === "estimated" && result.endingBalanceMinorUnits).toBe(1500);
+      input.actualMovements = [first(input.actualMovements)];
+      expect(reasons(input)).toContain("unpaired_transfer");
+    },
+  );
 
   it("qualifies canonical expected transfer pairs and does not count an unscoped counterpart", () => {
     const input = fixture();

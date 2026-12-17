@@ -20,82 +20,81 @@ vi.mock("sonner", () => ({
 }));
 beforeEach(() => vi.resetAllMocks());
 
-it.each([
-  "restore",
-  "refresh",
-  "success",
-])("reports Undo %s after the trashed task row unmounts", async (outcome) => {
-  const task: Task = {
-    id: "task",
-    title: "Plan trip",
-    lifecycle: "open",
-    deletedAt: null,
-    dueAt: null,
-    scheduledAt: null,
-    tags: [],
-    priority: "medium",
-    notes: null,
-    estimateMinutes: null,
-    revision: 2,
-    timezone: "UTC",
-    why: null,
-    cancelledAt: null,
-    completedAt: null,
-    createdAt: "2026-09-30T10:00:00Z",
-    updatedAt: "2026-09-30T10:00:00Z",
-    legacyStatus: null,
-    listId: "work",
-    projectId: null,
-    source: {
-      accountId: null,
-      provider: "local",
-      remoteId: "task",
-      revision: "2",
-      sourceType: "task",
-    },
-  };
-  const trashed = { ...task, deletedAt: "2026-09-30T12:00:00Z", revision: 3 };
-  mocks.trashTask.mockResolvedValue(trashed);
-  const client = new QueryClient();
-  const invalidate = vi.spyOn(client, "invalidateQueries");
-  const view = render(
-    <QueryClientProvider client={client}>
-      <TaskRow task={task} timeZone="UTC" onEdit={() => {}} />
-    </QueryClientProvider>,
-  );
-  await userEvent.click(screen.getByRole("button", { name: "Remove Plan trip" }));
-  await waitFor(() =>
-    expect(mocks.success).toHaveBeenCalledWith("Task moved to Trash.", expect.any(Object)),
-  );
-  const undo = mocks.success.mock.calls[0]?.[1].action.onClick as () => void;
-  view.unmount();
-  invalidate.mockClear();
-  if (outcome === "restore")
-    mocks.restoreTask.mockRejectedValue(new Error("private provider failure"));
-  else mocks.restoreTask.mockResolvedValue(task);
-  if (outcome === "refresh") invalidate.mockRejectedValue(new Error("refresh failed"));
-  await act(async () => {
-    undo();
-  });
-  expect(mocks.restoreTask).toHaveBeenCalledWith("task", { expectedRevision: 3 });
-  if (outcome === "restore") {
-    expect(mocks.error).toHaveBeenCalledWith(
-      expect.stringContaining("Couldn’t confirm whether we could restore this task"),
-      { duration: Number.POSITIVE_INFINITY },
+it.each(["restore", "refresh", "success"])(
+  "reports Undo %s after the trashed task row unmounts",
+  async (outcome) => {
+    const task: Task = {
+      id: "task",
+      title: "Plan trip",
+      lifecycle: "open",
+      deletedAt: null,
+      dueAt: null,
+      scheduledAt: null,
+      tags: [],
+      priority: "medium",
+      notes: null,
+      estimateMinutes: null,
+      revision: 2,
+      timezone: "UTC",
+      why: null,
+      cancelledAt: null,
+      completedAt: null,
+      createdAt: "2026-09-30T10:00:00Z",
+      updatedAt: "2026-09-30T10:00:00Z",
+      legacyStatus: null,
+      listId: "work",
+      projectId: null,
+      source: {
+        accountId: null,
+        provider: "local",
+        remoteId: "task",
+        revision: "2",
+        sourceType: "task",
+      },
+    };
+    const trashed = { ...task, deletedAt: "2026-09-30T12:00:00Z", revision: 3 };
+    mocks.trashTask.mockResolvedValue(trashed);
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const view = render(
+      <QueryClientProvider client={client}>
+        <TaskRow task={task} timeZone="UTC" onEdit={() => {}} />
+      </QueryClientProvider>,
     );
-    expect(mocks.error.mock.calls[0]?.[0]).toContain("Open Trash");
-    expect(mocks.error.mock.calls[0]?.[0]).not.toContain("private provider failure");
-    expect(invalidate).not.toHaveBeenCalled();
-  } else if (outcome === "refresh") {
-    expect(mocks.error).toHaveBeenCalledWith(
-      "The task was restored, but the view couldn’t refresh. Refresh the page to see it.",
-      { duration: Number.POSITIVE_INFINITY },
+    await userEvent.click(screen.getByRole("button", { name: "Remove Plan trip" }));
+    await waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledWith("Task moved to Trash.", expect.any(Object)),
     );
-  } else {
-    expect(invalidate).toHaveBeenCalled();
-    expect(mocks.error).not.toHaveBeenCalled();
-  }
-});
+    const undo = mocks.success.mock.calls[0]?.[1].action.onClick as () => void;
+    view.unmount();
+    invalidate.mockClear();
+    if (outcome === "restore")
+      mocks.restoreTask.mockRejectedValue(new Error("private provider failure"));
+    else mocks.restoreTask.mockResolvedValue(task);
+    if (outcome === "refresh") invalidate.mockRejectedValue(new Error("refresh failed"));
+    await act(async () => {
+      undo();
+    });
+    expect(mocks.restoreTask).toHaveBeenCalledWith("task", { expectedRevision: 3 });
+    if (outcome === "restore") {
+      expect(mocks.error).toHaveBeenCalledWith(
+        expect.stringContaining("Couldn’t confirm whether we could restore this task"),
+        { duration: Number.POSITIVE_INFINITY },
+      );
+      expect(mocks.error.mock.calls[0]?.[0]).toContain("Open Trash");
+      expect(mocks.error.mock.calls[0]?.[0]).not.toContain("private provider failure");
+      expect(invalidate).not.toHaveBeenCalled();
+    } else if (outcome === "refresh") {
+      expect(mocks.error).toHaveBeenCalledWith(
+        "The task was restored, but the view couldn’t refresh. Refresh the page to see it.",
+        { duration: Number.POSITIVE_INFINITY },
+      );
+    } else {
+      expect(invalidate).toHaveBeenCalled();
+      expect(mocks.error).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("shows project completion choices without a generic conflict but preserves resolution failures", async () => {
   mocks.completeTaskProject

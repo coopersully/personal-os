@@ -17,9 +17,7 @@ type TodayGlanceService = ReturnType<typeof createTodayGlanceService>;
  * couldn't check the day, because the person is known to be set up.
  */
 export type TodayBriefingRead =
-  | { status: "ready"; body: string }
-  | { status: "not_set_up" }
-  | { status: "setup_unknown" };
+  { status: "ready"; body: string } | { status: "not_set_up" } | { status: "setup_unknown" };
 
 /** A glance with no connected source has no body: it is treated as not set up. */
 export function briefingRead(body: string | null): TodayBriefingRead {

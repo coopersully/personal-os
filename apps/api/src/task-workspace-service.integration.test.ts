@@ -366,37 +366,32 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     expect((await list({ due: "none", reserved: "none" })).total).toBe(6);
   });
 
-  it.each([
-    "date",
-    "priority",
-    "newest",
-    "oldest",
-    "title",
-    "estimate",
-    "default",
-  ])("paginates globally with ties and nulls for %s", async (sort) => {
-    await insert("Same", { kind: "task", priority: "high", dueAt: instant, estimateMinutes: 30 });
-    await insert("Same", { priority: "high", dueAt: instant });
-    await insert("Last", { kind: "task", priority: "low", estimateMinutes: 10 });
-    await insert("Undated");
-    const full = await list({ sort, group: "date" });
-    const ids: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({ sort, group: "date", limit: 1, cursor });
-      expect(page.total).toBe(4);
-      ids.push(...page.items.map((item) => item.record.id));
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
-    expect(ids).toEqual(full.items.map((item) => item.record.id));
-    expect(new Set(ids).size).toBe(4);
-    expect(full.items.map((item) => item.groupKey)).toEqual([
-      "2026-09-02",
-      "2026-09-02",
-      "none",
-      "none",
-    ]);
-  });
+  it.each(["date", "priority", "newest", "oldest", "title", "estimate", "default"])(
+    "paginates globally with ties and nulls for %s",
+    async (sort) => {
+      await insert("Same", { kind: "task", priority: "high", dueAt: instant, estimateMinutes: 30 });
+      await insert("Same", { priority: "high", dueAt: instant });
+      await insert("Last", { kind: "task", priority: "low", estimateMinutes: 10 });
+      await insert("Undated");
+      const full = await list({ sort, group: "date" });
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await list({ sort, group: "date", limit: 1, cursor });
+        expect(page.total).toBe(4);
+        ids.push(...page.items.map((item) => item.record.id));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      expect(ids).toEqual(full.items.map((item) => item.record.id));
+      expect(new Set(ids).size).toBe(4);
+      expect(full.items.map((item) => item.groupKey)).toEqual([
+        "2026-09-02",
+        "2026-09-02",
+        "none",
+        "none",
+      ]);
+    },
+  );
 
   it("orders the entire mixed collection by each requested sort before taking a page", async () => {
     await insert("Alpha", {

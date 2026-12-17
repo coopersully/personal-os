@@ -68,19 +68,22 @@ it.each([
   ["apple", "Apple"],
   ["icloud", "iCloud"],
   ["x", "X"],
-])("uses canonical %s raster variants and never an invented monogram for an available mark", (brand, label) => {
-  const view = render(<ProviderMark brand={brand} />);
-  expect(screen.getByRole("img", { name: label })).toHaveAttribute(
-    "src",
-    expect.stringContaining(`${brand}-light.png`),
-  );
-  h.dark = true;
-  view.rerender(<ProviderMark brand={brand} />);
-  expect(screen.getByRole("img", { name: label })).toHaveAttribute(
-    "src",
-    expect.stringContaining(`${brand}-dark.png`),
-  );
-});
+])(
+  "uses canonical %s raster variants and never an invented monogram for an available mark",
+  (brand, label) => {
+    const view = render(<ProviderMark brand={brand} />);
+    expect(screen.getByRole("img", { name: label })).toHaveAttribute(
+      "src",
+      expect.stringContaining(`${brand}-light.png`),
+    );
+    h.dark = true;
+    view.rerender(<ProviderMark brand={brand} />);
+    expect(screen.getByRole("img", { name: label })).toHaveAttribute(
+      "src",
+      expect.stringContaining(`${brand}-dark.png`),
+    );
+  },
+);
 it("hides a decorative provider mark from duplicate announcements and reserves monograms for unavailable brands", () => {
   const view = render(<ProviderMark brand="google" decorative />);
   expect(screen.queryByRole("img")).toBeNull();

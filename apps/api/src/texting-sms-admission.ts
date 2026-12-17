@@ -33,9 +33,7 @@ export type SmsAdmission =
     };
 
 export type TextingSmsRetryReason =
-  | "delivery_unconfirmed"
-  | "texting_disabled"
-  | "policy_check_failed";
+  "delivery_unconfirmed" | "texting_disabled" | "policy_check_failed";
 
 export class TextingSmsRetryableError extends AppError {
   readonly kind = "texting_sms_uncertain" as const;

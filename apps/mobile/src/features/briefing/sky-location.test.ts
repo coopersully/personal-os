@@ -84,16 +84,16 @@ it("does not start location work after cancellation, even when permission resolv
   expect(await read).toEqual({ granted: false });
   expect(h.watch).not.toHaveBeenCalled();
 });
-it.each([
-  "callback",
-  "promise",
-])("returns no coordinates when the location watch fails by %s", async (mode) => {
-  h.get.mockResolvedValue({ granted: true });
-  h.watch.mockImplementation(async (_options, _position, fail) => {
-    if (mode === "promise") throw new Error("provider failed");
-    fail("provider failed");
-    return { remove: h.remove };
-  });
-  expect(await readSkyLocation()).toEqual({ granted: true, coordinates: undefined });
-  if (mode === "callback") expect(h.remove).toHaveBeenCalledOnce();
-});
+it.each(["callback", "promise"])(
+  "returns no coordinates when the location watch fails by %s",
+  async (mode) => {
+    h.get.mockResolvedValue({ granted: true });
+    h.watch.mockImplementation(async (_options, _position, fail) => {
+      if (mode === "promise") throw new Error("provider failed");
+      fail("provider failed");
+      return { remove: h.remove };
+    });
+    expect(await readSkyLocation()).toEqual({ granted: true, coordinates: undefined });
+    if (mode === "callback") expect(h.remove).toHaveBeenCalledOnce();
+  },
+);

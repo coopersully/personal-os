@@ -745,42 +745,42 @@ describe("desktop preferences", () => {
     expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_save_settings", expect.anything());
   });
 
-  it.each([
-    "read",
-    "write",
-  ])("rejects an old account's autosave when identity changes during %s", async (boundary) => {
-    status = { ...status, accountId: "account-a" };
-    mount({ section: "notifications" });
-    await screen.findByRole("switch", { name: "Enable notifications" });
-    const original = mocks.invoke.getMockImplementation()!;
-    let switched = false;
-    mocks.invoke.mockImplementation(async (command, args) => {
-      if (
-        !switched &&
-        command === (boundary === "read" ? "desktop_settings" : "desktop_save_settings")
-      ) {
-        switched = true;
-        status = { ...status, accountId: "account-b" };
-      }
-      return original(command, args);
-    });
-    await userEvent.click(screen.getByRole("switch", { name: "Enable notifications" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(status.accountId).toBe("account-b");
-    expect(status.settings.notifications.enabled).toBe(false);
-    expect(
-      screen.queryByText("Your account changed. Reopen desktop settings."),
-    ).not.toBeInTheDocument();
-    if (boundary === "read")
-      expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_save_settings", expect.anything());
-    else
-      expect(mocks.invoke).toHaveBeenCalledWith(
-        "desktop_save_settings",
-        expect.objectContaining({
-          expectedIdentity: { serverUrl: hostedServer, accountId: "account-a" },
-        }),
-      );
-  });
+  it.each(["read", "write"])(
+    "rejects an old account's autosave when identity changes during %s",
+    async (boundary) => {
+      status = { ...status, accountId: "account-a" };
+      mount({ section: "notifications" });
+      await screen.findByRole("switch", { name: "Enable notifications" });
+      const original = mocks.invoke.getMockImplementation()!;
+      let switched = false;
+      mocks.invoke.mockImplementation(async (command, args) => {
+        if (
+          !switched &&
+          command === (boundary === "read" ? "desktop_settings" : "desktop_save_settings")
+        ) {
+          switched = true;
+          status = { ...status, accountId: "account-b" };
+        }
+        return original(command, args);
+      });
+      await userEvent.click(screen.getByRole("switch", { name: "Enable notifications" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(status.accountId).toBe("account-b");
+      expect(status.settings.notifications.enabled).toBe(false);
+      expect(
+        screen.queryByText("Your account changed. Reopen desktop settings."),
+      ).not.toBeInTheDocument();
+      if (boundary === "read")
+        expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_save_settings", expect.anything());
+      else
+        expect(mocks.invoke).toHaveBeenCalledWith(
+          "desktop_save_settings",
+          expect.objectContaining({
+            expectedIdentity: { serverUrl: hostedServer, accountId: "account-a" },
+          }),
+        );
+    },
+  );
 
   it("serializes rapid changes without overwriting newer preferences", async () => {
     mount({ section: "notifications" });
@@ -1224,41 +1224,40 @@ it.each([
     expect(screen.getByRole("button", { name: "Enable launch at login" })).toBeDisabled();
 });
 
-it.each([
-  "denied",
-  "notDetermined",
-])("explains incomplete notification readiness: %s", async (permission) => {
-  settings.notifications.enabled = true;
-  status.native.notificationPermission = permission;
-  mount();
-  await userEvent.click(await screen.findByRole("button", { name: "Review checks" }));
-  expect(
-    screen.getByText(
-      permission === "denied"
-        ? /Allow nohmi notifications in macOS/
-        : /Open Notifications to check macOS permission/,
-    ),
-  ).toBeInTheDocument();
-});
+it.each(["denied", "notDetermined"])(
+  "explains incomplete notification readiness: %s",
+  async (permission) => {
+    settings.notifications.enabled = true;
+    status.native.notificationPermission = permission;
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Review checks" }));
+    expect(
+      screen.getByText(
+        permission === "denied"
+          ? /Allow nohmi notifications in macOS/
+          : /Open Notifications to check macOS permission/,
+      ),
+    ).toBeInTheDocument();
+  },
+);
 
-it.each([
-  "recovery",
-  "storageWarning",
-  "deliveryHealth",
-])("withholds routine readiness when %s needs attention", async (key) => {
-  mocks.rituals.mockResolvedValue({
-    rituals: [{ template: "morning", enabled: true, time: "08:00", timeZone: "UTC" }],
-  });
-  mocks.invoke.mockImplementation(async (command: string) => {
-    if (command === "desktop_settings") return status;
-    if (command === "ritual_local") return { enabled: true, [key]: true };
-    return { ok: true };
-  });
-  mount();
-  await userEvent.click(await screen.findByRole("button", { name: "Review checks" }));
-  expect(await screen.findByText(/Routine delivery needs attention/)).toBeInTheDocument();
-  expect(screen.queryByText(/Scheduled for 08:00/)).not.toBeInTheDocument();
-});
+it.each(["recovery", "storageWarning", "deliveryHealth"])(
+  "withholds routine readiness when %s needs attention",
+  async (key) => {
+    mocks.rituals.mockResolvedValue({
+      rituals: [{ template: "morning", enabled: true, time: "08:00", timeZone: "UTC" }],
+    });
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "desktop_settings") return status;
+      if (command === "ritual_local") return { enabled: true, [key]: true };
+      return { ok: true };
+    });
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Review checks" }));
+    expect(await screen.findByText(/Routine delivery needs attention/)).toBeInTheDocument();
+    expect(screen.queryByText(/Scheduled for 08:00/)).not.toBeInTheDocument();
+  },
+);
 
 it("distinguishes disabled macOS alerts and sounds from granted permission", async () => {
   status.native.notificationPermission = "authorized";
@@ -1296,47 +1295,47 @@ it("reports background native errors once through Sonner without an inline banne
   expect(screen.queryByText(status.native.error)).not.toBeInTheDocument();
 });
 
-it.each([
-  false,
-  true,
-])("retains failed fields through queued autosaves (second fails: %s)", async (secondFails) => {
-  mount({ section: "notifications" });
-  await screen.findByRole("switch", { name: "Enable notifications" });
-  const original = mocks.invoke.getMockImplementation();
-  if (!original) throw new Error("Missing native mock");
-  const first = deferred<void>();
-  let writes = 0;
-  mocks.invoke.mockImplementation(async (command, args) => {
-    if (command === "desktop_save_settings") {
-      writes++;
-      if (writes === 1) {
-        await first.promise;
-        throw new Error("Temporary write failure");
+it.each([false, true])(
+  "retains failed fields through queued autosaves (second fails: %s)",
+  async (secondFails) => {
+    mount({ section: "notifications" });
+    await screen.findByRole("switch", { name: "Enable notifications" });
+    const original = mocks.invoke.getMockImplementation();
+    if (!original) throw new Error("Missing native mock");
+    const first = deferred<void>();
+    let writes = 0;
+    mocks.invoke.mockImplementation(async (command, args) => {
+      if (command === "desktop_save_settings") {
+        writes++;
+        if (writes === 1) {
+          await first.promise;
+          throw new Error("Temporary write failure");
+        }
+        if (writes === 2 && secondFails) throw new Error("Still unavailable");
       }
-      if (writes === 2 && secondFails) throw new Error("Still unavailable");
+      return original(command, args);
+    });
+    await userEvent.click(screen.getByRole("switch", { name: "Enable notifications" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Play notification sounds" }));
+    await act(async () => first.resolve());
+    if (secondFails) {
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(screen.getByRole("switch", { name: "Enable notifications" })).toBeChecked();
+      expect(screen.getByRole("switch", { name: "Play notification sounds" })).not.toBeChecked();
+      await userEvent.click(screen.getByRole("switch", { name: "Show message previews" }));
     }
-    return original(command, args);
-  });
-  await userEvent.click(screen.getByRole("switch", { name: "Enable notifications" }));
-  await userEvent.click(screen.getByRole("switch", { name: "Play notification sounds" }));
-  await act(async () => first.resolve());
-  if (secondFails) {
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(status.settings.notifications).toMatchObject({
+        enabled: true,
+        sound: false,
+        preview: secondFails,
+      }),
+    );
     expect(screen.getByRole("switch", { name: "Enable notifications" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Play notification sounds" })).not.toBeChecked();
-    await userEvent.click(screen.getByRole("switch", { name: "Show message previews" }));
-  }
-  await waitFor(() =>
-    expect(status.settings.notifications).toMatchObject({
-      enabled: true,
-      sound: false,
-      preview: secondFails,
-    }),
-  );
-  expect(screen.getByRole("switch", { name: "Enable notifications" })).toBeChecked();
-  expect(screen.queryByText("Temporary write failure")).not.toBeInTheDocument();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
+    expect(screen.queryByText("Temporary write failure")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  },
+);
 
 it.each([
   [true, "Accessibility allowed · Dock geometry available"],

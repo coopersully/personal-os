@@ -11,80 +11,81 @@ describe("workspace controls through MCP", () => {
   afterAll(async () => {
     await f?.close();
   });
-  it.each([
-    "mail",
-    "calendar",
-    "tasks",
-    "finances",
-  ] as const)("reads and updates %s preferences with revision checks", async (workspace) => {
-    await f.setBypass(true);
-    const { client } = await f.connectAgent([
-      `${workspace}:read`,
-      `${workspace}:write`,
-      `${workspace}:execute`,
-      ...(workspace === "tasks" ? ["reminders:read" as const] : []),
-    ]);
-    const read = await client.callTool({
-      name: `get_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
-      arguments: {},
-    });
-    expect(read.isError, JSON.stringify(read)).not.toBe(true);
-    const original = (read.structuredContent as { result: { revision: number } }).result;
-    const args = {
-      expectedRevision: original.revision,
-      preferences: { includeArchivedInSearch: false },
-    };
-    const changed = await client.callTool({
-      name: `update_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
-      arguments: args,
-    });
-    expect(changed.isError, JSON.stringify(changed)).not.toBe(true);
-    const saved = await client.callTool({
-      name: `get_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
-      arguments: {},
-    });
-    expect(saved.structuredContent).toMatchObject({
-      result: { revision: original.revision + 1, preferences: { includeArchivedInSearch: false } },
-    });
-    const stale = await client.callTool({
-      name: `update_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
-      arguments: args,
-    });
-    expect(stale.isError).toBe(true);
-    const search = await client.callTool({
-      name: `search_${workspace === "finances" ? "finance" : workspace}`,
-      arguments: { q: "fixture", limit: 10 },
-    });
-    expect(search.isError, JSON.stringify(search)).not.toBe(true);
-    const note = await client.callTool({
-      name: "create_attention_item",
-      arguments: {
-        domain: workspace,
-        kind: "important",
-        title: "Fixture attention",
-        summary: "Persisted through MCP",
-      },
-    });
-    expect(note.isError, JSON.stringify(note)).not.toBe(true);
-    const item = (note.structuredContent as { result: { id: string; version: number } }).result;
-    const listed = await client.callTool({
-      name: "list_attention_items",
-      arguments: { domain: workspace },
-    });
-    expect(listed.isError, JSON.stringify(listed)).not.toBe(true);
-    expect(JSON.stringify(listed)).toContain(item.id);
-    const resolved = await client.callTool({
-      name: "update_attention_item",
-      arguments: {
-        domain: workspace,
-        id: item.id,
-        expectedVersion: item.version,
-        status: "resolved",
-      },
-    });
-    expect(resolved.isError, JSON.stringify(resolved)).not.toBe(true);
-    expect(resolved.structuredContent).toMatchObject({ result: { status: "resolved" } });
-  });
+  it.each(["mail", "calendar", "tasks", "finances"] as const)(
+    "reads and updates %s preferences with revision checks",
+    async (workspace) => {
+      await f.setBypass(true);
+      const { client } = await f.connectAgent([
+        `${workspace}:read`,
+        `${workspace}:write`,
+        `${workspace}:execute`,
+        ...(workspace === "tasks" ? ["reminders:read" as const] : []),
+      ]);
+      const read = await client.callTool({
+        name: `get_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
+        arguments: {},
+      });
+      expect(read.isError, JSON.stringify(read)).not.toBe(true);
+      const original = (read.structuredContent as { result: { revision: number } }).result;
+      const args = {
+        expectedRevision: original.revision,
+        preferences: { includeArchivedInSearch: false },
+      };
+      const changed = await client.callTool({
+        name: `update_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
+        arguments: args,
+      });
+      expect(changed.isError, JSON.stringify(changed)).not.toBe(true);
+      const saved = await client.callTool({
+        name: `get_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
+        arguments: {},
+      });
+      expect(saved.structuredContent).toMatchObject({
+        result: {
+          revision: original.revision + 1,
+          preferences: { includeArchivedInSearch: false },
+        },
+      });
+      const stale = await client.callTool({
+        name: `update_${workspace === "finances" ? "finance" : workspace === "tasks" ? "task" : workspace}_settings`,
+        arguments: args,
+      });
+      expect(stale.isError).toBe(true);
+      const search = await client.callTool({
+        name: `search_${workspace === "finances" ? "finance" : workspace}`,
+        arguments: { q: "fixture", limit: 10 },
+      });
+      expect(search.isError, JSON.stringify(search)).not.toBe(true);
+      const note = await client.callTool({
+        name: "create_attention_item",
+        arguments: {
+          domain: workspace,
+          kind: "important",
+          title: "Fixture attention",
+          summary: "Persisted through MCP",
+        },
+      });
+      expect(note.isError, JSON.stringify(note)).not.toBe(true);
+      const item = (note.structuredContent as { result: { id: string; version: number } }).result;
+      const listed = await client.callTool({
+        name: "list_attention_items",
+        arguments: { domain: workspace },
+      });
+      expect(listed.isError, JSON.stringify(listed)).not.toBe(true);
+      expect(JSON.stringify(listed)).toContain(item.id);
+      const resolved = await client.callTool({
+        name: "update_attention_item",
+        arguments: {
+          domain: workspace,
+          id: item.id,
+          expectedVersion: item.version,
+          status: "resolved",
+        },
+      });
+      expect(resolved.isError, JSON.stringify(resolved)).not.toBe(true);
+      expect(resolved.structuredContent).toMatchObject({ result: { status: "resolved" } });
+    },
+  );
 });
 
 describe("notification controls through MCP", () => {

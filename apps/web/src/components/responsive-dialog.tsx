@@ -44,6 +44,7 @@ function ResponsiveDialog({
   children,
   defaultOpen = false,
   dismissible = true,
+  modal,
   onOpenChange,
   open,
   ...props
@@ -70,6 +71,7 @@ function ResponsiveDialog({
         repositionInputs={isMobile}
         onOpenChange={handleOpenChange}
         open={resolvedOpen}
+        {...(modal === undefined ? {} : { modal })}
         {...props}
       >
         {children}

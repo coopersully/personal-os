@@ -2,11 +2,7 @@ import { createPrivateKey, sign } from "node:crypto";
 import { connect } from "node:http2";
 
 export type NativePushProviderResult =
-  | "accepted"
-  | "invalid_token"
-  | "retryable"
-  | "failed"
-  | "uncertain";
+  "accepted" | "invalid_token" | "retryable" | "failed" | "uncertain";
 export type NativePushPayload = {
   aps: {
     alert: { title: string; body: string };

@@ -403,42 +403,41 @@ it("keeps technical session metadata in its native child and retries a denied de
   expect(h.revoke).not.toHaveBeenCalled();
 });
 
-it.each([
-  true,
-  false,
-  undefined,
-])("badges current device only with authoritative isCurrent=%s", async (isCurrent) => {
-  h.sessions.mockResolvedValue([
-    {
-      id: "fixture-session",
-      userAgent: "Mozilla/5.0 (iPhone) Safari/604.1",
-      ipAddress: "192.0.2.5",
-      createdAt: "2026-11-01",
-      lastSeenAt: "2026-11-10",
-      expiresAt: "2026-12-01",
-      ...(isCurrent === undefined ? {} : { isCurrent }),
-    },
-  ]);
-  const view = show();
-  await screen.findByRole("button", { name: /Safari on iPhone/ });
-  expect(screen.queryByText(/This iPhone/) !== null).toBe(isCurrent === true);
-  view.rerender(
-    <MobileDataProvider>
-      <SecurityDeviceScreen />
-    </MobileDataProvider>,
-  );
-  await screen.findByRole("button", { name: "Revoke session" });
-  expect(screen.queryByText(/This iPhone/) !== null).toBe(isCurrent === true);
-  fireEvent.click(screen.getByRole("button", { name: "Revoke session" }));
-  expect(h.confirm.mock.calls.at(-1)?.[1]).toContain(
-    isCurrent === true ? "This is your current session" : "will need to sign in again",
-  );
-  // Only an absent isCurrent leaves the question open; a known other device is not "maybe".
-  expect(String(h.confirm.mock.calls.at(-1)?.[1]).includes("may be your current session")).toBe(
-    isCurrent === undefined,
-  );
-  expect(h.revoke).not.toHaveBeenCalled();
-});
+it.each([true, false, undefined])(
+  "badges current device only with authoritative isCurrent=%s",
+  async (isCurrent) => {
+    h.sessions.mockResolvedValue([
+      {
+        id: "fixture-session",
+        userAgent: "Mozilla/5.0 (iPhone) Safari/604.1",
+        ipAddress: "192.0.2.5",
+        createdAt: "2026-11-01",
+        lastSeenAt: "2026-11-10",
+        expiresAt: "2026-12-01",
+        ...(isCurrent === undefined ? {} : { isCurrent }),
+      },
+    ]);
+    const view = show();
+    await screen.findByRole("button", { name: /Safari on iPhone/ });
+    expect(screen.queryByText(/This iPhone/) !== null).toBe(isCurrent === true);
+    view.rerender(
+      <MobileDataProvider>
+        <SecurityDeviceScreen />
+      </MobileDataProvider>,
+    );
+    await screen.findByRole("button", { name: "Revoke session" });
+    expect(screen.queryByText(/This iPhone/) !== null).toBe(isCurrent === true);
+    fireEvent.click(screen.getByRole("button", { name: "Revoke session" }));
+    expect(h.confirm.mock.calls.at(-1)?.[1]).toContain(
+      isCurrent === true ? "This is your current session" : "will need to sign in again",
+    );
+    // Only an absent isCurrent leaves the question open; a known other device is not "maybe".
+    expect(String(h.confirm.mock.calls.at(-1)?.[1]).includes("may be your current session")).toBe(
+      isCurrent === undefined,
+    );
+    expect(h.revoke).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["Mozilla/5.0 Edg/130 Windows", "Edge on Windows"],
@@ -451,9 +450,12 @@ it.each([
   ["curl/8.7.1", "curl"],
   ["Mozilla/5.0 (compatible)", "Unknown device"],
   ["unrecognized client", "Unknown device"],
-] as const)("summarizes actual user agent %s without exposing technical text on the device list", (ua, summary) => {
-  expect(sessionDeviceName(ua)).toBe(summary);
-});
+] as const)(
+  "summarizes actual user agent %s without exposing technical text on the device list",
+  (ua, summary) => {
+    expect(sessionDeviceName(ua)).toBe(summary);
+  },
+);
 it.each([
   SecuritySettingsScreen,
   SecurityDeviceScreen,

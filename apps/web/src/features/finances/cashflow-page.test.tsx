@@ -114,18 +114,17 @@ it("retains schedule inspection when account details fail", async () => {
   expect(await screen.findByText("Timeline account details unavailable")).toBeVisible();
   expect(await screen.findByRole("region", { name: "Upcoming money" })).toBeVisible();
 });
-it.each([
-  "outlook",
-  "income",
-  "subscriptions",
-])("does not claim recurring activity is empty when its source fails in %s", async (view) => {
-  api.listFinanceRecurringItems.mockRejectedValue(new Error("Recurring source is offline"));
-  renderPage(`/finances/cashflow?view=${view}`);
-  expect(await screen.findByText("Couldn’t load recurring activity.")).toBeVisible();
-  expect(screen.queryByText("No confirmed upcoming activity")).not.toBeInTheDocument();
-  expect(screen.queryByText("No income patterns yet")).not.toBeInTheDocument();
-  expect(screen.queryByText("No bills or subscriptions yet")).not.toBeInTheDocument();
-});
+it.each(["outlook", "income", "subscriptions"])(
+  "does not claim recurring activity is empty when its source fails in %s",
+  async (view) => {
+    api.listFinanceRecurringItems.mockRejectedValue(new Error("Recurring source is offline"));
+    renderPage(`/finances/cashflow?view=${view}`);
+    expect(await screen.findByText("Couldn’t load recurring activity.")).toBeVisible();
+    expect(screen.queryByText("No confirmed upcoming activity")).not.toBeInTheDocument();
+    expect(screen.queryByText("No income patterns yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No bills or subscriptions yet")).not.toBeInTheDocument();
+  },
+);
 it("keeps exact source management actions in the recurring-cost ladder with failed state", async () => {
   api.listFinanceRecurringItems.mockResolvedValue({
     data: {

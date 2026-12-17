@@ -47,15 +47,14 @@ vi.mock("expo-router", () => {
   };
 });
 afterEach(cleanup);
-it.each([
-  Tasks,
-  Mail,
-  Finances,
-])("uses shared chrome without nested headers or competing web stack animations", (Layout) => {
-  render(<Layout />);
-  expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
-  expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
-});
+it.each([Tasks, Mail, Finances])(
+  "uses shared chrome without nested headers or competing web stack animations",
+  (Layout) => {
+    render(<Layout />);
+    expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
+    expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
+  },
+);
 it("keeps regular stack navigation for settings subpages", () => {
   render(<SettingsRoot />);
   expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "undefined");

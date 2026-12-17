@@ -4,24 +4,24 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { FinanceRecoveryReturn } from "./finance-recovery-return.js";
 
-it.each([
-  "/finances/chat",
-  "/finances/chat?question=question-a&message=message-a#source",
-])("returns only to the existing Finance conversation %s", (returnTo) => {
-  render(
-    <MemoryRouter
-      initialEntries={[
-        `/settings?section=agent-connections&returnTo=${encodeURIComponent(returnTo)}`,
-      ]}
-    >
-      <FinanceRecoveryReturn />
-    </MemoryRouter>,
-  );
-  expect(screen.getByRole("link", { name: "Return to conversation" })).toHaveAttribute(
-    "href",
-    returnTo,
-  );
-});
+it.each(["/finances/chat", "/finances/chat?question=question-a&message=message-a#source"])(
+  "returns only to the existing Finance conversation %s",
+  (returnTo) => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          `/settings?section=agent-connections&returnTo=${encodeURIComponent(returnTo)}`,
+        ]}
+      >
+        <FinanceRecoveryReturn />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Return to conversation" })).toHaveAttribute(
+      "href",
+      returnTo,
+    );
+  },
+);
 
 it.each([
   "https://example.com/finances/chat",

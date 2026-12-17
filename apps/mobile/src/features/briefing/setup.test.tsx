@@ -732,30 +732,31 @@ it("leaves both the briefing and rituals untouched when abandoned at the last qu
   expect(saved.status).toBe("seen");
 });
 
-it.each([
-  450, 360,
-])("keeps the confirmed minute %i after a burst and a failed reread", async (confirmed) => {
-  h.api.getTodaySetup = vi
-    .fn()
-    .mockResolvedValueOnce(saved)
-    .mockRejectedValue(new Error("offline"));
-  h.api.updateMorningBriefing = vi.fn().mockRejectedValue(new Error("offline"));
-  if (confirmed === 360)
-    h.api.updateMorningBriefing.mockResolvedValueOnce(
-      setup({ morningBriefing: { enabled: true, minute: 360 } }),
-    );
-  mount(<MorningBriefingSettings />);
-  const pick = await screen.findByRole("button", { name: "Pick Time" });
-  act(() => {
-    for (const minute of [360, 375, 405]) {
-      h.pickMinute = minute;
-      fireEvent.click(pick);
-    }
-  });
-  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalledTimes(2));
-  expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(3);
-  expect(
-    clients[0]?.getQueryData<TodaySetup>(["today", "owner", "setup"])?.morningBriefing.minute,
-  ).toBe(confirmed);
-  expect(h.toast.error).toHaveBeenCalledTimes(1);
-});
+it.each([450, 360])(
+  "keeps the confirmed minute %i after a burst and a failed reread",
+  async (confirmed) => {
+    h.api.getTodaySetup = vi
+      .fn()
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValue(new Error("offline"));
+    h.api.updateMorningBriefing = vi.fn().mockRejectedValue(new Error("offline"));
+    if (confirmed === 360)
+      h.api.updateMorningBriefing.mockResolvedValueOnce(
+        setup({ morningBriefing: { enabled: true, minute: 360 } }),
+      );
+    mount(<MorningBriefingSettings />);
+    const pick = await screen.findByRole("button", { name: "Pick Time" });
+    act(() => {
+      for (const minute of [360, 375, 405]) {
+        h.pickMinute = minute;
+        fireEvent.click(pick);
+      }
+    });
+    await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalledTimes(2));
+    expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(3);
+    expect(
+      clients[0]?.getQueryData<TodaySetup>(["today", "owner", "setup"])?.morningBriefing.minute,
+    ).toBe(confirmed);
+    expect(h.toast.error).toHaveBeenCalledTimes(1);
+  },
+);

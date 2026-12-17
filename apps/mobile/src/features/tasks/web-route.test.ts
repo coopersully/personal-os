@@ -23,7 +23,8 @@ it.each([
   ["/tasks", `?archive=list&list=${id}&task=${id}`],
   ["/tasks", `?archive=project&project=${id}&q=rent&priority=high&sort=title`],
 ])("opens supported desktop link %s%s in Expo", (path, search) =>
-  expect(isExpoTaskRoute(path, search)).toBe(true));
+  expect(isExpoTaskRoute(path, search)).toBe(true),
+);
 it.each([
   ["/tasks", "?archive=list"],
   ["/tasks", "?archive=project"],
@@ -51,7 +52,8 @@ it.each([
   ["/tasks", `?task=${id}&reminder=${id}`],
   ["/tasks", `?task=${id}&task=${id}`],
 ])("retains the existing renderer for %s%s", (path, search) =>
-  expect(isExpoTaskRoute(path, search)).toBe(false));
+  expect(isExpoTaskRoute(path, search)).toBe(false),
+);
 it("canonicalizes reminder and legacy lifecycle links without converting a reminder or losing search", () => {
   const route = detailScope("/reminders", `?view=completed&q=pay&reminder=${id}`);
   expect(route.selected).toBe(id);

@@ -185,27 +185,27 @@ it("binds a recurring host using the local next-run instant and original revisio
     nextExpectedAt: new Date("2026-10-20T09:30").toISOString(),
   });
 });
-it.each([
-  true,
-  false,
-])("clears a routine trigger secret only on accepted outcome %s", async (saved) => {
-  perform.mockImplementation(async (action) => {
-    await action();
-    return saved;
-  });
-  const user = binding("active", "claude_code_routine");
-  await user.type(screen.getByLabelText("Routine API trigger token"), "private-trigger");
-  await user.click(screen.getByRole("button", { name: "Save trigger token" }));
-  expect(api.saveAutomationHostFireToken).toHaveBeenCalledWith(scheduleId, {
-    token: "private-trigger",
-    expectedVersion: 9,
-  });
-  await waitFor(() =>
-    expect(screen.getByLabelText("Routine API trigger token")).toHaveValue(
-      saved ? "" : "private-trigger",
-    ),
-  );
-});
+it.each([true, false])(
+  "clears a routine trigger secret only on accepted outcome %s",
+  async (saved) => {
+    perform.mockImplementation(async (action) => {
+      await action();
+      return saved;
+    });
+    const user = binding("active", "claude_code_routine");
+    await user.type(screen.getByLabelText("Routine API trigger token"), "private-trigger");
+    await user.click(screen.getByRole("button", { name: "Save trigger token" }));
+    expect(api.saveAutomationHostFireToken).toHaveBeenCalledWith(scheduleId, {
+      token: "private-trigger",
+      expectedVersion: 9,
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Routine API trigger token")).toHaveValue(
+        saved ? "" : "private-trigger",
+      ),
+    );
+  },
+);
 it.each([
   ["setup_pending", "codex_desktop"],
   ["active", "claude_code_routine"],

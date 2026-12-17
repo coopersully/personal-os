@@ -137,27 +137,27 @@ it("allows a drag only in edit mode and saves the targeted slot once", async () 
   expect(target).not.toHaveAttribute("data-target");
 });
 
-it.each([
-  { revision: 9 },
-  { date: "2026-12-15" },
-])("rejects a drag after mobile changes the board or the day rolls over %o", async (change) => {
-  const { user, edit, client } = await start();
-  await user.click(edit);
-  const source = screen.getByRole("group", { name: "Weather" });
-  fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } });
-  client.setQueryData(todayLayoutKey("test"), {
-    ...board,
-    ...change,
-    preferences: { schedule: { pin: 0 } },
-  });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Move Weather earlier and pin" })).toBeDisabled(),
-  );
-  fireEvent.drop(screen.getByRole("group", { name: "Tasks & reminders" }));
-  expect(toast.error).toHaveBeenCalledWith("The layout changed. Move the card again.");
-  expect(api.updateTodayPreference).not.toHaveBeenCalled();
-  expect(screen.queryByText(/layout changed/)).toBeNull();
-});
+it.each([{ revision: 9 }, { date: "2026-12-15" }])(
+  "rejects a drag after mobile changes the board or the day rolls over %o",
+  async (change) => {
+    const { user, edit, client } = await start();
+    await user.click(edit);
+    const source = screen.getByRole("group", { name: "Weather" });
+    fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } });
+    client.setQueryData(todayLayoutKey("test"), {
+      ...board,
+      ...change,
+      preferences: { schedule: { pin: 0 } },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Move Weather earlier and pin" })).toBeDisabled(),
+    );
+    fireEvent.drop(screen.getByRole("group", { name: "Tasks & reminders" }));
+    expect(toast.error).toHaveBeenCalledWith("The layout changed. Move the card again.");
+    expect(api.updateTodayPreference).not.toHaveBeenCalled();
+    expect(screen.queryByText(/layout changed/)).toBeNull();
+  },
+);
 
 it("protects the prior layout if a save and recovery both fail and retries without writing", async () => {
   const { user, edit } = await start();
@@ -223,81 +223,83 @@ it("keeps the verdict and weather forecast together without duplicating the plac
   expect(weather.getByText("Air quality · 27")).toBeVisible();
   expect(screen.queryByText("Forecast")).toBeNull();
 });
-it.each([
-  "Unpin",
-  "Hide for today",
-  "Move and pin",
-])("writes the exact revision for the Schedule menu action %s", async (action) => {
-  api.getTodayDashboard.mockResolvedValueOnce({ ...board, preferences: { schedule: { pin: 0 } } });
-  api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
-  const { user } = await start();
-  await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
-  await user.click(await screen.findByRole("menuitem", { name: action }));
-  if (action === "Move and pin") {
-    (await screen.findByRole("menuitem", { name: /2.*Weather/ })).focus();
+it.each(["Unpin", "Hide for today", "Move and pin"])(
+  "writes the exact revision for the Schedule menu action %s",
+  async (action) => {
+    api.getTodayDashboard.mockResolvedValueOnce({
+      ...board,
+      preferences: { schedule: { pin: 0 } },
+    });
+    api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
+    const { user } = await start();
+    await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
+    await user.click(await screen.findByRole("menuitem", { name: action }));
+    if (action === "Move and pin") {
+      (await screen.findByRole("menuitem", { name: /2.*Weather/ })).focus();
+      await user.keyboard("{Enter}");
+    }
+    await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
+    expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
+      revision: 8,
+      date: board.date,
+      card: "schedule",
+      ...(action === "Move and pin"
+        ? { action: "pin", slot: 1 }
+        : { action: action === "Unpin" ? "unpin" : "hide" }),
+    });
+  },
+);
+it.each(["Unpin", "Automatic"])(
+  "keeps daily visibility distinct from permanently hidden cards and supports %s",
+  async (choice) => {
+    api.getTodayDashboard.mockResolvedValueOnce({
+      ...board,
+      preferences: {
+        schedule: { pin: 0, daily: { date: board.date, visible: true } },
+        weather: { daily: { date: board.date, visible: false } },
+        tasks: { always: true },
+      },
+    });
+    api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
+    const { user } = await start();
+    await user.click(screen.getByRole("button", { name: "Cards" }));
+    expect(await screen.findByRole("menuitem", { name: /Weather.*Hide today/ })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: /Tasks.*Always hide/ }));
+    expect(await screen.findByRole("menuitemradio", { name: "Show today" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: /Schedule.*Show today/ }));
+    (
+      await screen.findByRole(choice === "Unpin" ? "menuitem" : "menuitemradio", { name: choice })
+    ).focus();
     await user.keyboard("{Enter}");
-  }
-  await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
-  expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
-    revision: 8,
-    date: board.date,
-    card: "schedule",
-    ...(action === "Move and pin"
-      ? { action: "pin", slot: 1 }
-      : { action: action === "Unpin" ? "unpin" : "hide" }),
-  });
-});
-it.each([
-  "Unpin",
-  "Automatic",
-])("keeps daily visibility distinct from permanently hidden cards and supports %s", async (choice) => {
-  api.getTodayDashboard.mockResolvedValueOnce({
-    ...board,
-    preferences: {
-      schedule: { pin: 0, daily: { date: board.date, visible: true } },
-      weather: { daily: { date: board.date, visible: false } },
-      tasks: { always: true },
-    },
-  });
-  api.updateTodayPreference.mockResolvedValueOnce({ ...board, revision: 9 });
-  const { user } = await start();
-  await user.click(screen.getByRole("button", { name: "Cards" }));
-  expect(await screen.findByRole("menuitem", { name: /Weather.*Hide today/ })).toBeVisible();
-  await user.click(screen.getByRole("menuitem", { name: /Tasks.*Always hide/ }));
-  expect(await screen.findByRole("menuitemradio", { name: "Show today" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
-  await user.click(screen.getByRole("menuitem", { name: /Schedule.*Show today/ }));
-  (
-    await screen.findByRole(choice === "Unpin" ? "menuitem" : "menuitemradio", { name: choice })
-  ).focus();
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
-  expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
-    revision: 8,
-    date: board.date,
-    card: "schedule",
-    action: choice === "Unpin" ? "unpin" : "auto",
-  });
-});
-it.each([
-  true,
-  false,
-])("dismisses a pending layout toast after leaving the workspace (success %s)", async (success) => {
-  const pending = Promise.withResolvers<typeof board>();
-  api.updateTodayPreference.mockReturnValueOnce(pending.promise);
-  const { user, unmount } = await start();
-  await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Pin here" }));
-  expect(api.updateTodayPreference).toHaveBeenCalledOnce();
-  unmount();
-  if (success) pending.resolve({ ...board, revision: 9 });
-  else pending.reject(Error("offline"));
-  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith(1));
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(toast.error).not.toHaveBeenCalled();
-});
+    await waitFor(() => expect(api.updateTodayPreference).toHaveBeenCalledOnce());
+    expect(api.updateTodayPreference).toHaveBeenCalledExactlyOnceWith({
+      revision: 8,
+      date: board.date,
+      card: "schedule",
+      action: choice === "Unpin" ? "unpin" : "auto",
+    });
+  },
+);
+it.each([true, false])(
+  "dismisses a pending layout toast after leaving the workspace (success %s)",
+  async (success) => {
+    const pending = Promise.withResolvers<typeof board>();
+    api.updateTodayPreference.mockReturnValueOnce(pending.promise);
+    const { user, unmount } = await start();
+    await user.click(screen.getByRole("button", { name: "Arrange Schedule" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pin here" }));
+    expect(api.updateTodayPreference).toHaveBeenCalledOnce();
+    unmount();
+    if (success) pending.resolve({ ...board, revision: 9 });
+    else pending.reject(Error("offline"));
+    await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith(1));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  },
+);
 
 it("shows the published summary for a composed card and the placeholder without weather", async () => {
   api.getTodayDashboard.mockResolvedValue({

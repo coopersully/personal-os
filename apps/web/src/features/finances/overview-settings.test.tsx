@@ -284,29 +284,29 @@ it("replays a non-account cross-hook intent with unavailable account names witho
   );
 });
 
-it.each([
-  false,
-  true,
-])("keeps unavailable account names blocking account recovery (mixed: %s)", async (mixed) => {
-  vi.spyOn(api, "getFinanceConfiguration").mockResolvedValue({
-    accounts: { state: "unavailable" },
-  } as unknown as FinanceConfiguration);
-  const get = vi
-    .spyOn(api, "getWorkspaceSettings")
-    .mockResolvedValue(resolveWorkspaceSettings("finances", { revision: 2 }));
-  const update = vi
-    .spyOn(api, "updateWorkspaceSettings")
-    .mockRejectedValue(new ApiClientError({ status: 409, code: "conflict", message: "Changed" }));
-  mount(true, false, mixed);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Other writer" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Other writer" }));
-  await screen.findByText("Your change: None selected");
-  get.mockResolvedValue(resolveWorkspaceSettings("finances", { revision: 6 }));
-  fireEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
-  await screen.findByText("Latest: All eligible accounts (including newly added accounts)");
-  expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeDisabled();
-  expect(
-    screen.queryByRole("button", { name: "Spending account view selections", hidden: true }),
-  ).not.toBeInTheDocument();
-  expect(update).toHaveBeenCalledTimes(1);
-});
+it.each([false, true])(
+  "keeps unavailable account names blocking account recovery (mixed: %s)",
+  async (mixed) => {
+    vi.spyOn(api, "getFinanceConfiguration").mockResolvedValue({
+      accounts: { state: "unavailable" },
+    } as unknown as FinanceConfiguration);
+    const get = vi
+      .spyOn(api, "getWorkspaceSettings")
+      .mockResolvedValue(resolveWorkspaceSettings("finances", { revision: 2 }));
+    const update = vi
+      .spyOn(api, "updateWorkspaceSettings")
+      .mockRejectedValue(new ApiClientError({ status: 409, code: "conflict", message: "Changed" }));
+    mount(true, false, mixed);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Other writer" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Other writer" }));
+    await screen.findByText("Your change: None selected");
+    get.mockResolvedValue(resolveWorkspaceSettings("finances", { revision: 6 }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
+    await screen.findByText("Latest: All eligible accounts (including newly added accounts)");
+    expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Spending account view selections", hidden: true }),
+    ).not.toBeInTheDocument();
+    expect(update).toHaveBeenCalledTimes(1);
+  },
+);

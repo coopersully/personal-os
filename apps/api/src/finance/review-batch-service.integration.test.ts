@@ -890,44 +890,45 @@ describe.sequential("durable Finance review batches", () => {
     expect(right.transferGroupId).toBe(left.transferGroupId);
     expect(left.direction).toBe("transfer");
   });
-  it.each([
-    0, 1, 2,
-  ])("resolves an exact transfer pair with %i existing cases without inventing reviews", async (caseCount) => {
-    const f = await pairFixture(caseCount);
-    const { left, right, pairDecision: decision } = f;
-    const preview = await f.service.preview(
-      { idempotencyKey: randomUUID(), decisions: [decision] },
-      f.context,
-    );
-    const result = await f.service.execute(
-      preview.id,
-      { fingerprint: preview.fingerprint, confirmTransferPairs: true },
-      f.context,
-    );
-    expect(result).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
-    expect(await transaction(left.id)).toMatchObject({
-      needsReview: false,
-      direction: "transfer",
-      reconciliationStatus: "confirmed",
-    });
-    expect(await transaction(right.id)).toMatchObject({
-      needsReview: false,
-      direction: "transfer",
-      reconciliationStatus: "confirmed",
-    });
-    const cases = await database.db.query.financeReviewCases.findMany({
-      where: eq(financeReviewCases.userId, f.userId),
-    });
-    expect(cases).toHaveLength(caseCount);
-    expect(cases.every((row) => row.status === "resolved")).toBe(true);
-    expect(
-      await f.service.execute(
+  it.each([0, 1, 2])(
+    "resolves an exact transfer pair with %i existing cases without inventing reviews",
+    async (caseCount) => {
+      const f = await pairFixture(caseCount);
+      const { left, right, pairDecision: decision } = f;
+      const preview = await f.service.preview(
+        { idempotencyKey: randomUUID(), decisions: [decision] },
+        f.context,
+      );
+      const result = await f.service.execute(
         preview.id,
         { fingerprint: preview.fingerprint, confirmTransferPairs: true },
         f.context,
-      ),
-    ).toEqual(result);
-  });
+      );
+      expect(result).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+      expect(await transaction(left.id)).toMatchObject({
+        needsReview: false,
+        direction: "transfer",
+        reconciliationStatus: "confirmed",
+      });
+      expect(await transaction(right.id)).toMatchObject({
+        needsReview: false,
+        direction: "transfer",
+        reconciliationStatus: "confirmed",
+      });
+      const cases = await database.db.query.financeReviewCases.findMany({
+        where: eq(financeReviewCases.userId, f.userId),
+      });
+      expect(cases).toHaveLength(caseCount);
+      expect(cases.every((row) => row.status === "resolved")).toBe(true);
+      expect(
+        await f.service.execute(
+          preview.id,
+          { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+          f.context,
+        ),
+      ).toEqual(result);
+    },
+  );
   it("keeps unrelated review reasons open when the transfer pair is resolved", async () => {
     const f = await pairFixture(2);
     const [unrelated] = await database.db
@@ -1783,19 +1784,19 @@ describe.sequential("durable Finance review batches", () => {
       (await f.service.qualify({ decisions: [f.decision] }, f.agentContext)).items[0]?.state,
     ).toBe("source_blocked");
   });
-  it.each([
-    "pending",
-    "currency",
-  ] as const)("retains unknown or pending %s source evidence", async (field) => {
-    const f = await qualifyFixture();
-    await database.db
-      .update(financeTransactions)
-      .set(field === "pending" ? { pending: true } : { currencyCode: null })
-      .where(eq(financeTransactions.id, f.decision.transactionId));
-    expect(
-      (await f.service.qualify({ decisions: [f.decision] }, f.agentContext)).items[0]?.state,
-    ).toBe("source_blocked");
-  });
+  it.each(["pending", "currency"] as const)(
+    "retains unknown or pending %s source evidence",
+    async (field) => {
+      const f = await qualifyFixture();
+      await database.db
+        .update(financeTransactions)
+        .set(field === "pending" ? { pending: true } : { currencyCode: null })
+        .where(eq(financeTransactions.id, f.decision.transactionId));
+      expect(
+        (await f.service.qualify({ decisions: [f.decision] }, f.agentContext)).items[0]?.state,
+      ).toBe("source_blocked");
+    },
+  );
   it("keeps execution denial distinct from source failure and standing approval", async () => {
     const f = await qualifyFixture();
     const reader = await agent(f.userId, false);
@@ -1866,165 +1867,164 @@ describe.sequential("durable Finance review batches", () => {
       (await f.service.qualify({ decisions: [f.decision] }, f.agentContext)).items[0],
     ).toMatchObject({ state: "awaiting_evidence", reasons: ["counterpart_evidence_limit"] });
   });
-  it.each([
-    "revision",
-    "replacement",
-    "legacy",
-  ] as const)("requires a new preview after counterpart %s without blocking independent decisions", async (scenario) => {
-    const f = await transferFixture();
-    const run = await f.service.preview(f.input, f.agentContext);
-    const before = await transaction(f.decision.transactionId);
-    expect(run.transferCounterparts).toEqual([
-      {
-        index: 0,
-        transactionId: f.counterpart.id,
-        revision: f.counterpart.contextualRevision.toString(),
-      },
-    ]);
-    if (scenario === "revision") {
-      const stored = required(
-        await database.db.query.financeReviewBatchRuns.findFirst({
-          where: eq(financeReviewBatchRuns.id, run.id),
-        }),
-      );
-      expect(validateFinanceCompletionBatch(f.userId, stored, run.fingerprint).manifest).toEqual(
-        run.decisions,
-      );
-      const { index, transactionId } = required(run.transferCounterparts[0]);
-      const alteredManifest = stored.manifest.map((entry, position) =>
-        position === index
-          ? {
-              decision: required(run.decisions[index]),
-              transferCounterpart: {
-                transactionId,
-                revision: (f.counterpart.contextualRevision + 1n).toString(),
-              },
-            }
-          : entry,
-      );
-      expect(() =>
-        validateFinanceCompletionBatch(
-          f.userId,
-          { ...stored, manifest: alteredManifest },
-          run.fingerprint,
-        ),
-      ).toThrow("The saved Finance batch source is inconsistent.");
+  it.each(["revision", "replacement", "legacy"] as const)(
+    "requires a new preview after counterpart %s without blocking independent decisions",
+    async (scenario) => {
+      const f = await transferFixture();
+      const run = await f.service.preview(f.input, f.agentContext);
+      const before = await transaction(f.decision.transactionId);
+      expect(run.transferCounterparts).toEqual([
+        {
+          index: 0,
+          transactionId: f.counterpart.id,
+          revision: f.counterpart.contextualRevision.toString(),
+        },
+      ]);
+      if (scenario === "revision") {
+        const stored = required(
+          await database.db.query.financeReviewBatchRuns.findFirst({
+            where: eq(financeReviewBatchRuns.id, run.id),
+          }),
+        );
+        expect(validateFinanceCompletionBatch(f.userId, stored, run.fingerprint).manifest).toEqual(
+          run.decisions,
+        );
+        const { index, transactionId } = required(run.transferCounterparts[0]);
+        const alteredManifest = stored.manifest.map((entry, position) =>
+          position === index
+            ? {
+                decision: required(run.decisions[index]),
+                transferCounterpart: {
+                  transactionId,
+                  revision: (f.counterpart.contextualRevision + 1n).toString(),
+                },
+              }
+            : entry,
+        );
+        expect(() =>
+          validateFinanceCompletionBatch(
+            f.userId,
+            { ...stored, manifest: alteredManifest },
+            run.fingerprint,
+          ),
+        ).toThrow("The saved Finance batch source is inconsistent.");
 
-      await database.db
-        .update(financeTransactions)
-        .set({ merchant: "Updated source merchant" })
-        .where(eq(financeTransactions.id, f.counterpart.id));
-    } else if (scenario === "replacement") {
-      await database.db
-        .update(financeTransactions)
-        .set({ pending: true })
-        .where(eq(financeTransactions.id, f.counterpart.id));
-      await database.db.insert(financeTransactions).values({
+        await database.db
+          .update(financeTransactions)
+          .set({ merchant: "Updated source merchant" })
+          .where(eq(financeTransactions.id, f.counterpart.id));
+      } else if (scenario === "replacement") {
+        await database.db
+          .update(financeTransactions)
+          .set({ pending: true })
+          .where(eq(financeTransactions.id, f.counterpart.id));
+        await database.db.insert(financeTransactions).values({
+          userId: f.userId,
+          accountId: f.counterpart.accountId,
+          merchant: "Replacement source entry",
+          amount: f.counterpart.amount,
+          direction: "transfer",
+          providerDirection: "income",
+          providerCategory: "TRANSFER_IN",
+          currencyCode: "USD",
+          transactionDate: f.counterpart.transactionDate,
+        });
+      } else {
+        await database.db
+          .update(financeReviewBatchRuns)
+          .set({ manifest: run.decisions })
+          .where(eq(financeReviewBatchRuns.id, run.id));
+      }
+      const replay = await f.service.preview(f.input, f.agentContext);
+      expect(replay.fingerprint).toBe(run.fingerprint);
+      expect(replay.transferCounterparts).toEqual(
+        scenario === "legacy" ? [] : run.transferCounterparts,
+      );
+      const fresh = await f.service.preview(
+        { ...f.input, idempotencyKey: "fresh-counterpart" },
+        f.agentContext,
+      );
+      if (scenario !== "legacy") expect(fresh.fingerprint).not.toBe(run.fingerprint);
+      const result = await f.service.execute(
+        run.id,
+        { fingerprint: run.fingerprint },
+        scenario === "legacy" ? f.context : f.agentContext,
+      );
+      expect(result.outcomes).toMatchObject([
+        { status: "failed", recovery: "new_preview", error: { code: "conflict" } },
+        { status: "deferred" },
+      ]);
+      expect(await transaction(f.decision.transactionId)).toEqual(before);
+    },
+  );
+  it.each(["confirm_transfer", "recategorize"] as const)(
+    "executes an exact agent %s with the real writer and continues the batch",
+    async (action) => {
+      const f = await transferFixture(action);
+      const siblingId = randomUUID();
+      await database.db.insert(financeReviewCases).values({
+        id: siblingId,
         userId: f.userId,
-        accountId: f.counterpart.accountId,
-        merchant: "Replacement source entry",
-        amount: f.counterpart.amount,
-        direction: "transfer",
-        providerDirection: "income",
-        providerCategory: "TRANSFER_IN",
-        currencyCode: "USD",
-        transactionDate: f.counterpart.transactionDate,
+        transactionId: f.decision.transactionId,
+        reason: "possible_reimbursement",
+        updatedAt: stamp,
       });
-    } else {
-      await database.db
-        .update(financeReviewBatchRuns)
-        .set({ manifest: run.decisions })
-        .where(eq(financeReviewBatchRuns.id, run.id));
-    }
-    const replay = await f.service.preview(f.input, f.agentContext);
-    expect(replay.fingerprint).toBe(run.fingerprint);
-    expect(replay.transferCounterparts).toEqual(
-      scenario === "legacy" ? [] : run.transferCounterparts,
-    );
-    const fresh = await f.service.preview(
-      { ...f.input, idempotencyKey: "fresh-counterpart" },
-      f.agentContext,
-    );
-    if (scenario !== "legacy") expect(fresh.fingerprint).not.toBe(run.fingerprint);
-    const result = await f.service.execute(
-      run.id,
-      { fingerprint: run.fingerprint },
-      scenario === "legacy" ? f.context : f.agentContext,
-    );
-    expect(result.outcomes).toMatchObject([
-      { status: "failed", recovery: "new_preview", error: { code: "conflict" } },
-      { status: "deferred" },
-    ]);
-    expect(await transaction(f.decision.transactionId)).toEqual(before);
-  });
-  it.each([
-    "confirm_transfer",
-    "recategorize",
-  ] as const)("executes an exact agent %s with the real writer and continues the batch", async (action) => {
-    const f = await transferFixture(action);
-    const siblingId = randomUUID();
-    await database.db.insert(financeReviewCases).values({
-      id: siblingId,
-      userId: f.userId,
-      transactionId: f.decision.transactionId,
-      reason: "possible_reimbursement",
-      updatedAt: stamp,
-    });
-    const siblingBefore = await database.db.query.financeReviewCases.findFirst({
-      where: eq(financeReviewCases.id, siblingId),
-    });
-    const run = await f.service.preview(f.input, f.agentContext);
-    const result = await f.service.execute(
-      run.id,
-      { fingerprint: run.fingerprint },
-      f.agentContext,
-    );
-    expect(result.outcomes.map((outcome) => outcome.status)).toEqual(["applied", "deferred"]);
-    expect(result.pendingCount).toBe(0);
-    expect(await transaction(f.decision.transactionId)).toMatchObject({
-      direction: action === "confirm_transfer" ? "transfer" : "expense",
-      reconciliationStatus: action === "confirm_transfer" ? "confirmed" : "not_applicable",
-      category: action === "confirm_transfer" ? "Transfers" : "Food",
-      needsReview: true,
-    });
-    expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
-    expect(
-      await database.db.query.financeReviewCases.findFirst({
+      const siblingBefore = await database.db.query.financeReviewCases.findFirst({
         where: eq(financeReviewCases.id, siblingId),
-      }),
-    ).toEqual(siblingBefore);
-    expect(
-      await database.db.query.financeReviewCases.findFirst({
-        where: eq(financeReviewCases.id, f.decision.reviewId),
-      }),
-    ).toMatchObject({ status: "resolved" });
-    const audits = await database.db
-      .select()
-      .from(auditEvents)
-      .where(eq(auditEvents.userId, f.userId));
-    expect(audits).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          action:
-            action === "confirm_transfer"
-              ? "finance.transfer_confirmed"
-              : "finance.transaction_categorized",
-          actorType: "agent",
-          actorId: f.agentContext.principal.actorId,
-          entityId: f.decision.transactionId,
+      });
+      const run = await f.service.preview(f.input, f.agentContext);
+      const result = await f.service.execute(
+        run.id,
+        { fingerprint: run.fingerprint },
+        f.agentContext,
+      );
+      expect(result.outcomes.map((outcome) => outcome.status)).toEqual(["applied", "deferred"]);
+      expect(result.pendingCount).toBe(0);
+      expect(await transaction(f.decision.transactionId)).toMatchObject({
+        direction: action === "confirm_transfer" ? "transfer" : "expense",
+        reconciliationStatus: action === "confirm_transfer" ? "confirmed" : "not_applicable",
+        category: action === "confirm_transfer" ? "Transfers" : "Food",
+        needsReview: true,
+      });
+      expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
+      expect(
+        await database.db.query.financeReviewCases.findFirst({
+          where: eq(financeReviewCases.id, siblingId),
         }),
-      ]),
-    );
-    expect(
-      await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.agentContext),
-    ).toEqual(result);
-    expect(
-      await database.db
+      ).toEqual(siblingBefore);
+      expect(
+        await database.db.query.financeReviewCases.findFirst({
+          where: eq(financeReviewCases.id, f.decision.reviewId),
+        }),
+      ).toMatchObject({ status: "resolved" });
+      const audits = await database.db
         .select()
-        .from(financeClassificationDecisions)
-        .where(eq(financeClassificationDecisions.userId, f.userId)),
-    ).toHaveLength(1);
-  });
+        .from(auditEvents)
+        .where(eq(auditEvents.userId, f.userId));
+      expect(audits).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action:
+              action === "confirm_transfer"
+                ? "finance.transfer_confirmed"
+                : "finance.transaction_categorized",
+            actorType: "agent",
+            actorId: f.agentContext.principal.actorId,
+            entityId: f.decision.transactionId,
+          }),
+        ]),
+      );
+      expect(
+        await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.agentContext),
+      ).toEqual(result);
+      expect(
+        await database.db
+          .select()
+          .from(financeClassificationDecisions)
+          .where(eq(financeClassificationDecisions.userId, f.userId)),
+      ).toHaveLength(1);
+    },
+  );
   async function twoLegTransferFixture() {
     const f = await transferFixture();
     await database.db
@@ -2096,104 +2096,104 @@ describe.sequential("durable Finance review batches", () => {
     });
     expect(await transaction(f.second.transactionId)).toEqual(f.counterpart);
   });
-  it.each([
-    "same batch",
-    "resumed chunk",
-    "owner resumes agent preview",
-    "fresh preview",
-  ] as const)("confirms both exact transfer legs through %s without consuming unrelated cases", async (mode) => {
-    const f = await twoLegTransferFixture();
-    const run = await f.service.preview(
-      { ...f.input, decisions: mode === "fresh preview" ? [f.decision] : f.decisions },
-      f.agentContext,
-    );
-    const first = await f.service.execute(
-      run.id,
-      { fingerprint: run.fingerprint, limit: mode === "same batch" ? 10 : 1 },
-      f.agentContext,
-    );
-    if (mode !== "same batch") {
-      expect(first.outcomes.map((outcome) => outcome.status)).toEqual(["applied"]);
-      expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
-      expect(
-        await database.db.query.financeReviewCases.findFirst({
-          where: eq(financeReviewCases.id, f.second.reviewId),
-        }),
-      ).toMatchObject({ status: "open" });
-    }
-    const freshService = createFinanceReviewBatchService({
-      db: database.db,
-      now,
-      finance: f.finance,
-    });
-    const resumedRun =
-      mode === "fresh preview"
-        ? await freshService.preview(
-            { idempotencyKey: randomUUID(), decisions: [f.second, f.following] },
-            f.agentContext,
-          )
-        : run;
-    const result = await freshService.execute(
-      resumedRun.id,
-      { fingerprint: resumedRun.fingerprint },
-      mode === "owner resumes agent preview" ? f.context : f.agentContext,
-    );
-    expect(result.pendingCount).toBe(0);
-    expect(result.outcomes.map((outcome) => outcome.status)).toEqual(
-      mode === "fresh preview" ? ["applied", "deferred"] : ["applied", "applied", "deferred"],
-    );
-    for (const decision of [f.decision, f.second]) {
-      expect(await transaction(decision.transactionId)).toMatchObject({
-        direction: "transfer",
-        reconciliationStatus: "confirmed",
-        needsReview: true,
+  it.each(["same batch", "resumed chunk", "owner resumes agent preview", "fresh preview"] as const)(
+    "confirms both exact transfer legs through %s without consuming unrelated cases",
+    async (mode) => {
+      const f = await twoLegTransferFixture();
+      const run = await f.service.preview(
+        { ...f.input, decisions: mode === "fresh preview" ? [f.decision] : f.decisions },
+        f.agentContext,
+      );
+      const first = await f.service.execute(
+        run.id,
+        { fingerprint: run.fingerprint, limit: mode === "same batch" ? 10 : 1 },
+        f.agentContext,
+      );
+      if (mode !== "same batch") {
+        expect(first.outcomes.map((outcome) => outcome.status)).toEqual(["applied"]);
+        expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
+        expect(
+          await database.db.query.financeReviewCases.findFirst({
+            where: eq(financeReviewCases.id, f.second.reviewId),
+          }),
+        ).toMatchObject({ status: "open" });
+      }
+      const freshService = createFinanceReviewBatchService({
+        db: database.db,
+        now,
+        finance: f.finance,
       });
-      expect(
-        await database.db.query.financeReviewCases.findFirst({
-          where: eq(financeReviewCases.id, decision.reviewId),
-        }),
-      ).toMatchObject({ status: "resolved" });
-    }
-    for (const sibling of f.siblings)
-      expect(
-        await database.db.query.financeReviewCases.findFirst({
-          where: eq(financeReviewCases.id, sibling.id),
-        }),
-      ).toEqual(sibling);
-    expect(
-      await freshService.execute(
+      const resumedRun =
+        mode === "fresh preview"
+          ? await freshService.preview(
+              { idempotencyKey: randomUUID(), decisions: [f.second, f.following] },
+              f.agentContext,
+            )
+          : run;
+      const result = await freshService.execute(
         resumedRun.id,
         { fingerprint: resumedRun.fingerprint },
-        f.agentContext,
-      ),
-    ).toEqual(result);
-    expect(
-      await database.db
-        .select()
-        .from(financeClassificationDecisions)
-        .where(eq(financeClassificationDecisions.userId, f.userId)),
-    ).toHaveLength(2);
-    const audits = await database.db
-      .select()
-      .from(auditEvents)
-      .where(eq(auditEvents.userId, f.userId));
-    const confirmations = audits.filter((event) => event.action === "finance.transfer_confirmed");
-    expect(confirmations).toHaveLength(2);
-    expect(confirmations).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          entityId: f.decision.transactionId,
-          after: expect.objectContaining({
-            confirmedTransferPair: {
-              transactionRevision: (BigInt(f.decision.expectedTransactionRevision) + 1n).toString(),
-              counterpartTransactionId: f.second.transactionId,
-              counterpartRevision: f.second.expectedTransactionRevision,
-            },
+        mode === "owner resumes agent preview" ? f.context : f.agentContext,
+      );
+      expect(result.pendingCount).toBe(0);
+      expect(result.outcomes.map((outcome) => outcome.status)).toEqual(
+        mode === "fresh preview" ? ["applied", "deferred"] : ["applied", "applied", "deferred"],
+      );
+      for (const decision of [f.decision, f.second]) {
+        expect(await transaction(decision.transactionId)).toMatchObject({
+          direction: "transfer",
+          reconciliationStatus: "confirmed",
+          needsReview: true,
+        });
+        expect(
+          await database.db.query.financeReviewCases.findFirst({
+            where: eq(financeReviewCases.id, decision.reviewId),
           }),
-        }),
-      ]),
-    );
-  });
+        ).toMatchObject({ status: "resolved" });
+      }
+      for (const sibling of f.siblings)
+        expect(
+          await database.db.query.financeReviewCases.findFirst({
+            where: eq(financeReviewCases.id, sibling.id),
+          }),
+        ).toEqual(sibling);
+      expect(
+        await freshService.execute(
+          resumedRun.id,
+          { fingerprint: resumedRun.fingerprint },
+          f.agentContext,
+        ),
+      ).toEqual(result);
+      expect(
+        await database.db
+          .select()
+          .from(financeClassificationDecisions)
+          .where(eq(financeClassificationDecisions.userId, f.userId)),
+      ).toHaveLength(2);
+      const audits = await database.db
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.userId, f.userId));
+      const confirmations = audits.filter((event) => event.action === "finance.transfer_confirmed");
+      expect(confirmations).toHaveLength(2);
+      expect(confirmations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            entityId: f.decision.transactionId,
+            after: expect.objectContaining({
+              confirmedTransferPair: {
+                transactionRevision: (
+                  BigInt(f.decision.expectedTransactionRevision) + 1n
+                ).toString(),
+                counterpartTransactionId: f.second.transactionId,
+                counterpartRevision: f.second.expectedTransactionRevision,
+              },
+            }),
+          }),
+        ]),
+      );
+    },
+  );
   it("does not reuse a reserved counterpart for a third transaction after first-leg confirmation", async () => {
     const f = await twoLegTransferFixture();
     const original = required(await transaction(f.decision.transactionId));
@@ -2234,36 +2234,36 @@ describe.sequential("durable Finance review batches", () => {
     ).rejects.toMatchObject({ code: "invalid_request" });
     expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
   });
-  it.each([
-    "confirmed source",
-    "pending partner",
-  ] as const)("rejects stale exact-pair receipts after editing the %s", async (changed) => {
-    const f = await twoLegTransferFixture();
-    const run = await f.service.preview({ ...f.input, decisions: [f.decision] }, f.agentContext);
-    await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.agentContext);
-    const id = changed === "confirmed source" ? f.decision.transactionId : f.second.transactionId;
-    await database.db
-      .update(financeTransactions)
-      .set({ notes: "New evidence after confirmation" })
-      .where(eq(financeTransactions.id, id));
-    const current = required(await transaction(f.second.transactionId));
-    await expect(
-      f.service.preview(
-        {
-          idempotencyKey: randomUUID(),
-          decisions: [
-            { ...f.second, expectedTransactionRevision: current.contextualRevision.toString() },
-          ],
-        },
-        f.agentContext,
-      ),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(
-      await database.db.query.financeReviewCases.findFirst({
-        where: eq(financeReviewCases.id, f.second.reviewId),
-      }),
-    ).toMatchObject({ status: "open" });
-  });
+  it.each(["confirmed source", "pending partner"] as const)(
+    "rejects stale exact-pair receipts after editing the %s",
+    async (changed) => {
+      const f = await twoLegTransferFixture();
+      const run = await f.service.preview({ ...f.input, decisions: [f.decision] }, f.agentContext);
+      await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.agentContext);
+      const id = changed === "confirmed source" ? f.decision.transactionId : f.second.transactionId;
+      await database.db
+        .update(financeTransactions)
+        .set({ notes: "New evidence after confirmation" })
+        .where(eq(financeTransactions.id, id));
+      const current = required(await transaction(f.second.transactionId));
+      await expect(
+        f.service.preview(
+          {
+            idempotencyKey: randomUUID(),
+            decisions: [
+              { ...f.second, expectedTransactionRevision: current.contextualRevision.toString() },
+            ],
+          },
+          f.agentContext,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      expect(
+        await database.db.query.financeReviewCases.findFirst({
+          where: eq(financeReviewCases.id, f.second.reviewId),
+        }),
+      ).toMatchObject({ status: "open" });
+    },
+  );
   it.each([
     null,
     { confirmedTransferPair: "legacy confirmation" },
@@ -2279,62 +2279,64 @@ describe.sequential("durable Finance review batches", () => {
         counterpartRevision: 1,
       },
     },
-  ])("does not use a legacy or incomplete confirmation receipt as exact-pair authority: %j", async (after) => {
-    const f = await twoLegTransferFixture();
-    await database.db
-      .update(financeTransactions)
-      .set({ reconciliationStatus: "confirmed" })
-      .where(eq(financeTransactions.id, f.decision.transactionId));
-    await database.db.insert(auditEvents).values({
-      userId: f.userId,
-      actorId: f.userId,
-      actorType: "user",
-      requestId: randomUUID(),
-      action: "finance.transfer_confirmed",
-      entityType: "finance_transaction",
-      entityId: f.decision.transactionId,
-      after,
-    });
-    await expect(
-      f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.second] }, f.agentContext),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
-    expect(
-      await database.db.query.financeReviewCases.findFirst({
-        where: eq(financeReviewCases.id, f.second.reviewId),
-      }),
-    ).toMatchObject({ status: "open" });
-  });
-  it.each([
-    "confirm ordinary",
-    "approve transfer",
-    "existing relationship",
-  ] as const)("rejects a decision outside its exact transfer authority: %s", async (scenario) => {
-    const f = await transferFixture();
-    if (scenario === "confirm ordinary") f.following.action = "confirm_transfer";
-    else if (scenario === "approve transfer") f.decision.action = "approve";
-    else {
+  ])(
+    "does not use a legacy or incomplete confirmation receipt as exact-pair authority: %j",
+    async (after) => {
+      const f = await twoLegTransferFixture();
       await database.db
         .update(financeTransactions)
-        .set({ transferGroupId: randomUUID() })
+        .set({ reconciliationStatus: "confirmed" })
         .where(eq(financeTransactions.id, f.decision.transactionId));
-      f.decision.expectedTransactionRevision = required(
-        await transaction(f.decision.transactionId),
-      ).contextualRevision.toString();
-    }
-    await expect(
-      f.service.preview(
-        { ...f.input, decisions: [scenario === "confirm ordinary" ? f.following : f.decision] },
-        f.agentContext,
-      ),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(await f.service.list(f.agentContext)).toEqual([]);
-    expect(
-      await database.db.query.financeReviewCases.findFirst({
-        where: eq(financeReviewCases.id, f.decision.reviewId),
-      }),
-    ).toMatchObject({ status: "open" });
-  });
+      await database.db.insert(auditEvents).values({
+        userId: f.userId,
+        actorId: f.userId,
+        actorType: "user",
+        requestId: randomUUID(),
+        action: "finance.transfer_confirmed",
+        entityType: "finance_transaction",
+        entityId: f.decision.transactionId,
+        after,
+      });
+      await expect(
+        f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.second] }, f.agentContext),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      expect(await transaction(f.counterpart.id)).toEqual(f.counterpart);
+      expect(
+        await database.db.query.financeReviewCases.findFirst({
+          where: eq(financeReviewCases.id, f.second.reviewId),
+        }),
+      ).toMatchObject({ status: "open" });
+    },
+  );
+  it.each(["confirm ordinary", "approve transfer", "existing relationship"] as const)(
+    "rejects a decision outside its exact transfer authority: %s",
+    async (scenario) => {
+      const f = await transferFixture();
+      if (scenario === "confirm ordinary") f.following.action = "confirm_transfer";
+      else if (scenario === "approve transfer") f.decision.action = "approve";
+      else {
+        await database.db
+          .update(financeTransactions)
+          .set({ transferGroupId: randomUUID() })
+          .where(eq(financeTransactions.id, f.decision.transactionId));
+        f.decision.expectedTransactionRevision = required(
+          await transaction(f.decision.transactionId),
+        ).contextualRevision.toString();
+      }
+      await expect(
+        f.service.preview(
+          { ...f.input, decisions: [scenario === "confirm ordinary" ? f.following : f.decision] },
+          f.agentContext,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      expect(await f.service.list(f.agentContext)).toEqual([]);
+      expect(
+        await database.db.query.financeReviewCases.findFirst({
+          where: eq(financeReviewCases.id, f.decision.reviewId),
+        }),
+      ).toMatchObject({ status: "open" });
+    },
+  );
   it("records a deleted review as a failed item and still processes the next exact case", async () => {
     const f = await fixture(2, true);
     const first = required(f.decisions[0]);
@@ -2351,22 +2353,22 @@ describe.sequential("durable Finance review batches", () => {
     });
     expect((await transaction(first.transactionId))?.needsReview).toBe(true);
   });
-  it.each([
-    "finances:read",
-    "finances:write",
-  ] as const)("requires the caller's %s scope even when its persisted grant is broader", async (missing) => {
-    const f = await fixture();
-    const context = await agent(f.userId);
-    const run = await f.service.preview(f.input, context);
-    context.principal.scopes = new Set(
-      [...context.principal.scopes].filter((scope) => scope !== missing),
-    );
-    await expect(
-      f.service.execute(run.id, { fingerprint: run.fingerprint }, context),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
-    expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
-  });
+  it.each(["finances:read", "finances:write"] as const)(
+    "requires the caller's %s scope even when its persisted grant is broader",
+    async (missing) => {
+      const f = await fixture();
+      const context = await agent(f.userId);
+      const run = await f.service.preview(f.input, context);
+      context.principal.scopes = new Set(
+        [...context.principal.scopes].filter((scope) => scope !== missing),
+      );
+      await expect(
+        f.service.execute(run.id, { fingerprint: run.fingerprint }, context),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
+      expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
+    },
+  );
   it.each([
     "currency",
     "direction",
@@ -2461,53 +2463,57 @@ describe.sequential("durable Finance review batches", () => {
         .where(eq(financeClassificationDecisions.userId, f.userId)),
     ).toHaveLength(3);
   });
-  it.each([
-    "deadline",
-    "disconnect",
-  ] as const)("rolls back the current item on %s and resumes pending work", async (reason) => {
-    const f = await fixture(2);
-    const run = await f.service.preview(f.input, f.context);
-    const abort = new AbortController();
-    let elapsed = 0;
-    let calls = 0;
-    let writerFinished!: () => void;
-    const finished = new Promise<void>((resolve) => {
-      writerFinished = resolve;
-    });
-    const slow = createFinanceReviewBatchService({
-      db: database.db,
-      now,
-      elapsedNow: () => elapsed,
-      finance: {
-        ...f.finance,
-        async applyCategorizations(...args) {
-          calls++;
-          const result = await f.finance.applyCategorizations(...args);
-          if (reason === "deadline") elapsed = 45_001;
-          else abort.abort();
-          writerFinished();
-          return result;
+  it.each(["deadline", "disconnect"] as const)(
+    "rolls back the current item on %s and resumes pending work",
+    async (reason) => {
+      const f = await fixture(2);
+      const run = await f.service.preview(f.input, f.context);
+      const abort = new AbortController();
+      let elapsed = 0;
+      let calls = 0;
+      let writerFinished!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        writerFinished = resolve;
+      });
+      const slow = createFinanceReviewBatchService({
+        db: database.db,
+        now,
+        elapsedNow: () => elapsed,
+        finance: {
+          ...f.finance,
+          async applyCategorizations(...args) {
+            calls++;
+            const result = await f.finance.applyCategorizations(...args);
+            if (reason === "deadline") elapsed = 45_001;
+            else abort.abort();
+            writerFinished();
+            return result;
+          },
         },
-      },
-    });
-    const partial = await slow.execute(
-      run.id,
-      { fingerprint: run.fingerprint },
-      { ...f.context, signal: abort.signal },
-    );
-    await finished;
-    expect(calls).toBe(1);
-    expect(partial).toMatchObject({ status: "previewed", pendingCount: 2, outcomes: [] });
-    // The owner lock makes resume wait for the interrupted transaction's rollback.
-    const completed = await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.context);
-    expect(completed.status).toBe("completed");
-    expect(
-      await database.db
-        .select()
-        .from(financeClassificationDecisions)
-        .where(eq(financeClassificationDecisions.userId, f.userId)),
-    ).toHaveLength(2);
-  });
+      });
+      const partial = await slow.execute(
+        run.id,
+        { fingerprint: run.fingerprint },
+        { ...f.context, signal: abort.signal },
+      );
+      await finished;
+      expect(calls).toBe(1);
+      expect(partial).toMatchObject({ status: "previewed", pendingCount: 2, outcomes: [] });
+      // The owner lock makes resume wait for the interrupted transaction's rollback.
+      const completed = await f.service.execute(
+        run.id,
+        { fingerprint: run.fingerprint },
+        f.context,
+      );
+      expect(completed.status).toBe("completed");
+      expect(
+        await database.db
+          .select()
+          .from(financeClassificationDecisions)
+          .where(eq(financeClassificationDecisions.userId, f.userId)),
+      ).toHaveLength(2);
+    },
+  );
   // Faults wrap only the pg transport boundary; transactions and writers remain real.
   function withSessionFault(
     isolated: DatabaseClient,
@@ -2544,54 +2550,52 @@ describe.sequential("durable Finance review batches", () => {
         ? String(query.text)
         : "";
   }
-  it.each([
-    "read",
-    "missing",
-    "set",
-    "primitive",
-  ] as const)("fails closed and discards the checkout when session deadline setup fails: %s", async (failure) => {
-    const f = await fixture();
-    const run = await f.service.preview(f.input, f.context);
-    const isolated = createDatabaseClient({
-      connectionString: container.getConnectionUri(),
-      max: 1,
-    });
-    try {
-      const original = await isolated.pool.query("SELECT pg_backend_pid() AS pid");
-      const fault = new Error("Session configuration unavailable");
-      let intercepted = false;
-      const db = withSessionFault(isolated, (query, proceed) => {
-        const text = sessionQueryText(query);
-        const matches =
-          failure === "set" ? text.includes("set_config") : text.includes("current_setting");
-        if (!intercepted && matches) {
-          intercepted = true;
-          if (failure === "missing") return Promise.resolve({ rows: [] });
-          return Promise.reject(failure === "primitive" ? "connection lost" : fault);
-        }
-        return proceed();
+  it.each(["read", "missing", "set", "primitive"] as const)(
+    "fails closed and discards the checkout when session deadline setup fails: %s",
+    async (failure) => {
+      const f = await fixture();
+      const run = await f.service.preview(f.input, f.context);
+      const isolated = createDatabaseClient({
+        connectionString: container.getConnectionUri(),
+        max: 1,
       });
-      const service = createFinanceReviewBatchService({ db, now, finance: f.finance });
-      const execution = service.execute(run.id, { fingerprint: run.fingerprint }, f.context);
-      if (failure === "missing")
-        await expect(execution).rejects.toMatchObject({ code: "internal_error" });
-      else
-        await expect(execution).rejects.toBe(failure === "primitive" ? "connection lost" : fault);
-      expect(intercepted).toBe(true);
-      const recovered = await isolated.pool.query(
-        "SELECT pg_backend_pid() AS pid, current_setting('transaction_timeout') AS timeout",
-      );
-      expect(recovered.rows[0]?.pid).not.toBe(original.rows[0]?.pid);
-      expect(recovered.rows[0]?.timeout).toBe("0");
-      expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
-      expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
-      expect(
-        (await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.context)).status,
-      ).toBe("completed");
-    } finally {
-      await isolated.close();
-    }
-  });
+      try {
+        const original = await isolated.pool.query("SELECT pg_backend_pid() AS pid");
+        const fault = new Error("Session configuration unavailable");
+        let intercepted = false;
+        const db = withSessionFault(isolated, (query, proceed) => {
+          const text = sessionQueryText(query);
+          const matches =
+            failure === "set" ? text.includes("set_config") : text.includes("current_setting");
+          if (!intercepted && matches) {
+            intercepted = true;
+            if (failure === "missing") return Promise.resolve({ rows: [] });
+            return Promise.reject(failure === "primitive" ? "connection lost" : fault);
+          }
+          return proceed();
+        });
+        const service = createFinanceReviewBatchService({ db, now, finance: f.finance });
+        const execution = service.execute(run.id, { fingerprint: run.fingerprint }, f.context);
+        if (failure === "missing")
+          await expect(execution).rejects.toMatchObject({ code: "internal_error" });
+        else
+          await expect(execution).rejects.toBe(failure === "primitive" ? "connection lost" : fault);
+        expect(intercepted).toBe(true);
+        const recovered = await isolated.pool.query(
+          "SELECT pg_backend_pid() AS pid, current_setting('transaction_timeout') AS timeout",
+        );
+        expect(recovered.rows[0]?.pid).not.toBe(original.rows[0]?.pid);
+        expect(recovered.rows[0]?.timeout).toBe("0");
+        expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
+        expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
+        expect(
+          (await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.context)).status,
+        ).toBe("completed");
+      } finally {
+        await isolated.close();
+      }
+    },
+  );
   it("keeps committed receipts truthful when restoring the session deadline fails", async () => {
     const f = await fixture();
     const run = await f.service.preview(f.input, f.context);
@@ -2804,64 +2808,64 @@ describe.sequential("durable Finance review batches", () => {
       await isolated.close();
     }
   });
-  it.each([
-    "deadline",
-    "disconnect",
-  ] as const)("discards a late pool checkout after %s without starting work", async (reason) => {
-    const f = await fixture();
-    const run = await f.service.preview(f.input, f.context);
-    let release!: () => void;
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let acquisition: Promise<PoolClient> | undefined;
-    let discarded = false;
-    const controller = new AbortController();
-    const delayedPool = new Proxy(database.pool, {
-      get(target, key) {
-        if (key !== "connect") return Reflect.get(target, key);
-        return () => {
-          acquisition = hold.then(async () => {
-            const client = await target.connect();
-            const releaseClient = client.release.bind(client);
-            client.release = (destroy) => {
-              discarded = destroy === true;
-              releaseClient(destroy);
-            };
-            return client;
-          });
-          return acquisition;
-        };
-      },
-    });
-    const delayedDb = new Proxy(database.db, {
-      get(target, key, receiver) {
-        return key === "$client" ? delayedPool : Reflect.get(target, key, receiver);
-      },
-    });
-    const bounded = createFinanceReviewBatchService({
-      db: delayedDb,
-      now,
-      finance: f.finance,
-      executionBudgetMs: reason === "deadline" ? 20 : 45_000,
-    });
-    const execution = bounded.execute(
-      run.id,
-      { fingerprint: run.fingerprint },
-      { ...f.context, signal: controller.signal },
-    );
-    if (reason === "disconnect") controller.abort();
-    await expect(execution).rejects.toMatchObject({ code: "service_unavailable" });
-    release();
-    await acquisition;
-    // The delayed checkout is released/discarded without starting a transaction.
-    expect(discarded).toBe(true);
-    expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
-    expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
-    expect(
-      (await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.context)).status,
-    ).toBe("completed");
-  });
+  it.each(["deadline", "disconnect"] as const)(
+    "discards a late pool checkout after %s without starting work",
+    async (reason) => {
+      const f = await fixture();
+      const run = await f.service.preview(f.input, f.context);
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let acquisition: Promise<PoolClient> | undefined;
+      let discarded = false;
+      const controller = new AbortController();
+      const delayedPool = new Proxy(database.pool, {
+        get(target, key) {
+          if (key !== "connect") return Reflect.get(target, key);
+          return () => {
+            acquisition = hold.then(async () => {
+              const client = await target.connect();
+              const releaseClient = client.release.bind(client);
+              client.release = (destroy) => {
+                discarded = destroy === true;
+                releaseClient(destroy);
+              };
+              return client;
+            });
+            return acquisition;
+          };
+        },
+      });
+      const delayedDb = new Proxy(database.db, {
+        get(target, key, receiver) {
+          return key === "$client" ? delayedPool : Reflect.get(target, key, receiver);
+        },
+      });
+      const bounded = createFinanceReviewBatchService({
+        db: delayedDb,
+        now,
+        finance: f.finance,
+        executionBudgetMs: reason === "deadline" ? 20 : 45_000,
+      });
+      const execution = bounded.execute(
+        run.id,
+        { fingerprint: run.fingerprint },
+        { ...f.context, signal: controller.signal },
+      );
+      if (reason === "disconnect") controller.abort();
+      await expect(execution).rejects.toMatchObject({ code: "service_unavailable" });
+      release();
+      await acquisition;
+      // The delayed checkout is released/discarded without starting a transaction.
+      expect(discarded).toBe(true);
+      expect((await f.service.get(run.id, f.context)).outcomes).toEqual([]);
+      expect((await transaction(required(f.decisions[0]).transactionId))?.needsReview).toBe(true);
+      expect(
+        (await f.service.execute(run.id, { fingerprint: run.fingerprint }, f.context)).status,
+      ).toBe("completed");
+    },
+  );
   it("bounds lock contention and leaves the interrupted item pending", async () => {
     const f = await fixture(2);
     const run = await f.service.preview(f.input, f.context);
@@ -3339,45 +3343,46 @@ describe.sequential("durable Finance review batches", () => {
       (await f.service.get(run.id, f.context)).outcomes.filter((row) => row.status === "applied"),
     ).toHaveLength(10);
   });
-  it.each([
-    1, 2,
-  ])("reconciles %i committed effects after process loss across approval expiry", async (appliedCount) => {
-    const f = await fixture(2);
-    const run = await f.service.preview(f.input, f.context);
-    const approval = await f.service.approveForContinuation(
-      run.id,
-      { fingerprint: run.fingerprint },
-      f.context,
-    );
-    // Effects survived; the worker did not save its final approval/Chat transition.
-    await f.service.execute(
-      run.id,
-      { fingerprint: run.fingerprint, limit: appliedCount },
-      f.context,
-    );
-    await database.db
-      .update(financeReviewBatchApprovals)
-      .set({ approvedAt: new Date(now().getTime() - 1000), expiresAt: now() })
-      .where(eq(financeReviewBatchApprovals.id, approval.id));
-    await f.service.processApproved();
-    await f.service.processApproved();
-    expect(await f.service.getContinuation(run.id, f.context)).toMatchObject({
-      state: appliedCount === 2 ? "completed" : "expired",
-    });
-    const audits = await database.db
-      .select()
-      .from(auditEvents)
-      .where(eq(auditEvents.entityId, run.id));
-    expect(
-      audits.find((row) => row.action.startsWith("finance_review_batch.continuation_"))?.after,
-    ).toMatchObject({ applied: appliedCount, remaining: 2 - appliedCount });
-    expect(
+  it.each([1, 2])(
+    "reconciles %i committed effects after process loss across approval expiry",
+    async (appliedCount) => {
+      const f = await fixture(2);
+      const run = await f.service.preview(f.input, f.context);
+      const approval = await f.service.approveForContinuation(
+        run.id,
+        { fingerprint: run.fingerprint },
+        f.context,
+      );
+      // Effects survived; the worker did not save its final approval/Chat transition.
+      await f.service.execute(
+        run.id,
+        { fingerprint: run.fingerprint, limit: appliedCount },
+        f.context,
+      );
       await database.db
+        .update(financeReviewBatchApprovals)
+        .set({ approvedAt: new Date(now().getTime() - 1000), expiresAt: now() })
+        .where(eq(financeReviewBatchApprovals.id, approval.id));
+      await f.service.processApproved();
+      await f.service.processApproved();
+      expect(await f.service.getContinuation(run.id, f.context)).toMatchObject({
+        state: appliedCount === 2 ? "completed" : "expired",
+      });
+      const audits = await database.db
         .select()
-        .from(nativePushEvents)
-        .where(eq(nativePushEvents.userId, f.userId)),
-    ).toHaveLength(1);
-  });
+        .from(auditEvents)
+        .where(eq(auditEvents.entityId, run.id));
+      expect(
+        audits.find((row) => row.action.startsWith("finance_review_batch.continuation_"))?.after,
+      ).toMatchObject({ applied: appliedCount, remaining: 2 - appliedCount });
+      expect(
+        await database.db
+          .select()
+          .from(nativePushEvents)
+          .where(eq(nativePushEvents.userId, f.userId)),
+      ).toHaveLength(1);
+    },
+  );
   it("expires approval without effects and reports the saved recovery once", async () => {
     const f = await fixture(1);
     const run = await f.service.preview(f.input, f.context);

@@ -35,24 +35,24 @@ function fixture() {
   return { service, tx, transaction, readOccurrences };
 }
 
-it.each([
-  id,
-  null,
-])("maps a projection request with selected income %s to the strict occurrence read", async (selectedIncomeStreamId) => {
-  const f = fixture();
-  const input = { from: "2026-03-01", to: "2026-03-31", accountIds: [], selectedIncomeStreamId };
-  const result = await f.service.getFinanceCashflowProjection(id, input);
-  expect(f.readOccurrences).toHaveBeenCalledWith(
-    id,
-    { from: input.from, to: input.to, accountIds: [] },
-    f.tx,
-  );
-  expect(result.projection).toMatchObject({
-    status: "unavailable",
-    reasons: [{ code: "unconfirmed_schedule" }],
-  });
-  expect(input.selectedIncomeStreamId).toBe(selectedIncomeStreamId);
-});
+it.each([id, null])(
+  "maps a projection request with selected income %s to the strict occurrence read",
+  async (selectedIncomeStreamId) => {
+    const f = fixture();
+    const input = { from: "2026-03-01", to: "2026-03-31", accountIds: [], selectedIncomeStreamId };
+    const result = await f.service.getFinanceCashflowProjection(id, input);
+    expect(f.readOccurrences).toHaveBeenCalledWith(
+      id,
+      { from: input.from, to: input.to, accountIds: [] },
+      f.tx,
+    );
+    expect(result.projection).toMatchObject({
+      status: "unavailable",
+      reasons: [{ code: "unconfirmed_schedule" }],
+    });
+    expect(input.selectedIncomeStreamId).toBe(selectedIncomeStreamId);
+  },
+);
 
 it("keeps the projection selection required rather than weakening its public schema", async () => {
   const f = fixture();
@@ -89,79 +89,79 @@ function includedCredit(): IncludedCreditInput {
   };
 }
 
-it.each([
-  "repayment",
-  "refund",
-])("keeps an exactly included %s in opening cash without adding income or a movement", () => {
-  const input = includedCredit();
-  expect(isIncludedNonRecurringCredit(input)).toBe(true);
-  const movements = isIncludedNonRecurringCredit(input)
-    ? []
-    : [
+it.each(["repayment", "refund"])(
+  "keeps an exactly included %s in opening cash without adding income or a movement",
+  () => {
+    const input = includedCredit();
+    expect(isIncludedNonRecurringCredit(input)).toBe(true);
+    const movements = isIncludedNonRecurringCredit(input)
+      ? []
+      : [
+          {
+            id: "excluded-credit",
+            version: "credit:2:3",
+            localDate: "2026-10-18",
+            amountMinorUnits: 200,
+            currencyCode: "USD",
+            accountId: id,
+            direction: "incoming" as const,
+            classification: "external_income" as const,
+            pairedMovementId: null,
+            postingStatus: "posted" as const,
+            balanceReflection: "not_included" as const,
+          },
+        ];
+    const result = projectPaydayCycle({
+      periodStartLocalDate: "2026-10-18",
+      asOfLocalDate: "2026-10-18",
+      asOfInstant: "2026-10-18T12:00:00Z",
+      selectedIncomeStreamId: id,
+      nextPayday: { occurrenceId: "payday", localDate: "2026-10-30", dateBasis: "authoritative" },
+      balances: [
         {
-          id: "excluded-credit",
-          version: "credit:2:3",
-          localDate: "2026-10-18",
-          amountMinorUnits: 200,
+          accountId: id,
+          accountKind: "cash",
+          basis: "current",
+          amountMinorUnits: 1000,
+          currencyCode: "USD",
+          asOfInstant: "2026-10-18T12:00:00Z",
+          validUntilInstant: "2026-10-31T00:00:00Z",
+          sourceRevision: "statement:1",
+          included: true,
+          ownershipFraction: 1,
+        },
+      ],
+      occurrences: [
+        {
+          id: "payday",
+          version: "schedule:1",
+          localDate: "2026-10-30",
+          amountMinorUnits: 500,
           currencyCode: "USD",
           accountId: id,
-          direction: "incoming" as const,
-          classification: "external_income" as const,
-          pairedMovementId: null,
-          postingStatus: "posted" as const,
-          balanceReflection: "not_included" as const,
+          direction: "incoming",
+          classification: "external_income",
+          incomeStreamId: id,
+          pairedOccurrenceId: null,
+          remainingExpectedMinorUnits: 500,
+          matches: [],
         },
-      ];
-  const result = projectPaydayCycle({
-    periodStartLocalDate: "2026-10-18",
-    asOfLocalDate: "2026-10-18",
-    asOfInstant: "2026-10-18T12:00:00Z",
-    selectedIncomeStreamId: id,
-    nextPayday: { occurrenceId: "payday", localDate: "2026-10-30", dateBasis: "authoritative" },
-    balances: [
-      {
-        accountId: id,
-        accountKind: "cash",
-        basis: "current",
-        amountMinorUnits: 1000,
-        currencyCode: "USD",
-        asOfInstant: "2026-10-18T12:00:00Z",
-        validUntilInstant: "2026-10-31T00:00:00Z",
-        sourceRevision: "statement:1",
-        included: true,
-        ownershipFraction: 1,
-      },
-    ],
-    occurrences: [
-      {
-        id: "payday",
-        version: "schedule:1",
-        localDate: "2026-10-30",
-        amountMinorUnits: 500,
-        currencyCode: "USD",
-        accountId: id,
-        direction: "incoming",
-        classification: "external_income",
-        incomeStreamId: id,
-        pairedOccurrenceId: null,
-        remainingExpectedMinorUnits: 500,
-        matches: [],
-      },
-    ],
-    actualMovements: movements,
-  });
-  expect(movements).toEqual([]);
-  expect(result).toMatchObject({
-    status: "estimated",
-    openingBalanceMinorUnits: 1000,
-    endingBalanceMinorUnits: 1500,
-    evidence: { actualMovements: [] },
-  });
-  expect(input.eligibility).toEqual({
-    eligible: false,
-    reasons: ["reimbursement_or_refund_credit"],
-  });
-});
+      ],
+      actualMovements: movements,
+    });
+    expect(movements).toEqual([]);
+    expect(result).toMatchObject({
+      status: "estimated",
+      openingBalanceMinorUnits: 1000,
+      endingBalanceMinorUnits: 1500,
+      evidence: { actualMovements: [] },
+    });
+    expect(input.eligibility).toEqual({
+      eligible: false,
+      reasons: ["reimbursement_or_refund_credit"],
+    });
+  },
+);
 
 function reflectionOf(input: IncludedCreditInput) {
   if (!input.reflection) throw new Error("Credit fixture requires a reflection");
@@ -225,11 +225,12 @@ const blockedCreditCases: Array<[string, (input: IncludedCreditInput) => Include
   ["other account", (input) => ({ ...input, basis: { accountId: "other", currencyCode: "USD" } })],
   ["missing basis", (input) => ({ ...input, basis: undefined })],
 ];
-it.each(
-  blockedCreditCases,
-)("does not waive %s for an included excluded credit", (_label, change) => {
-  expect(isIncludedNonRecurringCredit(change(includedCredit()))).toBe(false);
-});
+it.each(blockedCreditCases)(
+  "does not waive %s for an included excluded credit",
+  (_label, change) => {
+    expect(isIncludedNonRecurringCredit(change(includedCredit()))).toBe(false);
+  },
+);
 
 function basisReadFixture(rows: unknown[], reflections: unknown[] = []) {
   const query = (result: unknown[]) => {
@@ -250,14 +251,14 @@ function basisReadFixture(rows: unknown[], reflections: unknown[] = []) {
   });
   return { service, select };
 }
-it.each([
-  undefined,
-  [],
-])("returns an empty balance history without reading unrelated reflections for scope %j", async (accountIds) => {
-  const f = basisReadFixture([]);
-  await expect(f.service.listFinanceBalanceBases(id, accountIds)).resolves.toEqual([]);
-  expect(f.select).not.toHaveBeenCalled();
-});
+it.each([undefined, []])(
+  "returns an empty balance history without reading unrelated reflections for scope %j",
+  async (accountIds) => {
+    const f = basisReadFixture([]);
+    await expect(f.service.listFinanceBalanceBases(id, accountIds)).resolves.toEqual([]);
+    expect(f.select).not.toHaveBeenCalled();
+  },
+);
 it("withholds an oversized account history instead of silently projecting a partial balance universe", async () => {
   const f = basisReadFixture(Array.from({ length: 101 }, () => ({ id })));
   await expect(f.service.listFinanceBalanceBases(id)).rejects.toMatchObject({ code: "conflict" });
@@ -573,16 +574,16 @@ it("withholds linked movements whose relationship evidence has no valid economic
   });
   expect(data.truncated).toBe(true);
 });
-it.each([
-  "finance_recurring_schedule_versions",
-  "finance_cash_balance_bases",
-])("preserves immutable history when deletion would orphan %s", async (table) => {
-  const f = actualsFixture();
-  f.rows[table] = [{ id }];
-  await expect(assertCashflowAccountMayBeDeleted(f.tx as never, id, id)).rejects.toMatchObject({
-    code: "conflict",
-  });
-});
+it.each(["finance_recurring_schedule_versions", "finance_cash_balance_bases"])(
+  "preserves immutable history when deletion would orphan %s",
+  async (table) => {
+    const f = actualsFixture();
+    f.rows[table] = [{ id }];
+    await expect(assertCashflowAccountMayBeDeleted(f.tx as never, id, id)).rejects.toMatchObject({
+      code: "conflict",
+    });
+  },
+);
 
 function projectionEvidenceFixture() {
   const f = actualsFixture();

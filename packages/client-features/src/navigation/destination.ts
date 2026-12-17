@@ -174,8 +174,7 @@ export function parseDestination(
 
 /** What an adapter does with the location it is showing. */
 export type NavigationResolution =
-  | { action: "stay" }
-  | { action: "redirect"; href: string; notice?: string };
+  { action: "stay" } | { action: "redirect"; href: string; notice?: string };
 
 /**
  * Normalizes the current location the same way on both router adapters: legacy shapes become

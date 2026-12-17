@@ -434,123 +434,126 @@ describe.sequential("Finance status service", () => {
     "malformed",
     "empty",
     "null",
-  ])("projects legacy question %s input consistently through list and status without leaking partial targets", async (kind) => {
-    const userId = await makeUser(`Projection ${kind}`);
-    const foreignUserId = await makeUser(`Foreign projection ${kind}`);
-    const ownedAccount = await account(userId, "current");
-    const foreignAccount = await account(foreignUserId, "current");
-    const [ownedTransaction, target] = await database.db
-      .insert(financeTransactions)
-      .values([
-        {
-          userId,
-          accountId: ownedAccount.id,
-          merchant: "Owned purchase",
-          direction: "expense" as const,
-          amount: 100,
-          transactionDate: "2026-08-10",
-        },
-        // These deliberately inconsistent historical rows isolate the transaction-owner
-        // predicate from the account-owner predicate. Both shapes are permitted by storage.
-        {
-          userId: kind === "foreign_transaction" ? foreignUserId : userId,
-          accountId: kind === "foreign_account" ? foreignAccount.id : ownedAccount.id,
-          merchant: "Private target marker",
-          direction: "expense" as const,
-          amount: 200,
-          transactionDate: "2026-08-10",
-        },
-      ])
-      .returning();
-    if (!ownedTransaction || !target) throw new Error("Missing projection fixture");
-    const decision = (transactionId: string) => ({
-      transactionId,
-      categoryId: crypto.randomUUID(),
-      confidence: 0.5,
-      rationale: "Unverified historical proposal",
-      learnMerchant: "suggest",
-      expectedTransactionUpdatedAt: ownedTransaction.updatedAt.toISOString(),
-    });
-    const validInput = {
-      decisions:
-        kind === "all_missing"
-          ? [decision(crypto.randomUUID())]
-          : [
-              decision(ownedTransaction.id),
-              decision(kind === "missing" ? crypto.randomUUID() : target.id),
-            ],
-    };
-    applyFinanceCategorizationsInputSchema.parse(validInput);
-    const input =
-      kind === "malformed"
-        ? { decisions: [decision(ownedTransaction.id), { transactionId: "invalid" }] }
-        : kind === "empty"
-          ? { decisions: [] }
-          : kind === "null"
-            ? null
-            : validInput;
-    const id = crypto.randomUUID();
-    const question = financeQuestionSchema.parse({
-      id,
-      actionKind: "categorization",
-      sourceRefs: [],
-      choices: [],
-      prompt: "Please provide the missing Finance evidence before this change is applied.",
-      why: "The categorization evidence is incomplete, low-confidence, or protected as an ambiguous transfer.",
-      expectedAnswer: [
-        {
-          name: "decisions",
-          type: "object_array",
-          required: true,
-          nullable: false,
-          example: "[...]",
-        },
-      ],
-    });
-    const [saved] = await database.db
-      .insert(financeAgentActionReviews)
-      .values({
+  ])(
+    "projects legacy question %s input consistently through list and status without leaking partial targets",
+    async (kind) => {
+      const userId = await makeUser(`Projection ${kind}`);
+      const foreignUserId = await makeUser(`Foreign projection ${kind}`);
+      const ownedAccount = await account(userId, "current");
+      const foreignAccount = await account(foreignUserId, "current");
+      const [ownedTransaction, target] = await database.db
+        .insert(financeTransactions)
+        .values([
+          {
+            userId,
+            accountId: ownedAccount.id,
+            merchant: "Owned purchase",
+            direction: "expense" as const,
+            amount: 100,
+            transactionDate: "2026-08-10",
+          },
+          // These deliberately inconsistent historical rows isolate the transaction-owner
+          // predicate from the account-owner predicate. Both shapes are permitted by storage.
+          {
+            userId: kind === "foreign_transaction" ? foreignUserId : userId,
+            accountId: kind === "foreign_account" ? foreignAccount.id : ownedAccount.id,
+            merchant: "Private target marker",
+            direction: "expense" as const,
+            amount: 200,
+            transactionDate: "2026-08-10",
+          },
+        ])
+        .returning();
+      if (!ownedTransaction || !target) throw new Error("Missing projection fixture");
+      const decision = (transactionId: string) => ({
+        transactionId,
+        categoryId: crypto.randomUUID(),
+        confidence: 0.5,
+        rationale: "Unverified historical proposal",
+        learnMerchant: "suggest",
+        expectedTransactionUpdatedAt: ownedTransaction.updatedAt.toISOString(),
+      });
+      const validInput = {
+        decisions:
+          kind === "all_missing"
+            ? [decision(crypto.randomUUID())]
+            : [
+                decision(ownedTransaction.id),
+                decision(kind === "missing" ? crypto.randomUUID() : target.id),
+              ],
+      };
+      applyFinanceCategorizationsInputSchema.parse(validInput);
+      const input =
+        kind === "malformed"
+          ? { decisions: [decision(ownedTransaction.id), { transactionId: "invalid" }] }
+          : kind === "empty"
+            ? { decisions: [] }
+            : kind === "null"
+              ? null
+              : validInput;
+      const id = crypto.randomUUID();
+      const question = financeQuestionSchema.parse({
         id,
-        userId,
-        actionKind: "question",
-        requestingAgentId: "legacy-agent",
-        fingerprint: crypto.randomUUID(),
+        actionKind: "categorization",
         sourceRefs: [],
-        privatePayload: { question, original: { actionKind: "categorization", input } },
-      })
-      .returning();
-    const actions = createFinanceActionService({
-      db: database.db,
-      finances: {} as never,
-      now: () => now,
-    });
-    const listed = await actions.listQuestions(userId, 50, id);
-    const statusQuestion = (
-      await service().getFinanceStatus(userId, { type: "all_outstanding" })
-    ).details.questions.find((item) => item.id === id);
-    expect(listed).toHaveLength(1);
-    expect(statusQuestion).toEqual(listed[0]);
-    if (kind === "owned") {
-      expect(listed[0]?.sourceRefs).toHaveLength(2);
-      expect(listed[0]?.sourceRefs).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ accountId: ownedAccount.id, remoteId: ownedTransaction.id }),
-          expect.objectContaining({ accountId: ownedAccount.id, remoteId: target.id }),
-        ]),
-      );
-    } else {
-      // Exact equality also rejects partial references, changed prompts, and foreign metadata.
-      const projected = { ...question, revision: expect.stringMatching(/^[0-9a-f]{64}$/) };
-      expect(listed).toEqual([projected]);
-      expect(statusQuestion).toEqual(projected);
-    }
-    expect(
-      await database.db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(eq(financeAgentActionReviews.id, id)),
-    ).toEqual([saved]);
-  });
+        choices: [],
+        prompt: "Please provide the missing Finance evidence before this change is applied.",
+        why: "The categorization evidence is incomplete, low-confidence, or protected as an ambiguous transfer.",
+        expectedAnswer: [
+          {
+            name: "decisions",
+            type: "object_array",
+            required: true,
+            nullable: false,
+            example: "[...]",
+          },
+        ],
+      });
+      const [saved] = await database.db
+        .insert(financeAgentActionReviews)
+        .values({
+          id,
+          userId,
+          actionKind: "question",
+          requestingAgentId: "legacy-agent",
+          fingerprint: crypto.randomUUID(),
+          sourceRefs: [],
+          privatePayload: { question, original: { actionKind: "categorization", input } },
+        })
+        .returning();
+      const actions = createFinanceActionService({
+        db: database.db,
+        finances: {} as never,
+        now: () => now,
+      });
+      const listed = await actions.listQuestions(userId, 50, id);
+      const statusQuestion = (
+        await service().getFinanceStatus(userId, { type: "all_outstanding" })
+      ).details.questions.find((item) => item.id === id);
+      expect(listed).toHaveLength(1);
+      expect(statusQuestion).toEqual(listed[0]);
+      if (kind === "owned") {
+        expect(listed[0]?.sourceRefs).toHaveLength(2);
+        expect(listed[0]?.sourceRefs).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ accountId: ownedAccount.id, remoteId: ownedTransaction.id }),
+            expect.objectContaining({ accountId: ownedAccount.id, remoteId: target.id }),
+          ]),
+        );
+      } else {
+        // Exact equality also rejects partial references, changed prompts, and foreign metadata.
+        const projected = { ...question, revision: expect.stringMatching(/^[0-9a-f]{64}$/) };
+        expect(listed).toEqual([projected]);
+        expect(statusQuestion).toEqual(projected);
+      }
+      expect(
+        await database.db
+          .select()
+          .from(financeAgentActionReviews)
+          .where(eq(financeAgentActionReviews.id, id)),
+      ).toEqual([saved]);
+    },
+  );
 
   it("reports current account and current-month evidence without manufacturing stale zeros", async () => {
     const userId = await makeUser("Current Finance");
@@ -731,77 +734,76 @@ describe.sequential("Finance status service", () => {
     expect(transaction.details.closeReadiness.ready).toBe(false);
   });
 
-  it.each([
-    false,
-    true,
-  ])("uses canonical income with a missing legacy income source (legacy row: %s)", async (legacyRow) => {
-    const userId = await makeUser(`Canonical only ${legacyRow}`);
-    await account(userId, "current");
-    if (legacyRow)
-      await database.db.insert(financeProfiles).values({ userId, effectiveDate: "2026-08-01" });
-    await database.db.insert(financeProfileVersions).values({
-      userId,
-      version: 1,
-      expectedMonthlyTakeHome: 425_050,
-      householdSize: 2,
-    });
-    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
-    expect(status.details.income.monthly).toBe(4250.5);
-    expect(status.details.income.stated.value).toBe(4250.5);
-    expect(status.details.plan.capacity).toBe(4250.5);
-    expect(status.details.missingFacts).not.toContain("reliable_monthly_income");
-    expect(status.details.missingFacts).not.toContain("household_size");
-  });
-
-  it.each([
-    null,
-    0,
-    420_000,
-  ])("uses canonical profile income %s without reviving stale legacy facts", async (income) => {
-    const userId = await makeUser(`Canonical profile ${income}`);
-    await account(userId, "current");
-    await database.db.insert(financeProfiles).values({
-      userId,
-      effectiveDate: "2026-08-01",
-      grossAnnualIncome: 12_000_000,
-      expectedNetPay: 500_000,
-      payFrequency: "monthly",
-      householdSize: 8,
-    });
-    await database.db.insert(financeProfileVersions).values({
-      userId,
-      version: 1,
-      expectedMonthlyTakeHome: 999_900,
-      householdSize: 6,
-    });
-    const [canonical] = await database.db
-      .insert(financeProfileVersions)
-      .values({
+  it.each([false, true])(
+    "uses canonical income with a missing legacy income source (legacy row: %s)",
+    async (legacyRow) => {
+      const userId = await makeUser(`Canonical only ${legacyRow}`);
+      await account(userId, "current");
+      if (legacyRow)
+        await database.db.insert(financeProfiles).values({ userId, effectiveDate: "2026-08-01" });
+      await database.db.insert(financeProfileVersions).values({
         userId,
-        version: 2,
-        expectedMonthlyTakeHome: income,
-        householdSize: null,
-      })
-      .returning();
-    if (!canonical) throw new Error("Missing canonical profile");
-    const otherUser = await makeUser(`Other canonical ${income}`);
-    await database.db.insert(financeProfileVersions).values({
-      userId: otherUser,
-      version: 100,
-      expectedMonthlyTakeHome: 999_900,
-    });
-    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
-    const expected = income === null ? null : income / 100;
-    expect(status.details.income.monthly).toBe(expected);
-    expect(status.details.income.stated.value).toBe(expected);
-    expect(status.details.income.stated.sourceRefs[0]?.remoteId).toBe(canonical.id);
-    expect(status.details.plan.capacity).toBe(expected);
-    expect(status.details.missingFacts.includes("reliable_monthly_income")).toBe(income === null);
-    expect(status.details.questions.some((question) => question.prompt.includes("take-home"))).toBe(
-      income === null,
-    );
-    expect(status.details.missingFacts).toContain("household_size");
-  });
+        version: 1,
+        expectedMonthlyTakeHome: 425_050,
+        householdSize: 2,
+      });
+      const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+      expect(status.details.income.monthly).toBe(4250.5);
+      expect(status.details.income.stated.value).toBe(4250.5);
+      expect(status.details.plan.capacity).toBe(4250.5);
+      expect(status.details.missingFacts).not.toContain("reliable_monthly_income");
+      expect(status.details.missingFacts).not.toContain("household_size");
+    },
+  );
+
+  it.each([null, 0, 420_000])(
+    "uses canonical profile income %s without reviving stale legacy facts",
+    async (income) => {
+      const userId = await makeUser(`Canonical profile ${income}`);
+      await account(userId, "current");
+      await database.db.insert(financeProfiles).values({
+        userId,
+        effectiveDate: "2026-08-01",
+        grossAnnualIncome: 12_000_000,
+        expectedNetPay: 500_000,
+        payFrequency: "monthly",
+        householdSize: 8,
+      });
+      await database.db.insert(financeProfileVersions).values({
+        userId,
+        version: 1,
+        expectedMonthlyTakeHome: 999_900,
+        householdSize: 6,
+      });
+      const [canonical] = await database.db
+        .insert(financeProfileVersions)
+        .values({
+          userId,
+          version: 2,
+          expectedMonthlyTakeHome: income,
+          householdSize: null,
+        })
+        .returning();
+      if (!canonical) throw new Error("Missing canonical profile");
+      const otherUser = await makeUser(`Other canonical ${income}`);
+      await database.db.insert(financeProfileVersions).values({
+        userId: otherUser,
+        version: 100,
+        expectedMonthlyTakeHome: 999_900,
+      });
+      const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+      const expected = income === null ? null : income / 100;
+      expect(status.details.income.monthly).toBe(expected);
+      expect(status.details.income.stated.value).toBe(expected);
+      expect(status.details.income.stated.sourceRefs[0]?.remoteId).toBe(canonical.id);
+      expect(status.details.plan.capacity).toBe(expected);
+      expect(status.details.missingFacts.includes("reliable_monthly_income")).toBe(income === null);
+      expect(
+        status.details.questions.some((question) => question.prompt.includes("take-home")),
+      ).toBe(income === null);
+      expect(status.details.missingFacts).toContain("household_size");
+    },
+  );
 
   it("uses planning inclusion and ownership shares for wealth totals", async () => {
     const userId = await makeUser("Planning semantics wealth");

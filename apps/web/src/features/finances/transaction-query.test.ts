@@ -101,15 +101,18 @@ it("rejects ambiguous duplicate Spending parameters", () => {
   expect(financeSpendingReferenceFilter(params)).toEqual({ status: "invalid" });
 });
 
-it.each([
-  null,
-  [],
-])("preserves all versus no account selection in exact scope: %j", (accountIds) => {
-  const filter = {
-    ...spendingReference,
-    query: { ...spendingReference.query, scope: { ...spendingReference.query.scope, accountIds } },
-  };
-  expect(
-    financeSpendingReferenceFilter(new URLSearchParams({ spending: JSON.stringify(filter) })),
-  ).toEqual({ status: "valid", filter });
-});
+it.each([null, []])(
+  "preserves all versus no account selection in exact scope: %j",
+  (accountIds) => {
+    const filter = {
+      ...spendingReference,
+      query: {
+        ...spendingReference.query,
+        scope: { ...spendingReference.query.scope, accountIds },
+      },
+    };
+    expect(
+      financeSpendingReferenceFilter(new URLSearchParams({ spending: JSON.stringify(filter) })),
+    ).toEqual({ status: "valid", filter });
+  },
+);

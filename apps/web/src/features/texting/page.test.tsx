@@ -168,20 +168,20 @@ describe("Texting settings", () => {
     expect(mocks.disconnectTexting).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    "sync_error",
-    "suspended",
-  ] as const)("renders the %s connection state", async (state) => {
-    mocks.getTextingConnection.mockResolvedValueOnce({
-      id: "connection-3",
-      maskedPhoneNumber: "+1 ***-***-0125",
-      providerReady: true,
-      senderPhoneNumber: "+1 ***-***-0456",
-      state,
-    });
-    renderSettings();
-    expect(await screen.findByText(new RegExp(state))).toBeInTheDocument();
-  });
+  it.each(["sync_error", "suspended"] as const)(
+    "renders the %s connection state",
+    async (state) => {
+      mocks.getTextingConnection.mockResolvedValueOnce({
+        id: "connection-3",
+        maskedPhoneNumber: "+1 ***-***-0125",
+        providerReady: true,
+        senderPhoneNumber: "+1 ***-***-0456",
+        state,
+      });
+      renderSettings();
+      expect(await screen.findByText(new RegExp(state))).toBeInTheDocument();
+    },
+  );
 
   it("edits the profile number through verification without disconnecting the existing number", async () => {
     const user = userEvent.setup();
@@ -348,19 +348,22 @@ it("keeps inline enrollment disabled when the deployment lacks SMS capability", 
   expect(screen.getByRole("button", { name: "Send verification code" })).toBeDisabled();
 });
 
-it.each([
-  true,
-  false,
-])("keeps a failed phone read unavailable in inline=%s mode", async (inline) => {
-  mocks.getTextingConnection.mockRejectedValue(new Error("Connection read failed"));
-  renderSettings(false, true, inline);
-  expect(
-    await screen.findByText(inline ? "Unavailable" : "Phone status unavailable"),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: inline ? "Edit Phone" : "Add phone number", hidden: true }),
-  ).toBeDisabled();
-});
+it.each([true, false])(
+  "keeps a failed phone read unavailable in inline=%s mode",
+  async (inline) => {
+    mocks.getTextingConnection.mockRejectedValue(new Error("Connection read failed"));
+    renderSettings(false, true, inline);
+    expect(
+      await screen.findByText(inline ? "Unavailable" : "Phone status unavailable"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: inline ? "Edit Phone" : "Add phone number",
+        hidden: true,
+      }),
+    ).toBeDisabled();
+  },
+);
 
 it("keeps the inline phone dialog open while its code request is pending", async () => {
   mocks.getTextingConnection.mockResolvedValue({ id: null, state: null, providerReady: true });

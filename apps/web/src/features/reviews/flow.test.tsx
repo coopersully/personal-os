@@ -176,20 +176,19 @@ it("does not count a submitted action when the source status is unavailable", as
   expect(screen.getByText("0 completed · 2 left · 2 total")).toBeVisible();
 });
 
-it.each([
-  "all",
-  "resolved",
-  "needs_review",
-])("does not open a review flow for the legacy Finance filter %s", (review) => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={[`/finances/transactions?pending=pending&review=${review}`]}>
-        <ReviewFlowHost userId="review-owner" workspace="finances" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+it.each(["all", "resolved", "needs_review"])(
+  "does not open a review flow for the legacy Finance filter %s",
+  (review) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[`/finances/transactions?pending=pending&review=${review}`]}>
+          <ReviewFlowHost userId="review-owner" workspace="finances" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  },
+);
 it("loads the selected attention item directly and refreshes its revision after a conflict", async () => {
   let revision = 4;
   mocks.listAttentionItems.mockImplementation(async (query) =>
@@ -342,36 +341,35 @@ it.each([
   expect(screen.getByText("0 completed · 2 left · 2 total")).toBeVisible();
   expect(mocks.updateAttentionItem).not.toHaveBeenCalled();
 });
-it.each([
-  "calendar",
-  "mail",
-  "tasks",
-  "finances",
-] as const)("refreshes %s workspace evidence after a confirmed action without invalidating other workspaces", async (workspace) => {
-  pending = [{ ...first, domain: workspace }];
-  mocks.updateAttentionItem.mockImplementation(async () => {
-    pending = [];
-    return {};
-  });
-  const client = setup(`/${workspace}?review=open`, workspace);
-  const keys = {
-    calendar: "calendar-events",
-    mail: "mail-status",
-    tasks: "task-workspace",
-    finances: "finance-overview",
-  };
-  for (const key of [...Object.values(keys), "events", "me"]) client.setQueryData([key], {});
-  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
-  await waitFor(() => expect(resolve).toBeEnabled());
-  await userEvent.click(resolve);
-  await screen.findByText("Nothing needs you");
-  await waitFor(() => expect(client.getQueryState([keys[workspace]])?.isInvalidated).toBe(true));
-  for (const other of ["calendar", "mail", "tasks", "finances"] as const) {
-    if (other !== workspace) expect(client.getQueryState([keys[other]])?.isInvalidated).toBe(false);
-  }
-  expect(client.getQueryState(["events"])?.isInvalidated).toBe(workspace === "calendar");
-  expect(client.getQueryState(["me"])?.isInvalidated).toBe(false);
-});
+it.each(["calendar", "mail", "tasks", "finances"] as const)(
+  "refreshes %s workspace evidence after a confirmed action without invalidating other workspaces",
+  async (workspace) => {
+    pending = [{ ...first, domain: workspace }];
+    mocks.updateAttentionItem.mockImplementation(async () => {
+      pending = [];
+      return {};
+    });
+    const client = setup(`/${workspace}?review=open`, workspace);
+    const keys = {
+      calendar: "calendar-events",
+      mail: "mail-status",
+      tasks: "task-workspace",
+      finances: "finance-overview",
+    };
+    for (const key of [...Object.values(keys), "events", "me"]) client.setQueryData([key], {});
+    const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+    await waitFor(() => expect(resolve).toBeEnabled());
+    await userEvent.click(resolve);
+    await screen.findByText("Nothing needs you");
+    await waitFor(() => expect(client.getQueryState([keys[workspace]])?.isInvalidated).toBe(true));
+    for (const other of ["calendar", "mail", "tasks", "finances"] as const) {
+      if (other !== workspace)
+        expect(client.getQueryState([keys[other]])?.isInvalidated).toBe(false);
+    }
+    expect(client.getQueryState(["events"])?.isInvalidated).toBe(workspace === "calendar");
+    expect(client.getQueryState(["me"])?.isInvalidated).toBe(false);
+  },
+);
 
 it("keeps the active review available during an unrelated save and locks its navigation during its own write", async () => {
   const client = setup();

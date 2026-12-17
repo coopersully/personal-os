@@ -192,16 +192,14 @@ describe("Personal OS web app", () => {
     );
   });
 
-  it.each([
-    "/",
-    "/login",
-    "/signup",
-    "/forgot-password",
-  ])("redirects an already authenticated visitor from %s to Today", async (path) => {
-    const view = setup(path);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    expect(view.location.value).toBe("/today");
-  });
+  it.each(["/", "/login", "/signup", "/forgot-password"])(
+    "redirects an already authenticated visitor from %s to Today",
+    async (path) => {
+      const view = setup(path);
+      expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+      expect(view.location.value).toBe("/today");
+    },
+  );
 
   it("opens sign-up directly and keeps auth mode in the URL", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
@@ -388,47 +386,48 @@ describe("Personal OS web app", () => {
     }
   });
 
-  it.each([
-    "ready",
-    "denied",
-    "pending",
-  ] as const)("reuses %s device location across Today visits", async (result) => {
-    let resolveLocation: PositionCallback | undefined;
-    const getCurrentPosition = vi.fn(
-      (success: PositionCallback, failure: PositionErrorCallback) => {
-        resolveLocation = success;
-        if (result === "ready")
-          success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition);
-        if (result === "denied") failure({ code: 1 } as GeolocationPositionError);
-      },
-    );
-    const original = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    try {
-      const view = setup();
-      const browser = userEvent.setup();
-      await screen.findByRole("heading", { name: "up next" });
-      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-      await browser.click(screen.getByRole("link", { name: "Mail" }));
-      if (result === "pending") {
-        act(() =>
-          resolveLocation?.({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
-        );
+  it.each(["ready", "denied", "pending"] as const)(
+    "reuses %s device location across Today visits",
+    async (result) => {
+      let resolveLocation: PositionCallback | undefined;
+      const getCurrentPosition = vi.fn(
+        (success: PositionCallback, failure: PositionErrorCallback) => {
+          resolveLocation = success;
+          if (result === "ready")
+            success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition);
+          if (result === "denied") failure({ code: 1 } as GeolocationPositionError);
+        },
+      );
+      const original = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: { getCurrentPosition },
+      });
+      try {
+        const view = setup();
+        const browser = userEvent.setup();
+        await screen.findByRole("heading", { name: "up next" });
+        expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+        await browser.click(screen.getByRole("link", { name: "Mail" }));
+        if (result === "pending") {
+          act(() =>
+            resolveLocation?.({
+              coords: { latitude: 40.7, longitude: -74 },
+            } as GeolocationPosition),
+          );
+        }
+        await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
+        await screen.findByRole("heading", { name: "up next" });
+        expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+        if (result !== "denied")
+          expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
+        view.unmount();
+      } finally {
+        if (original) Object.defineProperty(navigator, "geolocation", original);
+        else Reflect.deleteProperty(navigator, "geolocation");
       }
-      await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
-      await screen.findByRole("heading", { name: "up next" });
-      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-      if (result !== "denied")
-        expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
-      view.unmount();
-    } finally {
-      if (original) Object.defineProperty(navigator, "geolocation", original);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
-  });
+    },
+  );
 
   it("does not request device location outside the Today workspace", () => {
     const getCurrentPosition = vi.fn();

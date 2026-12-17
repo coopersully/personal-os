@@ -188,6 +188,18 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        experimental: {
+          // Rolldown 1.4 folds every chunk that the application entry shares with its lazy pages
+          // into the entry, because the entry always loads them first. That leaves one 2.2 MB file
+          // that the 2 MiB Workbox precache refuses, and one file that any change invalidates.
+          // Keep the shared chunks as separate, separately cached files, as Vite 8.2 emitted them;
+          // the bytes a visitor or the app downloads stay the same.
+          chunkOptimization: { avoidRedundantChunkLoads: false },
+        },
+      },
+    },
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),

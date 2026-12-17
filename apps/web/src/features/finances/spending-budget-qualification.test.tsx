@@ -449,29 +449,29 @@ it("reports a confirmation the server could not qualify through Sonner", async (
   expect(screen.getByRole("region", { name: "Monthly budget scope preview" })).toBeVisible();
 });
 
-it.each([
-  "prepare",
-  "confirm",
-])("blocks %s if the account owner has changed since choosing the scope", async (stage) => {
-  const { cache } = mount();
-  await chooseScope();
-  if (stage === "confirm") {
-    fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
-    await screen.findByRole("region", { name: "Monthly budget scope preview" });
-  }
-  cache.setQueryData(["me"], { id: "another-owner" });
-  fireEvent.click(
-    screen.getByRole("button", {
-      name:
-        stage === "prepare" ? "Preview exact monthly scope" : "Confirm this exact monthly scope",
-    }),
-  );
-  await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
-  if (stage === "prepare")
-    expect(api.prepareFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
-  expect(api.confirmFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
-  expect(screen.queryByRole("alert")).toBeNull();
-});
+it.each(["prepare", "confirm"])(
+  "blocks %s if the account owner has changed since choosing the scope",
+  async (stage) => {
+    const { cache } = mount();
+    await chooseScope();
+    if (stage === "confirm") {
+      fireEvent.click(screen.getByRole("button", { name: "Preview exact monthly scope" }));
+      await screen.findByRole("region", { name: "Monthly budget scope preview" });
+    }
+    cache.setQueryData(["me"], { id: "another-owner" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name:
+          stage === "prepare" ? "Preview exact monthly scope" : "Confirm this exact monthly scope",
+      }),
+    );
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    if (stage === "prepare")
+      expect(api.prepareFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
+    expect(api.confirmFinanceBudgetBaselineQualification).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 it("refuses to offer confirmation when the service returns a different account scope", async () => {
   vi.mocked(api.prepareFinanceBudgetBaselineQualification).mockResolvedValueOnce({

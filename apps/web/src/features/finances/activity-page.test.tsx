@@ -216,37 +216,34 @@ it("keeps loaded records on refresh failure and rejects reversed dates without r
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-  "accepted",
-  "proposed",
-  "approved",
-  "applied",
-  "failed",
-  "partial",
-] as const)("preserves the %s status", async (status) => {
-  render(view(vi.fn().mockResolvedValue(page([{ ...entry, kind: "financial_action", status }]))));
-  expect(await screen.findByText(status)).toBeVisible();
-  expect(screen.queryByText(/Answer accepted. This record/)).not.toBeInTheDocument();
-});
+it.each(["accepted", "proposed", "approved", "applied", "failed", "partial"] as const)(
+  "preserves the %s status",
+  async (status) => {
+    render(view(vi.fn().mockResolvedValue(page([{ ...entry, kind: "financial_action", status }]))));
+    expect(await screen.findByText(status)).toBeVisible();
+    expect(screen.queryByText(/Answer accepted. This record/)).not.toBeInTheDocument();
+  },
+);
 
-it.each([
-  401, 403,
-])("clears same-owner private results and pagination after authoritative %s refresh denial", async (status) => {
-  const read = vi
-    .fn()
-    .mockResolvedValueOnce(page([entry], "private-cursor"))
-    .mockRejectedValueOnce(new ApiClientError({ status, code: "denied", message: "Denied" }))
-    .mockResolvedValueOnce(page([]));
-  render(view(read));
-  await screen.findByText(entry.explanation);
-  fireEvent.click(screen.getByRole("button", { name: "Refresh activity" }));
-  await waitFor(() => expect(screen.queryByText(entry.explanation)).not.toBeInTheDocument());
-  expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Activity coverage")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Retry activity" }));
-  await screen.findByText(/No recorded activity/);
-  expect(read.mock.calls[2]?.[0]).toEqual({ limit: 50, includeNotificationDeliveries: true });
-});
+it.each([401, 403])(
+  "clears same-owner private results and pagination after authoritative %s refresh denial",
+  async (status) => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(page([entry], "private-cursor"))
+      .mockRejectedValueOnce(new ApiClientError({ status, code: "denied", message: "Denied" }))
+      .mockResolvedValueOnce(page([]));
+    render(view(read));
+    await screen.findByText(entry.explanation);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh activity" }));
+    await waitFor(() => expect(screen.queryByText(entry.explanation)).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Activity coverage")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry activity" }));
+    await screen.findByText(/No recorded activity/);
+    expect(read.mock.calls[2]?.[0]).toEqual({ limit: 50, includeNotificationDeliveries: true });
+  },
+);
 it.each([401, 403])("clears same-owner evidence on direct pagination %s denial", async (status) => {
   const read = vi
     .fn()
@@ -261,29 +258,29 @@ it.each([401, 403])("clears same-owner evidence on direct pagination %s denial",
   expect(screen.queryByRole("button", { name: "Next page" })).not.toBeInTheDocument();
   expect(toast.error).toHaveBeenCalledWith(expect.any(String), { id: "toast-id" });
 });
-it.each([
-  "Retry activity",
-  "Refresh activity",
-])("uses only Sonner pending feedback for explicit %s without a page", async (action) => {
-  let resolve!: (value: Page) => void;
-  const read = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("Transient"))
-    .mockImplementationOnce(
-      () =>
-        new Promise<Page>((done) => {
-          resolve = done;
-        }),
-    );
-  render(view(read));
-  await screen.findByRole("button", { name: "Retry activity" });
-  fireEvent.click(screen.getByRole("button", { name: action }));
-  expect(toast.loading).toHaveBeenCalledWith("Loading activity…");
-  expect(screen.queryByText("Loading activity…")).not.toBeInTheDocument();
-  resolve(page([]));
-  await screen.findByText(/No recorded activity/);
-  expect(toast.success).toHaveBeenCalledWith("Activity loaded", { id: "toast-id" });
-});
+it.each(["Retry activity", "Refresh activity"])(
+  "uses only Sonner pending feedback for explicit %s without a page",
+  async (action) => {
+    let resolve!: (value: Page) => void;
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Transient"))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Page>((done) => {
+            resolve = done;
+          }),
+      );
+    render(view(read));
+    await screen.findByRole("button", { name: "Retry activity" });
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    expect(toast.loading).toHaveBeenCalledWith("Loading activity…");
+    expect(screen.queryByText("Loading activity…")).not.toBeInTheDocument();
+    resolve(page([]));
+    await screen.findByText(/No recorded activity/);
+    expect(toast.success).toHaveBeenCalledWith("Activity loaded", { id: "toast-id" });
+  },
+);
 it("cannot restore denied evidence from an older in-flight response", async () => {
   let resolve!: (value: Page) => void;
   const read = vi
@@ -399,31 +396,32 @@ it("loads exact remaining evidence without a second activity row and retains it 
   expect(toast.success).toHaveBeenCalledWith("Evidence loaded", { id: "toast-id" });
   expect(readEvidence.mock.calls[1]).toEqual([financial.id, { cursor: "evidence-cursor" }]);
 });
-it.each([
-  401, 403, 404,
-])("clears private action evidence on evidence read %s access loss", async (status) => {
-  const financial = financialEntry();
-  render(
-    <MemoryRouter>
-      <FinanceActivityPage
-        ownerId="one"
-        readActivity={vi.fn().mockResolvedValue(page([financial]))}
-        readEvidence={vi
-          .fn()
-          .mockRejectedValue(
-            new ApiClientError({ status, code: "denied", message: "Unavailable" }),
-          )}
-      />
-    </MemoryRouter>,
-  );
-  await screen.findByText("Classified transactions");
-  openActivity();
-  fireEvent.click(screen.getByRole("button", { name: "Inspect evidence" }));
-  fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
-  await screen.findByRole("button", { name: "Retry activity" });
-  expect(screen.queryByText("Classified transactions")).not.toBeInTheDocument();
-  expect(screen.queryByText(/Uncategorized/)).not.toBeInTheDocument();
-});
+it.each([401, 403, 404])(
+  "clears private action evidence on evidence read %s access loss",
+  async (status) => {
+    const financial = financialEntry();
+    render(
+      <MemoryRouter>
+        <FinanceActivityPage
+          ownerId="one"
+          readActivity={vi.fn().mockResolvedValue(page([financial]))}
+          readEvidence={vi
+            .fn()
+            .mockRejectedValue(
+              new ApiClientError({ status, code: "denied", message: "Unavailable" }),
+            )}
+        />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Classified transactions");
+    openActivity();
+    fireEvent.click(screen.getByRole("button", { name: "Inspect evidence" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
+    await screen.findByRole("button", { name: "Retry activity" });
+    expect(screen.queryByText("Classified transactions")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Uncategorized/)).not.toBeInTheDocument();
+  },
+);
 it("groups only exact routine automated run/single-family entries, leaving mixed and budget decisions individual", () => {
   const financial = financialEntry();
   const effect = financial.effect;

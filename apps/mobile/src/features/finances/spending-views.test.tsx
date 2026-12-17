@@ -584,17 +584,16 @@ it("assigns an hour only from a source timestamp on the recorded local day", () 
 
 // Saved preferences and periods
 
-it.each([
-  null,
-  [],
-  ["cash"],
-])("keeps the saved account scope %j and grouping", async (accountIds) => {
-  settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
-  h.api.getFinanceSpending.mockResolvedValue(week());
-  mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: /Groceries/ });
-  expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
-});
+it.each([null, [], ["cash"]])(
+  "keeps the saved account scope %j and grouping",
+  async (accountIds) => {
+    settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
+    h.api.getFinanceSpending.mockResolvedValue(week());
+    mount(<FinanceSpendingScreen />);
+    await screen.findByRole("button", { name: /Groceries/ });
+    expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
+  },
+);
 it("opens the exact Overview month and basis even when saved preferences disagree", async () => {
   const query = {
     scope: {

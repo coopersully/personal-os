@@ -1422,31 +1422,32 @@ it.each([
   expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
 });
 
-it.each([
-  401, 429,
-])("keeps an unconfirmed correction when its retry is refused with %i", async (status) => {
-  h.api.reconcileFinanceReimbursement.mockRejectedValueOnce(new Error("offline"));
-  await openCorrection();
-  fillCorrection();
-  fireEvent.click(saveCorrection());
-  await waitFor(() => expect(button("Retry same correction")).toBeTruthy());
-  h.api.reconcileFinanceReimbursement.mockRejectedValueOnce(rejection(status));
-  fireEvent.click(button("Retry same correction"));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("still unconfirmed"), {
-      id: "feedback",
-    }),
-  );
-  // Still the same request under the same key, and the draft stays locked to it.
-  expect((screen.getByLabelText("Expected amount") as HTMLInputElement).disabled).toBe(true);
-  h.api.reconcileFinanceReimbursement.mockResolvedValue({ ...reimbursement, expectedAmount: 75 });
-  fireEvent.click(button("Retry same correction"));
-  await waitFor(() => expect(h.success).toHaveBeenCalled());
-  const keys = h.api.reconcileFinanceReimbursement.mock.calls.map(
-    ([input]) => input.idempotencyKey,
-  );
-  expect(new Set(keys).size).toBe(1);
-});
+it.each([401, 429])(
+  "keeps an unconfirmed correction when its retry is refused with %i",
+  async (status) => {
+    h.api.reconcileFinanceReimbursement.mockRejectedValueOnce(new Error("offline"));
+    await openCorrection();
+    fillCorrection();
+    fireEvent.click(saveCorrection());
+    await waitFor(() => expect(button("Retry same correction")).toBeTruthy());
+    h.api.reconcileFinanceReimbursement.mockRejectedValueOnce(rejection(status));
+    fireEvent.click(button("Retry same correction"));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(expect.stringContaining("still unconfirmed"), {
+        id: "feedback",
+      }),
+    );
+    // Still the same request under the same key, and the draft stays locked to it.
+    expect((screen.getByLabelText("Expected amount") as HTMLInputElement).disabled).toBe(true);
+    h.api.reconcileFinanceReimbursement.mockResolvedValue({ ...reimbursement, expectedAmount: 75 });
+    fireEvent.click(button("Retry same correction"));
+    await waitFor(() => expect(h.success).toHaveBeenCalled());
+    const keys = h.api.reconcileFinanceReimbursement.mock.calls.map(
+      ([input]) => input.idempotencyKey,
+    );
+    expect(new Set(keys).size).toBe(1);
+  },
+);
 
 it("lets a retry the server recorded as failed go again under a new key", async () => {
   h.api.reconcileFinanceReimbursement.mockRejectedValueOnce(new Error("offline"));
@@ -2270,35 +2271,38 @@ it.each([
     new Error("offline"),
     "Couldn’t confirm your answer. Check the latest question before trying again.",
   ],
-] as const)("preserves the input and refetches an unconfirmed answer on %s", async (error, copy) => {
-  h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
-  h.api.listFinanceQuestions.mockResolvedValue([
-    {
-      ...profileQuestion,
-      expectedAnswer: [
-        { name: "notes", type: "string_array", required: true },
-        { name: "planning", type: "object", required: false },
-        { name: "debts", type: "object_array", required: false },
-      ],
-    },
-  ]);
-  h.api.answerFinanceQuestion.mockRejectedValue(error);
-  mount(<FinanceAssistantScreen />);
-  await screen.findByLabelText("Notes");
-  type("Notes", "Renewal, Bonus");
-  type("Planning", "{}");
-  type("Debts", "[]");
-  press("Answer");
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
-  expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
-  expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");
-  expect(JSON.parse(h.api.answerFinanceQuestion.mock.calls[0][1])).toEqual({
-    notes: ["Renewal", "Bonus"],
-    planning: {},
-    debts: [],
-  });
-  expect(h.success).not.toHaveBeenCalled();
-});
+] as const)(
+  "preserves the input and refetches an unconfirmed answer on %s",
+  async (error, copy) => {
+    h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
+    h.api.listFinanceQuestions.mockResolvedValue([
+      {
+        ...profileQuestion,
+        expectedAnswer: [
+          { name: "notes", type: "string_array", required: true },
+          { name: "planning", type: "object", required: false },
+          { name: "debts", type: "object_array", required: false },
+        ],
+      },
+    ]);
+    h.api.answerFinanceQuestion.mockRejectedValue(error);
+    mount(<FinanceAssistantScreen />);
+    await screen.findByLabelText("Notes");
+    type("Notes", "Renewal, Bonus");
+    type("Planning", "{}");
+    type("Debts", "[]");
+    press("Answer");
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
+    expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");
+    expect(JSON.parse(h.api.answerFinanceQuestion.mock.calls[0][1])).toEqual({
+      notes: ["Renewal", "Bonus"],
+      planning: {},
+      debts: [],
+    });
+    expect(h.success).not.toHaveBeenCalled();
+  },
+);
 
 it("shows source evidence for a short approval without applying the change", async () => {
   h.api.listFinanceActionReviews.mockResolvedValue([

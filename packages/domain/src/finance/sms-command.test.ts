@@ -20,15 +20,14 @@ describe("internal Finance SMS command", () => {
       financeSmsAnswerCommandSchema.parse({ ...command, text: "  Lunch with a friend  " }),
     ).toEqual(command);
   });
-  it.each([
-    "inboundMessageId",
-    "replyBindingId",
-    "operationId",
-  ] as const)("rejects a provider identifier in %s", (key) => {
-    expect(
-      financeSmsAnswerCommandSchema.safeParse({ ...command, [key]: "SM-provider-id" }).success,
-    ).toBe(false);
-  });
+  it.each(["inboundMessageId", "replyBindingId", "operationId"] as const)(
+    "rejects a provider identifier in %s",
+    (key) => {
+      expect(
+        financeSmsAnswerCommandSchema.safeParse({ ...command, [key]: "SM-provider-id" }).success,
+      ).toBe(false);
+    },
+  );
   it("rejects serialized authority and blank or oversized answers", () => {
     for (const extra of [
       { verified: true },

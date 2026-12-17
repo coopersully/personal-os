@@ -3,12 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ContentSkeleton } from "./content-skeleton";
 
 export type WorkspaceSkeletonKind =
-  | "calendar"
-  | "finances"
-  | "generic"
-  | "mail"
-  | "tasks"
-  | "today";
+  "calendar" | "finances" | "generic" | "mail" | "tasks" | "today";
 
 const workspaceLabels: Record<WorkspaceSkeletonKind, string> = {
   calendar: "calendar",

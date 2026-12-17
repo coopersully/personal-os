@@ -142,22 +142,19 @@ describe("server-only candidate control recovery", () => {
     await expect(f.resume()).rejects.toMatchObject({ code: "not_found" });
     expect(f.writes).toEqual([]);
   });
-  it.each([
-    "missing",
-    "status",
-    "claim",
-    "lease",
-    "expired",
-  ])("never steals an unusable claim: %s", async (variant) => {
-    const f = fixture();
-    if (variant === "missing") f.queues.set(workspaceMaintenanceRuns, [[f.run], [f.run], []]);
-    if (variant === "status") f.run.status = "queued";
-    if (variant === "claim") f.run.leaseClaimId = randomUUID();
-    if (variant === "lease") f.run.leaseExpiresAt = null;
-    if (variant === "expired") f.run.leaseExpiresAt = f.at;
-    await expect(f.resume()).rejects.toMatchObject({ code: "conflict" });
-    expect(f.writes).toEqual([]);
-  });
+  it.each(["missing", "status", "claim", "lease", "expired"])(
+    "never steals an unusable claim: %s",
+    async (variant) => {
+      const f = fixture();
+      if (variant === "missing") f.queues.set(workspaceMaintenanceRuns, [[f.run], [f.run], []]);
+      if (variant === "status") f.run.status = "queued";
+      if (variant === "claim") f.run.leaseClaimId = randomUUID();
+      if (variant === "lease") f.run.leaseExpiresAt = null;
+      if (variant === "expired") f.run.leaseExpiresAt = f.at;
+      await expect(f.resume()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.writes).toEqual([]);
+    },
+  );
   it.each(["missing", "revision"])("requires the exact candidate %s", async (variant) => {
     const f = fixture();
     if (variant === "missing") f.rows.set(financeMaintenanceCandidates, []);
@@ -191,24 +188,22 @@ describe("server-only candidate control recovery", () => {
     else await expect(f.resume()).rejects.toMatchObject({ code: "conflict" });
     expect(f.writes).toEqual([]);
   });
-  it.each([
-    "committing",
-    "committed",
-    "partial-items",
-    "ambiguous-receipt",
-  ])("never repeats ambiguous economic work: %s", async (variant) => {
-    const f = fixture();
-    if (variant === "partial-items")
-      f.rows.set(financeMaintenanceCandidateItems, [{ id: randomUUID() }]);
-    else if (variant === "ambiguous-receipt")
-      f.rows.set(financeMutationRecords, [{ response: null }]);
-    else f.candidate.state = variant;
-    expect(await f.resume()).toEqual({
-      state: "reconciliation_required",
-      reason: "economic_reconciliation_required",
-    });
-    expect(f.writes).toEqual([]);
-  });
+  it.each(["committing", "committed", "partial-items", "ambiguous-receipt"])(
+    "never repeats ambiguous economic work: %s",
+    async (variant) => {
+      const f = fixture();
+      if (variant === "partial-items")
+        f.rows.set(financeMaintenanceCandidateItems, [{ id: randomUUID() }]);
+      else if (variant === "ambiguous-receipt")
+        f.rows.set(financeMutationRecords, [{ response: null }]);
+      else f.candidate.state = variant;
+      expect(await f.resume()).toEqual({
+        state: "reconciliation_required",
+        reason: "economic_reconciliation_required",
+      });
+      expect(f.writes).toEqual([]);
+    },
+  );
   it("allows only derived completion after a fully correlated committed receipt, even without a live token", async () => {
     const f = fixture(),
       id = randomUUID();
@@ -299,36 +294,34 @@ describe("server-only candidate control recovery", () => {
       await expect(f.resume()).rejects.toBe(error);
     }
   });
-  it.each([
-    "state",
-    "challenge",
-    "actor",
-  ])("reports missing control evidence after grant loss: %s", async (variant) => {
-    const f = fixture();
-    f.rows.set(accessTokens, []);
-    if (variant === "state") f.candidate.state = "preparing";
-    if (variant === "challenge") f.rows.set(financeLedgerChallenges, []);
-    if (variant === "actor") f.challenge.submittingAgentId = null;
-    expect(await f.resume()).toEqual({
-      state: "reconciliation_required",
-      reason: "control_evidence_missing",
-    });
-    expect(f.writes).toEqual([]);
-  });
-  it.each([
-    undefined,
-    {},
-    { candidateId: "other" },
-  ])("resolves only control metadata before release when the saved resolve step is missing/stale", async (saved) => {
-    const f = fixture();
-    f.rows.set(accessTokens, []);
-    f.rows.set(workspaceMaintenanceSteps, saved ? [{ safeResult: saved }] : []);
-    expect(await f.resume()).toEqual({
-      state: "continue",
-      reason: "control_only_challenge_resolve",
-    });
-    expect(f.writes).toEqual([]);
-  });
+  it.each(["state", "challenge", "actor"])(
+    "reports missing control evidence after grant loss: %s",
+    async (variant) => {
+      const f = fixture();
+      f.rows.set(accessTokens, []);
+      if (variant === "state") f.candidate.state = "preparing";
+      if (variant === "challenge") f.rows.set(financeLedgerChallenges, []);
+      if (variant === "actor") f.challenge.submittingAgentId = null;
+      expect(await f.resume()).toEqual({
+        state: "reconciliation_required",
+        reason: "control_evidence_missing",
+      });
+      expect(f.writes).toEqual([]);
+    },
+  );
+  it.each([undefined, {}, { candidateId: "other" }])(
+    "resolves only control metadata before release when the saved resolve step is missing/stale",
+    async (saved) => {
+      const f = fixture();
+      f.rows.set(accessTokens, []);
+      f.rows.set(workspaceMaintenanceSteps, saved ? [{ safeResult: saved }] : []);
+      expect(await f.resume()).toEqual({
+        state: "continue",
+        reason: "control_only_challenge_resolve",
+      });
+      expect(f.writes).toEqual([]);
+    },
+  );
   it("releases only the exact claim after canonical challenge resolution and rejects a lost release CAS", async () => {
     const f = fixture();
     f.rows.set(accessTokens, []);
@@ -390,28 +383,23 @@ describe("server-only candidate control recovery", () => {
       leaseExpiresAt: null,
     });
   });
-  it.each([
-    "missing",
-    "payload",
-    "candidate",
-    "run",
-    "revision",
-    "items",
-    "fingerprint",
-  ])("does not adopt ambiguous approval evidence: %s", async (variant) => {
-    const f = approvalFixture();
-    if (variant === "missing") f.rows.set(financeAgentActionReviews, []);
-    if (variant === "payload")
-      f.rows.set(financeAgentActionReviews, [{ ...f.review, payload: undefined }]);
-    if (variant === "candidate") f.review.payload.candidateId = randomUUID();
-    if (variant === "run") f.review.payload.runId = randomUUID();
-    if (variant === "revision") f.review.payload.expectedRevision = `sha256:${"b".repeat(64)}`;
-    if (variant === "items") f.review.payload.itemFingerprints = [];
-    if (variant === "fingerprint") f.review.fingerprint = "different";
-    expect(await f.resume()).toEqual({
-      state: "reconciliation_required",
-      reason: "control_evidence_missing",
-    });
-    expect(f.writes).toEqual([]);
-  });
+  it.each(["missing", "payload", "candidate", "run", "revision", "items", "fingerprint"])(
+    "does not adopt ambiguous approval evidence: %s",
+    async (variant) => {
+      const f = approvalFixture();
+      if (variant === "missing") f.rows.set(financeAgentActionReviews, []);
+      if (variant === "payload")
+        f.rows.set(financeAgentActionReviews, [{ ...f.review, payload: undefined }]);
+      if (variant === "candidate") f.review.payload.candidateId = randomUUID();
+      if (variant === "run") f.review.payload.runId = randomUUID();
+      if (variant === "revision") f.review.payload.expectedRevision = `sha256:${"b".repeat(64)}`;
+      if (variant === "items") f.review.payload.itemFingerprints = [];
+      if (variant === "fingerprint") f.review.fingerprint = "different";
+      expect(await f.resume()).toEqual({
+        state: "reconciliation_required",
+        reason: "control_evidence_missing",
+      });
+      expect(f.writes).toEqual([]);
+    },
+  );
 });

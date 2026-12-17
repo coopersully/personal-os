@@ -92,60 +92,60 @@ describe("bank synchronization through MCP", () => {
       await f.db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, account.id) }),
     ).toMatchObject({ balance: 1234 });
   });
-  it.each([
-    "token",
-    "bypass",
-  ])("rejects a queued sync when its %s authority is withdrawn", async (kind) => {
-    await f.setBypass(true);
-    const account = await f.db.query.financeAccounts.findFirst({
-      where: eq(financeAccounts.userId, f.owner.id),
-    });
-    if (!account?.providerItemRecordId) throw new Error("Missing linked fixture");
-    const agent = await f.connectAgent(["finances:read", "finances:write", "finances:execute"]);
-    const before = syncTransactions.mock.calls.length;
-    let release!: () => void;
-    let ready!: () => void;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const acquired = new Promise<void>((r) => {
-      ready = r;
-    });
-    const lock = f.db.transaction(async (tx) => {
-      await tx
-        .select()
-        .from(financeProviderItems)
-        .where(eq(financeProviderItems.id, account.providerItemRecordId!))
-        .for("update");
-      ready();
-      await held;
-    });
-    await acquired;
-    const syncing = agent.client.callTool({
-      name: "sync_finance_accounts",
-      arguments: { accountIds: [account.id] },
-    });
-    try {
-      let waiting = false;
-      for (let i = 0; i < 100; i++) {
-        const rows = await f.db.execute(
-          sql`select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%finance_provider_items%' and pid <> pg_backend_pid()`,
-        );
-        if (rows.rows.length) {
-          waiting = true;
-          break;
+  it.each(["token", "bypass"])(
+    "rejects a queued sync when its %s authority is withdrawn",
+    async (kind) => {
+      await f.setBypass(true);
+      const account = await f.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.userId, f.owner.id),
+      });
+      if (!account?.providerItemRecordId) throw new Error("Missing linked fixture");
+      const agent = await f.connectAgent(["finances:read", "finances:write", "finances:execute"]);
+      const before = syncTransactions.mock.calls.length;
+      let release!: () => void;
+      let ready!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const acquired = new Promise<void>((r) => {
+        ready = r;
+      });
+      const lock = f.db.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(financeProviderItems)
+          .where(eq(financeProviderItems.id, account.providerItemRecordId!))
+          .for("update");
+        ready();
+        await held;
+      });
+      await acquired;
+      const syncing = agent.client.callTool({
+        name: "sync_finance_accounts",
+        arguments: { accountIds: [account.id] },
+      });
+      try {
+        let waiting = false;
+        for (let i = 0; i < 100; i++) {
+          const rows = await f.db.execute(
+            sql`select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%finance_provider_items%' and pid <> pg_backend_pid()`,
+          );
+          if (rows.rows.length) {
+            waiting = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        expect(waiting).toBe(true);
+        if (kind === "token") await agent.revoke();
+        else await f.setBypass(false);
+      } finally {
+        release();
+        await lock;
       }
-      expect(waiting).toBe(true);
-      if (kind === "token") await agent.revoke();
-      else await f.setBypass(false);
-    } finally {
-      release();
-      await lock;
-    }
-    const result = await syncing;
-    expect(syncTransactions.mock.calls.length).toBe(before);
-    expect(JSON.stringify(result)).toContain("forbidden");
-  });
+      const result = await syncing;
+      expect(syncTransactions.mock.calls.length).toBe(before);
+      expect(JSON.stringify(result)).toContain("forbidden");
+    },
+  );
 });

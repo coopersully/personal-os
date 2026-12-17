@@ -45,22 +45,21 @@ function combined() {
 }
 
 describe("unconsumed automation host reader compatibility", () => {
-  it.each([
-    undefined,
-    "legacy",
-    "combined-v2",
-  ])("preserves the exact canonical scheduled DTO for protocol %s", (protocol) => {
-    const before = JSON.stringify(scheduled);
-    const canonical = automationHostScheduleSchema.parse(scheduled);
-    expect(selectAutomationHostReadProtocol(protocol, scheduled)).toEqual({
-      state: "legacy",
-      value: scheduled,
-    });
-    expect(JSON.stringify(scheduled)).toBe(before);
-    const result = selectAutomationHostReadProtocol(protocol, scheduled);
-    if (result.state !== "legacy") throw new Error("Expected legacy schedule");
-    expect(JSON.stringify(result.value)).toBe(JSON.stringify(canonical));
-  });
+  it.each([undefined, "legacy", "combined-v2"])(
+    "preserves the exact canonical scheduled DTO for protocol %s",
+    (protocol) => {
+      const before = JSON.stringify(scheduled);
+      const canonical = automationHostScheduleSchema.parse(scheduled);
+      expect(selectAutomationHostReadProtocol(protocol, scheduled)).toEqual({
+        state: "legacy",
+        value: scheduled,
+      });
+      expect(JSON.stringify(scheduled)).toBe(before);
+      const result = selectAutomationHostReadProtocol(protocol, scheduled);
+      if (result.state !== "legacy") throw new Error("Expected legacy schedule");
+      expect(JSON.stringify(result.value)).toBe(JSON.stringify(canonical));
+    },
+  );
 
   it("normalizes the schedule once without throwing from safeParse or merging raw fields", () => {
     const value = combined();
@@ -97,18 +96,18 @@ describe("unconsumed automation host reader compatibility", () => {
     expect(selectAutomationHostReadProtocol(undefined, value)).toEqual({ state: "legacy", value });
   });
 
-  it.each([
-    undefined,
-    "legacy",
-  ])("returns no combined DTO to an unaware reader (%s)", (protocol) => {
-    const result = selectAutomationHostReadProtocol(protocol, combined());
-    expect(result).toEqual({
-      state: "upgrade_required",
-      reason: "automation_host_protocol_upgrade_required",
-    });
-    expect(JSON.stringify(result)).not.toContain("original-opaque");
-    expect(result).not.toHaveProperty("value");
-  });
+  it.each([undefined, "legacy"])(
+    "returns no combined DTO to an unaware reader (%s)",
+    (protocol) => {
+      const result = selectAutomationHostReadProtocol(protocol, combined());
+      expect(result).toEqual({
+        state: "upgrade_required",
+        reason: "automation_host_protocol_upgrade_required",
+      });
+      expect(JSON.stringify(result)).not.toContain("original-opaque");
+      expect(result).not.toHaveProperty("value");
+    },
+  );
 
   it("accepts only explicit V2 support and preserves the opaque scheduled identity and slot", () => {
     const value = combined();
@@ -120,47 +119,40 @@ describe("unconsumed automation host reader compatibility", () => {
     expect(value.schedule.nextExpectedAt).toBe(scheduled.nextExpectedAt);
   });
 
-  it.each([
-    "setup_pending",
-    "cancelled",
-  ])("rejects an unbound %s combined projection while preserving the legacy schedule", (state) => {
-    const unbound = { ...scheduled, state, hostAutomationId: null, nextExpectedAt: null };
-    const canonical = automationHostScheduleSchema.parse(unbound);
-    expect(selectAutomationHostReadProtocol("combined-v2", unbound)).toEqual({
-      state: "legacy",
-      value: canonical,
-    });
-    const value = { ...combined(), schedule: unbound };
-    expect(() => automationHostCombinedReadProjectionSchema.safeParse(value)).not.toThrow();
-    expect(automationHostCombinedReadProjectionSchema.safeParse(value).success).toBe(false);
-    expect(() => selectAutomationHostReadProtocol("combined-v2", value)).toThrow();
-    expect(() => describeAutomationHostReadCapabilities(value)).toThrow();
-  });
+  it.each(["setup_pending", "cancelled"])(
+    "rejects an unbound %s combined projection while preserving the legacy schedule",
+    (state) => {
+      const unbound = { ...scheduled, state, hostAutomationId: null, nextExpectedAt: null };
+      const canonical = automationHostScheduleSchema.parse(unbound);
+      expect(selectAutomationHostReadProtocol("combined-v2", unbound)).toEqual({
+        state: "legacy",
+        value: canonical,
+      });
+      const value = { ...combined(), schedule: unbound };
+      expect(() => automationHostCombinedReadProjectionSchema.safeParse(value)).not.toThrow();
+      expect(automationHostCombinedReadProjectionSchema.safeParse(value).success).toBe(false);
+      expect(() => selectAutomationHostReadProtocol("combined-v2", value)).toThrow();
+      expect(() => describeAutomationHostReadCapabilities(value)).toThrow();
+    },
+  );
 
-  it.each([
-    "",
-    "v2",
-    "combined-v2,legacy",
-    true,
-    2,
-    null,
-    ["combined-v2"],
-  ])("rejects unsupported protocol input %j rather than assuming awareness", (protocol) =>
-    expect(() => selectAutomationHostReadProtocol(protocol, scheduled)).toThrow());
+  it.each(["", "v2", "combined-v2,legacy", true, 2, null, ["combined-v2"]])(
+    "rejects unsupported protocol input %j rather than assuming awareness",
+    (protocol) => expect(() => selectAutomationHostReadProtocol(protocol, scheduled)).toThrow(),
+  );
 
-  it.each([
-    "absent",
-    "stored_unverified",
-    "unavailable",
-  ])("reports credential state %s without making event execution available", (credential) => {
-    const value = combined();
-    value.readiness.credential = credential;
-    expect(describeAutomationHostReadCapabilities(value)).toEqual({
-      scheduledCadence: "declared",
-      eventExecution: "unavailable",
-      reason: "combined_writes_disabled",
-    });
-  });
+  it.each(["absent", "stored_unverified", "unavailable"])(
+    "reports credential state %s without making event execution available",
+    (credential) => {
+      const value = combined();
+      value.readiness.credential = credential;
+      expect(describeAutomationHostReadCapabilities(value)).toEqual({
+        scheduledCadence: "declared",
+        eventExecution: "unavailable",
+        reason: "combined_writes_disabled",
+      });
+    },
+  );
 
   it.each([
     ["originalHostMapping", "verified"],
@@ -178,34 +170,31 @@ describe("unconsumed automation host reader compatibility", () => {
     ).toBe(false);
   });
 
-  it.each([
-    "token",
-    "body",
-    "principal",
-    "providerSid",
-    "mappingProof",
-  ])("rejects secret or invented proof field %s rather than stripping it", (field) => {
-    const value = combined();
-    expect(
-      automationHostCombinedReadProjectionSchema.safeParse({ ...value, [field]: "x" }).success,
-    ).toBe(false);
-    expect(
-      automationHostCombinedReadProjectionSchema.safeParse({
-        ...value,
-        readiness: { ...value.readiness, [field]: "x" },
-      }).success,
-    ).toBe(false);
-    expect(
-      automationHostCombinedReadProjectionSchema.safeParse({
-        ...value,
-        event: { ...value.event, [field]: "x" },
-      }).success,
-    ).toBe(false);
-    const nested = { ...value, schedule: { ...value.schedule, [field]: "x" } };
-    expect(() => automationHostCombinedReadProjectionSchema.safeParse(nested)).not.toThrow();
-    expect(automationHostCombinedReadProjectionSchema.safeParse(nested).success).toBe(false);
-    expect(() => selectAutomationHostReadProtocol("combined-v2", nested)).toThrow();
-  });
+  it.each(["token", "body", "principal", "providerSid", "mappingProof"])(
+    "rejects secret or invented proof field %s rather than stripping it",
+    (field) => {
+      const value = combined();
+      expect(
+        automationHostCombinedReadProjectionSchema.safeParse({ ...value, [field]: "x" }).success,
+      ).toBe(false);
+      expect(
+        automationHostCombinedReadProjectionSchema.safeParse({
+          ...value,
+          readiness: { ...value.readiness, [field]: "x" },
+        }).success,
+      ).toBe(false);
+      expect(
+        automationHostCombinedReadProjectionSchema.safeParse({
+          ...value,
+          event: { ...value.event, [field]: "x" },
+        }).success,
+      ).toBe(false);
+      const nested = { ...value, schedule: { ...value.schedule, [field]: "x" } };
+      expect(() => automationHostCombinedReadProjectionSchema.safeParse(nested)).not.toThrow();
+      expect(automationHostCombinedReadProjectionSchema.safeParse(nested).success).toBe(false);
+      expect(() => selectAutomationHostReadProtocol("combined-v2", nested)).toThrow();
+    },
+  );
 
   it.each([0, 61, 1.5, Number.NaN])("rejects invalid event latency %s", (latency) => {
     const value = combined();

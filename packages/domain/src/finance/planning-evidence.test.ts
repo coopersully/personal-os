@@ -111,15 +111,14 @@ describe("explicit user planning evidence", () => {
     expect(apply({ ...goalSource, version: 6 }, goal)).toEqual(unknown("source_changed"));
   });
 
-  it.each([
-    { expectedAmountCents: 12346 },
-    { cadence: "weekly" as const },
-    { accountId: null },
-  ])("invalidates exact obligation content or a deleted account even without revision change: %j", (change) => {
-    expect(apply({ ...obligationSource, ...change }, obligation)).toEqual(
-      unknown("source_changed"),
-    );
-  });
+  it.each([{ expectedAmountCents: 12346 }, { cadence: "weekly" as const }, { accountId: null }])(
+    "invalidates exact obligation content or a deleted account even without revision change: %j",
+    (change) => {
+      expect(apply({ ...obligationSource, ...change }, obligation)).toEqual(
+        unknown("source_changed"),
+      );
+    },
+  );
 
   it("rejects cross-owner, impersonated-user and cross-source evidence", () => {
     expect(apply({ ...goalSource, ownerUserId: other }, goal)).toEqual(unknown("owner_mismatch"));
@@ -134,15 +133,14 @@ describe("explicit user planning evidence", () => {
     expect(apply(goalSource, obligation)).toEqual(unknown("source_mismatch"));
   });
 
-  it.each([
-    "agent",
-    "system",
-    "connector",
-  ])("does not treat %s actor evidence as explicit user confirmation", (type) => {
-    expect(apply(goalSource, { ...goal, actor: { type, userId: owner } })).toEqual(
-      unknown("invalid_evidence"),
-    );
-  });
+  it.each(["agent", "system", "connector"])(
+    "does not treat %s actor evidence as explicit user confirmation",
+    (type) => {
+      expect(apply(goalSource, { ...goal, actor: { type, userId: owner } })).toEqual(
+        unknown("invalid_evidence"),
+      );
+    },
+  );
 
   it("keeps future evidence and a known different currency unavailable", () => {
     expect(apply(goalSource, { ...goal, asOf: "2026-03-10" })).toEqual(unknown("future_as_of"));
@@ -167,27 +165,21 @@ describe("explicit user planning evidence", () => {
     );
   });
 
-  it.each([
-    "JPY",
-    "KWD",
-    "CLF",
-    "XAU",
-    "XDR",
-    "ZZZ",
-    "eur",
-  ])("rejects unsupported currency %s", (currencyCode) => {
-    expect(financePlanningEvidenceSchema.safeParse({ ...goal, currencyCode }).success).toBe(false);
-  });
+  it.each(["JPY", "KWD", "CLF", "XAU", "XDR", "ZZZ", "eur"])(
+    "rejects unsupported currency %s",
+    (currencyCode) => {
+      expect(financePlanningEvidenceSchema.safeParse({ ...goal, currencyCode }).success).toBe(
+        false,
+      );
+    },
+  );
 
-  it.each([
-    "USD",
-    "EUR",
-    "GBP",
-    "CAD",
-    "CHF",
-  ])("accepts recognized two-minor-unit currency %s", (currencyCode) => {
-    expect(financePlanningEvidenceSchema.safeParse({ ...goal, currencyCode }).success).toBe(true);
-  });
+  it.each(["USD", "EUR", "GBP", "CAD", "CHF"])(
+    "accepts recognized two-minor-unit currency %s",
+    (currencyCode) => {
+      expect(financePlanningEvidenceSchema.safeParse({ ...goal, currencyCode }).success).toBe(true);
+    },
+  );
 
   it.each([
     { progressAmountCents: -1 },

@@ -1150,47 +1150,47 @@ it("uses actual selected Google services and does not attempt connection when no
   expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledOnce();
 });
 
-it.each([
-  false,
-  true,
-])("waits for every explicit Connections refresh read before one outcome (failure=%s)", async (failure) => {
-  h.resources.connectors = [account()];
-  show(<ConnectionsSettingsScreen />);
-  await screen.findByRole("button", { name: /Account Sample Google/ });
-  await waitFor(() => expect(h.api.getXBookmarkAccount).toHaveBeenCalledOnce());
-  let finish!: (value: unknown) => void;
-  h.api.getXBookmarkAccount.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  if (failure) h.api.listConnectors.mockRejectedValueOnce(new Error("Refresh denied"));
-  fireEvent.click(screen.getByText("Pull to refresh connections"));
-  await waitFor(() => expect(h.api.getXBookmarkAccount).toHaveBeenCalledTimes(2));
-  expect(h.loading).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-  expect(screen.getByText("Pull to refresh connections")).toHaveAttribute("aria-busy", "true");
-  await act(async () => finish(null));
-  await waitFor(() =>
-    expect(screen.getByText("Pull to refresh connections")).toHaveAttribute("aria-busy", "false"),
-  );
-  expect(h.loading).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  if (failure)
-    expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the result. Check your connection and refresh before retrying.",
-      { id: undefined },
+it.each([false, true])(
+  "waits for every explicit Connections refresh read before one outcome (failure=%s)",
+  async (failure) => {
+    h.resources.connectors = [account()];
+    show(<ConnectionsSettingsScreen />);
+    await screen.findByRole("button", { name: /Account Sample Google/ });
+    await waitFor(() => expect(h.api.getXBookmarkAccount).toHaveBeenCalledOnce());
+    let finish!: (value: unknown) => void;
+    h.api.getXBookmarkAccount.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
     );
-  else expect(h.error).not.toHaveBeenCalled();
-  expect(
-    screen.queryByText(
-      "Couldn’t confirm the result. Check your connection and refresh before retrying.",
-    ),
-  ).toBeNull();
-  expect(screen.queryByText(failure ? "Refresh denied" : "Connections refreshed")).toBeNull();
-});
+    if (failure) h.api.listConnectors.mockRejectedValueOnce(new Error("Refresh denied"));
+    fireEvent.click(screen.getByText("Pull to refresh connections"));
+    await waitFor(() => expect(h.api.getXBookmarkAccount).toHaveBeenCalledTimes(2));
+    expect(h.loading).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    expect(screen.getByText("Pull to refresh connections")).toHaveAttribute("aria-busy", "true");
+    await act(async () => finish(null));
+    await waitFor(() =>
+      expect(screen.getByText("Pull to refresh connections")).toHaveAttribute("aria-busy", "false"),
+    );
+    expect(h.loading).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    if (failure)
+      expect(h.error).toHaveBeenCalledExactlyOnceWith(
+        "Couldn’t confirm the result. Check your connection and refresh before retrying.",
+        { id: undefined },
+      );
+    else expect(h.error).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(
+        "Couldn’t confirm the result. Check your connection and refresh before retrying.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByText(failure ? "Refresh denied" : "Connections refreshed")).toBeNull();
+  },
+);
 
 it("closes Google setup through native dismissal and header while preventing either dismissal during authorization", async () => {
   show(<ConnectionsSettingsScreen />);
@@ -1300,22 +1300,26 @@ it.each([
     [{ id: "folder", remoteFolderId: "remote", name: "Current folder" }],
     "Current folder",
   ],
-])("represents actual X folder selection %s without inventing folder metadata", async (selectedFolderId, selectedFolderName, folders, label) => {
-  h.resources["x-account"] = {
-    id: "x",
-    username: "fixture",
-    syncStatus: "idle",
-    selectedFolderId,
-    selectedFolderName,
-  };
-  h.resources["x-folders"] = folders;
-  show(<ConnectionsSettingsScreen />);
-  await screen.findByLabelText("Bookmark folder");
-  await waitFor(() => expect(h.api.listXBookmarkFolders).toHaveBeenCalledOnce());
-  if (label) expect(await screen.findByRole("option", { name: label })).toBeTruthy();
-  else expect(screen.getByLabelText("Bookmark folder").querySelectorAll("option")).toHaveLength(0);
-  expect(h.api.selectXBookmarkFolder).not.toHaveBeenCalled();
-});
+])(
+  "represents actual X folder selection %s without inventing folder metadata",
+  async (selectedFolderId, selectedFolderName, folders, label) => {
+    h.resources["x-account"] = {
+      id: "x",
+      username: "fixture",
+      syncStatus: "idle",
+      selectedFolderId,
+      selectedFolderName,
+    };
+    h.resources["x-folders"] = folders;
+    show(<ConnectionsSettingsScreen />);
+    await screen.findByLabelText("Bookmark folder");
+    await waitFor(() => expect(h.api.listXBookmarkFolders).toHaveBeenCalledOnce());
+    if (label) expect(await screen.findByRole("option", { name: label })).toBeTruthy();
+    else
+      expect(screen.getByLabelText("Bookmark folder").querySelectorAll("option")).toHaveLength(0);
+    expect(h.api.selectXBookmarkFolder).not.toHaveBeenCalled();
+  },
+);
 it("uses the known provider label for an unlabeled iCloud account and preserves actual disabled services", async () => {
   h.resources.connectors = [
     {
@@ -1336,20 +1340,23 @@ it("uses the known provider label for an unlabeled iCloud account and preserves 
 it.each([
   [false, true, ["calendar"]],
   [true, false, ["mail"]],
-])("reconnects a Google account with only its existing services mail=%s calendar=%s", async (mailEnabled, calendarEnabled, services) => {
-  h.params = { id: "google" };
-  h.resources.connectors = [{ ...account(), mailEnabled, calendarEnabled }];
-  show(<ConnectionAccountScreen />);
-  fireEvent.click(await screen.findByText("Reconnect in browser"));
-  await confirm();
-  await waitFor(() =>
-    expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
-      accountId: "google",
-      returnTo: "/settings?section=connections",
-      services,
-    }),
-  );
-});
+])(
+  "reconnects a Google account with only its existing services mail=%s calendar=%s",
+  async (mailEnabled, calendarEnabled, services) => {
+    h.params = { id: "google" };
+    h.resources.connectors = [{ ...account(), mailEnabled, calendarEnabled }];
+    show(<ConnectionAccountScreen />);
+    fireEvent.click(await screen.findByText("Reconnect in browser"));
+    await confirm();
+    await waitFor(() =>
+      expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
+        accountId: "google",
+        returnTo: "/settings?section=connections",
+        services,
+      }),
+    );
+  },
+);
 it("requests only Mail scope when Calendar is deselected during new Google setup", async () => {
   show(<ConnectionsSettingsScreen />);
   await screen.findByText("No connected accounts.");

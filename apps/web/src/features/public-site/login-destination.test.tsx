@@ -35,15 +35,14 @@ it("shows the local destination and removes only next when dismissed", () => {
   expect(screen.getByText("?source=preview")).toBeVisible();
 });
 
-it.each([
-  "/login",
-  "/login?next=https://example.com",
-  "/login?next=%2Flogin",
-])("omits the destination for absent or unsafe targets: %s", (path) => {
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <LoginDestination />
-    </MemoryRouter>,
-  );
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-});
+it.each(["/login", "/login?next=https://example.com", "/login?next=%2Flogin"])(
+  "omits the destination for absent or unsafe targets: %s",
+  (path) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <LoginDestination />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  },
+);

@@ -200,29 +200,30 @@ it("uses real Sonner loading to confirmed success on the same ID without inline 
   expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
   expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
 });
-it.each([
-  400, 401, 403, 409, 429, 500,
-])("uses Sonner and hides private dialog on authoritative denial %s", async (status) => {
-  api.reconcileFinanceReimbursement.mockRejectedValue(
-    new ApiClientError({
-      status,
-      code: status === 400 ? "invalid_request" : "failure",
-      message: "Rejected",
-    }),
-  );
-  const { close, denied } = show();
-  fill();
-  fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-  await waitFor(() => expect(activeToasts().at(-1)?.type).toBe("error"));
-  expect(close).not.toHaveBeenCalled();
-  if (status === 401 || status === 403) {
-    expect(denied).toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  } else {
-    expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
-  }
-});
+it.each([400, 401, 403, 409, 429, 500])(
+  "uses Sonner and hides private dialog on authoritative denial %s",
+  async (status) => {
+    api.reconcileFinanceReimbursement.mockRejectedValue(
+      new ApiClientError({
+        status,
+        code: status === 400 ? "invalid_request" : "failure",
+        message: "Rejected",
+      }),
+    );
+    const { close, denied } = show();
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(activeToasts().at(-1)?.type).toBe("error"));
+    expect(close).not.toHaveBeenCalled();
+    if (status === 401 || status === 403) {
+      expect(denied).toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } else {
+      expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+    }
+  },
+);
 it("rejects subcent amounts and expectations below received money", () => {
   show();
   fill();

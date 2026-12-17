@@ -56,26 +56,27 @@ describe("Finance playbook", () => {
     expect(assessment.readiness).toBe("on_track");
   });
 
-  it.each([
-    0, 10_000,
-  ])("does not mark reserves ready without an assessable target (%d)", (liquidReserves) => {
-    const assessment = assessFinancePlaybook({
-      now: "2026-08-30T12:00:00.000Z",
-      profile: {
-        debts: [],
-        expectedMonthlyTakeHome: 5_000,
-        insurance: [{ status: "active" }],
-        jurisdiction: "US-NY",
-        liquidReserves,
-        incomeStability: "stable",
-        reserveTargetMonths: null,
-      },
-    });
-    expect(assessment.readiness).toBe("incomplete");
-    expect(assessment.blockers).toContain(
-      "Establish a reserve target from essential outflows and income stability before assessing readiness.",
-    );
-  });
+  it.each([0, 10_000])(
+    "does not mark reserves ready without an assessable target (%d)",
+    (liquidReserves) => {
+      const assessment = assessFinancePlaybook({
+        now: "2026-08-30T12:00:00.000Z",
+        profile: {
+          debts: [],
+          expectedMonthlyTakeHome: 5_000,
+          insurance: [{ status: "active" }],
+          jurisdiction: "US-NY",
+          liquidReserves,
+          incomeStability: "stable",
+          reserveTargetMonths: null,
+        },
+      });
+      expect(assessment.readiness).toBe("incomplete");
+      expect(assessment.blockers).toContain(
+        "Establish a reserve target from essential outflows and income stability before assessing readiness.",
+      );
+    },
+  );
 });
 
 describe("Finance playbook rubric", () => {

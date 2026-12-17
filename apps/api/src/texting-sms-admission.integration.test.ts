@@ -264,28 +264,28 @@ describe.sequential("signed SMS child admission", () => {
     return { binding, operationId, work };
   }
 
-  it.each([
-    "before",
-    "delayed",
-  ] as const)("does not attach a %s reply to work created after its provider occurrence", async (replyTiming) => {
-    const f = await fixture("Purpose", replyTiming);
-    const { binding } = await singleBinding(f);
-    expect(f.outbound.providerSubmittedAt?.getTime()).toBeGreaterThan(
-      f.inbound.occurredAt.getTime(),
-    );
-    if (replyTiming === "delayed")
-      expect(f.claim.createdAt.getTime()).toBeGreaterThan(binding.createdAt.getTime());
-    expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
-      state: "unavailable",
-      reason: "unsupported",
-    });
-    const [unchanged] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, binding.id));
-    expect(unchanged?.state).toBe("open");
-    expect(unchanged?.inboundClaimId).toBeNull();
-  });
+  it.each(["before", "delayed"] as const)(
+    "does not attach a %s reply to work created after its provider occurrence",
+    async (replyTiming) => {
+      const f = await fixture("Purpose", replyTiming);
+      const { binding } = await singleBinding(f);
+      expect(f.outbound.providerSubmittedAt?.getTime()).toBeGreaterThan(
+        f.inbound.occurredAt.getTime(),
+      );
+      if (replyTiming === "delayed")
+        expect(f.claim.createdAt.getTime()).toBeGreaterThan(binding.createdAt.getTime());
+      expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
+        state: "unavailable",
+        reason: "unsupported",
+      });
+      const [unchanged] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, binding.id));
+      expect(unchanged?.state).toBe("open");
+      expect(unchanged?.inboundClaimId).toBeNull();
+    },
+  );
 
   it("rejects equal provider handoff and inbound times while accepting a clearly later reply", async () => {
     const f = await fixture("Purpose");
@@ -322,28 +322,28 @@ describe.sequential("signed SMS child admission", () => {
     expect((await bindInboundReply(database.db, f.userId, f.inbound.id)).state).toBe("pending");
   });
 
-  it.each([
-    "after",
-    "equal",
-  ] as const)("does not attach a reply that predates or equals provider handoff (%s)", async (handoffTiming) => {
-    const f = await fixture("Purpose", "after", handoffTiming);
-    const { binding } = await singleBinding(f);
-    expect(binding.createdAt.getTime()).toBeLessThan(f.inbound.occurredAt.getTime());
-    expect(f.claim.createdAt.getTime()).toBeGreaterThan(binding.createdAt.getTime());
-    expect(f.outbound.providerSubmittedAt?.getTime()).toBeGreaterThanOrEqual(
-      f.inbound.occurredAt.getTime(),
-    );
-    expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
-      state: "unavailable",
-      reason: "unsupported",
-    });
-    const [unchanged] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, binding.id));
-    expect(unchanged?.state).toBe("open");
-    expect(unchanged?.inboundClaimId).toBeNull();
-  });
+  it.each(["after", "equal"] as const)(
+    "does not attach a reply that predates or equals provider handoff (%s)",
+    async (handoffTiming) => {
+      const f = await fixture("Purpose", "after", handoffTiming);
+      const { binding } = await singleBinding(f);
+      expect(binding.createdAt.getTime()).toBeLessThan(f.inbound.occurredAt.getTime());
+      expect(f.claim.createdAt.getTime()).toBeGreaterThan(binding.createdAt.getTime());
+      expect(f.outbound.providerSubmittedAt?.getTime()).toBeGreaterThanOrEqual(
+        f.inbound.occurredAt.getTime(),
+      );
+      expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
+        state: "unavailable",
+        reason: "unsupported",
+      });
+      const [unchanged] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, binding.id));
+      expect(unchanged?.state).toBe("open");
+      expect(unchanged?.inboundClaimId).toBeNull();
+    },
+  );
 
   it("waits without an authoritative provider handoff timestamp", async () => {
     const f = await fixture("Purpose", "after", "missing");
@@ -539,91 +539,46 @@ describe.sequential("signed SMS child admission", () => {
     expect(siblings.every((row) => row.state === "open" && row.inboundClaimId === null)).toBe(true);
   });
 
-  it.each([
-    "before",
-    "delayed",
-    "provider_after",
-  ] as const)("does not admit a causally invalid %s pending attachment", async (replyTiming) => {
-    const f = await fixture(
-      "Purpose",
-      replyTiming === "provider_after" ? "after" : replyTiming,
-      replyTiming === "provider_after" ? "after" : "before",
-    );
-    const operationId = randomUUID();
-    const work = {
-      domain: "finances" as const,
-      kind: "question" as const,
-      id: randomUUID(),
-      revision: "1",
-      actionRevision: "1",
-    };
-    const [binding] = await database.db
-      .insert(textReplyBindings)
-      .values({
-        userId: f.userId,
-        connectionId: f.connection.id,
-        outboundMessageId: f.outbound.id,
-        consentEpoch: f.connection.consentEpoch,
-        itemNumber: 1,
-        workKind: work.kind,
-        workId: work.id,
-        workRevision: work.revision,
-        actionRevision: work.actionRevision,
-        answerMode: "free_text",
-        answerVocabulary: null,
-        expiresAt: new Date(Date.now() + 60_000),
-        operationId,
-        inboundClaimId: f.claim.id,
-        canonicalAnswer: "Purpose",
-        state: "pending",
-      })
-      .returning();
-    if (!binding) throw new Error("Missing seeded pending binding");
-    await database.db.transaction(async (tx) => {
-      expect(
-        await admitSmsAnswer(tx, {
+  it.each(["before", "delayed", "provider_after"] as const)(
+    "does not admit a causally invalid %s pending attachment",
+    async (replyTiming) => {
+      const f = await fixture(
+        "Purpose",
+        replyTiming === "provider_after" ? "after" : replyTiming,
+        replyTiming === "provider_after" ? "after" : "before",
+      );
+      const operationId = randomUUID();
+      const work = {
+        domain: "finances" as const,
+        kind: "question" as const,
+        id: randomUUID(),
+        revision: "1",
+        actionRevision: "1",
+      };
+      const [binding] = await database.db
+        .insert(textReplyBindings)
+        .values({
           userId: f.userId,
+          connectionId: f.connection.id,
+          outboundMessageId: f.outbound.id,
+          consentEpoch: f.connection.consentEpoch,
+          itemNumber: 1,
+          workKind: work.kind,
+          workId: work.id,
+          workRevision: work.revision,
+          actionRevision: work.actionRevision,
+          answerMode: "free_text",
+          answerVocabulary: null,
+          expiresAt: new Date(Date.now() + 60_000),
           operationId,
-          work,
-          text: "Purpose",
-          inboundMessageId: f.inbound.id,
-          replyBindingId: binding.id,
-        }),
-      ).toEqual({ state: "unavailable", reasonCode: "permission_denied" });
-    });
-    const [unchanged] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, binding.id));
-    expect(unchanged?.state).toBe("pending");
-    expect(unchanged?.resultRevision).toBeNull();
-  });
-
-  it.each([
-    "failed",
-    "undelivered",
-  ] as const)("does not attach or admit a reply to a terminal %s outbound", async (status) => {
-    const f = await fixture("Purpose");
-    const { binding, operationId, work } = await singleBinding(f);
-    await database.db
-      .update(textMessages)
-      .set({ status })
-      .where(eq(textMessages.id, f.outbound.id));
-    expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
-      state: "unavailable",
-      reason: "delivery_failed",
-    });
-    expect(
-      (
-        await database.db
-          .select()
-          .from(textReplyBindings)
-          .where(eq(textReplyBindings.id, binding.id))
-      )[0]?.state,
-    ).toBe("open");
-    await database.db.transaction(async (tx) => {
-      expect(
-        (
+          inboundClaimId: f.claim.id,
+          canonicalAnswer: "Purpose",
+          state: "pending",
+        })
+        .returning();
+      if (!binding) throw new Error("Missing seeded pending binding");
+      await database.db.transaction(async (tx) => {
+        expect(
           await admitSmsAnswer(tx, {
             userId: f.userId,
             operationId,
@@ -631,11 +586,55 @@ describe.sequential("signed SMS child admission", () => {
             text: "Purpose",
             inboundMessageId: f.inbound.id,
             replyBindingId: binding.id,
-          })
-        ).state,
-      ).toBe("unavailable");
-    });
-  });
+          }),
+        ).toEqual({ state: "unavailable", reasonCode: "permission_denied" });
+      });
+      const [unchanged] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, binding.id));
+      expect(unchanged?.state).toBe("pending");
+      expect(unchanged?.resultRevision).toBeNull();
+    },
+  );
+
+  it.each(["failed", "undelivered"] as const)(
+    "does not attach or admit a reply to a terminal %s outbound",
+    async (status) => {
+      const f = await fixture("Purpose");
+      const { binding, operationId, work } = await singleBinding(f);
+      await database.db
+        .update(textMessages)
+        .set({ status })
+        .where(eq(textMessages.id, f.outbound.id));
+      expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
+        state: "unavailable",
+        reason: "delivery_failed",
+      });
+      expect(
+        (
+          await database.db
+            .select()
+            .from(textReplyBindings)
+            .where(eq(textReplyBindings.id, binding.id))
+        )[0]?.state,
+      ).toBe("open");
+      await database.db.transaction(async (tx) => {
+        expect(
+          (
+            await admitSmsAnswer(tx, {
+              userId: f.userId,
+              operationId,
+              work,
+              text: "Purpose",
+              inboundMessageId: f.inbound.id,
+              replyBindingId: binding.id,
+            })
+          ).state,
+        ).toBe("unavailable");
+      });
+    },
+  );
 
   it("rejects a pending answer after a terminal delivery callback without consuming it", async () => {
     const f = await fixture("Purpose");
@@ -965,76 +964,75 @@ describe.sequential("signed SMS child admission", () => {
   it.each([
     { body: "2: yes", vocabulary: ["yes", "no"], answer: "yes" },
     { body: "2:1", vocabulary: ["1", "2"], answer: "1" },
-  ])("keeps numbered choice syntax after a mixed-mode sibling is answered ($body)", async ({
-    body,
-    vocabulary,
-    answer,
-  }) => {
-    const f = await fixture("1: Dinner");
-    const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    await database.db.transaction((tx) =>
-      createTextReplyBindings(tx, f.userId, f.connection, f.outbound.id, [
-        {
-          outboundMessageId: f.outbound.id,
-          itemNumber: 1,
-          answerMode: "free_text",
-          answerVocabulary: null,
-          operationId: randomUUID(),
-          expiresAt,
-          work: {
-            domain: "finances",
-            kind: "question",
-            id: randomUUID(),
-            revision: "1",
-            actionRevision: "1",
+  ])(
+    "keeps numbered choice syntax after a mixed-mode sibling is answered ($body)",
+    async ({ body, vocabulary, answer }) => {
+      const f = await fixture("1: Dinner");
+      const expiresAt = new Date(Date.now() + 60_000).toISOString();
+      await database.db.transaction((tx) =>
+        createTextReplyBindings(tx, f.userId, f.connection, f.outbound.id, [
+          {
+            outboundMessageId: f.outbound.id,
+            itemNumber: 1,
+            answerMode: "free_text",
+            answerVocabulary: null,
+            operationId: randomUUID(),
+            expiresAt,
+            work: {
+              domain: "finances",
+              kind: "question",
+              id: randomUUID(),
+              revision: "1",
+              actionRevision: "1",
+            },
           },
-        },
-        {
-          outboundMessageId: f.outbound.id,
-          itemNumber: 2,
-          answerMode: "choices",
-          answerVocabulary: vocabulary,
-          operationId: randomUUID(),
-          expiresAt,
-          work: {
-            domain: "finances",
-            kind: "question",
-            id: randomUUID(),
-            revision: "1",
-            actionRevision: "1",
+          {
+            outboundMessageId: f.outbound.id,
+            itemNumber: 2,
+            answerMode: "choices",
+            answerVocabulary: vocabulary,
+            operationId: randomUUID(),
+            expiresAt,
+            work: {
+              domain: "finances",
+              kind: "question",
+              id: randomUUID(),
+              revision: "1",
+              actionRevision: "1",
+            },
           },
-        },
-      ]),
-    );
-    expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toMatchObject({
-      state: "pending",
-      children: [{ answer: "Dinner" }],
-    });
-    const [second] = await database.db
-      .insert(textMessages)
-      .values({
+        ]),
+      );
+      expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toMatchObject({
+        state: "pending",
+        children: [{ answer: "Dinner" }],
+      });
+      const [second] = await database.db
+        .insert(textMessages)
+        .values({
+          userId: f.userId,
+          connectionId: f.connection.id,
+          body,
+          direction: "inbound",
+          status: "delivered",
+          occurredAt: new Date(),
+          occurredAtSource: "provider",
+          providerMessageSid: randomUUID(),
+        })
+        .returning();
+      if (!second) throw new Error("Missing second inbound");
+      await database.db.insert(textInboundClaims).values({
         userId: f.userId,
         connectionId: f.connection.id,
-        body,
-        direction: "inbound",
-        status: "delivered",
-        occurredAt: new Date(),
-        occurredAtSource: "provider",
-        providerMessageSid: randomUUID(),
-      })
-      .returning();
-    if (!second) throw new Error("Missing second inbound");
-    await database.db.insert(textInboundClaims).values({
-      userId: f.userId,
-      connectionId: f.connection.id,
-      messageId: second.id,
-      consentEpoch: f.connection.consentEpoch,
-    });
-    expect(await bindInboundReply(database.db, f.userId, second.id)).toMatchObject({
-      state: "pending",
-      children: [{ answer }],
-    });
-  });
+        messageId: second.id,
+        consentEpoch: f.connection.consentEpoch,
+      });
+      expect(await bindInboundReply(database.db, f.userId, second.id)).toMatchObject({
+        state: "pending",
+        children: [{ answer }],
+      });
+    },
+  );
 
   it("attaches an exact selector-looking choice only when it has one interpretation", async () => {
     const exact = await fixture("1:1");

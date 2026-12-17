@@ -222,7 +222,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
       if (!sameSession(cache, attempt.session)) return;
       await cache.cancelQueries({ queryKey: workspaceSettingsKey(workspace) });
       if (!sameSession(cache, attempt.session)) return;
-      cache.setQueryData(workspaceSettingsKey(workspace), data);
+      cache.setQueryData<WorkspaceSettings<W>>(workspaceSettingsKey(workspace), data);
       announceWorkspaceSettingsChanged(workspace);
       if (workspace === "finances")
         void cache.invalidateQueries({ queryKey: ["finance-configuration"] });

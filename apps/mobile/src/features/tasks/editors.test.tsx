@@ -284,69 +284,71 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const save = () => screen.getByRole("button", { name: "Save changes" });
-it.each([
-  "list",
-  "project",
-])("creates a %s only after editing and preserves compact identity fields", async (kind) => {
-  h.params = { kind };
-  render(<ContainerEditorScreen />);
-  expect(save()).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(h.back).toHaveBeenCalledOnce();
-  h.back.mockClear();
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Balcony garden" } });
-  expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
-  expect(save()).toBeEnabled();
-  fireEvent.click(save());
-  await waitFor(() =>
-    expect(kind === "list" ? h.api.createTaskList : h.api.createTaskProject).toHaveBeenCalledOnce(),
-  );
-  expect(kind === "list" ? h.api.createTaskList : h.api.createTaskProject).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "Balcony garden" }),
-  );
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-  expect(h.success).toHaveBeenCalledWith("Saved", expect.anything());
-});
-it.each([
-  "list",
-  "project",
-])("keeps the %s draft paired with its original revision after a query refresh", async (kind) => {
-  h.params = { kind, id: garden.id };
-  h.record = {
-    ...garden,
-    name: "Original",
-    description: "Old description",
-    notes: "Old description",
-    icon: "list",
-    color: null,
-    listId: inbox.id,
-    lifecycle: "open",
-  };
-  const { rerender } = render(<ContainerEditorScreen />);
-  h.record = {
-    ...(h.record as object),
-    revision: 2,
-    description: "Remote update",
-    notes: "Remote update",
-  };
-  rerender(<ContainerEditorScreen />);
-  const update = kind === "list" ? h.api.updateTaskList : h.api.updateTaskProject;
-  update.mockRejectedValue(
-    new ApiClientError({ status: 409, code: "CONFLICT", message: "Changed elsewhere" }),
-  );
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My edit" } });
-  fireEvent.click(save());
-  await waitFor(() =>
-    expect(update).toHaveBeenCalledWith(
-      garden.id,
-      expect.objectContaining({ expectedRevision: 1, name: "My edit" }),
-    ),
-  );
-  expect(screen.getByLabelText("Title")).toHaveValue("My edit");
-  expect(h.back).not.toHaveBeenCalled();
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(save()).toBeDisabled();
-});
+it.each(["list", "project"])(
+  "creates a %s only after editing and preserves compact identity fields",
+  async (kind) => {
+    h.params = { kind };
+    render(<ContainerEditorScreen />);
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(h.back).toHaveBeenCalledOnce();
+    h.back.mockClear();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Balcony garden" } });
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(save()).toBeEnabled();
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(
+        kind === "list" ? h.api.createTaskList : h.api.createTaskProject,
+      ).toHaveBeenCalledOnce(),
+    );
+    expect(kind === "list" ? h.api.createTaskList : h.api.createTaskProject).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Balcony garden" }),
+    );
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    expect(h.success).toHaveBeenCalledWith("Saved", expect.anything());
+  },
+);
+it.each(["list", "project"])(
+  "keeps the %s draft paired with its original revision after a query refresh",
+  async (kind) => {
+    h.params = { kind, id: garden.id };
+    h.record = {
+      ...garden,
+      name: "Original",
+      description: "Old description",
+      notes: "Old description",
+      icon: "list",
+      color: null,
+      listId: inbox.id,
+      lifecycle: "open",
+    };
+    const { rerender } = render(<ContainerEditorScreen />);
+    h.record = {
+      ...(h.record as object),
+      revision: 2,
+      description: "Remote update",
+      notes: "Remote update",
+    };
+    rerender(<ContainerEditorScreen />);
+    const update = kind === "list" ? h.api.updateTaskList : h.api.updateTaskProject;
+    update.mockRejectedValue(
+      new ApiClientError({ status: 409, code: "CONFLICT", message: "Changed elsewhere" }),
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My edit" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        garden.id,
+        expect.objectContaining({ expectedRevision: 1, name: "My edit" }),
+      ),
+    );
+    expect(screen.getByLabelText("Title")).toHaveValue("My edit");
+    expect(h.back).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(save()).toBeDisabled();
+  },
+);
 it.each(["task", "reminder"])("creates a %s with edited title and priority", async (kind) => {
   h.params = { kind };
   render(<TaskEditorScreen />);
@@ -371,35 +373,37 @@ it("keeps the toast host available while uncached editors load or fail", () => {
   fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
   expect(h.refetch).toHaveBeenCalledOnce();
 });
-it.each([
-  "task",
-  "reminder",
-])("keeps an uncertain %s creation recoverable without silently duplicating it", async (kind) => {
-  h.params = { kind };
-  const create = kind === "task" ? h.api.createTask : h.api.createReminder;
-  create.mockRejectedValueOnce(new Error("Connection lost"));
-  render(<TaskEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Water plants" } });
-  fireEvent.click(save());
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(h.back).not.toHaveBeenCalled();
-  if (kind === "task") {
-    fireEvent.click(screen.getByRole("button", { name: "Retry the same task creation" }));
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
-    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
-    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-  } else {
-    expect(save()).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Review reminders before creating again" }));
-    expect(h.replace).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pathname: "/task-browser",
-        params: expect.objectContaining({ kind: "reminder" }),
-      }),
-    );
-    expect(create).toHaveBeenCalledOnce();
-  }
-});
+it.each(["task", "reminder"])(
+  "keeps an uncertain %s creation recoverable without silently duplicating it",
+  async (kind) => {
+    h.params = { kind };
+    const create = kind === "task" ? h.api.createTask : h.api.createReminder;
+    create.mockRejectedValueOnce(new Error("Connection lost"));
+    render(<TaskEditorScreen />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Water plants" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(h.back).not.toHaveBeenCalled();
+    if (kind === "task") {
+      fireEvent.click(screen.getByRole("button", { name: "Retry the same task creation" }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+      expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+      await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    } else {
+      expect(save()).toBeDisabled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review reminders before creating again" }),
+      );
+      expect(h.replace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pathname: "/task-browser",
+          params: expect.objectContaining({ kind: "reminder" }),
+        }),
+      );
+      expect(create).toHaveBeenCalledOnce();
+    }
+  },
+);
 it("validates a task estimate before making a network mutation and permits correction", async () => {
   render(<TaskEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
@@ -463,43 +467,43 @@ const existingTask = () => ({
   revision: 4,
   updatedAt: "2026-11-06T12:00:00Z",
 });
-it.each([
-  "task",
-  "reminder",
-])("updates a %s against its original revision and handles conflicts with explicit reload", async (kind) => {
-  h.params = { kind, id: garden.id };
-  h.record = existingTask();
-  const update = kind === "task" ? h.api.updateTask : h.api.updateReminder;
-  update.mockRejectedValueOnce(
-    new ApiClientError({ status: 409, code: "CONFLICT", message: "Changed elsewhere" }),
-  );
-  render(<TaskEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My draft" } });
-  fireEvent.click(save());
-  await waitFor(() =>
-    expect(update).toHaveBeenCalledWith(
-      garden.id,
-      expect.objectContaining(
-        kind === "task"
-          ? { expectedRevision: 4, title: "My draft" }
-          : { expectedUpdatedAt: "2026-11-06T12:00:00Z", title: "My draft" },
+it.each(["task", "reminder"])(
+  "updates a %s against its original revision and handles conflicts with explicit reload",
+  async (kind) => {
+    h.params = { kind, id: garden.id };
+    h.record = existingTask();
+    const update = kind === "task" ? h.api.updateTask : h.api.updateReminder;
+    update.mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "CONFLICT", message: "Changed elsewhere" }),
+    );
+    render(<TaskEditorScreen />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My draft" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        garden.id,
+        expect.objectContaining(
+          kind === "task"
+            ? { expectedRevision: 4, title: "My draft" }
+            : { expectedUpdatedAt: "2026-11-06T12:00:00Z", title: "My draft" },
+        ),
       ),
-    ),
-  );
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Reload current record (discard draft)" }),
-    ).toBeVisible(),
-  );
-  expect(save()).toBeDisabled();
-  vi.mocked(window.confirm).mockReturnValue(false);
-  fireEvent.click(screen.getByRole("button", { name: "Reload current record (discard draft)" }));
-  expect(h.refetch).not.toHaveBeenCalled();
-  vi.mocked(window.confirm).mockReturnValue(true);
-  fireEvent.click(screen.getByRole("button", { name: "Reload current record (discard draft)" }));
-  expect(h.refetch).toHaveBeenCalledOnce();
-  expect(h.back).toHaveBeenCalledOnce();
-});
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reload current record (discard draft)" }),
+      ).toBeVisible(),
+    );
+    expect(save()).toBeDisabled();
+    vi.mocked(window.confirm).mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reload current record (discard draft)" }));
+    expect(h.refetch).not.toHaveBeenCalled();
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Reload current record (discard draft)" }));
+    expect(h.refetch).toHaveBeenCalledOnce();
+    expect(h.back).toHaveBeenCalledOnce();
+  },
+);
 it("previews a list move before committing it and saves content against the returned revision", async () => {
   h.params = { kind: "task", id: garden.id };
   h.record = existingTask();
@@ -552,26 +556,28 @@ it("keeps a failed task fetch recoverable with the editor toast host present", (
   fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
   expect(h.refetch).toHaveBeenCalledOnce();
 });
-it.each([
-  "list",
-  "project",
-])("prevents uncertain %s recreation and offers reviewing existing containers", async (kind) => {
-  h.params = { kind };
-  const create = kind === "list" ? h.api.createTaskList : h.api.createTaskProject;
-  create.mockRejectedValueOnce(new Error("Disconnected"));
-  render(<ContainerEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Garden" } });
-  fireEvent.click(save());
-  await waitFor(() =>
-    expect(
+it.each(["list", "project"])(
+  "prevents uncertain %s recreation and offers reviewing existing containers",
+  async (kind) => {
+    h.params = { kind };
+    const create = kind === "list" ? h.api.createTaskList : h.api.createTaskProject;
+    create.mockRejectedValueOnce(new Error("Disconnected"));
+    render(<ContainerEditorScreen />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Garden" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Review containers before creating again" }),
+      ).toBeVisible(),
+    );
+    expect(save()).toBeDisabled();
+    fireEvent.click(
       screen.getByRole("button", { name: "Review containers before creating again" }),
-    ).toBeVisible(),
-  );
-  expect(save()).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Review containers before creating again" }));
-  expect(h.back).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledOnce();
-});
+    );
+    expect(h.back).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+  },
+);
 it("requires an explicit project move preview and commits its token", async () => {
   h.params = { kind: "project", id: garden.id };
   h.record = {
@@ -610,25 +616,24 @@ it("requires an explicit project move preview and commits its token", async () =
   );
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
 });
-it.each([
-  "Archive",
-  "Cancel project",
-  "Complete project",
-])("routes %s through the project action menu with revision checks", async (label) => {
-  h.params = { kind: "project", id: garden.id };
-  h.record = { ...garden, listId: inbox.id, lifecycle: "open", notes: null };
-  render(<ContainerEditorScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
-  fireEvent.click(screen.getByRole("button", { name: label }));
-  const api =
-    label === "Archive"
-      ? h.api.archiveTaskProject
-      : label === "Cancel project"
-        ? h.api.cancelTaskProject
-        : h.api.completeTaskProject;
-  await waitFor(() => expect(api).toHaveBeenCalledWith(garden.id, { expectedRevision: 1 }));
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-});
+it.each(["Archive", "Cancel project", "Complete project"])(
+  "routes %s through the project action menu with revision checks",
+  async (label) => {
+    h.params = { kind: "project", id: garden.id };
+    h.record = { ...garden, listId: inbox.id, lifecycle: "open", notes: null };
+    render(<ContainerEditorScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    const api =
+      label === "Archive"
+        ? h.api.archiveTaskProject
+        : label === "Cancel project"
+          ? h.api.cancelTaskProject
+          : h.api.completeTaskProject;
+    await waitFor(() => expect(api).toHaveBeenCalledWith(garden.id, { expectedRevision: 1 }));
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  },
+);
 it("keeps Inbox permanent and archived containers read-only", () => {
   h.params = { kind: "list", id: inbox.id };
   h.record = { ...inbox, icon: "list", color: null, description: null };
@@ -640,34 +645,33 @@ it("keeps Inbox permanent and archived containers read-only", () => {
   expect(screen.getByText("This container is archived and read-only.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
 });
-it.each([
-  "Complete",
-  "Cancel task",
-  "Move to Trash",
-])("offers Undo for accepted task action %s from the editor", async (label) => {
-  h.params = { kind: "task", id: garden.id };
-  h.record = existingTask();
-  render(<TaskEditorScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
-  fireEvent.click(screen.getByRole("button", { name: label }));
-  const operation =
-    label === "Complete"
-      ? h.api.completeTask
-      : label === "Cancel task"
-        ? h.api.cancelTask
-        : h.api.trashTask;
-  await waitFor(() => expect(operation).toHaveBeenCalledWith(garden.id, { expectedRevision: 4 }));
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-  const options = h.success.mock.calls.at(-1)?.[1];
-  expect(options.action.label).toBe("Undo");
-  options.action.onClick();
-  await waitFor(() =>
-    expect(label === "Move to Trash" ? h.api.restoreTask : h.api.reopenTask).toHaveBeenCalledWith(
-      "saved",
-      { expectedRevision: 2 },
-    ),
-  );
-});
+it.each(["Complete", "Cancel task", "Move to Trash"])(
+  "offers Undo for accepted task action %s from the editor",
+  async (label) => {
+    h.params = { kind: "task", id: garden.id };
+    h.record = existingTask();
+    render(<TaskEditorScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    const operation =
+      label === "Complete"
+        ? h.api.completeTask
+        : label === "Cancel task"
+          ? h.api.cancelTask
+          : h.api.trashTask;
+    await waitFor(() => expect(operation).toHaveBeenCalledWith(garden.id, { expectedRevision: 4 }));
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    const options = h.success.mock.calls.at(-1)?.[1];
+    expect(options.action.label).toBe("Undo");
+    options.action.onClick();
+    await waitFor(() =>
+      expect(label === "Move to Trash" ? h.api.restoreTask : h.api.reopenTask).toHaveBeenCalledWith(
+        "saved",
+        { expectedRevision: 2 },
+      ),
+    );
+  },
+);
 it("restores deleted tasks and offers reopening completed reminders", async () => {
   h.params = { kind: "task", id: garden.id, deleted: "1" };
   h.record = existingTask();
@@ -763,51 +767,53 @@ it("does not invent a task timezone when account configuration is unavailable", 
   expect(h.api.createTask).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
 });
-it.each([
-  "complete open tasks",
-  "cancel open tasks",
-  "move open tasks",
-])("resolves project completion using %s only after confirmation", async (resolution) => {
-  h.params = { kind: "project", id: garden.id };
-  h.record = { ...garden, listId: inbox.id, lifecycle: "open", notes: null };
-  const details = {
-    code: "task_project_has_open_tasks",
-    currentRevisions: { destinationList: null, project: 1, sourceList: 1, task: null },
-    openContentCounts: { tasks: 2, projects: 0 },
-    resolutions: [
-      "complete_open_tasks",
-      "cancel_open_tasks",
-      "move_open_tasks",
-      "keep_project_open",
-    ],
-  };
-  h.api.completeTaskProject.mockRejectedValueOnce(
-    new ApiClientError({ status: 409, code: "CONFLICT", message: "Open tasks", details }),
-  );
-  render(<ContainerEditorScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
-  fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
-  await screen.findByText("resolve open contents");
-  if (resolution === "move open tasks") {
-    expect(screen.getByRole("button", { name: resolution })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
-    fireEvent.click(screen.getByRole("button", { name: "Destination project, None" }));
-    fireEvent.click(screen.getByRole("button", { name: "None" }));
-  }
-  vi.mocked(window.confirm).mockReturnValue(false);
-  fireEvent.click(screen.getByRole("button", { name: resolution }));
-  expect(h.api.completeTaskProject).toHaveBeenCalledOnce();
-  vi.mocked(window.confirm).mockReturnValue(true);
-  fireEvent.click(screen.getByRole("button", { name: resolution }));
-  await waitFor(() =>
-    expect(h.api.completeTaskProject).toHaveBeenLastCalledWith(
-      garden.id,
-      expect.objectContaining({ expectedRevision: 1, resolution: resolution.replaceAll(" ", "_") }),
-    ),
-  );
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-});
+it.each(["complete open tasks", "cancel open tasks", "move open tasks"])(
+  "resolves project completion using %s only after confirmation",
+  async (resolution) => {
+    h.params = { kind: "project", id: garden.id };
+    h.record = { ...garden, listId: inbox.id, lifecycle: "open", notes: null };
+    const details = {
+      code: "task_project_has_open_tasks",
+      currentRevisions: { destinationList: null, project: 1, sourceList: 1, task: null },
+      openContentCounts: { tasks: 2, projects: 0 },
+      resolutions: [
+        "complete_open_tasks",
+        "cancel_open_tasks",
+        "move_open_tasks",
+        "keep_project_open",
+      ],
+    };
+    h.api.completeTaskProject.mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "CONFLICT", message: "Open tasks", details }),
+    );
+    render(<ContainerEditorScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
+    await screen.findByText("resolve open contents");
+    if (resolution === "move open tasks") {
+      expect(screen.getByRole("button", { name: resolution })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
+      fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
+      fireEvent.click(screen.getByRole("button", { name: "Destination project, None" }));
+      fireEvent.click(screen.getByRole("button", { name: "None" }));
+    }
+    vi.mocked(window.confirm).mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: resolution }));
+    expect(h.api.completeTaskProject).toHaveBeenCalledOnce();
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: resolution }));
+    await waitFor(() =>
+      expect(h.api.completeTaskProject).toHaveBeenLastCalledWith(
+        garden.id,
+        expect.objectContaining({
+          expectedRevision: 1,
+          resolution: resolution.replaceAll(" ", "_"),
+        }),
+      ),
+    );
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  },
+);
 it("lets the user leave a conflicted project unchanged and exit a stale container editor", async () => {
   h.params = { kind: "project", id: garden.id };
   h.record = { ...garden, listId: inbox.id, lifecycle: "open", notes: null };
@@ -841,154 +847,155 @@ it("lets the user leave a conflicted project unchanged and exit a stale containe
   );
   expect(h.back).toHaveBeenCalledOnce();
 });
-it.each([
-  { listId: "unavailable-list" },
-  { projectId: "unavailable-project" },
-])("protects a task whose organization is unavailable: %j", (overrides) => {
-  h.params = { kind: "task", id: garden.id };
-  h.record = { ...existingTask(), ...overrides };
-  render(<TaskEditorScreen />);
-  expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
-  expect(screen.getByRole("button", { name: "Complete" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
-});
-it.each([
-  422, 503,
-])("distinguishes a rejected task creation from an uncertain server failure (%s)", async (status) => {
-  h.api.createTask.mockRejectedValueOnce(
-    new ApiClientError({ status, code: "REQUEST_FAILED", message: "Unable to save" }),
-  );
-  render(<TaskEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
-  fireEvent.click(save());
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(h.back).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Title")).toHaveValue("Plan meals");
-  if (status >= 500)
-    expect(screen.getByRole("button", { name: "Retry the same task creation" })).toBeVisible();
-  else
-    expect(
-      screen.queryByRole("button", { name: "Retry the same task creation" }),
-    ).not.toBeInTheDocument();
-});
+it.each([{ listId: "unavailable-list" }, { projectId: "unavailable-project" }])(
+  "protects a task whose organization is unavailable: %j",
+  (overrides) => {
+    h.params = { kind: "task", id: garden.id };
+    h.record = { ...existingTask(), ...overrides };
+    render(<TaskEditorScreen />);
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    expect(screen.getByRole("button", { name: "Complete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
+  },
+);
+it.each([422, 503])(
+  "distinguishes a rejected task creation from an uncertain server failure (%s)",
+  async (status) => {
+    h.api.createTask.mockRejectedValueOnce(
+      new ApiClientError({ status, code: "REQUEST_FAILED", message: "Unable to save" }),
+    );
+    render(<TaskEditorScreen />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(h.back).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Title")).toHaveValue("Plan meals");
+    if (status >= 500)
+      expect(screen.getByRole("button", { name: "Retry the same task creation" })).toBeVisible();
+    else
+      expect(
+        screen.queryByRole("button", { name: "Retry the same task creation" }),
+      ).not.toBeInTheDocument();
+  },
+);
 
-it.each([
-  "task",
-  "list",
-])("reopens a %s editor with fresh visible fields and a current revision after a successful edit", async (kind) => {
-  h.liveQueries = true;
-  h.params = { kind, id: garden.id };
-  let serverRecord =
-    kind === "task"
-      ? existingTask()
-      : { ...garden, name: "Original list", icon: "list", color: null, description: null };
-  const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
-  const update = kind === "task" ? h.api.updateTask : h.api.updateTaskList;
-  get.mockImplementation(async () => serverRecord);
-  update.mockImplementation(async (_id, values) => {
-    serverRecord = { ...serverRecord, ...values, revision: 8 };
-    return serverRecord;
-  });
-  const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
-  const frame = (visible: boolean) => (
-    <MobileDataProvider>{visible ? <Editor /> : null}</MobileDataProvider>
-  );
-  const { rerender } = render(frame(true));
-  await screen.findByLabelText("Title");
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Accepted edit" } });
-  fireEvent.click(save());
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-  expect(get).toHaveBeenCalledOnce();
-  rerender(frame(false));
-  let finish!: (value: unknown) => void;
-  get.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  rerender(frame(true));
-  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-  await act(async () => finish(serverRecord));
-  await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Accepted edit"));
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Second edit" } });
-  fireEvent.click(save());
-  await waitFor(() =>
-    expect(update).toHaveBeenLastCalledWith(
-      garden.id,
-      expect.objectContaining({ expectedRevision: 8 }),
-    ),
-  );
-});
+it.each(["task", "list"])(
+  "reopens a %s editor with fresh visible fields and a current revision after a successful edit",
+  async (kind) => {
+    h.liveQueries = true;
+    h.params = { kind, id: garden.id };
+    let serverRecord =
+      kind === "task"
+        ? existingTask()
+        : { ...garden, name: "Original list", icon: "list", color: null, description: null };
+    const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
+    const update = kind === "task" ? h.api.updateTask : h.api.updateTaskList;
+    get.mockImplementation(async () => serverRecord);
+    update.mockImplementation(async (_id, values) => {
+      serverRecord = { ...serverRecord, ...values, revision: 8 };
+      return serverRecord;
+    });
+    const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
+    const frame = (visible: boolean) => (
+      <MobileDataProvider>{visible ? <Editor /> : null}</MobileDataProvider>
+    );
+    const { rerender } = render(frame(true));
+    await screen.findByLabelText("Title");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Accepted edit" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    expect(get).toHaveBeenCalledOnce();
+    rerender(frame(false));
+    let finish!: (value: unknown) => void;
+    get.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    rerender(frame(true));
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await act(async () => finish(serverRecord));
+    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Accepted edit"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Second edit" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        garden.id,
+        expect.objectContaining({ expectedRevision: 8 }),
+      ),
+    );
+  },
+);
 
-it.each([
-  "task",
-  "list",
-])("does not expose a stale %s form when reopening fails, and can retry", async (kind) => {
-  h.liveQueries = true;
-  h.params = { kind, id: garden.id };
-  const original =
-    kind === "task"
-      ? existingTask()
-      : { ...garden, name: "Original list", icon: "list", color: null, description: null };
-  const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
-  get.mockResolvedValueOnce(original).mockRejectedValueOnce(new Error("offline"));
-  const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
-  const frame = (visible: boolean) => (
-    <MobileDataProvider>{visible ? <Editor /> : null}</MobileDataProvider>
-  );
-  const { rerender } = render(frame(true));
-  await screen.findByLabelText("Title");
-  rerender(frame(false));
-  rerender(frame(true));
-  const retry = await screen.findByRole("button", { name: "Retry loading" });
-  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  expect(h.error).toHaveBeenCalledOnce();
-  get.mockResolvedValue({ ...original, title: "Current task", name: "Current list" });
-  fireEvent.click(retry);
-  await waitFor(() =>
-    expect(screen.getByLabelText("Title")).toHaveValue(
-      kind === "task" ? "Current task" : "Current list",
-    ),
-  );
-});
+it.each(["task", "list"])(
+  "does not expose a stale %s form when reopening fails, and can retry",
+  async (kind) => {
+    h.liveQueries = true;
+    h.params = { kind, id: garden.id };
+    const original =
+      kind === "task"
+        ? existingTask()
+        : { ...garden, name: "Original list", icon: "list", color: null, description: null };
+    const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
+    get.mockResolvedValueOnce(original).mockRejectedValueOnce(new Error("offline"));
+    const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
+    const frame = (visible: boolean) => (
+      <MobileDataProvider>{visible ? <Editor /> : null}</MobileDataProvider>
+    );
+    const { rerender } = render(frame(true));
+    await screen.findByLabelText("Title");
+    rerender(frame(false));
+    rerender(frame(true));
+    const retry = await screen.findByRole("button", { name: "Retry loading" });
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    expect(h.error).toHaveBeenCalledOnce();
+    get.mockResolvedValue({ ...original, title: "Current task", name: "Current list" });
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Title")).toHaveValue(
+        kind === "task" ? "Current task" : "Current list",
+      ),
+    );
+  },
+);
 
-it.each([
-  "task",
-  "reminder",
-])("loads a trashed %s through the Trash projection and restores its current version", async (kind) => {
-  h.liveQueries = true;
-  h.params = { kind, id: garden.id, deleted: "1" };
-  const record = {
-    ...existingTask(),
-    updatedAt: "2026-11-06T12:00:00Z",
-    deletedAt: "2026-11-06T11:00:00Z",
-  };
-  h.api.listTaskWorkspace
-    .mockResolvedValueOnce({ items: [], nextCursor: "second" })
-    .mockResolvedValueOnce({ items: [{ kind, record }], nextCursor: null });
-  render(
-    <MobileDataProvider>
-      <TaskEditorScreen />
-    </MobileDataProvider>,
-  );
-  await screen.findByLabelText("Title");
-  expect(h.api.listTaskWorkspace).toHaveBeenLastCalledWith({
-    view: "trash",
-    kind,
-    limit: 100,
-    cursor: "second",
-  });
-  expect(h.api.getTask).not.toHaveBeenCalled();
-  expect(h.api.getReminder).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-  await waitFor(() => expect(h.back).toHaveBeenCalled());
-  if (kind === "task")
-    expect(h.api.restoreTask).toHaveBeenCalledWith(garden.id, { expectedRevision: 4 });
-  else expect(h.api.restoreReminder).toHaveBeenCalledWith(garden.id, record.updatedAt);
-});
+it.each(["task", "reminder"])(
+  "loads a trashed %s through the Trash projection and restores its current version",
+  async (kind) => {
+    h.liveQueries = true;
+    h.params = { kind, id: garden.id, deleted: "1" };
+    const record = {
+      ...existingTask(),
+      updatedAt: "2026-11-06T12:00:00Z",
+      deletedAt: "2026-11-06T11:00:00Z",
+    };
+    h.api.listTaskWorkspace
+      .mockResolvedValueOnce({ items: [], nextCursor: "second" })
+      .mockResolvedValueOnce({ items: [{ kind, record }], nextCursor: null });
+    render(
+      <MobileDataProvider>
+        <TaskEditorScreen />
+      </MobileDataProvider>,
+    );
+    await screen.findByLabelText("Title");
+    expect(h.api.listTaskWorkspace).toHaveBeenLastCalledWith({
+      view: "trash",
+      kind,
+      limit: 100,
+      cursor: "second",
+    });
+    expect(h.api.getTask).not.toHaveBeenCalled();
+    expect(h.api.getReminder).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(h.back).toHaveBeenCalled());
+    if (kind === "task")
+      expect(h.api.restoreTask).toHaveBeenCalledWith(garden.id, { expectedRevision: 4 });
+    else expect(h.api.restoreReminder).toHaveBeenCalledWith(garden.id, record.updatedAt);
+  },
+);
 it("keeps Close accessible when an item is no longer in Trash", async () => {
   h.liveQueries = true;
   h.params = { kind: "task", id: garden.id, deleted: "1" };
@@ -1006,56 +1013,56 @@ it("keeps Close accessible when an item is no longer in Trash", async () => {
   expect(h.back).toHaveBeenCalledOnce();
 });
 
-it.each([
-  "task",
-  "list",
-])("isolates the %s initial-load gate when route identity changes A to pending B to A", async (kind) => {
-  h.liveQueries = true;
-  h.params = { kind, id: garden.id };
-  const original =
-    kind === "task"
-      ? existingTask()
-      : { ...garden, name: "Original list", icon: "list", color: null, description: null };
-  const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
-  get.mockResolvedValueOnce(original).mockImplementationOnce(() => new Promise(() => {}));
-  const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
-  const { rerender } = render(
-    <MobileDataProvider>
-      <Editor />
-    </MobileDataProvider>,
-  );
-  await screen.findByLabelText("Title");
-  h.params = { kind, id: "another" };
-  rerender(
-    <MobileDataProvider>
-      <Editor />
-    </MobileDataProvider>,
-  );
-  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  expect(h.headerOptions.headerRight).toBeUndefined();
-  let finish!: (value: unknown) => void;
-  get.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  h.params = { kind, id: garden.id };
-  rerender(
-    <MobileDataProvider>
-      <Editor />
-    </MobileDataProvider>,
-  );
-  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  expect(h.headerOptions.headerRight).toBeUndefined();
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
-  await act(async () => finish({ ...original, title: "Updated task", name: "Updated list" }));
-  await waitFor(() =>
-    expect(screen.getByLabelText("Title")).toHaveValue(
-      kind === "task" ? "Updated task" : "Updated list",
-    ),
-  );
-});
+it.each(["task", "list"])(
+  "isolates the %s initial-load gate when route identity changes A to pending B to A",
+  async (kind) => {
+    h.liveQueries = true;
+    h.params = { kind, id: garden.id };
+    const original =
+      kind === "task"
+        ? existingTask()
+        : { ...garden, name: "Original list", icon: "list", color: null, description: null };
+    const get = kind === "task" ? h.api.getTask : h.api.getTaskList;
+    get.mockResolvedValueOnce(original).mockImplementationOnce(() => new Promise(() => {}));
+    const Editor = kind === "task" ? TaskEditorScreen : ContainerEditorScreen;
+    const { rerender } = render(
+      <MobileDataProvider>
+        <Editor />
+      </MobileDataProvider>,
+    );
+    await screen.findByLabelText("Title");
+    h.params = { kind, id: "another" };
+    rerender(
+      <MobileDataProvider>
+        <Editor />
+      </MobileDataProvider>,
+    );
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    expect(h.headerOptions.headerRight).toBeUndefined();
+    let finish!: (value: unknown) => void;
+    get.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    h.params = { kind, id: garden.id };
+    rerender(
+      <MobileDataProvider>
+        <Editor />
+      </MobileDataProvider>,
+    );
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    expect(h.headerOptions.headerRight).toBeUndefined();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await act(async () => finish({ ...original, title: "Updated task", name: "Updated list" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Title")).toHaveValue(
+        kind === "task" ? "Updated task" : "Updated list",
+      ),
+    );
+  },
+);
 
 it("closes an unavailable existing container without inventing an editable record", () => {
   h.params = { kind: "list", id: garden.id };

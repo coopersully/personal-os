@@ -14,8 +14,7 @@ import type {
 import { AppError } from "./errors.js";
 
 type ExternalConnectorProvider =
-  | Extract<ConnectorAccountProvider, "google" | "icloud" | "imap">
-  | "plaid";
+  Extract<ConnectorAccountProvider, "google" | "icloud" | "imap"> | "plaid";
 
 export type ConnectorSyncFailure = TransportDiagnostics & {
   category: ConnectorFailureCategory;

@@ -195,53 +195,53 @@ describe.sequential("schema baseline migration", () => {
     }
   });
 
-  it.each([
-    "baseline_complete",
-    "baseline_reconciled",
-  ] as const)("adopts %s without modifying prior rows or user data", async (name) => {
-    const client = await newDatabase(name);
-    try {
-      if (name === "baseline_reconciled") {
-        const archive = JSON.parse(
-          await readFile(resolve(current, "previous-ledger.json"), "utf8"),
-        ) as MigrationArchive;
-        const folder = await mkdtemp(join(tmpdir(), "personal-os-reconciled-history-"));
-        try {
-          await cp(sourceHistory, folder, { recursive: true });
-          const journalPath = join(folder, "meta/_journal.json");
-          const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
-            entries: Array<{ tag: string }>;
-          };
-          journal.entries = archive.reconciledOrder.map((index) => {
-            const entry = journal.entries[index];
-            if (!entry) throw new Error("Invalid reconciled migration journal");
-            return entry;
-          });
-          await writeFile(journalPath, JSON.stringify(journal));
-          await migrateDatabase(client.db, folder);
-        } finally {
-          await rm(folder, { recursive: true, force: true });
+  it.each(["baseline_complete", "baseline_reconciled"] as const)(
+    "adopts %s without modifying prior rows or user data",
+    async (name) => {
+      const client = await newDatabase(name);
+      try {
+        if (name === "baseline_reconciled") {
+          const archive = JSON.parse(
+            await readFile(resolve(current, "previous-ledger.json"), "utf8"),
+          ) as MigrationArchive;
+          const folder = await mkdtemp(join(tmpdir(), "personal-os-reconciled-history-"));
+          try {
+            await cp(sourceHistory, folder, { recursive: true });
+            const journalPath = join(folder, "meta/_journal.json");
+            const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
+              entries: Array<{ tag: string }>;
+            };
+            journal.entries = archive.reconciledOrder.map((index) => {
+              const entry = journal.entries[index];
+              if (!entry) throw new Error("Invalid reconciled migration journal");
+              return entry;
+            });
+            await writeFile(journalPath, JSON.stringify(journal));
+            await migrateDatabase(client.db, folder);
+          } finally {
+            await rm(folder, { recursive: true, force: true });
+          }
+        } else {
+          await migrateDatabase(client.db, sourceHistory);
         }
-      } else {
-        await migrateDatabase(client.db, sourceHistory);
+        const before = (await client.pool.query(ledger)).rows;
+        const user = await client.pool.query(
+          "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'baseline@example.test','Preserved','fixture') RETURNING *",
+          [randomUUID()],
+        );
+        await migrateDatabase(client.db, current);
+        await migrateDatabase(client.db, current);
+        const after = (await client.pool.query(ledger)).rows;
+        expect(after).toHaveLength(before.length + (await activeMigrationCount()));
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(
+          (await client.pool.query("SELECT * FROM users WHERE email='baseline@example.test'")).rows,
+        ).toEqual(user.rows);
+      } finally {
+        await client.close();
       }
-      const before = (await client.pool.query(ledger)).rows;
-      const user = await client.pool.query(
-        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'baseline@example.test','Preserved','fixture') RETURNING *",
-        [randomUUID()],
-      );
-      await migrateDatabase(client.db, current);
-      await migrateDatabase(client.db, current);
-      const after = (await client.pool.query(ledger)).rows;
-      expect(after).toHaveLength(before.length + (await activeMigrationCount()));
-      expect(after.slice(0, before.length)).toEqual(before);
-      expect(
-        (await client.pool.query("SELECT * FROM users WHERE email='baseline@example.test'")).rows,
-      ).toEqual(user.rows);
-    } finally {
-      await client.close();
-    }
-  });
+    },
+  );
 
   it("rejects incomplete history and preserves its exact ledger", async () => {
     const client = await newDatabase("baseline_incomplete");

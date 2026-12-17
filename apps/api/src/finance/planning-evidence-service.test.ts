@@ -194,22 +194,21 @@ it("records explicit currency when source currency is unknown without fabricatin
   expect(f.updates[0]?.values).not.toHaveProperty("currencyCode");
 });
 
-it.each([
-  "agent",
-  "system",
-  "connector",
-] as const)("rejects %s confirmation before database access", async (actorType) => {
-  const f = fixture();
-  await expect(
-    f.service.confirmGoal({
-      tx: f.tx,
-      context: { ...context, actorType } as FinanceMutationContext,
-      input: progress,
-    }),
-  ).rejects.toMatchObject({ code: "forbidden" });
-  expect(f.reads).toHaveLength(0);
-  expect(f.inserts).toHaveLength(0);
-});
+it.each(["agent", "system", "connector"] as const)(
+  "rejects %s confirmation before database access",
+  async (actorType) => {
+    const f = fixture();
+    await expect(
+      f.service.confirmGoal({
+        tx: f.tx,
+        context: { ...context, actorType } as FinanceMutationContext,
+        input: progress,
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(f.reads).toHaveLength(0);
+    expect(f.inserts).toHaveLength(0);
+  },
+);
 
 it("rejects missing write authority and user impersonation before reads", async () => {
   for (const invalid of [
@@ -224,31 +223,28 @@ it("rejects missing write authority and user impersonation before reads", async 
   }
 });
 
-it.each([
-  { revision: 5 },
-  { expectedAmount: 12000 },
-  { cadence: "weekly" },
-  { accountId: null },
-])("rejects changed/ABA obligation binding %j without writes", async (change) => {
-  const f = fixture({ source: { ...obligation, ...change } });
-  await expect(
-    f.service.confirmObligation({ tx: f.tx, context, input: cost }),
-  ).rejects.toMatchObject({ code: "conflict" });
-  expect(f.updates).toHaveLength(0);
-  expect(f.inserts).toHaveLength(0);
-});
+it.each([{ revision: 5 }, { expectedAmount: 12000 }, { cadence: "weekly" }, { accountId: null }])(
+  "rejects changed/ABA obligation binding %j without writes",
+  async (change) => {
+    const f = fixture({ source: { ...obligation, ...change } });
+    await expect(
+      f.service.confirmObligation({ tx: f.tx, context, input: cost }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(f.updates).toHaveLength(0);
+    expect(f.inserts).toHaveLength(0);
+  },
+);
 
-it.each([
-  { status: "paused" },
-  { status: "cancelled" },
-  { kind: "savings" },
-])("rejects ineligible obligation %j", async (change) => {
-  const f = fixture({ source: { ...obligation, ...change } });
-  await expect(
-    f.service.confirmObligation({ tx: f.tx, context, input: cost }),
-  ).rejects.toMatchObject({ code: "invalid_request" });
-  expect(f.updates).toHaveLength(0);
-});
+it.each([{ status: "paused" }, { status: "cancelled" }, { kind: "savings" }])(
+  "rejects ineligible obligation %j",
+  async (change) => {
+    const f = fixture({ source: { ...obligation, ...change } });
+    await expect(
+      f.service.confirmObligation({ tx: f.tx, context, input: cost }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.updates).toHaveLength(0);
+  },
+);
 
 it("rejects a missing/foreign source or unavailable account without leaking or writing", async () => {
   const missing = fixture({ missingSource: true });
@@ -283,23 +279,22 @@ it("uses server planning day near midnight and rejects future effective evidence
   ).rejects.toMatchObject({ code: "invalid_request" });
 });
 
-it.each([
-  "active",
-  "paused",
-  "completed",
-])("atomically updates %s goal progress and binds resulting version", async (status) => {
-  const f = fixture({ source: { ...goal, status } });
-  const result = await f.service.confirmGoal({ tx: f.tx, context, input: progress });
-  expect(result.source).toMatchObject({ currentAmount: 2500, version: 5 });
-  expect(result.evidence).toMatchObject({
-    kind: "goal",
-    goalId: sourceId,
-    goalVersion: 5,
-    progressAmountCents: 2500,
-    currencyCode: "EUR",
-  });
-  expect(f.updates[0]?.query.params).toEqual([userId, sourceId, 4]);
-});
+it.each(["active", "paused", "completed"])(
+  "atomically updates %s goal progress and binds resulting version",
+  async (status) => {
+    const f = fixture({ source: { ...goal, status } });
+    const result = await f.service.confirmGoal({ tx: f.tx, context, input: progress });
+    expect(result.source).toMatchObject({ currentAmount: 2500, version: 5 });
+    expect(result.evidence).toMatchObject({
+      kind: "goal",
+      goalId: sourceId,
+      goalVersion: 5,
+      progressAmountCents: 2500,
+      currencyCode: "EUR",
+    });
+    expect(f.updates[0]?.query.params).toEqual([userId, sourceId, 4]);
+  },
+);
 
 it("rejects removed or changed goals and CAS races without appending evidence", async () => {
   for (const options of [

@@ -154,42 +154,40 @@ it("shows connected accounts and separate attention for accounts, profile, and a
   expect(screen.getByRole("status", { name: "Budget: Action required" })).toBeInTheDocument();
 });
 
-it.each([
-  null,
-  { status: "draft" },
-  { status: "retired" },
-  { status: "active" },
-])("shows Budget attention until an approved plan is active: %s", async (budget) => {
-  const { api } = await import("../../api.js");
-  vi.mocked(api.getFinanceConfiguration).mockResolvedValueOnce({
-    capabilities: { budget: { state: "ready" } },
-    budget: { state: "loaded", value: budget },
-  } as never);
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <TooltipProvider>
-          <SidebarProvider>
-            <FinanceSidebarNavigation
-              sessionKey="session"
-              ownerId="owner"
-              onNavigate={vi.fn()}
-              reviewCount={0}
-              section="plan"
-            />
-          </SidebarProvider>
-        </TooltipProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  await vi.waitFor(() => expect(api.getFinanceConfiguration).toHaveBeenCalled());
-  if (budget?.status !== "active")
-    expect(await screen.findByRole("status", { name: "Budget: Action required" })).toBeVisible();
-  else
-    expect(
-      screen.queryByRole("status", { name: "Budget: Action required" }),
-    ).not.toBeInTheDocument();
-});
+it.each([null, { status: "draft" }, { status: "retired" }, { status: "active" }])(
+  "shows Budget attention until an approved plan is active: %s",
+  async (budget) => {
+    const { api } = await import("../../api.js");
+    vi.mocked(api.getFinanceConfiguration).mockResolvedValueOnce({
+      capabilities: { budget: { state: "ready" } },
+      budget: { state: "loaded", value: budget },
+    } as never);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <TooltipProvider>
+            <SidebarProvider>
+              <FinanceSidebarNavigation
+                sessionKey="session"
+                ownerId="owner"
+                onNavigate={vi.fn()}
+                reviewCount={0}
+                section="plan"
+              />
+            </SidebarProvider>
+          </TooltipProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await vi.waitFor(() => expect(api.getFinanceConfiguration).toHaveBeenCalled());
+    if (budget?.status !== "active")
+      expect(await screen.findByRole("status", { name: "Budget: Action required" })).toBeVisible();
+    else
+      expect(
+        screen.queryByRole("status", { name: "Budget: Action required" }),
+      ).not.toBeInTheDocument();
+  },
+);
 
 it("shows canonical unread count and an attention icon while Chat remains locked", async () => {
   const { api } = await import("../../api.js");

@@ -1016,61 +1016,64 @@ describe("iCloud connector", () => {
     ["bad-date", "2026-07-16T12:00:00Z", new Date("2026-07-16T12:00:00Z")],
     [new Date(Number.NaN), "bad-date", new Date(0)],
     [undefined, undefined, new Date(0)],
-  ])("bounds iCloud RFC822 retrieval and resolves envelope %s with internal date %s", async (date, internalDate, expected) => {
-    const fetch = vi.fn(async function* () {
-      yield {
-        internalDate,
-        envelope: {
-          date,
-          from: [{ address: "organizer@example.com", name: "Organizer" }],
-          subject: "Oversized source",
-          to: [{ address: "user@example.com", name: "User" }],
-        },
-        size: MAX_MAIL_SOURCE_BYTES + 1,
-        source: Buffer.from("truncated-untrusted-source"),
-        uid: 10,
+  ])(
+    "bounds iCloud RFC822 retrieval and resolves envelope %s with internal date %s",
+    async (date, internalDate, expected) => {
+      const fetch = vi.fn(async function* () {
+        yield {
+          internalDate,
+          envelope: {
+            date,
+            from: [{ address: "organizer@example.com", name: "Organizer" }],
+            subject: "Oversized source",
+            to: [{ address: "user@example.com", name: "User" }],
+          },
+          size: MAX_MAIL_SOURCE_BYTES + 1,
+          source: Buffer.from("truncated-untrusted-source"),
+          uid: 10,
+        };
+      });
+      const imap = {
+        connect: vi.fn(async () => undefined),
+        fetch,
+        mailbox: { exists: 1, path: "INBOX", uidValidity: 889n },
+        getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+        list: vi.fn(async () => [
+          {
+            flags: new Set<string>(),
+            name: "Inbox",
+            path: "INBOX",
+            status: { messages: 1, uidValidity: 889n },
+          },
+        ]),
+        logout: vi.fn(async () => undefined),
       };
-    });
-    const imap = {
-      connect: vi.fn(async () => undefined),
-      fetch,
-      mailbox: { exists: 1, path: "INBOX", uidValidity: 889n },
-      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
-      list: vi.fn(async () => [
-        {
-          flags: new Set<string>(),
-          name: "Inbox",
-          path: "INBOX",
-          status: { messages: 1, uidValidity: 889n },
-        },
-      ]),
-      logout: vi.fn(async () => undefined),
-    };
 
-    const mail = await connector(davClient(), imap).value.syncMail(credentials, null);
+      const mail = await connector(davClient(), imap).value.syncMail(credentials, null);
 
-    expect(fetch).toHaveBeenCalledWith(
-      "1:*",
-      expect.objectContaining({
-        size: true,
-        source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 },
-      }),
-    );
-    expect(mail.threads[0]).toMatchObject({
-      receivedAt: expected,
-      messages: [expect.objectContaining({ receivedAt: expected })],
-      bodyText: "",
-      from: { address: "organizer@example.com", name: "Organizer" },
-      subject: "Oversized source",
-      to: [{ address: "user@example.com", name: "User" }],
-    });
-    expect(mail.threads[0]?.messages?.[0]?.attachments).toEqual([
-      expect.objectContaining({
-        projectionIssue: "calendar_attachment_projection_overflow",
-        providerPartId: expect.stringMatching(/^projection-overflow:[0-9a-f]{64}$/),
-      }),
-    ]);
-  });
+      expect(fetch).toHaveBeenCalledWith(
+        "1:*",
+        expect.objectContaining({
+          size: true,
+          source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 },
+        }),
+      );
+      expect(mail.threads[0]).toMatchObject({
+        receivedAt: expected,
+        messages: [expect.objectContaining({ receivedAt: expected })],
+        bodyText: "",
+        from: { address: "organizer@example.com", name: "Organizer" },
+        subject: "Oversized source",
+        to: [{ address: "user@example.com", name: "User" }],
+      });
+      expect(mail.threads[0]?.messages?.[0]?.attachments).toEqual([
+        expect.objectContaining({
+          projectionIssue: "calendar_attachment_projection_overflow",
+          providerPartId: expect.stringMatching(/^projection-overflow:[0-9a-f]{64}$/),
+        }),
+      ]);
+    },
+  );
 
   it("closes an in-flight multi-mailbox IMAP sync when quiescing", async () => {
     const controller = new AbortController();
@@ -1451,34 +1454,34 @@ describe("iCloud attachment retrieval", () => {
       }),
     };
   }
-  it.each([
-    "timeout",
-    "abort",
-  ])("settles a stalled socket on %s even when close emits no event", async (mode) => {
-    vi.useFakeTimers();
-    try {
-      const client = imap();
-      client.connect.mockImplementation(() => new Promise<undefined>(() => {}));
-      const controller = new AbortController();
-      const reason = new Error("Cancelled by caller");
-      const pending = connector(davClient(), client).value.downloadMailAttachment?.(
-        credentials,
-        "INBOX:10:7",
-        file,
-        { signal: controller.signal },
-      );
-      const assertion =
-        mode === "abort"
-          ? expect(pending).rejects.toBe(reason)
-          : expect(pending).rejects.toMatchObject({ code: "icloud_mail_attachment_timeout" });
-      if (mode === "abort") controller.abort(reason);
-      else await vi.advanceTimersByTimeAsync(15_000);
-      await assertion;
-      expect(client.close).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it.each(["timeout", "abort"])(
+    "settles a stalled socket on %s even when close emits no event",
+    async (mode) => {
+      vi.useFakeTimers();
+      try {
+        const client = imap();
+        client.connect.mockImplementation(() => new Promise<undefined>(() => {}));
+        const controller = new AbortController();
+        const reason = new Error("Cancelled by caller");
+        const pending = connector(davClient(), client).value.downloadMailAttachment?.(
+          credentials,
+          "INBOX:10:7",
+          file,
+          { signal: controller.signal },
+        );
+        const assertion =
+          mode === "abort"
+            ? expect(pending).rejects.toBe(reason)
+            : expect(pending).rejects.toMatchObject({ code: "icloud_mail_attachment_timeout" });
+        if (mode === "abort") controller.abort(reason);
+        else await vi.advanceTimersByTimeAsync(15_000);
+        await assertion;
+        expect(client.close).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
   it("handles socket error events during attachment retrieval", async () => {
     const client = imap();
     client.connect.mockImplementation(async () => {
@@ -1495,24 +1498,19 @@ describe("iCloud attachment retrieval", () => {
     ).rejects.toThrow();
     expect(client.close).toHaveBeenCalled();
   });
-  it.each([
-    "",
-    " ",
-    "0.0",
-    "+0",
-    "-1",
-    "1e0",
-    "9007199254740992",
-  ])("rejects malformed attachment index %j before opening a socket", async (suffix) => {
-    const client = imap();
-    await expect(
-      connector(davClient(), client).value.downloadMailAttachment?.(credentials, "INBOX:10:7", {
-        ...file,
-        providerPartId: `INBOX:10:7:${suffix}`,
-      }),
-    ).rejects.toMatchObject({ category: "not_found" });
-    expect(client.connect).not.toHaveBeenCalled();
-  });
+  it.each(["", " ", "0.0", "+0", "-1", "1e0", "9007199254740992"])(
+    "rejects malformed attachment index %j before opening a socket",
+    async (suffix) => {
+      const client = imap();
+      await expect(
+        connector(davClient(), client).value.downloadMailAttachment?.(credentials, "INBOX:10:7", {
+          ...file,
+          providerPartId: `INBOX:10:7:${suffix}`,
+        }),
+      ).rejects.toMatchObject({ category: "not_found" });
+      expect(client.connect).not.toHaveBeenCalled();
+    },
+  );
   it("recovers the original HTML by mailbox identity and UID", async () => {
     const client = imap();
     client.fetch.mockImplementation(async function* () {

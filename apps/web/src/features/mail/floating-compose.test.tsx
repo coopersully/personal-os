@@ -804,39 +804,38 @@ describe("FloatingMailComposer", () => {
     expect(update).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    "retry",
-    "reconnect",
-    "manage",
-  ] as const)("never submits the compose form through account %s recovery", async (recovery) => {
-    const create = vi.spyOn(api, "createMailDraft").mockResolvedValue(draft);
-    const retry = vi.fn();
-    renderComposer({
-      accounts: recovery === "reconnect" ? [{ ...account, sendCapability: "reconnect" }] : [],
-      accountsState: recovery === "retry" ? "error" : "ready",
-      onRetryAccounts: retry,
-    });
-    await userEvent.click(screen.getByRole("button", { name: "Compose a message" }));
-    await userEvent.click(
-      screen.getByRole("button", {
-        name:
-          recovery === "retry"
-            ? "Try again"
-            : recovery === "reconnect"
-              ? "Reconnect account"
-              : "Manage accounts",
-      }),
-    );
-    if (recovery === "retry") expect(retry).toHaveBeenCalledOnce();
-    else
-      await waitFor(() =>
-        expect(screen.getByLabelText("Current route")).toHaveTextContent(
-          "/settings?page=connections",
-        ),
+  it.each(["retry", "reconnect", "manage"] as const)(
+    "never submits the compose form through account %s recovery",
+    async (recovery) => {
+      const create = vi.spyOn(api, "createMailDraft").mockResolvedValue(draft);
+      const retry = vi.fn();
+      renderComposer({
+        accounts: recovery === "reconnect" ? [{ ...account, sendCapability: "reconnect" }] : [],
+        accountsState: recovery === "retry" ? "error" : "ready",
+        onRetryAccounts: retry,
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Compose a message" }));
+      await userEvent.click(
+        screen.getByRole("button", {
+          name:
+            recovery === "retry"
+              ? "Try again"
+              : recovery === "reconnect"
+                ? "Reconnect account"
+                : "Manage accounts",
+        }),
       );
-    expect(create).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog", { name: "Send this message?" })).not.toBeInTheDocument();
-  });
+      if (recovery === "retry") expect(retry).toHaveBeenCalledOnce();
+      else
+        await waitFor(() =>
+          expect(screen.getByLabelText("Current route")).toHaveTextContent(
+            "/settings?page=connections",
+          ),
+        );
+      expect(create).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "Send this message?" })).not.toBeInTheDocument();
+    },
+  );
 });
 
 it("shows recovery instead of disabled draft actions when no Mac sender is available", async () => {

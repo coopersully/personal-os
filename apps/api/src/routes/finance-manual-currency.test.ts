@@ -37,38 +37,39 @@ function fixture() {
   return { app, createAccount };
 }
 describe("manual account currency HTTP boundary", () => {
-  it.each([
-    "USD",
-    "EUR",
-    null,
-    undefined,
-  ])("passes explicit %s and unknown unchanged to canonical writer", async (currencyCode) => {
-    const { app, createAccount } = fixture();
-    const response = await app.request("/v1/finances/accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Travel cash",
-        institution: "Personal records",
-        ...(currencyCode === undefined ? {} : { currencyCode }),
-      }),
-    });
-    expect(response.status).toBe(201);
-    expect((await response.json()).account.currencyCode).toBe(currencyCode ?? null);
-    expect(createAccount.mock.calls[0]?.[0].currencyCode ?? null).toBe(currencyCode ?? null);
-  });
-  it.each([
-    "usd",
-    "US",
-    "$",
-  ])("rejects malformed %s before canonical writer", async (currencyCode) => {
-    const { app, createAccount } = fixture();
-    const response = await app.request("/v1/finances/accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Travel cash", institution: "Personal records", currencyCode }),
-    });
-    expect(response.status).toBe(400);
-    expect(createAccount).not.toHaveBeenCalled();
-  });
+  it.each(["USD", "EUR", null, undefined])(
+    "passes explicit %s and unknown unchanged to canonical writer",
+    async (currencyCode) => {
+      const { app, createAccount } = fixture();
+      const response = await app.request("/v1/finances/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Travel cash",
+          institution: "Personal records",
+          ...(currencyCode === undefined ? {} : { currencyCode }),
+        }),
+      });
+      expect(response.status).toBe(201);
+      expect((await response.json()).account.currencyCode).toBe(currencyCode ?? null);
+      expect(createAccount.mock.calls[0]?.[0].currencyCode ?? null).toBe(currencyCode ?? null);
+    },
+  );
+  it.each(["usd", "US", "$"])(
+    "rejects malformed %s before canonical writer",
+    async (currencyCode) => {
+      const { app, createAccount } = fixture();
+      const response = await app.request("/v1/finances/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Travel cash",
+          institution: "Personal records",
+          currencyCode,
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect(createAccount).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -57,18 +57,16 @@ it("validates browser link parameters and preserves valid scoped task filters", 
   rerender(<TaskBrowser />);
   expect(h.list.title).toBe("tasks");
 });
-it.each([
-  "projects",
-  "archive",
-  "lists",
-  "invalid",
-])("resolves container mode %s safely", (mode) => {
-  h.params = { mode };
-  render(<TaskContainers />);
-  expect(
-    screen.getByText(mode === "projects" || mode === "archive" ? mode : "lists"),
-  ).toBeVisible();
-});
+it.each(["projects", "archive", "lists", "invalid"])(
+  "resolves container mode %s safely",
+  (mode) => {
+    h.params = { mode };
+    render(<TaskContainers />);
+    expect(
+      screen.getByText(mode === "projects" || mode === "archive" ? mode : "lists"),
+    ).toBeVisible();
+  },
+);
 it("routes notification reminder links to the exact record and generic links to reminders", () => {
   h.params = { reminder: "reminder-id" };
   const { rerender } = render(<Reminders />);

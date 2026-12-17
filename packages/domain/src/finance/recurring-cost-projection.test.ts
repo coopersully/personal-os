@@ -62,27 +62,24 @@ describe("projectRecurringCosts", () => {
     [{ cadence: "unknown" }, "unknown_cadence"],
     [{ currencyCode: null }, "missing_currency"],
     [{ currencyCode: "usd" }, "invalid_currency"],
-  ] satisfies [
-    Partial<RecurringCostEvidence>,
-    string,
-  ][])("excludes unsupported evidence %j", (changes, reason) => {
-    const result = projectRecurringCosts([fixture(changes)]);
-    expect(result.records[0]?.exclusionReasons).toContain(reason);
-    expect(result.records[0]?.normalized).toBeNull();
-    expect(result.totals).toEqual([]);
-  });
+  ] satisfies [Partial<RecurringCostEvidence>, string][])(
+    "excludes unsupported evidence %j",
+    (changes, reason) => {
+      const result = projectRecurringCosts([fixture(changes)]);
+      expect(result.records[0]?.exclusionReasons).toContain(reason);
+      expect(result.records[0]?.normalized).toBeNull();
+      expect(result.totals).toEqual([]);
+    },
+  );
 
-  it.each([
-    -1,
-    1.5,
-    NaN,
-    Infinity,
-    Number.MAX_SAFE_INTEGER + 1,
-  ])("rejects invalid cents %s", (amountCents) => {
-    expect(
-      projectRecurringCosts([fixture({ amountCents })]).records[0]?.exclusionReasons,
-    ).toContain("invalid_amount");
-  });
+  it.each([-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid cents %s",
+    (amountCents) => {
+      expect(
+        projectRecurringCosts([fixture({ amountCents })]).records[0]?.exclusionReasons,
+      ).toContain("invalid_amount");
+    },
+  );
 
   it("distinguishes zero from unknown and bounds products and total sums", () => {
     expect(

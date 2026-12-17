@@ -104,18 +104,18 @@ it.each([
   expect(screen.getByLabelText("Address")).toHaveTextContent(address);
 });
 
-it.each([
-  "/finances/assistant",
-  "/finances/assistant?view=For+you",
-])("opens the review queue for %s instead of the overview fallback", (address) => {
-  render(
-    <MemoryRouter initialEntries={[address]}>
-      <FinanceWorkspacePage ownerId="owner-one" />
-      <Address />
-    </MemoryRouter>,
-  );
-  expect(screen.getByLabelText("Address")).toHaveTextContent("/finances?review=open");
-});
+it.each(["/finances/assistant", "/finances/assistant?view=For+you"])(
+  "opens the review queue for %s instead of the overview fallback",
+  (address) => {
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <FinanceWorkspacePage ownerId="owner-one" />
+        <Address />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("Address")).toHaveTextContent("/finances?review=open");
+  },
+);
 
 it.each([
   [

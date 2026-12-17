@@ -17,9 +17,12 @@ describe("account product type", () => {
     [null, null, "debt", "debt"],
     [null, null, "cash", "cash"],
     [null, null, "other", "other"],
-  ] as const)("classifies %s / %s using source evidence", (providerType, providerSubtype, kind, expected) => {
-    expect(financeAccountType({ providerType, providerSubtype, kind })).toBe(expected);
-  });
+  ] as const)(
+    "classifies %s / %s using source evidence",
+    (providerType, providerSubtype, kind, expected) => {
+      expect(financeAccountType({ providerType, providerSubtype, kind })).toBe(expected);
+    },
+  );
   it("does not turn checking into a debit card or infer a card from a planning override", () => {
     expect(
       financeAccountType({ providerType: "depository", providerSubtype: "checking", kind: "debt" }),

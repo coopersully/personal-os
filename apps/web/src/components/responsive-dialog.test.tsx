@@ -130,80 +130,83 @@ describe("ResponsiveDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it.each([
-    "callback",
-    "object",
-  ] as const)("forwards a %s ref and lets a consumer guard Escape without losing the draft", async (kind) => {
-    const user = userEvent.setup();
-    const callbackRef = vi.fn();
-    const objectRef = createRef<HTMLDivElement>();
-    const guardedEscape = vi.fn((event: KeyboardEvent) => event.preventDefault());
-    render(
-      <ResponsiveDialog defaultOpen>
-        <ResponsiveDialogContent
-          ref={kind === "callback" ? callbackRef : objectRef}
-          aria-describedby={undefined}
-          style={{ transform: "none" }}
-          onEscapeKeyDown={guardedEscape}
-        >
-          <ResponsiveDialogTitle>Unsaved event</ResponsiveDialogTitle>
-          <label>
-            Event draft
-            <input defaultValue="Keep this workshop" />
-          </label>
-        </ResponsiveDialogContent>
-      </ResponsiveDialog>,
-    );
-    const dialog = await screen.findByRole("dialog", { name: "Unsaved event" });
-    if (kind === "callback") expect(callbackRef).toHaveBeenLastCalledWith(dialog);
-    else expect(objectRef.current).toBe(dialog);
-
-    await user.keyboard("{Escape}");
-    expect(guardedEscape).toHaveBeenCalledTimes(1);
-    expect(dialog).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Event draft" })).toHaveValue("Keep this workshop");
-
-    await user.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    if (kind === "callback") expect(callbackRef).toHaveBeenLastCalledWith(null);
-    else expect(objectRef.current).toBeNull();
-  });
-
-  it.each([
-    1024, 375,
-  ])("preserves local and uncontrolled drafts across both presentations starting at %ipx", async (initialWidth) => {
-    const resize = setViewport(initialWidth);
-    const onMount = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <ResponsiveDialog defaultOpen>
-        {/* JSDOM omits the browser's computed transform default, which Vaul reads on press. */}
-        <ResponsiveDialogContent aria-describedby={undefined} style={{ transform: "none" }}>
-          <ResponsiveDialogHeader>
-            <ResponsiveDialogTitle>Edit event</ResponsiveDialogTitle>
-          </ResponsiveDialogHeader>
-          <StatefulEditor onMount={onMount} />
-        </ResponsiveDialogContent>
-      </ResponsiveDialog>,
-    );
-    const dialog = await screen.findByRole("dialog");
-    const titleInput = screen.getByRole("textbox", { name: "Draft title" });
-    await user.click(screen.getByRole("button", { name: "Add guest: 0" }));
-    await user.clear(titleInput);
-    await user.type(titleInput, "Unsaved workshop");
-
-    for (const width of [initialWidth < 768 ? 1280 : 320, initialWidth]) {
-      act(() => resize(width));
-      await waitFor(() =>
-        expect(dialog).toHaveAttribute("data-presentation", width < 768 ? "drawer" : "dialog"),
+  it.each(["callback", "object"] as const)(
+    "forwards a %s ref and lets a consumer guard Escape without losing the draft",
+    async (kind) => {
+      const user = userEvent.setup();
+      const callbackRef = vi.fn();
+      const objectRef = createRef<HTMLDivElement>();
+      const guardedEscape = vi.fn((event: KeyboardEvent) => event.preventDefault());
+      render(
+        <ResponsiveDialog defaultOpen>
+          <ResponsiveDialogContent
+            ref={kind === "callback" ? callbackRef : objectRef}
+            aria-describedby={undefined}
+            style={{ transform: "none" }}
+            onEscapeKeyDown={guardedEscape}
+          >
+            <ResponsiveDialogTitle>Unsaved event</ResponsiveDialogTitle>
+            <label>
+              Event draft
+              <input defaultValue="Keep this workshop" />
+            </label>
+          </ResponsiveDialogContent>
+        </ResponsiveDialog>,
       );
-      expect(screen.getByRole("dialog")).toBe(dialog);
-      expect(screen.getByRole("textbox", { name: "Draft title" })).toBe(titleInput);
-      expect(titleInput).toHaveValue("Unsaved workshop");
-      expect(titleInput).toHaveFocus();
-      expect(screen.getByRole("button", { name: "Add guest: 1" })).toBeInTheDocument();
-    }
-    // Includes the initial mobile media-query effect settling after the first render.
-    expect(onMount).toHaveBeenCalledTimes(1);
-  });
+      const dialog = await screen.findByRole("dialog", { name: "Unsaved event" });
+      if (kind === "callback") expect(callbackRef).toHaveBeenLastCalledWith(dialog);
+      else expect(objectRef.current).toBe(dialog);
+
+      await user.keyboard("{Escape}");
+      expect(guardedEscape).toHaveBeenCalledTimes(1);
+      expect(dialog).toBeVisible();
+      expect(screen.getByRole("textbox", { name: "Event draft" })).toHaveValue(
+        "Keep this workshop",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      if (kind === "callback") expect(callbackRef).toHaveBeenLastCalledWith(null);
+      else expect(objectRef.current).toBeNull();
+    },
+  );
+
+  it.each([1024, 375])(
+    "preserves local and uncontrolled drafts across both presentations starting at %ipx",
+    async (initialWidth) => {
+      const resize = setViewport(initialWidth);
+      const onMount = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <ResponsiveDialog defaultOpen>
+          {/* JSDOM omits the browser's computed transform default, which Vaul reads on press. */}
+          <ResponsiveDialogContent aria-describedby={undefined} style={{ transform: "none" }}>
+            <ResponsiveDialogHeader>
+              <ResponsiveDialogTitle>Edit event</ResponsiveDialogTitle>
+            </ResponsiveDialogHeader>
+            <StatefulEditor onMount={onMount} />
+          </ResponsiveDialogContent>
+        </ResponsiveDialog>,
+      );
+      const dialog = await screen.findByRole("dialog");
+      const titleInput = screen.getByRole("textbox", { name: "Draft title" });
+      await user.click(screen.getByRole("button", { name: "Add guest: 0" }));
+      await user.clear(titleInput);
+      await user.type(titleInput, "Unsaved workshop");
+
+      for (const width of [initialWidth < 768 ? 1280 : 320, initialWidth]) {
+        act(() => resize(width));
+        await waitFor(() =>
+          expect(dialog).toHaveAttribute("data-presentation", width < 768 ? "drawer" : "dialog"),
+        );
+        expect(screen.getByRole("dialog")).toBe(dialog);
+        expect(screen.getByRole("textbox", { name: "Draft title" })).toBe(titleInput);
+        expect(titleInput).toHaveValue("Unsaved workshop");
+        expect(titleInput).toHaveFocus();
+        expect(screen.getByRole("button", { name: "Add guest: 1" })).toBeInTheDocument();
+      }
+      // Includes the initial mobile media-query effect settling after the first render.
+      expect(onMount).toHaveBeenCalledTimes(1);
+    },
+  );
 });

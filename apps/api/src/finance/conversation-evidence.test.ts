@@ -147,28 +147,26 @@ describe("immutable Finance causal evidence", () => {
     });
     expect(f.effect).not.toHaveBeenCalled();
   });
-  it.each([
-    "missing",
-    "human",
-    "connection",
-    "schedule",
-  ])("rejects unusable run authority: %s", async (variant) => {
-    const f = await fixture();
-    if (variant === "missing") f.rows.set(workspaceMaintenanceRuns, []);
-    if (variant === "connection")
-      f.rows.set(workspaceMaintenanceRuns, [
-        { id: runId, userId: owner, automationScheduleId: schedule },
-      ]);
-    if (variant === "schedule")
-      f.rows.set(workspaceMaintenanceRuns, [
-        { id: runId, userId: owner, authorizationConnectionId: connection },
-      ]);
-    const who = variant === "human" ? { ...principal, actorType: "user" as const } : principal;
-    await expect(
-      commitFinanceConversationEvidence(f.tx, who, input, f.effect, now, { candidateItems: [] }),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(f.effect).not.toHaveBeenCalled();
-  });
+  it.each(["missing", "human", "connection", "schedule"])(
+    "rejects unusable run authority: %s",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "missing") f.rows.set(workspaceMaintenanceRuns, []);
+      if (variant === "connection")
+        f.rows.set(workspaceMaintenanceRuns, [
+          { id: runId, userId: owner, automationScheduleId: schedule },
+        ]);
+      if (variant === "schedule")
+        f.rows.set(workspaceMaintenanceRuns, [
+          { id: runId, userId: owner, authorizationConnectionId: connection },
+        ]);
+      const who = variant === "human" ? { ...principal, actorType: "user" as const } : principal;
+      await expect(
+        commitFinanceConversationEvidence(f.tx, who, input, f.effect, now, { candidateItems: [] }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(f.effect).not.toHaveBeenCalled();
+    },
+  );
   it.each(["proof", "policy", "revoked"])("retains the actual %s guard", async (variant) => {
     const f = await fixture();
     if (variant === "proof")
@@ -178,46 +176,44 @@ describe("immutable Finance causal evidence", () => {
     await expect(f.commit()).rejects.toMatchObject({ code: "forbidden" });
     expect(f.effect).not.toHaveBeenCalled();
   });
-  it.each([
-    "agent",
-    "owner",
-    "actor",
-  ])("does not accept forged human approval: %s", async (variant) => {
-    const f = await fixture();
-    const human = {
-      ...principal,
-      actorType: variant === "agent" ? ("agent" as const) : ("user" as const),
-      userId: variant === "owner" ? randomUUID() : owner,
-      actorId: variant === "actor" ? actor : owner,
-    };
-    await expect(
-      f.commit(input, {
-        candidateItems: [],
-        humanApproval: { principal: human, reviewId: randomUUID() },
-      }),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(f.effect).not.toHaveBeenCalled();
-  });
-  it.each([
-    "missing",
-    "connection",
-    "schedule",
-  ])("refuses a noncanonical batch: %s", async (variant) => {
-    const f = await fixture();
-    f.rows.set(
-      financeConversationBatches,
-      variant === "missing"
-        ? []
-        : [
-            {
-              authorizationConnectionId: variant === "connection" ? randomUUID() : connection,
-              automationScheduleId: variant === "schedule" ? randomUUID() : schedule,
-            },
-          ],
-    );
-    await expect(f.commit()).rejects.toMatchObject({ code: "conflict" });
-    expect(f.effect).not.toHaveBeenCalled();
-  });
+  it.each(["agent", "owner", "actor"])(
+    "does not accept forged human approval: %s",
+    async (variant) => {
+      const f = await fixture();
+      const human = {
+        ...principal,
+        actorType: variant === "agent" ? ("agent" as const) : ("user" as const),
+        userId: variant === "owner" ? randomUUID() : owner,
+        actorId: variant === "actor" ? actor : owner,
+      };
+      await expect(
+        f.commit(input, {
+          candidateItems: [],
+          humanApproval: { principal: human, reviewId: randomUUID() },
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(f.effect).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["missing", "connection", "schedule"])(
+    "refuses a noncanonical batch: %s",
+    async (variant) => {
+      const f = await fixture();
+      f.rows.set(
+        financeConversationBatches,
+        variant === "missing"
+          ? []
+          : [
+              {
+                authorizationConnectionId: variant === "connection" ? randomUUID() : connection,
+                automationScheduleId: variant === "schedule" ? randomUUID() : schedule,
+              },
+            ],
+      );
+      await expect(f.commit()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.effect).not.toHaveBeenCalled();
+    },
+  );
   it("commits actual callback refs and immutable case provenance after exact owner approval without bypass", async () => {
     const f = await fixture();
     f.rows.set(executionPolicySettings, [{ reviewBypassEnabled: false }]);
@@ -252,29 +248,25 @@ describe("immutable Finance causal evidence", () => {
     expect(await f.commit({ ...input, caseId })).toEqual({ evidence: existing, replayed: true });
     expect(f.effect).not.toHaveBeenCalled();
   });
-  it.each([
-    "runId",
-    "caseId",
-    "actionKey",
-    "sourceOperationId",
-    "explanation",
-    "sourceMessageIds",
-  ])("rejects changed immutable replay field %s", async (field) => {
-    const f = await fixture();
-    const existing = {
-      ...input,
-      sourceContext: { caseId: field === "caseId" ? randomUUID() : null },
-      [field]:
-        field === "sourceMessageIds"
-          ? [actor]
-          : ["runId", "caseId", "sourceOperationId"].includes(field)
-            ? randomUUID()
-            : "changed",
-    };
-    f.rows.set(financeConversationEvidence, [existing]);
-    await expect(f.commit()).rejects.toMatchObject({ code: "conflict" });
-    expect(f.effect).not.toHaveBeenCalled();
-  });
+  it.each(["runId", "caseId", "actionKey", "sourceOperationId", "explanation", "sourceMessageIds"])(
+    "rejects changed immutable replay field %s",
+    async (field) => {
+      const f = await fixture();
+      const existing = {
+        ...input,
+        sourceContext: { caseId: field === "caseId" ? randomUUID() : null },
+        [field]:
+          field === "sourceMessageIds"
+            ? [actor]
+            : ["runId", "caseId", "sourceOperationId"].includes(field)
+              ? randomUUID()
+              : "changed",
+      };
+      f.rows.set(financeConversationEvidence, [existing]);
+      await expect(f.commit()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.effect).not.toHaveBeenCalled();
+    },
+  );
   it("propagates effect failure and rejects missing persisted evidence", async () => {
     const f = await fixture();
     f.effect.mockRejectedValueOnce(new Error("effect failed"));

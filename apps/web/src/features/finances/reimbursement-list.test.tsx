@@ -60,25 +60,26 @@ function show(item = claim()) {
   return client;
 }
 beforeEach(() => vi.resetAllMocks());
-it.each([
-  401, 403,
-])("hides cached private journey and dismisses its open correction after denial %s", async (status) => {
-  const client = show();
-  fireEvent.click(await screen.findByRole("button", { name: "Correct expectation" }));
-  expect(screen.getByRole("dialog")).toBeVisible();
-  api.listFinanceReimbursements.mockRejectedValue(
-    new ApiClientError({ status, code: "forbidden", message: "Denied" }),
-  );
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["finance-reimbursements"] });
-  });
-  expect(await screen.findByText(/Reimbursement access unavailable/)).toBeVisible();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByText("Casey")).not.toBeInTheDocument();
-  expect(client.getQueryData(["finance-reimbursements"])).toMatchObject({
-    reimbursements: [{ id }],
-  });
-});
+it.each([401, 403])(
+  "hides cached private journey and dismisses its open correction after denial %s",
+  async (status) => {
+    const client = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Correct expectation" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    api.listFinanceReimbursements.mockRejectedValue(
+      new ApiClientError({ status, code: "forbidden", message: "Denied" }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["finance-reimbursements"] });
+    });
+    expect(await screen.findByText(/Reimbursement access unavailable/)).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Casey")).not.toBeInTheDocument();
+    expect(client.getQueryData(["finance-reimbursements"])).toMatchObject({
+      reimbursements: [{ id }],
+    });
+  },
+);
 it("retains the cached journey during a transient refresh failure", async () => {
   const client = show();
   expect(await screen.findByText("Casey")).toBeVisible();
@@ -199,79 +200,80 @@ it("labels qualified personal cost as whole-expense material and never adds case
   expect(screen.queryByText(/€100.00/)).not.toBeInTheDocument();
 });
 
-it.each([
-  401, 403,
-])("hides every cached private card after an actual correction mutation denies access %s", async (status) => {
-  const item = claim({
-    sourceExpense: {
-      transactionId: tx,
-      amount: 200,
-      allocationAmount: 120,
-      allocationRevision: 1,
-      allocationState: "active",
-      allocationTreatment: "reimbursable",
-      date: "2026-10-01",
-      merchant: "Private expense",
-      currency: "EUR",
-      pending: false,
-      personalCostToDate: {
-        state: "qualified",
-        amount: 150,
-        receivedAmount: 50,
+it.each([401, 403])(
+  "hides every cached private card after an actual correction mutation denies access %s",
+  async (status) => {
+    const item = claim({
+      sourceExpense: {
+        transactionId: tx,
+        amount: 200,
+        allocationAmount: 120,
+        allocationRevision: 1,
+        allocationState: "active",
+        allocationTreatment: "reimbursable",
+        date: "2026-10-01",
+        merchant: "Private expense",
         currency: "EUR",
-        scope: "whole_expense",
-      },
-    },
-  });
-  const client = show(item);
-  expect(await screen.findByText("Casey")).toBeVisible();
-  await act(async () => {
-    client.setQueryData(["finance-reimbursements"], {
-      reimbursements: [
-        item,
-        {
-          ...claim(),
-          id: "33333333-3333-4333-8333-333333333333",
-          payer: "Robin private",
-          rationale: "Other private claim",
+        pending: false,
+        personalCostToDate: {
+          state: "qualified",
+          amount: 150,
+          receivedAmount: 50,
+          currency: "EUR",
+          scope: "whole_expense",
         },
-      ],
-      unmatchedCredits: [],
+      },
     });
-  });
-  const action = screen.getAllByRole("button", { name: "Correct expectation" })[0];
-  if (!action) throw new Error("Correction action missing");
-  fireEvent.click(action);
-  fireEvent.change(screen.getByLabelText("Reason for correction"), {
-    target: { value: "Correct shared amount" },
-  });
-  fireEvent.change(screen.getByLabelText("Supporting evidence"), {
-    target: { value: "Payer confirmed correction" },
-  });
-  fireEvent.click(screen.getByRole("checkbox"));
-  api.reconcileFinanceReimbursement.mockRejectedValue(
-    new ApiClientError({ status, code: "forbidden", message: "Denied" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-  expect(await screen.findByText(/Reimbursement access unavailable/)).toBeVisible();
-  expect(api.reconcileFinanceReimbursement).toHaveBeenCalledWith(
-    expect.objectContaining({
-      operation: "correct_expected",
-      reimbursementId: id,
-      expectedRevision: 2,
-    }),
-  );
-  expect(screen.queryByText("Casey")).not.toBeInTheDocument();
-  expect(screen.queryByText("Robin private")).not.toBeInTheDocument();
-  expect(screen.queryByText(/Other private claim/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/€150.00/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/€40.00 received/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByRole("list")).not.toBeInTheDocument();
-  expect(client.getQueryData(["finance-reimbursements"])).toMatchObject({
-    reimbursements: [{ id }, { payer: "Robin private" }],
-  });
-});
+    const client = show(item);
+    expect(await screen.findByText("Casey")).toBeVisible();
+    await act(async () => {
+      client.setQueryData(["finance-reimbursements"], {
+        reimbursements: [
+          item,
+          {
+            ...claim(),
+            id: "33333333-3333-4333-8333-333333333333",
+            payer: "Robin private",
+            rationale: "Other private claim",
+          },
+        ],
+        unmatchedCredits: [],
+      });
+    });
+    const action = screen.getAllByRole("button", { name: "Correct expectation" })[0];
+    if (!action) throw new Error("Correction action missing");
+    fireEvent.click(action);
+    fireEvent.change(screen.getByLabelText("Reason for correction"), {
+      target: { value: "Correct shared amount" },
+    });
+    fireEvent.change(screen.getByLabelText("Supporting evidence"), {
+      target: { value: "Payer confirmed correction" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    api.reconcileFinanceReimbursement.mockRejectedValue(
+      new ApiClientError({ status, code: "forbidden", message: "Denied" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(await screen.findByText(/Reimbursement access unavailable/)).toBeVisible();
+    expect(api.reconcileFinanceReimbursement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "correct_expected",
+        reimbursementId: id,
+        expectedRevision: 2,
+      }),
+    );
+    expect(screen.queryByText("Casey")).not.toBeInTheDocument();
+    expect(screen.queryByText("Robin private")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Other private claim/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/€150.00/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/€40.00 received/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(client.getQueryData(["finance-reimbursements"])).toMatchObject({
+      reimbursements: [{ id }, { payer: "Robin private" }],
+    });
+  },
+);
 it("retains the private list and exact retry controls after a transient correction failure", async () => {
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Correct expectation" }));

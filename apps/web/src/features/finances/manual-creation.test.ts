@@ -136,38 +136,38 @@ it("blocks while pending or unreachable and rotates only after a confirmed failu
   });
 });
 
-it.each([
-  "conflict",
-  "lost response",
-])("requires inspection if a changed retry races the original request and ends in %s", async (mode) => {
-  api.createFinanceAccount
-    .mockRejectedValueOnce(offline)
-    .mockRejectedValueOnce(
-      mode === "conflict"
-        ? new ApiClientError({ status: 409, code: "conflict", message: "changed" })
-        : offline,
-    );
-  const { save } = openSession();
-  await expect(save(account)).rejects.toThrow(offline);
-  const firstKey = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
-  const retry = await save(corrected);
-  expect(retry.approval?.action).toBe("retry");
-  const anotherEdit = { ...corrected, input: { ...corrected.input, name: "Newer edit" } };
-  expect((await save(anotherEdit, retry.approval)).approval?.action).toBe("retry");
-  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
-  api.recoverFinanceCreation.mockResolvedValueOnce({ state: "unknown" }).mockResolvedValue(saved);
-  const second = save(corrected, retry.approval);
-  if (mode === "lost response") await expect(second).rejects.toThrow(offline);
-  const result = mode === "conflict" ? await second : await openSession().save(corrected);
-  expect(api.createFinanceAccount).toHaveBeenLastCalledWith({
-    ...corrected.input,
-    expectedOwnerId: owner,
-    idempotencyKey: firstKey,
-  });
-  expect(result.saved).toBeFalsy();
-  expect(result.approval).toMatchObject({ action: "separate", savedId: saved.id });
-  expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
-});
+it.each(["conflict", "lost response"])(
+  "requires inspection if a changed retry races the original request and ends in %s",
+  async (mode) => {
+    api.createFinanceAccount
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(
+        mode === "conflict"
+          ? new ApiClientError({ status: 409, code: "conflict", message: "changed" })
+          : offline,
+      );
+    const { save } = openSession();
+    await expect(save(account)).rejects.toThrow(offline);
+    const firstKey = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
+    const retry = await save(corrected);
+    expect(retry.approval?.action).toBe("retry");
+    const anotherEdit = { ...corrected, input: { ...corrected.input, name: "Newer edit" } };
+    expect((await save(anotherEdit, retry.approval)).approval?.action).toBe("retry");
+    expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+    api.recoverFinanceCreation.mockResolvedValueOnce({ state: "unknown" }).mockResolvedValue(saved);
+    const second = save(corrected, retry.approval);
+    if (mode === "lost response") await expect(second).rejects.toThrow(offline);
+    const result = mode === "conflict" ? await second : await openSession().save(corrected);
+    expect(api.createFinanceAccount).toHaveBeenLastCalledWith({
+      ...corrected.input,
+      expectedOwnerId: owner,
+      idempotencyKey: firstKey,
+    });
+    expect(result.saved).toBeFalsy();
+    expect(result.approval).toMatchObject({ action: "separate", savedId: saved.id });
+    expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("never submits or releases a receipt after an owner change during recovery", async () => {
   api.createFinanceAccount.mockRejectedValueOnce(offline);
@@ -202,17 +202,17 @@ it("checks the authenticated owner before recovering or resubmitting a previous 
   expect(api.createFinanceAccount).toHaveBeenCalledOnce();
 });
 
-it.each([
-  "pending_review",
-  "needs_input",
-])("keeps %s distinct from a saved transaction", async (status) => {
-  api.createFinanceTransaction.mockResolvedValue({ status });
-  const outcome = await openSession().save(transaction);
-  expect(outcome.submitted).toBe(true);
-  expect(outcome.saved).toBeFalsy();
-  expect(outcome.message).toMatch(/review|More information/);
-  expect(localStorage.length).toBe(0);
-});
+it.each(["pending_review", "needs_input"])(
+  "keeps %s distinct from a saved transaction",
+  async (status) => {
+    api.createFinanceTransaction.mockResolvedValue({ status });
+    const outcome = await openSession().save(transaction);
+    expect(outcome.submitted).toBe(true);
+    expect(outcome.saved).toBeFalsy();
+    expect(outcome.message).toMatch(/review|More information/);
+    expect(localStorage.length).toBe(0);
+  },
+);
 
 it("retains the original key if the response does not confirm a created record", async () => {
   api.createFinanceAccount.mockResolvedValueOnce({});
@@ -243,52 +243,50 @@ it("guards a submission started from a signed-out form", async () => {
   expect(api.createFinanceAccount).not.toHaveBeenCalled();
 });
 
-it.each([
-  "checking owner",
-  "checking receipt",
-])("stops if another tab updates the attempt while %s", async (when) => {
-  const { save } = openSession();
-  api.createFinanceAccount.mockRejectedValueOnce(offline);
-  await expect(save(account)).rejects.toThrow(offline);
-  const otherTab = () => localStorage.clear();
-  if (when === "checking owner")
-    api.getMe.mockImplementationOnce(async () => {
-      otherTab();
-      return { id: owner };
+it.each(["checking owner", "checking receipt"])(
+  "stops if another tab updates the attempt while %s",
+  async (when) => {
+    const { save } = openSession();
+    api.createFinanceAccount.mockRejectedValueOnce(offline);
+    await expect(save(account)).rejects.toThrow(offline);
+    const otherTab = () => localStorage.clear();
+    if (when === "checking owner")
+      api.getMe.mockImplementationOnce(async () => {
+        otherTab();
+        return { id: owner };
+      });
+    else
+      api.recoverFinanceCreation.mockImplementationOnce(async () => {
+        otherTab();
+        return saved;
+      });
+    expect((await save(account)).saved).toBeFalsy();
+    expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  },
+);
+
+it.each(["success", "rejected", "pending_review", "conflict"])(
+  "retains a receipt and ignores a late %s after sign-out",
+  async (outcome) => {
+    const { cache, save } = openSession();
+    const signOut = () => cache.removeQueries({ queryKey: ["me"] });
+    api.createFinanceTransaction.mockImplementationOnce(async () => {
+      if (outcome === "conflict")
+        throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+      signOut();
+      if (outcome === "rejected") throw offline;
+      if (outcome === "pending_review") return { status: outcome };
+      return { id: "created" };
     });
-  else
     api.recoverFinanceCreation.mockImplementationOnce(async () => {
-      otherTab();
+      signOut();
       return saved;
     });
-  expect((await save(account)).saved).toBeFalsy();
-  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
-});
-
-it.each([
-  "success",
-  "rejected",
-  "pending_review",
-  "conflict",
-])("retains a receipt and ignores a late %s after sign-out", async (outcome) => {
-  const { cache, save } = openSession();
-  const signOut = () => cache.removeQueries({ queryKey: ["me"] });
-  api.createFinanceTransaction.mockImplementationOnce(async () => {
-    if (outcome === "conflict")
-      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
-    signOut();
-    if (outcome === "rejected") throw offline;
-    if (outcome === "pending_review") return { status: outcome };
-    return { id: "created" };
-  });
-  api.recoverFinanceCreation.mockImplementationOnce(async () => {
-    signOut();
-    return saved;
-  });
-  expect((await save(transaction)).message).toMatch(/session changed/);
-  expect(localStorage.length).toBe(1);
-  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
-});
+    expect((await save(transaction)).message).toMatch(/session changed/);
+    expect(localStorage.length).toBe(1);
+    expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  },
+);
 
 it("rejects an incomplete transaction response and accepts an applied result under the same key", async () => {
   const { save } = openSession();
@@ -339,34 +337,34 @@ it("does not queue a second tab behind a save that will clear its key", async ()
   }
 });
 
-it.each([
-  "cleared",
-  "replaced",
-])("checks the mounted attempt after a second tab has %s the shared marker", async (state) => {
-  const first = openSession();
-  api.createFinanceAccount.mockRejectedValueOnce(offline);
-  await expect(first.save(account)).rejects.toThrow(offline);
-  const original = api.createFinanceAccount.mock.calls[0]?.[0];
-  api.recoverFinanceCreation.mockResolvedValue(saved);
-  await expect(openSession().save(account)).resolves.toMatchObject({ saved: true });
-  expect(localStorage.length).toBe(0);
-  if (state === "replaced") {
+it.each(["cleared", "replaced"])(
+  "checks the mounted attempt after a second tab has %s the shared marker",
+  async (state) => {
+    const first = openSession();
     api.createFinanceAccount.mockRejectedValueOnce(offline);
-    await expect(openSession().save(corrected)).rejects.toThrow(offline);
-  }
-  const before = JSON.stringify(localStorage);
-  const creates = api.createFinanceAccount.mock.calls.length;
-  const review = await first.save(account);
-  expect(review.saved).toBeFalsy();
-  expect(review.approval).toMatchObject({ action: "separate", savedId: saved.id });
-  expect(api.recoverFinanceCreation).toHaveBeenLastCalledWith({
-    kind: "account",
-    expectedOwnerId: owner,
-    idempotencyKey: original.idempotencyKey,
-  });
-  expect(api.createFinanceAccount).toHaveBeenCalledTimes(creates);
-  expect(JSON.stringify(localStorage)).toEqual(before);
-});
+    await expect(first.save(account)).rejects.toThrow(offline);
+    const original = api.createFinanceAccount.mock.calls[0]?.[0];
+    api.recoverFinanceCreation.mockResolvedValue(saved);
+    await expect(openSession().save(account)).resolves.toMatchObject({ saved: true });
+    expect(localStorage.length).toBe(0);
+    if (state === "replaced") {
+      api.createFinanceAccount.mockRejectedValueOnce(offline);
+      await expect(openSession().save(corrected)).rejects.toThrow(offline);
+    }
+    const before = JSON.stringify(localStorage);
+    const creates = api.createFinanceAccount.mock.calls.length;
+    const review = await first.save(account);
+    expect(review.saved).toBeFalsy();
+    expect(review.approval).toMatchObject({ action: "separate", savedId: saved.id });
+    expect(api.recoverFinanceCreation).toHaveBeenLastCalledWith({
+      kind: "account",
+      expectedOwnerId: owner,
+      idempotencyKey: original.idempotencyKey,
+    });
+    expect(api.createFinanceAccount).toHaveBeenCalledTimes(creates);
+    expect(JSON.stringify(localStorage)).toEqual(before);
+  },
+);
 
 it("does not overwrite a newer tab's unknown attempt while retrying an older request", async () => {
   const { save } = openSession();
@@ -551,42 +549,42 @@ it("keeps the selected original day when a delayed failure rotates the transacti
   expect(api.createFinanceTransaction).toHaveBeenLastCalledWith(retry);
 });
 
-it.each([
-  "unknown",
-  "failed",
-])("offers the last selected date after reopening a changed retry with a %s receipt", async (state) => {
-  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
-  const { save } = openSession();
-  const edited = { ...transaction, input: { ...transaction.input, amount: 25 } };
-  api.createFinanceTransaction.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
-  await expect(save(transaction)).rejects.toThrow(offline);
-  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
-  const choice = await save(edited);
-  await expect(save(edited, chooseRetryDate(choice, "2026-09-01"))).rejects.toThrow(offline);
-  const [original, retry] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
-  expect(retry).toEqual({ ...original, amount: 25, date: "2026-09-01" });
-  clock.mockReturnValue(Date.parse("2026-09-02T16:00:00Z"));
-  api.recoverFinanceCreation.mockResolvedValue({ state });
-  const reopened = openSession();
-  const restored = await reopened.save(edited);
-  expect(restored.approval?.dates).toEqual({
-    original: "2026-08-31",
-    previous: "2026-09-01",
-    today: "2026-09-02",
-    selected: "",
-  });
-  expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2);
-  await expect(
-    reopened.save(edited, chooseRetryDate(restored, "2026-09-01")),
-  ).resolves.toMatchObject({ saved: true });
-  expect(api.createFinanceTransaction).toHaveBeenLastCalledWith({
-    ...retry,
-    idempotencyKey:
-      state === "failed"
-        ? expect.not.stringMatching(original.idempotencyKey)
-        : original.idempotencyKey,
-  });
-});
+it.each(["unknown", "failed"])(
+  "offers the last selected date after reopening a changed retry with a %s receipt",
+  async (state) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+    const { save } = openSession();
+    const edited = { ...transaction, input: { ...transaction.input, amount: 25 } };
+    api.createFinanceTransaction.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+    await expect(save(transaction)).rejects.toThrow(offline);
+    clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+    const choice = await save(edited);
+    await expect(save(edited, chooseRetryDate(choice, "2026-09-01"))).rejects.toThrow(offline);
+    const [original, retry] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
+    expect(retry).toEqual({ ...original, amount: 25, date: "2026-09-01" });
+    clock.mockReturnValue(Date.parse("2026-09-02T16:00:00Z"));
+    api.recoverFinanceCreation.mockResolvedValue({ state });
+    const reopened = openSession();
+    const restored = await reopened.save(edited);
+    expect(restored.approval?.dates).toEqual({
+      original: "2026-08-31",
+      previous: "2026-09-01",
+      today: "2026-09-02",
+      selected: "",
+    });
+    expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2);
+    await expect(
+      reopened.save(edited, chooseRetryDate(restored, "2026-09-01")),
+    ).resolves.toMatchObject({ saved: true });
+    expect(api.createFinanceTransaction).toHaveBeenLastCalledWith({
+      ...retry,
+      idempotencyKey:
+        state === "failed"
+          ? expect.not.stringMatching(original.idempotencyKey)
+          : original.idempotencyKey,
+    });
+  },
+);
 
 it("does not offer dates or send date metadata for a changed account after midnight", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));

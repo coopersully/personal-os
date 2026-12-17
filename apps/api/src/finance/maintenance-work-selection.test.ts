@@ -26,13 +26,16 @@ describe("Finance maintenance work selection", () => {
     [true, false, true, "awaiting_evidence"],
     [true, true, false, "awaiting_approval"],
     [true, true, true, "eligible"],
-  ] as const)("requires source=%s evidence=%s approval=%s before considering eligibility", (sourceReady, evidenceReady, approvalReady, state) => {
-    expect(
-      selectFinanceMaintenanceWork([
-        { id: "exact-work", sourceReady, evidenceReady, approvalReady },
-      ]),
-    ).toEqual([{ id: "exact-work", state }]);
-  });
+  ] as const)(
+    "requires source=%s evidence=%s approval=%s before considering eligibility",
+    (sourceReady, evidenceReady, approvalReady, state) => {
+      expect(
+        selectFinanceMaintenanceWork([
+          { id: "exact-work", sourceReady, evidenceReady, approvalReady },
+        ]),
+      ).toEqual([{ id: "exact-work", state }]);
+    },
+  );
 
   it("does not change the supplied evidence or manufacture work when there is none", () => {
     const item = Object.freeze({

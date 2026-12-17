@@ -390,31 +390,31 @@ it("recovers an unavailable assessment without presenting it as an empty backlog
   ).not.toBeInTheDocument();
 });
 
-it.each([
-  false,
-  true,
-])("opens backlog in the shared review flow (mobile=%s) with no session decisions", async (mobile) => {
-  viewport.mobile = mobile;
-  api.listAgentAccessWorkItems.mockResolvedValue({
-    items: [],
-    nextCursor: null,
-    unavailableDomains: [],
-  });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/finances?review=open"]}>
-        <ReviewFlowHost userId="review-owner" workspace="finances" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
-  (await screen.findByRole("button", { name: "Review backlog and saved batches" })).focus();
-  await user.keyboard("{Enter}");
-  expect(await screen.findByText("Synthetic roundup")).toBeVisible();
-  expect(screen.getByRole("region", { name: "Saved review batches" })).toBeVisible();
-  expect(screen.getByText(/completed in this session. Check the review backlog/)).toBeVisible();
-});
+it.each([false, true])(
+  "opens backlog in the shared review flow (mobile=%s) with no session decisions",
+  async (mobile) => {
+    viewport.mobile = mobile;
+    api.listAgentAccessWorkItems.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      unavailableDomains: [],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/finances?review=open"]}>
+          <ReviewFlowHost userId="review-owner" workspace="finances" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    (await screen.findByRole("button", { name: "Review backlog and saved batches" })).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Synthetic roundup")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Saved review batches" })).toBeVisible();
+    expect(screen.getByText(/completed in this session. Check the review backlog/)).toBeVisible();
+  },
+);
 
 it("shows a saved transfer pair by its kind without asking for or inventing a category", async () => {
   const saved: FinanceReviewBatchRun = {
@@ -459,32 +459,33 @@ it("does not authorize a category decision until its category can be identified"
   expect(api.executeFinanceReviewBatch).not.toHaveBeenCalled();
 });
 
-it.each([
-  1, 11,
-])("labels the bounded process action for %i pending decisions", async (pendingCount) => {
-  const saved = {
-    ...batch(),
-    pendingCount,
-    decisions: Array.from({ length: pendingCount }, (_, index) => ({
-      ...batch().decisions[0],
-      transactionId: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
-    })),
-  };
-  api.listFinanceReviewBatches.mockResolvedValue([saved]);
-  api.getFinanceReviewBatch.mockResolvedValue(saved);
-  mount();
-  const user = userEvent.setup();
-  await user.selectOptions(await screen.findByLabelText("Saved batch"), id);
-  expect(
-    await screen.findByRole("button", {
-      name: pendingCount === 1 ? "Process 1 decision" : "Process next 10",
-    }),
-  ).toBeVisible();
-  expect(
-    screen.getByRole("option", {
-      name: new RegExp(
-        `${pendingCount} pending · ${pendingCount} ${pendingCount === 1 ? "decision" : "decisions"}$`,
-      ),
-    }),
-  ).toBeInTheDocument();
-});
+it.each([1, 11])(
+  "labels the bounded process action for %i pending decisions",
+  async (pendingCount) => {
+    const saved = {
+      ...batch(),
+      pendingCount,
+      decisions: Array.from({ length: pendingCount }, (_, index) => ({
+        ...batch().decisions[0],
+        transactionId: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
+      })),
+    };
+    api.listFinanceReviewBatches.mockResolvedValue([saved]);
+    api.getFinanceReviewBatch.mockResolvedValue(saved);
+    mount();
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Saved batch"), id);
+    expect(
+      await screen.findByRole("button", {
+        name: pendingCount === 1 ? "Process 1 decision" : "Process next 10",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("option", {
+        name: new RegExp(
+          `${pendingCount} pending · ${pendingCount} ${pendingCount === 1 ? "decision" : "decisions"}$`,
+        ),
+      }),
+    ).toBeInTheDocument();
+  },
+);

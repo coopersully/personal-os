@@ -488,98 +488,93 @@ describe.sequential("human budget policy management", () => {
       ).rows[0].n,
     ).toBe(0);
   });
-  it.each([
-    "spending",
-    "savings",
-    "goal",
-    "debt",
-    "buffer",
-  ] as const)("rejects foreign nested %s targets", async (kind) => {
-    const f = await fixture();
-    const { policy, expected } = await f.ready();
-    await expect(
-      service.createProposal(f.context, {
+  it.each(["spending", "savings", "goal", "debt", "buffer"] as const)(
+    "rejects foreign nested %s targets",
+    async (kind) => {
+      const f = await fixture();
+      const { policy, expected } = await f.ready();
+      await expect(
+        service.createProposal(f.context, {
+          idempotencyKey: randomUUID(),
+          policyId: policy.id,
+          expected,
+          candidate: {
+            ...f.candidate,
+            allocations: [{ ...f.candidate.allocations[0], kind, targetId: randomUUID() }],
+          },
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    },
+  );
+  it.each(["opaque", "income-account", "reserve-stream", "foreign-account"] as const)(
+    "retains %s budget resource provenance as unavailable evidence through management",
+    async (sourceKind) => {
+      const f = await fixture();
+      const sourceId = randomUUID();
+      if (sourceKind === "income-account" || sourceKind === "foreign-account") {
+        const owner = sourceKind === "foreign-account" ? (await fixture()).userId : f.userId;
+        await database.pool.query(
+          "INSERT INTO finance_accounts(id,user_id,provider,institution,name) VALUES($1,$2,'manual','Test','Opaque provenance')",
+          [sourceId, owner],
+        );
+      }
+      if (sourceKind === "reserve-stream") {
+        await database.pool.query(
+          "INSERT INTO finance_income_streams(id,user_id,payer,display_name,cadence,expected_amount_cents,amount_tolerance_cents,confidence_basis_points,source) VALUES($1,$2,'Source','Source','monthly',10000,0,10000,'user')",
+          [sourceId, f.userId],
+        );
+      }
+      const resource = financeBudgetResourceSchema.parse({
+        key: "income",
+        kind: sourceKind === "reserve-stream" ? "reserve_draw" : "income",
+        amount: 10000,
+        sourceId,
+      });
+      await database.pool.query("UPDATE finance_budget_versions SET resources=$2 WHERE id=$1", [
+        f.budgetId,
+        JSON.stringify([resource]),
+      ]);
+      const candidate = {
+        ...f.candidate,
+        resources: [
+          { key: resource.key, kind: resource.kind, sourceId, amountCents: resource.amount },
+        ],
+      };
+      const { policy, expected } = await f.ready();
+      const preview = await service.previewPolicy(f.userId, {
+        policyId: policy.id,
+        expected,
+        candidate,
+      });
+      expect(preview.executionAvailable).toBe(false);
+      expect(preview.reasons).toContain("missing_evidence");
+      expect(preview.reasons).not.toContain("resource_changed");
+      expect(preview.input.position.state).toBe("unavailable");
+      expect(preview.input.candidate.resources).toEqual(candidate.resources);
+      const proposal = await service.createProposal(f.context, {
         idempotencyKey: randomUUID(),
         policyId: policy.id,
         expected,
-        candidate: {
-          ...f.candidate,
-          allocations: [{ ...f.candidate.allocations[0], kind, targetId: randomUUID() }],
-        },
-      }),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-  });
-  it.each([
-    "opaque",
-    "income-account",
-    "reserve-stream",
-    "foreign-account",
-  ] as const)("retains %s budget resource provenance as unavailable evidence through management", async (sourceKind) => {
-    const f = await fixture();
-    const sourceId = randomUUID();
-    if (sourceKind === "income-account" || sourceKind === "foreign-account") {
-      const owner = sourceKind === "foreign-account" ? (await fixture()).userId : f.userId;
-      await database.pool.query(
-        "INSERT INTO finance_accounts(id,user_id,provider,institution,name) VALUES($1,$2,'manual','Test','Opaque provenance')",
-        [sourceId, owner],
-      );
-    }
-    if (sourceKind === "reserve-stream") {
-      await database.pool.query(
-        "INSERT INTO finance_income_streams(id,user_id,payer,display_name,cadence,expected_amount_cents,amount_tolerance_cents,confidence_basis_points,source) VALUES($1,$2,'Source','Source','monthly',10000,0,10000,'user')",
-        [sourceId, f.userId],
-      );
-    }
-    const resource = financeBudgetResourceSchema.parse({
-      key: "income",
-      kind: sourceKind === "reserve-stream" ? "reserve_draw" : "income",
-      amount: 10000,
-      sourceId,
-    });
-    await database.pool.query("UPDATE finance_budget_versions SET resources=$2 WHERE id=$1", [
-      f.budgetId,
-      JSON.stringify([resource]),
-    ]);
-    const candidate = {
-      ...f.candidate,
-      resources: [
-        { key: resource.key, kind: resource.kind, sourceId, amountCents: resource.amount },
-      ],
-    };
-    const { policy, expected } = await f.ready();
-    const preview = await service.previewPolicy(f.userId, {
-      policyId: policy.id,
-      expected,
-      candidate,
-    });
-    expect(preview.executionAvailable).toBe(false);
-    expect(preview.reasons).toContain("missing_evidence");
-    expect(preview.reasons).not.toContain("resource_changed");
-    expect(preview.input.position.state).toBe("unavailable");
-    expect(preview.input.candidate.resources).toEqual(candidate.resources);
-    const proposal = await service.createProposal(f.context, {
-      idempotencyKey: randomUUID(),
-      policyId: policy.id,
-      expected,
-      candidate,
-    });
-    const saved = await service.savePreview(f.context, proposal.id, {
-      idempotencyKey: randomUUID(),
-      expected,
-      expectedProposalRevision: 1,
-      expiresAt: "2026-09-21T00:00:00Z",
-    });
-    const history = await service.getPreview(f.userId, proposal.id, saved.id);
-    expect(history.result).toEqual(saved.result);
-    expect(history.assessment.stale).toBe(false);
-    expect(history.result.executionAvailable).toBe(false);
-    const changed = await service.previewPolicy(f.userId, {
-      policyId: policy.id,
-      expected,
-      candidate: { ...candidate, resources: [{ ...candidate.resources[0], sourceId: null }] },
-    });
-    expect(changed.reasons).toContain("resource_changed");
-  });
+        candidate,
+      });
+      const saved = await service.savePreview(f.context, proposal.id, {
+        idempotencyKey: randomUUID(),
+        expected,
+        expectedProposalRevision: 1,
+        expiresAt: "2026-09-21T00:00:00Z",
+      });
+      const history = await service.getPreview(f.userId, proposal.id, saved.id);
+      expect(history.result).toEqual(saved.result);
+      expect(history.assessment.stale).toBe(false);
+      expect(history.result.executionAvailable).toBe(false);
+      const changed = await service.previewPolicy(f.userId, {
+        policyId: policy.id,
+        expected,
+        candidate: { ...candidate, resources: [{ ...candidate.resources[0], sourceId: null }] },
+      });
+      expect(changed.reasons).toContain("resource_changed");
+    },
+  );
   it("rejects missing required targets and wrong period", async () => {
     const f = await fixture();
     const { policy, expected } = await f.ready();
@@ -594,27 +589,27 @@ describe.sequential("human budget policy management", () => {
         service.previewPolicy(f.userId, { policyId: policy.id, expected, candidate }),
       ).rejects.toMatchObject({ code: "invalid_request" });
   });
-  it.each([
-    "2026-09-20T12:00:00Z",
-    "2026-10-02T00:00:00Z",
-  ])("rejects invalid saved expiry %s", async (expiresAt) => {
-    const f = await fixture();
-    const { policy, expected } = await f.ready();
-    const proposal = await service.createProposal(f.context, {
-      idempotencyKey: randomUUID(),
-      policyId: policy.id,
-      expected,
-      candidate: f.candidate,
-    });
-    await expect(
-      service.savePreview(f.context, proposal.id, {
+  it.each(["2026-09-20T12:00:00Z", "2026-10-02T00:00:00Z"])(
+    "rejects invalid saved expiry %s",
+    async (expiresAt) => {
+      const f = await fixture();
+      const { policy, expected } = await f.ready();
+      const proposal = await service.createProposal(f.context, {
         idempotencyKey: randomUUID(),
+        policyId: policy.id,
         expected,
-        expectedProposalRevision: 1,
-        expiresAt,
-      }),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+        candidate: f.candidate,
+      });
+      await expect(
+        service.savePreview(f.context, proposal.id, {
+          idempotencyKey: randomUUID(),
+          expected,
+          expectedProposalRevision: 1,
+          expiresAt,
+        }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("preserves readable historical packets after terms are appended", async () => {
     const f = await fixture();
     const { policy, expected } = await f.ready();
@@ -1160,92 +1155,91 @@ describe.sequential("human budget policy management", () => {
     ).rejects.toMatchObject({ code: "conflict" });
   });
 
-  it.each([
-    "category",
-    "account",
-    "goal",
-  ] as const)("keeps %s dependency locked through save and marks deletion stale", async (kind) => {
-    const f = await fixture();
-    const { policy, expected } = await f.ready();
-    const target = randomUUID();
-    const table = {
-      category: "finance_categories",
-      account: "finance_accounts",
-      goal: "finance_goals",
-    }[kind];
-    if (kind === "category")
-      await database.pool.query(
-        "INSERT INTO finance_categories(id,user_id,name,slug,\"group\") VALUES($1,$2,'Target','target','spending')",
-        [target, f.userId],
-      );
-    if (kind === "account")
-      await database.pool.query(
-        "INSERT INTO finance_accounts(id,user_id,provider,institution,name) VALUES($1,$2,'manual','Test','Target')",
-        [target, f.userId],
-      );
-    if (kind === "goal")
-      await database.pool.query(
-        "INSERT INTO finance_goals(id,user_id,name,target_amount_cents) VALUES($1,$2,'Target',10000)",
-        [target, f.userId],
-      );
-    const candidate = {
-      ...f.candidate,
-      allocations: [
-        {
-          key: "target",
-          kind: kind === "category" ? "spending" : kind === "account" ? "debt" : "goal",
-          targetId: target,
-          amountCents: 10000,
-        },
-      ],
-    };
-    const proposal = await service.createProposal(f.context, {
-      idempotencyKey: randomUUID(),
-      policyId: policy.id,
-      expected,
-      candidate,
-    });
-    const gate = await database.pool.connect();
-    const deleting = await database.pool.connect();
-    try {
-      await gate.query("BEGIN");
-      await gate.query("LOCK TABLE audit_events IN SHARE MODE");
-      const saving = service.savePreview(f.context, proposal.id, {
+  it.each(["category", "account", "goal"] as const)(
+    "keeps %s dependency locked through save and marks deletion stale",
+    async (kind) => {
+      const f = await fixture();
+      const { policy, expected } = await f.ready();
+      const target = randomUUID();
+      const table = {
+        category: "finance_categories",
+        account: "finance_accounts",
+        goal: "finance_goals",
+      }[kind];
+      if (kind === "category")
+        await database.pool.query(
+          "INSERT INTO finance_categories(id,user_id,name,slug,\"group\") VALUES($1,$2,'Target','target','spending')",
+          [target, f.userId],
+        );
+      if (kind === "account")
+        await database.pool.query(
+          "INSERT INTO finance_accounts(id,user_id,provider,institution,name) VALUES($1,$2,'manual','Test','Target')",
+          [target, f.userId],
+        );
+      if (kind === "goal")
+        await database.pool.query(
+          "INSERT INTO finance_goals(id,user_id,name,target_amount_cents) VALUES($1,$2,'Target',10000)",
+          [target, f.userId],
+        );
+      const candidate = {
+        ...f.candidate,
+        allocations: [
+          {
+            key: "target",
+            kind: kind === "category" ? "spending" : kind === "account" ? "debt" : "goal",
+            targetId: target,
+            amountCents: 10000,
+          },
+        ],
+      };
+      const proposal = await service.createProposal(f.context, {
         idempotencyKey: randomUUID(),
+        policyId: policy.id,
         expected,
-        expectedProposalRevision: 1,
-        expiresAt: "2026-09-21T00:00:00Z",
+        candidate,
       });
-      await expect
-        .poll(
-          async () =>
-            (
-              await database.pool.query(
-                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event='relation' AND query LIKE 'insert into \"audit_events\"%'",
-              )
-            ).rows[0].n,
-          { timeout: 2000, interval: 10 },
-        )
-        .toBe(1);
-      await deleting.query("BEGIN");
-      await deleting.query("SET LOCAL lock_timeout='100ms'");
-      await expect(
-        deleting.query(`DELETE FROM ${table} WHERE id=$1`, [target]),
-      ).rejects.toMatchObject({ code: "55P03" });
-      await deleting.query("ROLLBACK");
-      await gate.query("COMMIT");
-      const saved = await saving;
-      await database.pool.query(`DELETE FROM ${table} WHERE id=$1`, [target]);
-      const historical = await service.getPreview(f.userId, proposal.id, saved.id);
-      expect(historical.result).toEqual(saved.result);
-      expect(historical.assessment.stale).toBe(true);
-    } finally {
-      await deleting.query("ROLLBACK");
-      await gate.query("ROLLBACK");
-      deleting.release();
-      gate.release();
-    }
-  });
+      const gate = await database.pool.connect();
+      const deleting = await database.pool.connect();
+      try {
+        await gate.query("BEGIN");
+        await gate.query("LOCK TABLE audit_events IN SHARE MODE");
+        const saving = service.savePreview(f.context, proposal.id, {
+          idempotencyKey: randomUUID(),
+          expected,
+          expectedProposalRevision: 1,
+          expiresAt: "2026-09-21T00:00:00Z",
+        });
+        await expect
+          .poll(
+            async () =>
+              (
+                await database.pool.query(
+                  "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event='relation' AND query LIKE 'insert into \"audit_events\"%'",
+                )
+              ).rows[0].n,
+            { timeout: 2000, interval: 10 },
+          )
+          .toBe(1);
+        await deleting.query("BEGIN");
+        await deleting.query("SET LOCAL lock_timeout='100ms'");
+        await expect(
+          deleting.query(`DELETE FROM ${table} WHERE id=$1`, [target]),
+        ).rejects.toMatchObject({ code: "55P03" });
+        await deleting.query("ROLLBACK");
+        await gate.query("COMMIT");
+        const saved = await saving;
+        await database.pool.query(`DELETE FROM ${table} WHERE id=$1`, [target]);
+        const historical = await service.getPreview(f.userId, proposal.id, saved.id);
+        expect(historical.result).toEqual(saved.result);
+        expect(historical.assessment.stale).toBe(true);
+      } finally {
+        await deleting.query("ROLLBACK");
+        await gate.query("ROLLBACK");
+        deleting.release();
+        gate.release();
+      }
+    },
+  );
   async function cloneRow(table: string, id: string, changes: Record<string, unknown>) {
     return database.pool.query(
       `INSERT INTO ${table} SELECT (jsonb_populate_record(NULL::${table},to_jsonb(r)||$2::jsonb)).* FROM ${table} r WHERE id=$1 RETURNING id`,

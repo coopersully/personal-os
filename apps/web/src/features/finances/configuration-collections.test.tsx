@@ -348,19 +348,22 @@ it("does not save while focus moves between fields of the same entry", async () 
 it.each([
   ["debts", "Car loan", /Complete the debt name, balance and minimum payment/],
   ["obligations", "Rent", /Enter a name before saving this row/],
-])("refuses to save %s that include an unfinished entry when another is removed", async (kind, name) => {
-  mount();
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: kind === "debts" ? "Add debts" : "Add bills and minimum payments",
-    }),
-  );
-  await added(kind, 1);
-  fireEvent.click(screen.getByRole("button", { name: `Remove ${name}` }));
-  const title = kind === "debts" ? "debts" : "bills and minimum payments";
-  expect(await screen.findByText(new RegExp(`Couldn’t save ${title}`))).toBeVisible();
-  expect(api.updateFinancialProfile).not.toHaveBeenCalled();
-});
+])(
+  "refuses to save %s that include an unfinished entry when another is removed",
+  async (kind, name) => {
+    mount();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: kind === "debts" ? "Add debts" : "Add bills and minimum payments",
+      }),
+    );
+    await added(kind, 1);
+    fireEvent.click(screen.getByRole("button", { name: `Remove ${name}` }));
+    const title = kind === "debts" ? "debts" : "bills and minimum payments";
+    expect(await screen.findByText(new RegExp(`Couldn’t save ${title}`))).toBeVisible();
+    expect(api.updateFinancialProfile).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["accounts", "goals"],

@@ -264,45 +264,45 @@ it("keeps uncertain delivery fenced until human inspection and shows a stale-rec
   expect(mocks.bindFinanceAnswerContinuation).not.toHaveBeenCalled();
 });
 
-it.each([
-  "event",
-  "scheduled",
-])("binds Claude %s setup without inventing a next scheduled slot", async (type) => {
-  const pending = schedule("claude_code_routine");
-  mocks.listAutomationHostSchedules.mockResolvedValue([
-    {
-      ...pending,
-      schedule: {
-        ...pending.schedule,
-        trigger:
-          type === "scheduled"
-            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
-            : pending.schedule.trigger,
+it.each(["event", "scheduled"])(
+  "binds Claude %s setup without inventing a next scheduled slot",
+  async (type) => {
+    const pending = schedule("claude_code_routine");
+    mocks.listAutomationHostSchedules.mockResolvedValue([
+      {
+        ...pending,
+        schedule: {
+          ...pending.schedule,
+          trigger:
+            type === "scheduled"
+              ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+              : pending.schedule.trigger,
+        },
       },
-    },
-  ]);
-  const user = userEvent.setup();
-  show();
-  await user.type(
-    await screen.findByLabelText("Host automation identifier"),
-    "trig_abcdefghijklmno",
-  );
-  if (type === "scheduled")
-    expect(
-      screen.getByText(/Create a Claude schedule at 08:00 and 20:00 in America\/New_York/),
-    ).toBeInTheDocument();
-  expect(screen.queryByLabelText("Routine API trigger token")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Next host run")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Bind host" }));
-  await waitFor(() =>
-    expect(mocks.bindAutomationHostSchedule).toHaveBeenCalledWith(id, {
-      expectedVersion: 3,
-      expectedState: "setup_pending",
-      hostSurface: "claude_code_routine",
-      hostAutomationId: "trig_abcdefghijklmno",
-    }),
-  );
-});
+    ]);
+    const user = userEvent.setup();
+    show();
+    await user.type(
+      await screen.findByLabelText("Host automation identifier"),
+      "trig_abcdefghijklmno",
+    );
+    if (type === "scheduled")
+      expect(
+        screen.getByText(/Create a Claude schedule at 08:00 and 20:00 in America\/New_York/),
+      ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Routine API trigger token")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Next host run")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Bind host" }));
+    await waitFor(() =>
+      expect(mocks.bindAutomationHostSchedule).toHaveBeenCalledWith(id, {
+        expectedVersion: 3,
+        expectedState: "setup_pending",
+        hostSurface: "claude_code_routine",
+        hostAutomationId: "trig_abcdefghijklmno",
+      }),
+    );
+  },
+);
 it("keeps revoked connections out of recovery choices and shows each saved answer's actual state", async () => {
   mocks.listAutomationHostSchedules.mockResolvedValue([
     { ...schedule("codex_desktop", "active"), connectionAvailable: false },
@@ -393,37 +393,37 @@ it("prepares a scheduled-only host with explicit timezone and daily times", asyn
   );
 });
 
-it.each([
-  "scheduled",
-  "event",
-] as const)("accepts optional API credentials for an active Claude %s host", async (type) => {
-  const active = schedule("claude_code_routine", "active");
-  mocks.listAutomationHostSchedules.mockResolvedValue([
-    {
-      ...active,
-      schedule: {
-        ...active.schedule,
-        trigger:
-          type === "scheduled"
-            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
-            : { type, expectedMaximumLatencyMinutes: 5 },
+it.each(["scheduled", "event"] as const)(
+  "accepts optional API credentials for an active Claude %s host",
+  async (type) => {
+    const active = schedule("claude_code_routine", "active");
+    mocks.listAutomationHostSchedules.mockResolvedValue([
+      {
+        ...active,
+        schedule: {
+          ...active.schedule,
+          trigger:
+            type === "scheduled"
+              ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+              : { type, expectedMaximumLatencyMinutes: 5 },
+        },
       },
-    },
-  ]);
-  show();
-  expect(await screen.findByRole("region", { name: "My Finance host" })).toBeInTheDocument();
-  const user = userEvent.setup();
-  const token = screen.getByLabelText("Routine API trigger token");
-  expect(token).toHaveAttribute("type", "password");
-  if (type === "scheduled")
-    expect(screen.getByText(/scheduled Finance runs continue unchanged/)).toBeVisible();
-  await user.type(token, "optional-trigger-token");
-  await user.click(screen.getByRole("button", { name: "Save trigger token" }));
-  await waitFor(() => expect(token).toHaveValue(""));
-  expect(mocks.saveAutomationHostFireToken).toHaveBeenCalledWith(id, {
-    token: "optional-trigger-token",
-    expectedVersion: 3,
-  });
-  expect(mocks.bindAutomationHostSchedule).not.toHaveBeenCalled();
-  expect(mocks.createAutomationHostSchedule).not.toHaveBeenCalled();
-});
+    ]);
+    show();
+    expect(await screen.findByRole("region", { name: "My Finance host" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const token = screen.getByLabelText("Routine API trigger token");
+    expect(token).toHaveAttribute("type", "password");
+    if (type === "scheduled")
+      expect(screen.getByText(/scheduled Finance runs continue unchanged/)).toBeVisible();
+    await user.type(token, "optional-trigger-token");
+    await user.click(screen.getByRole("button", { name: "Save trigger token" }));
+    await waitFor(() => expect(token).toHaveValue(""));
+    expect(mocks.saveAutomationHostFireToken).toHaveBeenCalledWith(id, {
+      token: "optional-trigger-token",
+      expectedVersion: 3,
+    });
+    expect(mocks.bindAutomationHostSchedule).not.toHaveBeenCalled();
+    expect(mocks.createAutomationHostSchedule).not.toHaveBeenCalled();
+  },
+);

@@ -42,35 +42,33 @@ async function connect(options: { readOnly?: boolean; scopes?: AccessScope[] } =
 }
 
 describe("shared agent account MCP tools", () => {
-  it.each<AccessScope[]>([
-    [],
-    ["mail:read"],
-    ["finances:maintain"],
-    ["tasks:read"],
-  ])("exposes own identity with baseline authority (%j)", async (...scopes) => {
-    const { client, close } = await connect({ scopes });
-    try {
-      const { tools } = await client.listTools();
-      expect(tools.map((tool) => tool.name).sort()).toEqual(
-        availableToolNames(new Set(scopes), false).sort(),
-      );
-      for (const name of ["get_agent_account", "register_agent_account"]) {
-        expect(tools.find((tool) => tool.name === name)).toMatchObject({
-          annotations: {
-            destructiveHint: false,
-            idempotentHint: true,
-            openWorldHint: false,
-            readOnlyHint: name === "get_agent_account",
-          },
-          inputSchema: { additionalProperties: false },
-          outputSchema: { type: "object" },
-          _meta: { "nohmi/domain": "assistant" },
-        });
+  it.each<AccessScope[]>([[], ["mail:read"], ["finances:maintain"], ["tasks:read"]])(
+    "exposes own identity with baseline authority (%j)",
+    async (...scopes) => {
+      const { client, close } = await connect({ scopes });
+      try {
+        const { tools } = await client.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          availableToolNames(new Set(scopes), false).sort(),
+        );
+        for (const name of ["get_agent_account", "register_agent_account"]) {
+          expect(tools.find((tool) => tool.name === name)).toMatchObject({
+            annotations: {
+              destructiveHint: false,
+              idempotentHint: true,
+              openWorldHint: false,
+              readOnlyHint: name === "get_agent_account",
+            },
+            inputSchema: { additionalProperties: false },
+            outputSchema: { type: "object" },
+            _meta: { "nohmi/domain": "assistant" },
+          });
+        }
+      } finally {
+        await close();
       }
-    } finally {
-      await close();
-    }
-  });
+    },
+  );
 
   it("reads null and preserves both connection and user-confirmed identities verbatim", async () => {
     const { api, client, close } = await connect();
@@ -158,26 +156,26 @@ describe("shared agent account MCP tools", () => {
     }
   });
 
-  it.each([
-    "get_agent_account",
-    "register_agent_account",
-  ])("preserves API denial for %s", async (name) => {
-    const { api, client, close } = await connect();
-    try {
-      const error = {
-        status: 403,
-        code: "forbidden",
-        message: "An authenticated agent connection is required.",
-        details: { reason: "agent_connection_required" },
-        requestId: "agent-account-denied",
-      };
-      api.getCurrentAgentAccount.mockRejectedValueOnce(new ApiClientError(error));
-      api.registerCurrentAgentAccount.mockRejectedValueOnce(new ApiClientError(error));
-      const result = await client.callTool({ name, arguments: {} });
-      expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ error });
-    } finally {
-      await close();
-    }
-  });
+  it.each(["get_agent_account", "register_agent_account"])(
+    "preserves API denial for %s",
+    async (name) => {
+      const { api, client, close } = await connect();
+      try {
+        const error = {
+          status: 403,
+          code: "forbidden",
+          message: "An authenticated agent connection is required.",
+          details: { reason: "agent_connection_required" },
+          requestId: "agent-account-denied",
+        };
+        api.getCurrentAgentAccount.mockRejectedValueOnce(new ApiClientError(error));
+        api.registerCurrentAgentAccount.mockRejectedValueOnce(new ApiClientError(error));
+        const result = await client.callTool({ name, arguments: {} });
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toMatchObject({ error });
+      } finally {
+        await close();
+      }
+    },
+  );
 });

@@ -2,13 +2,7 @@ import { idSchema } from "@personal-os/domain";
 
 /** The route families the inventory (NOH-141) assigns a typed destination. */
 export type NavigationFamily =
-  | "tasks"
-  | "calendar"
-  | "mail"
-  | "finances"
-  | "today"
-  | "settings"
-  | "shell";
+  "tasks" | "calendar" | "mail" | "finances" | "today" | "settings" | "shell";
 
 export type NavigationInvalidReason =
   /** Another origin, a protocol-relative URL or credentials in the URL. */

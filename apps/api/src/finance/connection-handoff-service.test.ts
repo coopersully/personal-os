@@ -223,44 +223,44 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.createHostedLink).not.toHaveBeenCalled();
   });
 
-  it.each([
-    false,
-    true,
-  ])("projects a failed handoff honestly when provider completion is %s and redacts diagnostics", async (providerCompleted) => {
-    const test = harness({ externalHandoffUrl: null, encryptedHandoffState: null });
-    if (providerCompleted) {
-      test.createHostedLink.mockResolvedValue({
-        url: "https://provider.example.test/synthetic-new",
-        expiresAt: "2026-10-18T13:00:00Z",
-        linkToken: "synthetic-link",
+  it.each([false, true])(
+    "projects a failed handoff honestly when provider completion is %s and redacts diagnostics",
+    async (providerCompleted) => {
+      const test = harness({ externalHandoffUrl: null, encryptedHandoffState: null });
+      if (providerCompleted) {
+        test.createHostedLink.mockResolvedValue({
+          url: "https://provider.example.test/synthetic-new",
+          expiresAt: "2026-10-18T13:00:00Z",
+          linkToken: "synthetic-link",
+        });
+        test.updateResults.push(new Error("Synthetic database secret"));
+      } else test.createHostedLink.mockRejectedValue(new Error("Synthetic provider secret"));
+      const code = providerCompleted ? "handoff_persistence_failed" : "provider_handoff_failed";
+      await expect(
+        test.service.start({ provider: "plaid", idempotencyKey: "failed-handoff" }, context),
+      ).resolves.toMatchObject({
+        outcome: "failed",
+        data: { status: "failed", externalHandoff: null },
+        remainingWork: { categories: ["connection_restart"] },
       });
-      test.updateResults.push(new Error("Synthetic database secret"));
-    } else test.createHostedLink.mockRejectedValue(new Error("Synthetic provider secret"));
-    const code = providerCompleted ? "handoff_persistence_failed" : "provider_handoff_failed";
-    await expect(
-      test.service.start({ provider: "plaid", idempotencyKey: "failed-handoff" }, context),
-    ).resolves.toMatchObject({
-      outcome: "failed",
-      data: { status: "failed", externalHandoff: null },
-      remainingWork: { categories: ["connection_restart"] },
-    });
-    expect(test.row.lastError).toMatchObject({ code, retryable: false });
-    expect(test.createHostedLink).toHaveBeenCalledOnce();
-    expect(test.log).toHaveBeenCalledExactlyOnceWith({
-      event: "connector_handoff_failed",
-      code,
-      provider: "plaid",
-      category: "unexpected",
-      durationMs: expect.any(Number),
-      method: "POST",
-      path: "/v1/finances/account-connections",
-      requestId: "handoff-unit",
-      status: 503,
-    });
-    expect(JSON.stringify(test.log.mock.calls)).not.toMatch(
-      /Synthetic (?:database|provider) secret|synthetic-link|https:/,
-    );
-  });
+      expect(test.row.lastError).toMatchObject({ code, retryable: false });
+      expect(test.createHostedLink).toHaveBeenCalledOnce();
+      expect(test.log).toHaveBeenCalledExactlyOnceWith({
+        event: "connector_handoff_failed",
+        code,
+        provider: "plaid",
+        category: "unexpected",
+        durationMs: expect.any(Number),
+        method: "POST",
+        path: "/v1/finances/account-connections",
+        requestId: "handoff-unit",
+        status: 503,
+      });
+      expect(JSON.stringify(test.log.mock.calls)).not.toMatch(
+        /Synthetic (?:database|provider) secret|synthetic-link|https:/,
+      );
+    },
+  );
 
   it("rejects unauthenticated agent authority before looking up an attempt or contacting its provider", async () => {
     const test = harness();
@@ -303,41 +303,39 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.writes).toEqual([]);
   });
 
-  it.each([
-    "provider",
-    "creation",
-    "result",
-    "encryption",
-  ])("fails closed when the required %s capability is unavailable", async (missing) => {
-    const test = harness();
-    const options = { ...test.options };
-    if (missing === "encryption") delete options.encryptionKey;
-    else if (missing === "provider") delete options.plaid;
-    else
-      options.plaid = {
-        ...test.options.plaid,
-        [missing === "creation" ? "createHostedLink" : "getHostedLinkResult"]: undefined,
-      } as unknown as NonNullable<Options["plaid"]>;
-    const service = createFinanceConnectionHandoffService(options);
-    await expect(service.complete(connectionId, context)).rejects.toMatchObject({
-      code: "service_unavailable",
-    });
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-    expect(test.writes).toEqual([]);
-  });
+  it.each(["provider", "creation", "result", "encryption"])(
+    "fails closed when the required %s capability is unavailable",
+    async (missing) => {
+      const test = harness();
+      const options = { ...test.options };
+      if (missing === "encryption") delete options.encryptionKey;
+      else if (missing === "provider") delete options.plaid;
+      else
+        options.plaid = {
+          ...test.options.plaid,
+          [missing === "creation" ? "createHostedLink" : "getHostedLinkResult"]: undefined,
+        } as unknown as NonNullable<Options["plaid"]>;
+      const service = createFinanceConnectionHandoffService(options);
+      await expect(service.complete(connectionId, context)).rejects.toMatchObject({
+        code: "service_unavailable",
+      });
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+      expect(test.writes).toEqual([]);
+    },
+  );
 
-  it.each([
-    null,
-    encryptJson({ phase: "exchanging" }, key),
-  ])("does not repeat an interrupted or uncertain exchange", async (encryptedHandoffState) => {
-    const test = harness({ encryptedHandoffState });
-    await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
-      code: "conflict",
-    });
-    expect(test.getHostedLinkResult).not.toHaveBeenCalled();
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-    expect(test.preparePersistence).not.toHaveBeenCalled();
-  });
+  it.each([null, encryptJson({ phase: "exchanging" }, key)])(
+    "does not repeat an interrupted or uncertain exchange",
+    async (encryptedHandoffState) => {
+      const test = harness({ encryptedHandoffState });
+      await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect(test.getHostedLinkResult).not.toHaveBeenCalled();
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+      expect(test.preparePersistence).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects malformed retained provider state before a provider request", async () => {
     const test = harness({ encryptedHandoffState: encryptJson({ phase: "unknown" }, key) });
@@ -346,18 +344,18 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.writes).toEqual([]);
   });
 
-  it.each([
-    null,
-    new Date("2026-10-18T13:00:00Z"),
-  ])("keeps unexpired or undated authorization pending without exchanging an absent receipt", async (externalHandoffExpiresAt) => {
-    const test = harness({ externalHandoffExpiresAt });
-    await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
-      outcome: "external_action_required",
-      remainingWork: { categories: ["provider_authorization"], count: 1 },
-    });
-    expect(test.writes).toEqual([]);
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-  });
+  it.each([null, new Date("2026-10-18T13:00:00Z")])(
+    "keeps unexpired or undated authorization pending without exchanging an absent receipt",
+    async (externalHandoffExpiresAt) => {
+      const test = harness({ externalHandoffExpiresAt });
+      await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
+        outcome: "external_action_required",
+        remainingWork: { categories: ["provider_authorization"], count: 1 },
+      });
+      expect(test.writes).toEqual([]);
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+    },
+  );
 
   it("expires an uncompleted handoff at the exact boundary and removes its bearer URL", async () => {
     const test = harness({ externalHandoffExpiresAt: at });
@@ -376,21 +374,19 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.exchangePublicToken).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { publicTokens: ["first", "second"] },
-    { publicTokens: [""] },
-  ])("rejects ambiguous or empty provider consent receipts without consuming a token", async ({
-    publicTokens,
-  }) => {
-    const test = harness();
-    test.getHostedLinkResult.mockResolvedValue({ publicTokens });
-    await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
-      code: "conflict",
-    });
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-    expect(test.preparePersistence).not.toHaveBeenCalled();
-    expect(test.writes).toEqual([]);
-  });
+  it.each([{ publicTokens: ["first", "second"] }, { publicTokens: [""] }])(
+    "rejects ambiguous or empty provider consent receipts without consuming a token",
+    async ({ publicTokens }) => {
+      const test = harness();
+      test.getHostedLinkResult.mockResolvedValue({ publicTokens });
+      await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+      expect(test.preparePersistence).not.toHaveBeenCalled();
+      expect(test.writes).toEqual([]);
+    },
+  );
 
   it("does not consume provider consent after losing the attempt's completion claim", async () => {
     const test = harness();
@@ -508,49 +504,50 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.exchangePublicToken).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "missing",
-    "changed",
-  ])("refuses %s connection state under the final persistence lock", async (state) => {
-    const test = harness({
-      encryptedHandoffState: encryptJson(
-        { phase: "exchanged", accessToken: "synthetic-access", itemId: "synthetic-item" },
-        key,
-      ),
-    });
-    test.lockedReads.push(
-      state === "missing" ? [] : [{ ...test.row, encryptedHandoffState: null }],
-    );
-    await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
-      code: state === "missing" ? "not_found" : "conflict",
-    });
-    expect(test.persist).not.toHaveBeenCalled();
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-  });
+  it.each(["missing", "changed"])(
+    "refuses %s connection state under the final persistence lock",
+    async (state) => {
+      const test = harness({
+        encryptedHandoffState: encryptJson(
+          { phase: "exchanged", accessToken: "synthetic-access", itemId: "synthetic-item" },
+          key,
+        ),
+      });
+      test.lockedReads.push(
+        state === "missing" ? [] : [{ ...test.row, encryptedHandoffState: null }],
+      );
+      await expect(test.service.complete(connectionId, context)).rejects.toMatchObject({
+        code: state === "missing" ? "not_found" : "conflict",
+      });
+      expect(test.persist).not.toHaveBeenCalled();
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each([
-    1, 2,
-  ])("retries exchange-result persistence %s times using the known credentials, never the single-use token", async (failures) => {
-    const test = harness();
-    test.getHostedLinkResult.mockResolvedValue({
-      publicTokens: ["synthetic-public"],
-      institutions: { "synthetic-public": "Synthetic bank" },
-    });
-    test.updateResults.push(
-      [test.row],
-      ...Array.from({ length: failures }, () => new Error("Database temporarily unavailable")),
-    );
-    await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
-      data: { status: "connected" },
-    });
-    expect(test.exchangePublicToken).toHaveBeenCalledExactlyOnceWith("synthetic-public");
-    expect(test.preparePersistence).toHaveBeenCalledWith(
-      expect.objectContaining({ institution: "Synthetic bank", accessToken: "synthetic-access" }),
-      context,
-    );
-    expect(test.persist).toHaveBeenCalledOnce();
-    expect(test.log).not.toHaveBeenCalled();
-  });
+  it.each([1, 2])(
+    "retries exchange-result persistence %s times using the known credentials, never the single-use token",
+    async (failures) => {
+      const test = harness();
+      test.getHostedLinkResult.mockResolvedValue({
+        publicTokens: ["synthetic-public"],
+        institutions: { "synthetic-public": "Synthetic bank" },
+      });
+      test.updateResults.push(
+        [test.row],
+        ...Array.from({ length: failures }, () => new Error("Database temporarily unavailable")),
+      );
+      await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
+        data: { status: "connected" },
+      });
+      expect(test.exchangePublicToken).toHaveBeenCalledExactlyOnceWith("synthetic-public");
+      expect(test.preparePersistence).toHaveBeenCalledWith(
+        expect.objectContaining({ institution: "Synthetic bank", accessToken: "synthetic-access" }),
+        context,
+      );
+      expect(test.persist).toHaveBeenCalledOnce();
+      expect(test.log).not.toHaveBeenCalled();
+    },
+  );
 
   it("bounds credential-storage retries, emits redacted diagnostics and requires fresh authorization after exhaustion", async () => {
     const test = harness();
@@ -651,29 +648,26 @@ describe("Finance hosted connection completion unit contracts", () => {
       category: "connection_recovery",
       headline: "Bank authorization is unavailable.",
     },
-  ])("projects current $status receipt as $outcome without inventing an authorization URL", async ({
-    status,
-    code,
-    outcome,
-    category,
-    headline,
-  }) => {
-    const test = harness({ externalHandoffUrl: null });
-    test.getConnection.mockResolvedValue({
-      data: {
-        status,
-        externalHandoff: null,
-        lastError: code ? { code, message: "Provider request unavailable" } : null,
-      },
-      communication: { headline: "Old headline", optionalDetails: [], requiredDisclosures: [] },
-    });
-    await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
-      outcome,
-      communication: { headline: expect.stringContaining(headline) },
-      remainingWork: { categories: category ? [category] : [], count: category ? 1 : 0 },
-    });
-    expect(test.exchangePublicToken).not.toHaveBeenCalled();
-  });
+  ])(
+    "projects current $status receipt as $outcome without inventing an authorization URL",
+    async ({ status, code, outcome, category, headline }) => {
+      const test = harness({ externalHandoffUrl: null });
+      test.getConnection.mockResolvedValue({
+        data: {
+          status,
+          externalHandoff: null,
+          lastError: code ? { code, message: "Provider request unavailable" } : null,
+        },
+        communication: { headline: "Old headline", optionalDetails: [], requiredDisclosures: [] },
+      });
+      await expect(test.service.complete(connectionId, context)).resolves.toMatchObject({
+        outcome,
+        communication: { headline: expect.stringContaining(headline) },
+        remainingWork: { categories: category ? [category] : [], count: category ? 1 : 0 },
+      });
+      expect(test.exchangePublicToken).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("direct bank receipt recovery after delivery is interrupted", () => {

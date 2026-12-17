@@ -80,21 +80,18 @@ describe("Finance health assessment", () => {
     expect(health.missingInputs).toContain("current_account_evidence");
   });
 
-  it.each([
-    "borrow",
-    "invest",
-    "plan",
-    "save",
-    "spend",
-  ] as const)("keeps the %s dimension unknown when confidence is provisional", (dimension) => {
-    const health = provisionalHealth();
+  it.each(["borrow", "invest", "plan", "save", "spend"] as const)(
+    "keeps the %s dimension unknown when confidence is provisional",
+    (dimension) => {
+      const health = provisionalHealth();
 
-    expect(health.confidence).toBe("provisional");
-    expect(health.dimensions[dimension]).toMatchObject({
-      missingInputs: expect.arrayContaining(["current_account_evidence"]),
-      rating: "unknown",
-    });
-  });
+      expect(health.confidence).toBe("provisional");
+      expect(health.dimensions[dimension]).toMatchObject({
+        missingInputs: expect.arrayContaining(["current_account_evidence"]),
+        rating: "unknown",
+      });
+    },
+  );
 
   it("treats manual current state as authoritative without a provider sync timestamp", () => {
     expect(

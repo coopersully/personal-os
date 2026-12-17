@@ -136,16 +136,16 @@ describe("historical provider reader", () => {
     ).rejects.toMatchObject({ code: "not_found" });
     expect(f.readTransactionHistory).not.toHaveBeenCalled();
   });
-  it.each([
-    "transactionRevision",
-    "accountRevision",
-  ] as const)("rejects concurrent %s changes", async (key) => {
-    const f = fixture({ ...row, [key]: 3n });
-    await expect(
-      f.service.read(principal, { transactionIds: [id] }, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-    expect(f.writes).not.toHaveBeenCalled();
-  });
+  it.each(["transactionRevision", "accountRevision"] as const)(
+    "rejects concurrent %s changes",
+    async (key) => {
+      const f = fixture({ ...row, [key]: 3n });
+      await expect(
+        f.service.read(principal, { transactionIds: [id] }, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect(f.writes).not.toHaveBeenCalled();
+    },
+  );
   it("limits one read to a single connection and a window shorter than 366 days", async () => {
     const second = { ...row, transactionId: accountId, providerTransactionId: "second-tx" };
     const twoConnections = fixture(row, [row, { ...second, itemRecordId: accountId }]);
@@ -234,37 +234,36 @@ describe("historical provider reader", () => {
       f.service.read(principal, { transactionIds: [id] }, "session-hash"),
     ).rejects.toMatchObject({ code: "forbidden" });
   });
-  it.each([
-    "revoked",
-    "scope_removed",
-    "connection_changed",
-  ])("revalidates presenting agent authority after provider read: %s", async (change) => {
-    const f = fixture();
-    const token = {
-      userId: id,
-      revokedAt: null,
-      expiresAt: null,
-      scopes: ["finances:read"],
-      authorizationConnectionId: id,
-    };
-    const afterToken = {
-      ...token,
-      ...(change === "revoked"
-        ? { revokedAt: date }
-        : change === "scope_removed"
-          ? { scopes: [] }
-          : { authorizationConnectionId: accountId }),
-    };
-    f.queue.splice(0, 6, [{ id }], [token], [row], [{ id }], [afterToken], [row]);
-    await expect(
-      f.service.read(
-        { ...principal, actorType: "agent", authorizationConnectionId: id },
-        { transactionIds: [id] },
-      ),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(f.readTransactionHistory).toHaveBeenCalledTimes(1);
-    expect(f.writes).not.toHaveBeenCalled();
-  });
+  it.each(["revoked", "scope_removed", "connection_changed"])(
+    "revalidates presenting agent authority after provider read: %s",
+    async (change) => {
+      const f = fixture();
+      const token = {
+        userId: id,
+        revokedAt: null,
+        expiresAt: null,
+        scopes: ["finances:read"],
+        authorizationConnectionId: id,
+      };
+      const afterToken = {
+        ...token,
+        ...(change === "revoked"
+          ? { revokedAt: date }
+          : change === "scope_removed"
+            ? { scopes: [] }
+            : { authorizationConnectionId: accountId }),
+      };
+      f.queue.splice(0, 6, [{ id }], [token], [row], [{ id }], [afterToken], [row]);
+      await expect(
+        f.service.read(
+          { ...principal, actorType: "agent", authorizationConnectionId: id },
+          { transactionIds: [id] },
+        ),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(f.readTransactionHistory).toHaveBeenCalledTimes(1);
+      expect(f.writes).not.toHaveBeenCalled();
+    },
+  );
   it("rechecks exact human-session expiry after provider completion", async () => {
     const f = fixture();
     f.queue[4] = [{ expiresAt: new Date(0) }];
@@ -333,81 +332,75 @@ describe("server-private source fact acquisition prerequisite", () => {
     ).resolves.toMatchObject({ facts: [{ currencyCode: "USD", providerDirection: "income" }] });
     expect(f.writes).not.toHaveBeenCalled();
   });
-  it.each([
-    "expectedTransactionRevision",
-    "expectedAccountRevision",
-  ] as const)("rejects stale %s before provider access", async (key) => {
-    const f = ready();
-    await expect(
-      f.service.acquireSourceFacts(
-        principal,
-        [
-          {
-            ...targets[0],
-            transactionId: id,
-            expectedTransactionRevision: "1",
-            expectedAccountRevision: "2",
-            [key]: "9",
-          },
-        ],
-        "session-hash",
-      ),
-    ).rejects.toMatchObject({ code: "conflict" });
-    expect(f.readTransactionHistory).not.toHaveBeenCalled();
-  });
-  it.each([
-    "partial",
-    "conflict",
-    "unavailable",
-  ] as const)("does not promote %s advisory evidence to admission candidates", async (state) => {
-    const f = ready();
-    f.evidence.coverage.state = state;
-    await expect(
-      f.service.acquireSourceFacts(principal, targets, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-    expect(f.writes).not.toHaveBeenCalled();
-  });
-  it.each([
-    "missing",
-    "unobserved",
-    "conflict",
-    "invalid_currency",
-  ] as const)("rejects target status %s", async (status) => {
-    const f = ready();
-    const entry = f.evidence.entries[0];
-    if (!entry) throw Error("fixture");
-    entry.status = status;
-    await expect(
-      f.service.acquireSourceFacts(principal, targets, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    0,
-    Number.NaN,
-    Number.POSITIVE_INFINITY,
-    -10.001,
-  ])("rejects unproven or inexact source amount %s", async (sourceAmount) => {
-    const f = ready();
-    const entry = f.evidence.entries[0];
-    if (!entry) throw Error("fixture");
-    entry.sourceAmount = sourceAmount;
-    entry.normalizedAmount = Math.abs(sourceAmount);
-    await expect(
-      f.service.acquireSourceFacts(principal, targets, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    { currencyCode: "EUR" },
-    { providerDirection: "expense" as const },
-    { amount: 1001 },
-  ])("rejects incompatible existing source facts/content", async (delta) => {
-    const changed = { ...row, ...delta };
-    const f = ready(changed, [changed]);
-    await expect(
-      f.service.acquireSourceFacts(principal, targets, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-    expect(f.writes).not.toHaveBeenCalled();
-  });
+  it.each(["expectedTransactionRevision", "expectedAccountRevision"] as const)(
+    "rejects stale %s before provider access",
+    async (key) => {
+      const f = ready();
+      await expect(
+        f.service.acquireSourceFacts(
+          principal,
+          [
+            {
+              ...targets[0],
+              transactionId: id,
+              expectedTransactionRevision: "1",
+              expectedAccountRevision: "2",
+              [key]: "9",
+            },
+          ],
+          "session-hash",
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect(f.readTransactionHistory).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["partial", "conflict", "unavailable"] as const)(
+    "does not promote %s advisory evidence to admission candidates",
+    async (state) => {
+      const f = ready();
+      f.evidence.coverage.state = state;
+      await expect(
+        f.service.acquireSourceFacts(principal, targets, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect(f.writes).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["missing", "unobserved", "conflict", "invalid_currency"] as const)(
+    "rejects target status %s",
+    async (status) => {
+      const f = ready();
+      const entry = f.evidence.entries[0];
+      if (!entry) throw Error("fixture");
+      entry.status = status;
+      await expect(
+        f.service.acquireSourceFacts(principal, targets, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each([0, Number.NaN, Number.POSITIVE_INFINITY, -10.001])(
+    "rejects unproven or inexact source amount %s",
+    async (sourceAmount) => {
+      const f = ready();
+      const entry = f.evidence.entries[0];
+      if (!entry) throw Error("fixture");
+      entry.sourceAmount = sourceAmount;
+      entry.normalizedAmount = Math.abs(sourceAmount);
+      await expect(
+        f.service.acquireSourceFacts(principal, targets, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each([{ currencyCode: "EUR" }, { providerDirection: "expense" as const }, { amount: 1001 }])(
+    "rejects incompatible existing source facts/content",
+    async (delta) => {
+      const changed = { ...row, ...delta };
+      const f = ready(changed, [changed]);
+      await expect(
+        f.service.acquireSourceFacts(principal, targets, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect(f.writes).not.toHaveBeenCalled();
+    },
+  );
   it("rejects a source date mismatch without changing the native date", async () => {
     const f = ready();
     const entry = f.evidence.entries[0];
@@ -502,18 +495,18 @@ describe("server-private source fact acquisition prerequisite", () => {
     ).rejects.toMatchObject({ code: "conflict" });
     expect(f.writes).not.toHaveBeenCalled();
   });
-  it.each([
-    null,
-    "ZZZ",
-  ])("rejects unproven currency without any native fallback", async (currencyCode) => {
-    const f = ready();
-    const entry = f.evidence.entries[0];
-    if (!entry) throw Error("fixture");
-    entry.currencyCode = currencyCode;
-    await expect(
-      f.service.acquireSourceFacts(principal, targets, "session-hash"),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+  it.each([null, "ZZZ"])(
+    "rejects unproven currency without any native fallback",
+    async (currencyCode) => {
+      const f = ready();
+      const entry = f.evidence.entries[0];
+      if (!entry) throw Error("fixture");
+      entry.currencyCode = currencyCode;
+      await expect(
+        f.service.acquireSourceFacts(principal, targets, "session-hash"),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("rejects one provider row reported twice for one of two requested targets", async () => {
     const second = {
       ...row,

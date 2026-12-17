@@ -117,25 +117,23 @@ const styleOf = (element: Element | null) =>
 const longTitle = "Reminder time for the weekday morning ritual (optional)";
 
 describe("GlassButton", () => {
-  it.each([
-    "Close",
-    "Cancel",
-    "Back",
-    "Done",
-  ])("gives the %s label a fixed-height capsule that grows with its text", (label) => {
-    const press = vi.fn();
-    render(<GlassButton label={label} onPress={press} />);
-    const glass = screen.getByTestId("glass");
-    expect(styleOf(glass)).toMatchObject({ height: 44, minWidth: 44, borderRadius: 22 });
-    expect(styleOf(glass).width).toBeUndefined();
-    expect(styleOf(glass)).toMatchObject({ flexShrink: 0 });
-    expect(styleOf(screen.getByRole("button", { name: label }))).toMatchObject({
-      paddingHorizontal: 16,
-    });
-    expect(screen.getByText(label)).toHaveAttribute("data-lines", "1");
-    fireEvent.click(screen.getByRole("button", { name: label }));
-    expect(press).toHaveBeenCalledOnce();
-  });
+  it.each(["Close", "Cancel", "Back", "Done"])(
+    "gives the %s label a fixed-height capsule that grows with its text",
+    (label) => {
+      const press = vi.fn();
+      render(<GlassButton label={label} onPress={press} />);
+      const glass = screen.getByTestId("glass");
+      expect(styleOf(glass)).toMatchObject({ height: 44, minWidth: 44, borderRadius: 22 });
+      expect(styleOf(glass).width).toBeUndefined();
+      expect(styleOf(glass)).toMatchObject({ flexShrink: 0 });
+      expect(styleOf(screen.getByRole("button", { name: label }))).toMatchObject({
+        paddingHorizontal: 16,
+      });
+      expect(screen.getByText(label)).toHaveAttribute("data-lines", "1");
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(press).toHaveBeenCalledOnce();
+    },
+  );
   it.each([
     [false, "#202024"],
     [true, "#fafafa"],
@@ -264,23 +262,26 @@ describe("SheetHeader", () => {
   it.each([
     ["Filters", "Done"],
     [longTitle, "Done"],
-  ])("puts a confirming-only %s sheet's %s on the trailing side, still centered", (title, label) => {
-    const close = vi.fn();
-    render(<SheetHeader title={title} label={label} dismiss="trailing" onClose={close} />);
-    const done = screen.getByRole("button", { name: label });
-    expect(screen.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
-    expect(screen.getByTestId("sheet-header-leading").contains(done)).toBe(false);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
-    act(() => h.layouts[0]?.({ nativeEvent: { layout: { width: 0 } } }));
-    act(() => h.layouts[1]?.({ nativeEvent: { layout: { width: 71.2 } } }));
-    expect(sides()).toEqual([72, 72]);
-    expect(styleOf(screen.getByRole("heading", { name: title }))).toMatchObject({
-      textAlign: "center",
-      opacity: 1,
-    });
-    fireEvent.click(done);
-    expect(close).toHaveBeenCalledOnce();
-  });
+  ])(
+    "puts a confirming-only %s sheet's %s on the trailing side, still centered",
+    (title, label) => {
+      const close = vi.fn();
+      render(<SheetHeader title={title} label={label} dismiss="trailing" onClose={close} />);
+      const done = screen.getByRole("button", { name: label });
+      expect(screen.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
+      expect(screen.getByTestId("sheet-header-leading").contains(done)).toBe(false);
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      act(() => h.layouts[0]?.({ nativeEvent: { layout: { width: 0 } } }));
+      act(() => h.layouts[1]?.({ nativeEvent: { layout: { width: 71.2 } } }));
+      expect(sides()).toEqual([72, 72]);
+      expect(styleOf(screen.getByRole("heading", { name: title }))).toMatchObject({
+        textAlign: "center",
+        opacity: 1,
+      });
+      fireEvent.click(done);
+      expect(close).toHaveBeenCalledOnce();
+    },
+  );
   it("defaults to Close, supports edge-to-edge sheets and disables dismissal while pending", () => {
     const close = vi.fn();
     const view = render(<SheetHeader title="Connect iCloud" onClose={close} disabled />);
@@ -303,22 +304,21 @@ describe("stack header options", () => {
     destructive,
     onPress: vi.fn(),
   });
-  it.each([
-    "Close",
-    "Cancel",
-    "Back",
-  ])("declares %s as one native bar item on iOS with a glass fallback element", (label) => {
-    const press = vi.fn();
-    const options = editorDismissOptions({ label, onPress: press, disabled: label === "Cancel" });
-    expect(options.unstable_headerLeftItems?.()).toEqual([
-      { type: "button", label, onPress: press, disabled: label === "Cancel" },
-    ]);
-    render(options.headerLeft() as ReactElement);
-    const button = screen.getByRole("button", { name: label });
-    expect((button as HTMLButtonElement).disabled).toBe(label === "Cancel");
-    if (label !== "Cancel") fireEvent.click(button);
-    expect(press).toHaveBeenCalledTimes(label === "Cancel" ? 0 : 1);
-  });
+  it.each(["Close", "Cancel", "Back"])(
+    "declares %s as one native bar item on iOS with a glass fallback element",
+    (label) => {
+      const press = vi.fn();
+      const options = editorDismissOptions({ label, onPress: press, disabled: label === "Cancel" });
+      expect(options.unstable_headerLeftItems?.()).toEqual([
+        { type: "button", label, onPress: press, disabled: label === "Cancel" },
+      ]);
+      render(options.headerLeft() as ReactElement);
+      const button = screen.getByRole("button", { name: label });
+      expect((button as HTMLButtonElement).disabled).toBe(label === "Cancel");
+      if (label !== "Cancel") fireEvent.click(button);
+      expect(press).toHaveBeenCalledTimes(label === "Cancel" ? 0 : 1);
+    },
+  );
   it("uses only the fallback control where native bar items are unavailable", () => {
     h.platform.OS = "web";
     const options = editorDismissOptions({ label: "Close", onPress: vi.fn() });

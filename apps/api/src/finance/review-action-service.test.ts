@@ -233,29 +233,26 @@ describe("maintenance review question resolution", () => {
       );
     }
   });
-  it.each([
-    "issuance",
-    "lineage",
-    "pending",
-    "account",
-    "revision",
-  ] as const)("marks the question stale when %s no longer qualifies", async (variant) => {
-    const { open, work } = await issued();
-    const f = fixture();
-    f.rows.set(financeReviewCases, [open]);
-    if (variant === "issuance") f.rows.set(financeReviewActionRequests, []);
-    if (variant === "lineage")
-      f.rows.set(financeReviewCases, [{ ...open, evidence: { prompt: "No lineage" } }]);
-    if (variant === "pending")
-      f.rows.set(financeTransactions, [
-        { id: transactionId, accountId, pending: true, needsReview: true },
-      ]);
-    if (variant === "account") f.rows.set(financeAccounts, [{ id: accountId, status: "error" }]);
-    const target = variant === "revision" ? { ...work, revision: "99" } : work;
-    expect(await resolveMaintenanceReviewQuestion(owner, target, f.tx)).toEqual({
-      state: "stale",
-    });
-  });
+  it.each(["issuance", "lineage", "pending", "account", "revision"] as const)(
+    "marks the question stale when %s no longer qualifies",
+    async (variant) => {
+      const { open, work } = await issued();
+      const f = fixture();
+      f.rows.set(financeReviewCases, [open]);
+      if (variant === "issuance") f.rows.set(financeReviewActionRequests, []);
+      if (variant === "lineage")
+        f.rows.set(financeReviewCases, [{ ...open, evidence: { prompt: "No lineage" } }]);
+      if (variant === "pending")
+        f.rows.set(financeTransactions, [
+          { id: transactionId, accountId, pending: true, needsReview: true },
+        ]);
+      if (variant === "account") f.rows.set(financeAccounts, [{ id: accountId, status: "error" }]);
+      const target = variant === "revision" ? { ...work, revision: "99" } : work;
+      expect(await resolveMaintenanceReviewQuestion(owner, target, f.tx)).toEqual({
+        state: "stale",
+      });
+    },
+  );
   it("keeps answered requests resolved", async () => {
     const { open, request, work } = await issued();
     const f = fixture();
@@ -285,45 +282,42 @@ describe("maintenance review completion from the app", () => {
     expect(await finishMaintenanceReviewFromApp(f.tx, reviewRow(), "consume")).toBeNull();
     expect(f.updated.size).toBe(0);
   });
-  it.each([
-    "consume",
-    "withdraw",
-  ] as const)("records the %s terminal state once", async (transition) => {
-    const { open, request } = await issued();
-    const f = fixture();
-    f.rows.set(financeReviewCases, [open]);
-    const result = await finishMaintenanceReviewFromApp(f.tx, open, transition);
-    expect(result).toMatchObject({
-      state: transition === "consume" ? "consumed" : "withdrawn",
-      request: { requestId: request.requestId },
-    });
-    expect(f.updated.get(financeReviewActionRequests)?.[0]).toMatchObject({
-      state: transition === "consume" ? "consumed" : "withdrawn",
-    });
-  });
-  it.each([
-    "missing",
-    "revision",
-    "request",
-    "lineage",
-    "write",
-  ] as const)("asks for a retry when the locked case differs: %s", async (variant) => {
-    const { open } = await issued();
-    const f = fixture();
-    f.rows.set(financeReviewCases, [open]);
-    if (variant === "missing") f.queues.set(financeReviewCases, [[open], []]);
-    if (variant === "revision")
-      f.queues.set(financeReviewCases, [[open], [{ ...open, contextualRevision: 9n }]]);
-    if (variant === "request") {
-      const other = await issued();
-      f.queues.set(financeReviewCases, [[open], [other.open]]);
-    }
-    if (variant === "lineage") f.rows.set(financeMaintenanceCandidates, []);
-    if (variant === "write") f.omitUpdate.add(financeReviewActionRequests);
-    await expect(finishMaintenanceReviewFromApp(f.tx, open, "consume")).rejects.toMatchObject(
-      retry,
-    );
-  });
+  it.each(["consume", "withdraw"] as const)(
+    "records the %s terminal state once",
+    async (transition) => {
+      const { open, request } = await issued();
+      const f = fixture();
+      f.rows.set(financeReviewCases, [open]);
+      const result = await finishMaintenanceReviewFromApp(f.tx, open, transition);
+      expect(result).toMatchObject({
+        state: transition === "consume" ? "consumed" : "withdrawn",
+        request: { requestId: request.requestId },
+      });
+      expect(f.updated.get(financeReviewActionRequests)?.[0]).toMatchObject({
+        state: transition === "consume" ? "consumed" : "withdrawn",
+      });
+    },
+  );
+  it.each(["missing", "revision", "request", "lineage", "write"] as const)(
+    "asks for a retry when the locked case differs: %s",
+    async (variant) => {
+      const { open } = await issued();
+      const f = fixture();
+      f.rows.set(financeReviewCases, [open]);
+      if (variant === "missing") f.queues.set(financeReviewCases, [[open], []]);
+      if (variant === "revision")
+        f.queues.set(financeReviewCases, [[open], [{ ...open, contextualRevision: 9n }]]);
+      if (variant === "request") {
+        const other = await issued();
+        f.queues.set(financeReviewCases, [[open], [other.open]]);
+      }
+      if (variant === "lineage") f.rows.set(financeMaintenanceCandidates, []);
+      if (variant === "write") f.omitUpdate.add(financeReviewActionRequests);
+      await expect(finishMaintenanceReviewFromApp(f.tx, open, "consume")).rejects.toMatchObject(
+        retry,
+      );
+    },
+  );
 });
 
 describe("maintenance review app answer recording", () => {

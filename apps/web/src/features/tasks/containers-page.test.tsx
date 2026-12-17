@@ -303,23 +303,23 @@ it("counts a single retained item and keeps archive status filtering explicit", 
   await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "completed");
   expect(await screen.findByText("No matches")).toBeVisible();
 });
-it.each([
-  "lists",
-  "projects",
-] as const)("shows an empty %s collection without invented records", async (kind) => {
-  api.listTaskLists.mockResolvedValue({ items: [], nextCursor: null });
-  api.listTaskProjects.mockResolvedValue({ items: [], nextCursor: null });
-  renderCollection(kind);
-  expect(await screen.findByText(`No active ${kind}`)).toBeVisible();
-});
-it.each([
-  "lists",
-  "projects",
-] as const)("shows the failed %s dependency without a misleading empty state", async (kind) => {
-  api[kind === "lists" ? "listTaskLists" : "listTaskProjects"].mockRejectedValueOnce(
-    new Error("Offline"),
-  );
-  renderCollection("projects");
-  expect(await screen.findByText(`Couldn’t load ${kind}.`)).toBeVisible();
-  expect(screen.queryByText("No active projects")).not.toBeInTheDocument();
-});
+it.each(["lists", "projects"] as const)(
+  "shows an empty %s collection without invented records",
+  async (kind) => {
+    api.listTaskLists.mockResolvedValue({ items: [], nextCursor: null });
+    api.listTaskProjects.mockResolvedValue({ items: [], nextCursor: null });
+    renderCollection(kind);
+    expect(await screen.findByText(`No active ${kind}`)).toBeVisible();
+  },
+);
+it.each(["lists", "projects"] as const)(
+  "shows the failed %s dependency without a misleading empty state",
+  async (kind) => {
+    api[kind === "lists" ? "listTaskLists" : "listTaskProjects"].mockRejectedValueOnce(
+      new Error("Offline"),
+    );
+    renderCollection("projects");
+    expect(await screen.findByText(`Couldn’t load ${kind}.`)).toBeVisible();
+    expect(screen.queryByText("No active projects")).not.toBeInTheDocument();
+  },
+);

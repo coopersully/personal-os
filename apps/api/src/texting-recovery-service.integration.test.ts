@@ -285,93 +285,96 @@ describe.sequential("Texting signed-claim recovery", () => {
     ["failed", "finance_receipt_failed"],
     ["completed", "receipt_projection_pending"],
     ["inspection_error", "receipt_inspection_failed"],
-  ] as const)("inspects a pending child with %s Finance evidence without executing or projecting", async (receiptCase, reason) => {
-    const f = await fixture();
-    let executions = 0;
-    const accepted: FinanceDomainOutcome & { state: "accepted" } = {
-      operationId: f.operationId,
-      state: "accepted",
-      work: [f.command.work],
-      resultRevision: "result-1",
-      reasonCode: null,
-    };
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async () => {
-          if (receiptCase === "inspection_error") throw new Error("Receipt store unavailable");
-          if (receiptCase === "completed") return { state: "completed", outcome: accepted };
-          if (receiptCase === "started" || receiptCase === "failed")
-            return { state: "incomplete", status: receiptCase };
-          return { state: "absent" };
+  ] as const)(
+    "inspects a pending child with %s Finance evidence without executing or projecting",
+    async (receiptCase, reason) => {
+      const f = await fixture();
+      let executions = 0;
+      const accepted: FinanceDomainOutcome & { state: "accepted" } = {
+        operationId: f.operationId,
+        state: "accepted",
+        work: [f.command.work],
+        resultRevision: "result-1",
+        reasonCode: null,
+      };
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async () => {
+            if (receiptCase === "inspection_error") throw new Error("Receipt store unavailable");
+            if (receiptCase === "completed") return { state: "completed", outcome: accepted };
+            if (receiptCase === "started" || receiptCase === "failed")
+              return { state: "incomplete", status: receiptCase };
+            return { state: "absent" };
+          },
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("read-only status must not execute");
+          },
         },
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("read-only status must not execute");
+      });
+      const status = await service.inspectClaim(f.userId, f.inbound.id);
+      expect(status).toEqual({
+        inboundMessageId: f.inbound.id,
+        state: "attached",
+        reason: null,
+        children: [
+          {
+            itemNumber: 1,
+            bindingId: f.binding.id,
+            operationId: f.operationId,
+            state: "uncertain",
+            reason,
+            terminal: false,
+          },
+        ],
+      });
+      expect(executions).toBe(0);
+      const [stored] = await database.db
+        .select({ state: textReplyBindings.state })
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, f.binding.id));
+      expect(stored?.state).toBe("pending");
+    },
+  );
+
+  it.each(["started", "failed"] as const)(
+    "never invokes Finance again for an incomplete %s receipt",
+    async (status) => {
+      const f = await fixture();
+      let executions = 0;
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async () => ({ state: "incomplete", status }),
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("must not execute");
+          },
         },
-      },
-    });
-    const status = await service.inspectClaim(f.userId, f.inbound.id);
-    expect(status).toEqual({
-      inboundMessageId: f.inbound.id,
-      state: "attached",
-      reason: null,
-      children: [
+      });
+      const first = await service.runPage(f.userId, { limit: 10 });
+      const second = await service.runPage(f.userId, { limit: 10 });
+      expect(executions).toBe(0);
+      expect(first.claims[0]?.children).toEqual([
         {
-          itemNumber: 1,
           bindingId: f.binding.id,
           operationId: f.operationId,
           state: "uncertain",
-          reason,
+          reason: `finance_receipt_${status}`,
           terminal: false,
         },
-      ],
-    });
-    expect(executions).toBe(0);
-    const [stored] = await database.db
-      .select({ state: textReplyBindings.state })
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, f.binding.id));
-    expect(stored?.state).toBe("pending");
-  });
-
-  it.each([
-    "started",
-    "failed",
-  ] as const)("never invokes Finance again for an incomplete %s receipt", async (status) => {
-    const f = await fixture();
-    let executions = 0;
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async () => ({ state: "incomplete", status }),
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("must not execute");
-        },
-      },
-    });
-    const first = await service.runPage(f.userId, { limit: 10 });
-    const second = await service.runPage(f.userId, { limit: 10 });
-    expect(executions).toBe(0);
-    expect(first.claims[0]?.children).toEqual([
-      {
-        bindingId: f.binding.id,
-        operationId: f.operationId,
-        state: "uncertain",
-        reason: `finance_receipt_${status}`,
-        terminal: false,
-      },
-    ]);
-    expect(second.claims[0]?.children).toEqual(first.claims[0]?.children);
-    const [stored] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, f.binding.id));
-    expect(stored?.state).toBe("pending");
-  });
+      ]);
+      expect(second.claims[0]?.children).toEqual(first.claims[0]?.children);
+      const [stored] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, f.binding.id));
+      expect(stored?.state).toBe("pending");
+    },
+  );
 
   it("preserves accepted sibling evidence after STOP while withholding an unresolved child", async () => {
     const f = await fixture(2);
@@ -430,75 +433,74 @@ describe.sequential("Texting signed-claim recovery", () => {
     ]);
   });
 
-  it.each([
-    "absent",
-    "blocked",
-    "mismatched",
-  ] as const)("reports persisted acceptance as uncertain when the Finance receipt is %s", async (receiptCase) => {
-    const f = await fixture(2);
-    if (!f.secondBinding) throw new Error("Missing second child");
-    const accepted: FinanceDomainOutcome & { state: "accepted" } = {
-      operationId: f.operationId,
-      state: "accepted",
-      work: [f.command.work],
-      resultRevision: "result-1",
-      reasonCode: null,
-    };
-    await database.db.transaction(async (tx) => {
-      const admission = await createSmsAdmission({ enabled: () => true })(tx, {
-        ...f.command,
-        userId: f.userId,
+  it.each(["absent", "blocked", "mismatched"] as const)(
+    "reports persisted acceptance as uncertain when the Finance receipt is %s",
+    async (receiptCase) => {
+      const f = await fixture(2);
+      if (!f.secondBinding) throw new Error("Missing second child");
+      const accepted: FinanceDomainOutcome & { state: "accepted" } = {
+        operationId: f.operationId,
+        state: "accepted",
+        work: [f.command.work],
+        resultRevision: "result-1",
+        reasonCode: null,
+      };
+      await database.db.transaction(async (tx) => {
+        const admission = await createSmsAdmission({ enabled: () => true })(tx, {
+          ...f.command,
+          userId: f.userId,
+        });
+        if (admission.state !== "verified") throw new Error("Missing admission");
+        await admission.consume(accepted);
       });
-      if (admission.state !== "verified") throw new Error("Missing admission");
-      await admission.consume(accepted);
-    });
-    let executions = 0;
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async (_owner, command) => {
-          if (command.operationId !== f.operationId)
-            return { state: "incomplete", status: "started" };
-          if (receiptCase === "absent") return { state: "absent" };
-          if (receiptCase === "blocked")
-            return {
-              state: "completed",
-              outcome: { ...accepted, state: "blocked", reasonCode: "stale_revision" },
-            };
-          return { state: "completed", outcome: { ...accepted, operationId: randomUUID() } };
+      let executions = 0;
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async (_owner, command) => {
+            if (command.operationId !== f.operationId)
+              return { state: "incomplete", status: "started" };
+            if (receiptCase === "absent") return { state: "absent" };
+            if (receiptCase === "blocked")
+              return {
+                state: "completed",
+                outcome: { ...accepted, state: "blocked", reasonCode: "stale_revision" },
+              };
+            return { state: "completed", outcome: { ...accepted, operationId: randomUUID() } };
+          },
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("must not execute");
+          },
         },
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("must not execute");
-        },
-      },
-    });
-    const result = await service.runPage(f.userId, { limit: 10 });
-    expect(result.claims[0]?.children[0]).toEqual({
-      bindingId: f.binding.id,
-      operationId: f.operationId,
-      state: "uncertain",
-      reason:
-        receiptCase === "absent"
-          ? "terminal_receipt_missing"
-          : receiptCase === "blocked"
-            ? "terminal_receipt_mismatch"
-            : "receipt_inspection_failed",
-      terminal: false,
-    });
-    expect(result.claims[0]?.children[1]).toMatchObject({
-      bindingId: f.secondBinding.id,
-      state: "uncertain",
-      terminal: false,
-    });
-    expect(executions).toBe(0);
-    const [stored] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, f.binding.id));
-    expect(stored?.state).toBe("accepted");
-  });
+      });
+      const result = await service.runPage(f.userId, { limit: 10 });
+      expect(result.claims[0]?.children[0]).toEqual({
+        bindingId: f.binding.id,
+        operationId: f.operationId,
+        state: "uncertain",
+        reason:
+          receiptCase === "absent"
+            ? "terminal_receipt_missing"
+            : receiptCase === "blocked"
+              ? "terminal_receipt_mismatch"
+              : "receipt_inspection_failed",
+        terminal: false,
+      });
+      expect(result.claims[0]?.children[1]).toMatchObject({
+        bindingId: f.secondBinding.id,
+        state: "uncertain",
+        terminal: false,
+      });
+      expect(executions).toBe(0);
+      const [stored] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, f.binding.id));
+      expect(stored?.state).toBe("accepted");
+    },
+  );
 
   it.each([
     "absent",
@@ -507,68 +509,71 @@ describe.sequential("Texting signed-claim recovery", () => {
     "started",
     "failed",
     "inspection_error",
-  ] as const)("inspects a lone terminal child without replaying Finance when the receipt is %s", async (receiptCase) => {
-    const f = await fixture();
-    const accepted: FinanceDomainOutcome & { state: "accepted" } = {
-      operationId: f.operationId,
-      state: "accepted",
-      work: [f.command.work],
-      resultRevision: "result-1",
-      reasonCode: null,
-    };
-    await database.db.transaction(async (tx) => {
-      const admission = await createSmsAdmission({ enabled: () => true })(tx, {
-        ...f.command,
-        userId: f.userId,
-      });
-      if (admission.state !== "verified") throw new Error("Missing admission");
-      await admission.consume(accepted);
-    });
-    let executions = 0;
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async () => {
-          if (receiptCase === "inspection_error") throw new Error("Receipt store unavailable");
-          if (receiptCase === "absent") return { state: "absent" };
-          if (receiptCase === "started" || receiptCase === "failed")
-            return { state: "incomplete", status: receiptCase };
-          return {
-            state: "completed",
-            outcome:
-              receiptCase === "blocked"
-                ? { ...accepted, state: "blocked", reasonCode: "stale_revision" }
-                : { ...accepted, resultRevision: "result-2" },
-          };
-        },
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("must not execute");
-        },
-      },
-    });
-    expect((await service.runPage(f.userId, { limit: 10 })).claims).toEqual([]);
-    const status = await service.inspectClaim(f.userId, f.inbound.id);
-    expect(status?.children).toEqual([
-      {
-        itemNumber: 1,
-        bindingId: f.binding.id,
+  ] as const)(
+    "inspects a lone terminal child without replaying Finance when the receipt is %s",
+    async (receiptCase) => {
+      const f = await fixture();
+      const accepted: FinanceDomainOutcome & { state: "accepted" } = {
         operationId: f.operationId,
-        state: "uncertain",
-        reason:
-          receiptCase === "absent"
-            ? "terminal_receipt_missing"
-            : receiptCase === "started" || receiptCase === "failed"
-              ? `finance_receipt_${receiptCase}`
-              : receiptCase === "inspection_error"
-                ? "receipt_inspection_failed"
-                : "terminal_receipt_mismatch",
-        terminal: false,
-      },
-    ]);
-    expect(executions).toBe(0);
-  });
+        state: "accepted",
+        work: [f.command.work],
+        resultRevision: "result-1",
+        reasonCode: null,
+      };
+      await database.db.transaction(async (tx) => {
+        const admission = await createSmsAdmission({ enabled: () => true })(tx, {
+          ...f.command,
+          userId: f.userId,
+        });
+        if (admission.state !== "verified") throw new Error("Missing admission");
+        await admission.consume(accepted);
+      });
+      let executions = 0;
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async () => {
+            if (receiptCase === "inspection_error") throw new Error("Receipt store unavailable");
+            if (receiptCase === "absent") return { state: "absent" };
+            if (receiptCase === "started" || receiptCase === "failed")
+              return { state: "incomplete", status: receiptCase };
+            return {
+              state: "completed",
+              outcome:
+                receiptCase === "blocked"
+                  ? { ...accepted, state: "blocked", reasonCode: "stale_revision" }
+                  : { ...accepted, resultRevision: "result-2" },
+            };
+          },
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("must not execute");
+          },
+        },
+      });
+      expect((await service.runPage(f.userId, { limit: 10 })).claims).toEqual([]);
+      const status = await service.inspectClaim(f.userId, f.inbound.id);
+      expect(status?.children).toEqual([
+        {
+          itemNumber: 1,
+          bindingId: f.binding.id,
+          operationId: f.operationId,
+          state: "uncertain",
+          reason:
+            receiptCase === "absent"
+              ? "terminal_receipt_missing"
+              : receiptCase === "started" || receiptCase === "failed"
+                ? `finance_receipt_${receiptCase}`
+                : receiptCase === "inspection_error"
+                  ? "receipt_inspection_failed"
+                  : "terminal_receipt_mismatch",
+          terminal: false,
+        },
+      ]);
+      expect(executions).toBe(0);
+    },
+  );
 
   it("does not report a just-consumed acceptance whose receipt revision differs", async () => {
     const f = await fixture();
@@ -616,61 +621,60 @@ describe.sequential("Texting signed-claim recovery", () => {
       reasonCode: "producer_not_registered",
     },
     { financeState: "failed", bindingState: "blocked", reasonCode: "dispatch_uncertain" },
-  ] as const)("projects a completed $financeState receipt to a durable $bindingState child", async ({
-    financeState,
-    bindingState,
-    reasonCode,
-  }) => {
-    const f = await fixture();
-    const outcome: FinanceDomainOutcome = {
-      operationId: f.operationId,
-      state: financeState,
-      work: [f.command.work],
-      resultRevision: null,
-      reasonCode,
-    };
-    let executions = 0;
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async () => ({ state: "completed", outcome }),
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("must not execute");
+  ] as const)(
+    "projects a completed $financeState receipt to a durable $bindingState child",
+    async ({ financeState, bindingState, reasonCode }) => {
+      const f = await fixture();
+      const outcome: FinanceDomainOutcome = {
+        operationId: f.operationId,
+        state: financeState,
+        work: [f.command.work],
+        resultRevision: null,
+        reasonCode,
+      };
+      let executions = 0;
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async () => ({ state: "completed", outcome }),
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("must not execute");
+          },
         },
-      },
-    });
-    const result = await service.runPage(f.userId, { limit: 10 });
-    expect(result.claims[0]?.children).toEqual([
-      {
-        bindingId: f.binding.id,
-        operationId: f.operationId,
-        state: bindingState,
-        reason: reasonCode,
-        terminal: true,
-      },
-    ]);
-    expect(executions).toBe(0);
-    const [stored] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, f.binding.id));
-    expect(stored?.state).toBe(bindingState);
-    expect(stored?.reasonCode).toBe(reasonCode);
-    // A later owner status read must agree with the exact completed receipt,
-    // including unavailable versus blocked and the persisted reason.
-    expect((await service.inspectClaim(f.userId, f.inbound.id))?.children).toEqual([
-      {
-        itemNumber: 1,
-        bindingId: f.binding.id,
-        operationId: f.operationId,
-        state: bindingState,
-        reason: reasonCode,
-        terminal: true,
-      },
-    ]);
-  });
+      });
+      const result = await service.runPage(f.userId, { limit: 10 });
+      expect(result.claims[0]?.children).toEqual([
+        {
+          bindingId: f.binding.id,
+          operationId: f.operationId,
+          state: bindingState,
+          reason: reasonCode,
+          terminal: true,
+        },
+      ]);
+      expect(executions).toBe(0);
+      const [stored] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, f.binding.id));
+      expect(stored?.state).toBe(bindingState);
+      expect(stored?.reasonCode).toBe(reasonCode);
+      // A later owner status read must agree with the exact completed receipt,
+      // including unavailable versus blocked and the persisted reason.
+      expect((await service.inspectClaim(f.userId, f.inbound.id))?.children).toEqual([
+        {
+          itemNumber: 1,
+          bindingId: f.binding.id,
+          operationId: f.operationId,
+          state: bindingState,
+          reason: reasonCode,
+          terminal: true,
+        },
+      ]);
+    },
+  );
 
   it("uses a finite fallback reason when a completed failed receipt has none", async () => {
     const f = await fixture();
@@ -761,43 +765,42 @@ describe.sequential("Texting signed-claim recovery", () => {
   it.each([
     { status: "failed", state: "blocked", reason: "delivery_failed" },
     { status: "unknown", state: "waiting", reason: "delivery_unconfirmed" },
-  ] as const)("does not execute an attached child after outbound status becomes $status", async ({
-    status,
-    state,
-    reason,
-  }) => {
-    const f = await fixture();
-    await database.db
-      .update(textMessages)
-      .set({ status })
-      .where(eq(textMessages.id, f.binding.outboundMessageId));
-    let executions = 0;
-    const service = createTextingRecoveryService({
-      db: database.db,
-      enabled: () => true,
-      finance: {
-        inspectSmsReceipt: async () => ({ state: "absent" }),
-        executeAnswer: async () => {
-          executions += 1;
-          throw new Error("must not execute");
+  ] as const)(
+    "does not execute an attached child after outbound status becomes $status",
+    async ({ status, state, reason }) => {
+      const f = await fixture();
+      await database.db
+        .update(textMessages)
+        .set({ status })
+        .where(eq(textMessages.id, f.binding.outboundMessageId));
+      let executions = 0;
+      const service = createTextingRecoveryService({
+        db: database.db,
+        enabled: () => true,
+        finance: {
+          inspectSmsReceipt: async () => ({ state: "absent" }),
+          executeAnswer: async () => {
+            executions += 1;
+            throw new Error("must not execute");
+          },
         },
-      },
-    });
-    const result = await service.runPage(f.userId, { limit: 10 });
-    expect(result.claims[0]?.children[0]).toEqual({
-      bindingId: f.binding.id,
-      operationId: f.operationId,
-      state,
-      reason,
-      terminal: false,
-    });
-    expect(executions).toBe(0);
-    const [stored] = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.id, f.binding.id));
-    expect(stored?.state).toBe("pending");
-  });
+      });
+      const result = await service.runPage(f.userId, { limit: 10 });
+      expect(result.claims[0]?.children[0]).toEqual({
+        bindingId: f.binding.id,
+        operationId: f.operationId,
+        state,
+        reason,
+        terminal: false,
+      });
+      expect(executions).toBe(0);
+      const [stored] = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.id, f.binding.id));
+      expect(stored?.state).toBe("pending");
+    },
+  );
 
   it("keeps a policy-check failure nonterminal for both attached children", async () => {
     const f = await fixture(2);

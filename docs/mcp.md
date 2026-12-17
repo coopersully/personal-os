@@ -287,6 +287,15 @@ The [complete tool dictionary](engineering/workspace-agent-tools.md) contains di
 required grants, descriptions and adapter links. The [capability and test inventory](engineering/workspace-agent-capabilities.md)
 distinguishes runtime execution evidence, provider simulations, semantic equivalents, and owner controls.
 
+The read-only `list_finance_transactions` tool accepts up to 50 UUIDs each in `accountIds`,
+`categoryIds` and `merchantIds`. Choose any ID within a list. Lists intersect with other
+filters, including single account or category constraints. Set `uncategorized` to include rows
+without a category alongside `categoryIds`, or alone to select only those rows. Use `flow`
+(`in`, `out`, `transfer`) and `hasNotes` (true or false) independently. The inclusive
+`minAmount` and `maxAmount` compare unsigned dollar amounts before splits, from 0 to
+100,000,000 with at most two decimal places. Reversed bounds are rejected. Keep filters
+unchanged when passing the next cursor. HTTP callers use comma-separated IDs.
+
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
 are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a
@@ -834,11 +843,14 @@ the owner. A signed-in owner may retract a stated decision through
 `POST /v1/finances/stated-decisions/{id}/undo`; the retraction reopens the change and is not
 itself a decision.
 
-Policy default, pending Cooper's confirmation: recording and undoing need `finances:read`,
-`finances:write` and `finances:execute`, with an `approve_each` MCP policy. Like an agent
-categorization, an agent also needs an active, unexpired grant and the owner's review bypass
-(`requireWorkspaceExecution`); a signed-in owner can always retract. Recording works only
-with an agent credential, and only for categorization effects. Relationship and other historical
+Decided by Cooper, Dec 17 2026: an authorized agent records and undoes stated categories without
+a per-call approval. Recording and undoing need `finances:read`, `finances:write` and
+`finances:execute`, with the same `approved_rule` MCP policy as `apply_finance_categorizations`.
+Like an agent categorization, an agent also needs an active, unexpired grant and the owner's review
+bypass (`requireWorkspaceExecution`); a signed-in owner can always retract. The record is labeled
+as the owner's decision relayed by the agent, and every record can be undone. Recording works only
+with an agent credential, and only for categorization effects; possible transfers, splits and
+reimbursements are always refused. Relationship and other historical
 changes, budget approvals, starting months and declines keep their owner-only or review paths. The
 agent must record only what the person actually said.
 
@@ -855,11 +867,16 @@ dismissed questions too. `list_mail_obligations` lists obligations by state. Bot
 and `nextCursor`. `get_mail_review` adds `currentItems`, the open questions and unresolved
 obligations as they stand now, since a review stores counts only. `get_mail_status` lists each
 derived question that maintenance has not stored yet in `details.pendingQuestions`. When more
-than 500 outstanding threads match, one maintenance pass reads the first 500, status reports
-`details.evidenceLimited` and is never clean, and the maintenance summary says so. `list_mail`
+than 500 outstanding threads match, one maintenance pass reads the 500 least recently updated,
+status reports `details.evidenceLimited` and is never clean, and the maintenance summary says so.
+Another all-outstanding pass rereads the same 500 threads, so window passes reach the rest. `list_mail`
 continues after a full page with the last row's `receivedAt` and `id` as `beforeReceivedAt` and
-`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on, and
-`screen_mail_senders` answers up to 100 of them at once, all or none.
+`beforeId`. `list_waiting_mail_senders` lists every sender the new-sender card is waiting on,
+newest first, with `total` and `nextCursor` (pages of up to 200). `screen_mail_senders` answers up
+to 100 of them at once, all or none. Every new-sender answer, single or batch, records one Activity
+event (`mail.sender_screened` or `mail.senders_screened`) with each address's earlier answer.
+`list_finance_questions` lists a pending question whose stored form no longer reads under
+`unreadable` with its failing field paths, never failing the page; follow `nextAfter` as `after`.
 
 Paged lists never skip a row written in the same millisecond as a page boundary. The Mail
 question and obligation cursors carry the exact microsecond timestamp and ID, so they need no

@@ -6,6 +6,7 @@ import {
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
+  listMailWaitingSendersQuerySchema,
   mailDraftListQuerySchema,
   mailGlanceQuerySchema,
   mailListQuerySchema,
@@ -312,7 +313,12 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
   });
   app.get("/v1/mail/senders/waiting", requireScope("mail:read"), async (context) => {
     context.header("Cache-Control", "no-store");
-    return context.json(await mail.waitingSenders(context.get("principal").userId));
+    return context.json(
+      await mail.waitingSenders(
+        context.get("principal").userId,
+        listMailWaitingSendersQuerySchema.parse(context.req.query()),
+      ),
+    );
   });
   app.get("/v1/mail/senders/screened", requireScope("mail:read"), async (context) =>
     context.json({ senders: await mail.screenedSenders(context.get("principal").userId) }),
@@ -320,7 +326,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
   app.put("/v1/mail/senders/screen-batch", async (context) =>
     context.json({
       result: await mail.screenSenders(
-        context.get("principal").userId,
+        mutationContext(context),
         await parseBody(context, screenMailSendersInputSchema),
       ),
     }),
@@ -328,7 +334,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
   app.put("/v1/mail/senders/screen", async (context) =>
     context.json({
       result: await mail.screenSender(
-        context.get("principal").userId,
+        mutationContext(context),
         await parseBody(context, screenMailSenderInputSchema),
       ),
     }),

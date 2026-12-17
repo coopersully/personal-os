@@ -16,7 +16,7 @@ other agents now share.
 | 4d | Mail on process_workspace_chat and the shared loader | #615 | Draft |
 | 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Draft |
 | 6 | Coordinator in first-run onboarding, offering each workspace agent | — | Not started |
-| 7 | Finance instructions as steps behind the shared loader | — | Not started |
+| 7 | Finance instructions as steps behind the shared loader | #607 | Steps split; loader move next |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |
 | 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | After the coordinator (Cooper, December 8) |

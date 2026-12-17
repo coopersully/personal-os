@@ -2454,6 +2454,21 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Newest new sender waiting for a yes/no answer" } },
         },
       },
+      "/v1/mail/senders/waiting": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+          ],
+          security,
+          responses: {
+            200: {
+              description:
+                "Every sender the new-sender card waits on, newest first, with total and nextCursor",
+            },
+          },
+        },
+      },
       "/v1/mail/senders/screened": {
         get: { security, responses: { 200: { description: "Answered senders, newest first" } } },
       },
@@ -2462,6 +2477,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           responses: {
             200: { description: "Sender let in, screened out, or returned to unanswered" },
+          },
+        },
+      },
+      "/v1/mail/senders/screen-batch": {
+        put: {
+          security,
+          responses: {
+            200: {
+              description: "Up to 100 sender answers recorded together, or none of them",
+            },
           },
         },
       },

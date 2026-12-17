@@ -20,8 +20,10 @@ This Markdown checklist tracks the assignment.
 
 [Channel design](../specs/workspace-agents.md#4-one-channel-per-workspace) and
 [rollout policy](../engineering/database-migrations.md#safe-rollout-shape) govern the copy.
-Install the shared authors change first, then the Finance trigger and checkpoint. The draft
-uses 0187 and 0188 after main's 0186. Recheck the actual parent journal, snapshots and SQL
+Install the shared authors change first, then the Finance trigger and checkpoint. The current
+release uses 0226_workspace_chat_authors (snapshot 0031) then 0227_finance_channel_copy
+(snapshot 0032), after main's 0198. Earlier drafts used 0184/0185 and then 0187/0188; those
+numbers are historical only. Recheck the actual parent journal, snapshots and SQL
 before merge. Never replay the old draft ledger over an applied database or rewrite receipts.
 If an environment applied draft entries, stop and arrange a separate forward reconciliation.
 
@@ -68,7 +70,7 @@ source data or enable generic claims based only on a completed scan.
 - Published implementation `d331ce7e` in the existing draft. Its hosted file list matched the
   local comparison. Merged parent `6ce3139a` retaining both test suites, then `65054d9d`
   after the parent integrated main. Preserved its full journal and snapshot 0019, then
-  appended Finance 0188 and linked snapshot 0020. The final comparison has eight files.
+  appended Finance 0188 and linked snapshot 0020 (historical; now 0227 with snapshot 0032). The final comparison has eight files.
   Drain old Mail writers before rollout as described in the [parent checklist](pr-529-agent-channels.md).
 - Earlier runs hit two local five-second timeouts and a Docker socket refusal. Retried with
   the repository CI settings and one worker against isolated PostgreSQL 17.5 fixtures.
@@ -105,7 +107,7 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
   passed. Targeted TypeScript syntactic and semantic diagnostics returned zero.
 - [x] Integrated [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529)
   at `3ef23d970879e5a0807b56e2f84d901e71418eac` into `3d87c38e`. The host service is
-  byte-identical to the parent. The journal still appends only Finance 0188 after authors 0187.
+  byte-identical to the parent. The journal then appended only Finance 0188 after authors 0187 (historical; now 0227 after 0226).
 - [x] The combined stack passed 31/31 focused cases with the standard PostgreSQL 17.5
   Testcontainers fixtures. The first command passed 3 Finance copy, 8 Mail, 13 registry
   and 6 channel tests. The second passed the authenticated Finance conversation case.
@@ -121,3 +123,11 @@ The host rejected mismatched grants. Incompatible stored schedules stayed out of
 returned 404 for turns and instructions. Reconnect, replay, cross-owner cursor rejection and
 Finance transcript isolation passed with these guards. No live backfill or reader cutover.
 Tracking policy remains with [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+
+## Follow-up from review
+
+- [ ] Finance approval finalization now also writes the Finance channel through the copy
+  trigger. If the channel table stays locked past Finance's transaction limits, the terminal
+  approval state and its report roll back together, and a blocked approval is not reclaimed
+  when the channel recovers. Track this with slice 4c (retire Finance's old chat tables):
+  finalization must keep or recover its outcome independently of channel delivery.

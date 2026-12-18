@@ -1105,6 +1105,46 @@ describe("Google Calendar connector", () => {
     expect(expired).toBe(true);
   });
 
+  it("distinguishes Gmail label-only history from a first listing and an added reply", async () => {
+    const thread = {
+      id: "thread",
+      messages: ["old", "reply"].map((id) => ({
+        id,
+        labelIds: ["INBOX"],
+        payload: { mimeType: "text/plain" },
+      })),
+    };
+    const labels = response({ labels: [] });
+    const fetch = queued(
+      labels,
+      response({ historyId: "start" }),
+      response({ threads: [{ id: "thread" }] }),
+      response(thread),
+      response({ labels: [] }),
+      response({
+        historyId: "labeled",
+        history: [{ id: "label", labelsAdded: [{ message: { id: "old", threadId: "thread" } }] }],
+      }),
+      response(thread),
+      response({ labels: [] }),
+      response({
+        historyId: "after",
+        history: [{ id: "new", messagesAdded: [{ message: { id: "reply", threadId: "thread" } }] }],
+      }),
+      response(thread),
+    );
+    const run = connector(fetch).syncMail;
+    if (!run) throw new Error("Missing Gmail connector");
+    expect((await run(fresh, null)).value.threads[0]?.arrivals).toBeUndefined();
+    const labeled = (await run(fresh, "start")).value.threads[0];
+    expect(labeled).toMatchObject({ arrivals: [], messageCount: 2, messagesComplete: true });
+    expect(labeled?.historical).toBeUndefined();
+    expect((await run(fresh, "labeled")).value.threads[0]).toMatchObject({
+      arrivals: ["reply"],
+      messageCount: 2,
+    });
+  });
+
   it("keeps a Gmail inbox reply live when older messages are in spam or trash", async () => {
     const fetch = queued(
       response({ labels: [] }),

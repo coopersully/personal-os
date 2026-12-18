@@ -1582,6 +1582,140 @@ describe.sequential("connector service", () => {
     ).toHaveLength(1);
   });
 
+  it("projects uncached Gmail history but only a fresh reply triggers delivery effects", async () => {
+    const { account, user, work } = await createDurableMailWorkFixture("History delivery", {
+      type: "mark_read",
+      afterDays: 0,
+      mailboxId: null,
+    });
+    try {
+      await database.db.delete(mailRuleWorkItems).where(eq(mailRuleWorkItems.id, work.id));
+      const provider = mockGoogle();
+      if (!provider.syncMail) throw new Error("Missing Mail connector");
+      const syncMail = provider.syncMail;
+      const grant = { ...credentials, scope: googleCalendarAndMailScope };
+      await database.db
+        .update(calendarAccounts)
+        .set({ encryptedCredentials: encryptJson(grant, encryptionKey), mailSyncToken: "start" })
+        .where(eq(calendarAccounts.id, account.id));
+      let clock = timestamp;
+      const local = createConnectorService({
+        db: database.db,
+        encryptionKey,
+        google: provider,
+        icloud,
+        now: () => clock,
+      });
+      const sync = async (
+        remoteThreadId: string,
+        ids: string[],
+        arrivals: string[],
+        removedAttachment = false,
+      ) => {
+        const from = { address: "organizer@example.com", name: "Organizer" };
+        const messages = ids.map((remoteMessageId) => ({
+          remoteMessageId,
+          receivedAt: clock,
+          from,
+          mailboxIds: ["INBOX"],
+          bodyText: "Routine meeting",
+          cc: [],
+          to: [],
+          attachments: removedAttachment
+            ? []
+            : [{ id: "invite", filename: "invite.ics", contentType: "text/calendar", size: 64 }],
+        }));
+        vi.mocked(syncMail).mockResolvedValueOnce({
+          credentials: grant,
+          value: {
+            deletedThreadIds: [],
+            mailboxes: [
+              { id: "INBOX", name: "Inbox", role: "inbox", totalCount: 2, unreadCount: 1 },
+            ],
+            nextSyncToken: clock.toISOString(),
+            reset: false,
+            threads: [
+              {
+                remoteThreadId,
+                arrivals,
+                from,
+                messages,
+                messagesComplete: true,
+                messageCount: messages.length,
+                receivedAt: clock,
+                mailboxIds: ["INBOX"],
+                bodyText: "Routine meeting",
+                snippet: "Routine",
+                subject: "Routine meeting",
+                starred: false,
+                unread: true,
+                to: [],
+              },
+            ],
+          },
+        });
+        await local.syncAccount(user.id, account.id);
+        clock = new Date(clock.getTime() + 6 * 60_000);
+      };
+      const effects = async () => ({
+        ingest: await database.db
+          .select({ key: mailIngestOutbox.dedupeKey })
+          .from(mailIngestOutbox)
+          .where(eq(mailIngestOutbox.accountId, account.id)),
+        calendar: await database.db
+          .select({
+            id: mailCalendarCommitmentIntakes.remoteMessageId,
+            evidence: mailCalendarCommitmentIntakes.evidenceKind,
+          })
+          .from(mailCalendarCommitmentIntakes)
+          .where(eq(mailCalendarCommitmentIntakes.accountId, account.id)),
+        desktop: await database.db
+          .select({
+            id: desktopMailActivity.remoteMessageId,
+            eligible: desktopMailActivity.eligible,
+          })
+          .from(desktopMailActivity)
+          .where(eq(desktopMailActivity.accountId, account.id)),
+        rules: await database.db
+          .select({ thread: mailRuleWorkItems.remoteThreadId })
+          .from(mailRuleWorkItems)
+          .where(eq(mailRuleWorkItems.accountId, account.id)),
+      });
+      await sync("labels", ["old-one", "old-two"], []);
+      expect(await effects()).toEqual({ ingest: [], calendar: [], desktop: [], rules: [] });
+      await sync("conversation", ["earlier", "fresh"], ["fresh"]);
+      expect(
+        await database.db
+          .select({ id: mailMessages.id })
+          .from(mailMessages)
+          .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+          .where(eq(mailThreads.accountId, account.id)),
+      ).toHaveLength(4);
+      expect(await effects()).toEqual({
+        ingest: [{ key: "remote:fresh" }],
+        calendar: [{ id: "fresh", evidence: "calendar_attachment_metadata" }],
+        desktop: [{ id: "fresh", eligible: true }],
+        rules: [{ thread: "conversation" }],
+      });
+      await database.db
+        .delete(mailRuleWorkItems)
+        .where(eq(mailRuleWorkItems.accountId, account.id));
+      await sync("conversation", ["earlier", "fresh"], [], true);
+      expect(await effects()).toEqual({
+        ingest: [{ key: "remote:fresh" }],
+        calendar: [{ id: "fresh", evidence: "calendar_attachment_missing" }],
+        desktop: [{ id: "fresh", eligible: true }],
+        rules: [],
+      });
+      await sync("conversation", ["earlier"], []);
+      expect((await effects()).calendar).toEqual([
+        { id: "fresh", evidence: "source_message_missing" },
+      ]);
+    } finally {
+      await database.db.delete(users).where(eq(users.id, user.id));
+    }
+  });
+
   it("delivers one IMAP arrival after expunges move it into a historical page and sync restarts", async () => {
     let clock = timestamp;
     const email = "expunge@icloud.com";

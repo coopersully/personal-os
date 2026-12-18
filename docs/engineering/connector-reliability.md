@@ -163,7 +163,11 @@ performs no provider reads and does not reconcile mailbox membership. Partial bo
 clears previously imported conversations. After draining a listing page, Gmail checks history before starting the next one. A live burst
 keeps the older page token until every queued live ID commits. A message first cached by a
 historical read can still be announced by its later messagesAdded record, subject to the durable
-outbox deduplication key. A legacy history fence triggers a one-time traversal without replaying
+outbox deduplication key. Every Gmail history refresh carries explicit eligible additions, including
+an empty list for a label-only change. Project the full conversation and reconcile existing
+Calendar evidence. Only eligible additions create deliveries, desktop activity or new intakes.
+Rules require an eligible addition matching the latest message used for the rule. Initial
+listings and IMAP retain their existing insertion behavior. A legacy history fence triggers a one-time traversal without replaying
 the original window as fresh mail. An expired listing page restarts only the
 listing. The retained history fence must be checked even if the new listing fits in one page.
 Mock tests establish these bounds and recovery semantics. Other consumers of the same user's

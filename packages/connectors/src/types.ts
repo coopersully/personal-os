@@ -138,7 +138,8 @@ export type RemoteMailbox = {
 export type NormalizedRemoteMailThread = {
   /** Cache for search and reads only. Never treat historical mail as a new delivery. */
   historical?: true;
-  /** Provider-confirmed arrivals may already have been cached by a historical page. */
+  /** Gmail history additions, including [] for changes without deliveries.
+   * An absent list preserves first-listing and IMAP insertion semantics. */
   arrivals?: string[];
   bodyText: string;
   from: MailAddress;

@@ -808,10 +808,10 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           ?.filter((message) => arrivals.has(message.remoteMessageId))
           .map((message) => message.remoteMessageId);
         threads.push(
-          historical
-            ? { ...result.value, historical: true }
-            : added?.length
-              ? { ...result.value, arrivals: added }
+          cursor.arrivals !== undefined
+            ? { ...result.value, arrivals: added ?? [] }
+            : historical
+              ? { ...result.value, historical: true }
               : result.value,
         );
       } else deletedThreadIds.push(threadId);

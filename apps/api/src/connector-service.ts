@@ -2417,6 +2417,8 @@ export function createConnectorService({
     // Threads removed because a mailbox was rebuilt are a real change even when the provider
     // reports no thread changes, so they keep the sync's activity entry.
     let revisionDeletedThreads = 0;
+    const desktopThreads: MailSyncResult["value"]["threads"] = [];
+    const ruleThreads: MailSyncResult["value"]["threads"] = [];
     const sourceProjectionApplied = await db.transaction(async (transaction) => {
       const activeAccount = (
         await transaction
@@ -2575,6 +2577,13 @@ export function createConnectorService({
         if (!storedThread)
           throw new AppError("internal_error", "The mail conversation could not be saved.");
         const projectedMessages = thread.messages ?? [];
+        // History returns a full conversation, including uncached old replies.
+        // Only its explicit additions can be new deliveries, even on first insert.
+        const additions =
+          provider === "google" && thread.arrivals !== undefined
+            ? new Set(thread.arrivals)
+            : undefined;
+        const deliveries: typeof projectedMessages = [];
         for (const message of projectedMessages) {
           const [storedMessage] = await transaction
             .insert(mailMessages)
@@ -2616,18 +2625,20 @@ export function createConnectorService({
             .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
-          // A Gmail thread can contain both discarded and delivered messages.
-          // Cache both, but neither ingest nor Calendar should act on discarded mail.
-          if (
-            thread.historical ||
-            (provider === "google" &&
-              message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH"))
-          )
-            continue;
-          if (
-            (storedMessage.inserted || thread.arrivals?.includes(message.remoteMessageId)) &&
-            isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
-          ) {
+          if (thread.historical) continue;
+          const discarded =
+            provider === "google" &&
+            message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH");
+          if (discarded && !additions) continue;
+          const inbound = isInboundMailMessage({
+            accountAddress: account.email,
+            mailboxRoles,
+            message,
+          });
+          const delivery =
+            !discarded && (!additions || (additions.has(message.remoteMessageId) && inbound));
+          if (delivery) deliveries.push(message);
+          if (delivery && inbound && (storedMessage.inserted || additions)) {
             await enqueueMailMessageIngested(transaction, {
               dedupeKey: mailIngestDedupeKey(message),
               event: buildMailMessageIngestedEvent({
@@ -2645,6 +2656,7 @@ export function createConnectorService({
           }
           await recordMailCalendarCommitmentIntakes(transaction, {
             accountId: account.id,
+            reconcileOnly: !delivery,
             message: storedMessage,
             principal,
             privacyKey: encryptionKey,
@@ -2653,6 +2665,13 @@ export function createConnectorService({
             requestId,
             thread: storedThread,
           });
+        }
+        if (!thread.historical) {
+          const latest = projectedMessages.at(-1);
+          // Rules match the projected subject, sender and snippet of the latest
+          // message. Never run those predicates against an unrelated reply.
+          if (latest ? deliveries.includes(latest) : !additions) ruleThreads.push(thread);
+          if (deliveries.length) desktopThreads.push({ ...thread, messages: deliveries });
         }
         if (!thread.historical && thread.messagesComplete === true) {
           await reconcileMissingMailCalendarCommitmentMessages(transaction, {
@@ -2697,22 +2716,13 @@ export function createConnectorService({
         "The connector synchronization claim was superseded before Mail projection.",
       );
     }
-    // Rules and desktop previews use the latest message, not the union of labels.
-    const currentThreads = value.threads.filter(
-      (thread) =>
-        !thread.historical &&
-        !(
-          provider === "google" &&
-          thread.messages?.at(-1)?.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH")
-        ),
-    );
-    const rules = currentThreads.length
+    const rules = ruleThreads.length
       ? await executableMailRules(account, principal, requestId)
       : [];
     await db.transaction(async (transaction) => {
       await requireConnectorSyncClaim(transaction, account, syncClaim, "durable Mail rule handoff");
       for (const { profileVersion, resolved, rule } of rules) {
-        const matchingRemoteThreadIds = currentThreads
+        const matchingRemoteThreadIds = ruleThreads
           .filter((thread) =>
             matchesMailRule(resolved.condition, {
               from: thread.from,
@@ -2771,7 +2781,7 @@ export function createConnectorService({
         }),
       );
     });
-    await recordDesktopMailSync(db, account.userId, account.id, currentThreads, now());
+    await recordDesktopMailSync(db, account.userId, account.id, desktopThreads, now());
     return {
       changed: value.mailboxes.length + value.threads.length,
       credentials: initialGoogleCredentials,

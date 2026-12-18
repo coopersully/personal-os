@@ -215,6 +215,7 @@ export function createBalanceExport({
     // the deadlines once. Never extend one while awaiting storage or a receipt.
     let validUntil = Number.NaN;
     let denialCutoff: Date | undefined;
+    let verifiedIntent: string | undefined;
     let action = `finance.balance.export.${operation}`;
     const expired = new Error("Export authority expired");
     const requireLive = () => {
@@ -266,9 +267,13 @@ export function createBalanceExport({
               return stop("denied");
             // Only carry snapshot metadata into a denial after verifying ownership and scope.
             denialCutoff = new Date(manifest.cutoff);
+            verifiedIntent = receiptIntent(principal, manifest.id);
             validUntil = Math.min(validUntil, Date.parse(manifest.expiresAt));
             if (operation === "create") action = "finance.balance.export.resume";
             requireLive();
+          } else if (operation === "create" && sealed === null) {
+            // Only an authorized first staging may establish an intent for an unused key.
+            verifiedIntent = receiptIntent(principal, id);
           }
           const output = await work({
             tx,
@@ -315,6 +320,7 @@ export function createBalanceExport({
         await store.invalidate(tx, key);
         await recordDisclosure(tx, principal, {
           operation: action,
+          ...(verifiedIntent ? { intentId: verifiedIntent } : {}),
           cutoff: deniedAt,
           scopeRevision: "expired",
           outcome: "denied",

@@ -339,6 +339,33 @@ describe.sequential("Finance balance evidence", () => {
     expect(receipts.every((row) => row.requestId !== id)).toBe(true);
   });
 
+  it("does not link an untrusted manifest from a different actor with the same retry ID", async () => {
+    const { db, principal, accountId } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const put = vi.spyOn(api.deps.store, "put");
+    const id = randomUUID();
+    await api.create(principal, id);
+    const sealed = put.mock.calls.find((call) => call[2] === -1)?.[3];
+    if (!sealed) throw new Error("Expected encrypted manifest");
+    const agent: Principal = { ...principal, actorType: "agent", actorId: randomUUID() };
+    vi.spyOn(api.deps.store, "get").mockResolvedValueOnce(sealed);
+    await expect(api.create(agent, id)).rejects.toMatchObject({ code: "forbidden" });
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).not.toHaveProperty("intentId");
+    const failed = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.actorId, agent.actorId));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.requestId).not.toBe(api.recordDisclosure.mock.calls[0]?.[2].intentId);
+    expect(failed[0]?.after).toEqual({
+      outcome: "failed",
+      cutoff: now().toISOString(),
+      scopeRevision: "1",
+    });
+    expect(JSON.stringify(failed)).not.toContain(id);
+    expect((await api.retrieve(principal, id, 0)).records).toHaveLength(1);
+  });
+
   it("invalidates and denies a part that expires while storage is reading", async () => {
     const { db, principal, accountId } = await fixture();
     const api = exporter(principal, [accountId]);
@@ -439,6 +466,15 @@ describe.sequential("Finance balance evidence", () => {
     const denials = receipts.filter((row) => row.after?.outcome === "denied");
     expect(denials).toHaveLength(1);
     expect(denials[0]?.after).not.toHaveProperty("recordIds");
+    const firstIntent = api.recordDisclosure.mock.calls[0]?.[2].intentId;
+    expect(firstIntent).toBeTruthy();
+    if (phase === "resume read") {
+      // A supplied retry ID and an opaque store hit do not prove ownership.
+      expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).not.toHaveProperty("intentId");
+      expect(denials[0]?.requestId).not.toBe(firstIntent);
+    } else {
+      expect(denials[0]?.requestId).toBe(firstIntent);
+    }
     // Expiry during manifest lookup occurs before ownership can be verified.
     const expectedCutoff = creating || phase === "resume read" ? api.grant.cutoff : now();
     expect(denials[0]?.after).toEqual({
@@ -457,45 +493,58 @@ describe.sequential("Finance balance evidence", () => {
     expect((await late.create(principal, randomUUID())).parts[0]?.count).toBe(1);
   });
 
-  it("withholds a committed part if the grant expires before release", async () => {
-    const { db, principal, accountId } = await fixture();
-    const api = exporter(principal, [accountId]);
-    const id = randomUUID();
-    const manifest = await api.create(principal, id);
-    api.grant.cutoff = new Date(now().getTime() + 500);
-    const expiresAt = new Date(now().getTime() + 1000);
-    api.grant.grantExpiresAt = expiresAt;
-    let at = api.grant.cutoff;
-    const late = createBalanceExport({ ...api.deps, now: () => at });
-    const transaction = db.transaction.bind(db);
-    const spy = vi.spyOn(db, "transaction").mockImplementationOnce(async (run, config) => {
-      const result = await transaction(run, config);
-      at = expiresAt;
-      return result;
-    });
-    try {
+  it.each(["create", "resume", "retrieve"] as const)(
+    "links the denied release to the committed %s without allowing replay",
+    async (operation) => {
+      const { db, principal, accountId, original } = await fixture();
+      const api = exporter(principal, [accountId]);
+      const id = randomUUID();
+      const manifest = operation === "create" ? null : await api.create(principal, id);
+      api.grant.cutoff = new Date(now().getTime() + 500);
+      const expiresAt = new Date(now().getTime() + 1000);
+      api.grant.grantExpiresAt = expiresAt;
+      let at = api.grant.cutoff;
+      const late = createBalanceExport({ ...api.deps, now: () => at });
+      const transaction = db.transaction.bind(db);
+      const spy = vi.spyOn(db, "transaction").mockImplementationOnce(async (run, config) => {
+        const result = await transaction(run, config);
+        at = expiresAt;
+        return result;
+      });
+      try {
+        const release =
+          operation === "retrieve" ? late.retrieve(principal, id, 0) : late.create(principal, id);
+        await expect(release).rejects.toMatchObject({ code: "forbidden" });
+      } finally {
+        spy.mockRestore();
+      }
+      const receipts = await db
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.userId, principal.userId));
+      const attempts = receipts.filter(
+        (row) => row.action === `finance.balance.export.${operation}`,
+      );
+      expect(attempts.map((row) => row.after?.outcome).sort()).toEqual(["allowed", "denied"]);
+      expect(new Set(attempts.map((row) => row.id)).size).toBe(2);
+      const intent = api.recordDisclosure.mock.calls[0]?.[2].intentId;
+      expect(intent).toBeTruthy();
+      expect(intent).not.toBe(id);
+      expect(receipts.every((row) => row.requestId === intent)).toBe(true);
+      const denied = attempts.find((row) => row.after?.outcome === "denied");
+      expect(denied?.after).toEqual({
+        outcome: "denied",
+        scopeRevision: "expired",
+        cutoff: manifest?.cutoff ?? api.grant.cutoff.toISOString(),
+      });
+      expect(JSON.stringify(denied)).not.toContain(id);
+      expect(JSON.stringify(denied)).not.toContain(original.id);
+      api.grant.grantExpiresAt = null;
       await expect(late.retrieve(principal, id, 0)).rejects.toMatchObject({ code: "forbidden" });
-    } finally {
-      spy.mockRestore();
-    }
-    const receipts = await db
-      .select()
-      .from(auditEvents)
-      .where(eq(auditEvents.userId, principal.userId));
-    expect(
-      receipts
-        .filter((row) => row.action === "finance.balance.export.retrieve")
-        .map((row) => row.after?.outcome)
-        .sort(),
-    ).toEqual(["allowed", "denied"]);
-    expect(receipts.find((row) => row.after?.outcome === "denied")?.after).toEqual({
-      outcome: "denied",
-      scopeRevision: "expired",
-      cutoff: manifest.cutoff,
-    });
-    api.grant.grantExpiresAt = null;
-    await expect(late.retrieve(principal, id, 0)).rejects.toMatchObject({ code: "forbidden" });
-  });
+      await expect(late.create(principal, id)).rejects.toMatchObject({ code: "forbidden" });
+      expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).not.toHaveProperty("intentId");
+    },
+  );
 
   it("caps the manifest and staged parts at the earliest live deadline and rejects malformed authority", async () => {
     const { principal, accountId } = await fixture();

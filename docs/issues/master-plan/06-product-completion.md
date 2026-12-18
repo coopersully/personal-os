@@ -77,6 +77,11 @@
 - [ ] Instrument sync age, queue depth, blocked runs, policy denials, webhook failures and notification outcomes. Exercise alert routing, outage and recovery runbooks with a trace from symptom to receipt. Distinguish host availability from completed work.
 - [ ] Check Paper and Graphite examples, the outstanding n tile master and regenerated platform icon masks against the approved brand. Verify the public demo leaves no persistent personal data.
 - [ ] Verify invitation throttling, failed challenges, account uniqueness, retry and recovery. Compare manual invites with verified waitlist links. Only the latter require the phone challenge. Enrollment never implies SMS consent. Review public guides, naming, callbacks, privacy and help links against enabled capabilities and actual deployment.
+  **Clients and release · invitation recovery** — At `60ea6a29f`, eight local checks passed with
+  a stub phone provider. The fourth send was blocked per invitation and per normalized number
+  until 15 minutes. A challenge expired at ten minutes and a fresh code worked. Verified
+  waitlist enrollment created no texting connection or consent event. Live delivery, shared
+  rate limits and public guidance remain unverified.
 
 ## F8 · Release and research
 

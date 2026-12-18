@@ -434,7 +434,11 @@ the latest plan, including an explicit incomplete draft, and `get_finance_budget
 retain resource/allocation identities and relationships, balance to the cent, and create
 versioned proposals. `get_finance_inbox` returns transaction-backed cases and the exact next
 question. `answer_finance_review` submits a typed classification, relationship, profile update,
-clarification, or dismissal; it returns the next authoritative Inbox state. The portal offers
+clarification, or dismissal; it returns the next authoritative Inbox state. For two minutes,
+`undo_finance_review_answer` reverses a dismissal or a category answer given by the same actor
+(category, breakdown and classification restored, case reopened with its earlier note); the case's
+`resolutionProvenance.undo.until` says whether an answer has an inverse. Maintenance-issued
+questions and link or profile answers have none. The portal offers
 bounded classification, relationship, clarification, and dismissal forms. Older questions and
 approvals remain available separately and are not added to the canonical Inbox count.
 

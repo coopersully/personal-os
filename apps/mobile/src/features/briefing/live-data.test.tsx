@@ -154,6 +154,7 @@ function server() {
       return { ...reminder };
     }),
     answerScheduleProposal: vi.fn(async () => ({})),
+    undoScheduleProposal: vi.fn(async () => ({})),
     getScheduleProposal: vi.fn(async () => ({ status: "accepted" })),
     listConnectors: vi.fn(async () => [
       { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "retrying" } },
@@ -512,8 +513,7 @@ it("answers an agent decision and rereads the decision, task and calendar reads"
   for (const queryKey of [["decisions", "owner"], ["calendar", "owner"], ["tasks"]])
     client.setQueryData(queryKey, {});
   fireEvent.click(screen.getByText("Yes"));
-  // The shared DecisionStack owns the toast; the hook reports a result with no Undo, because a
-  // schedule proposal has no server inverse.
+  // The shared DecisionStack owns the toast; the hook reports the result and its inverse.
   await screen.findByText(JSON.stringify({ outcome: "applied", title: "Schedule updated" }));
   expect(h.toast.loading).not.toHaveBeenCalledWith("Saving decision…");
   expect(h.api.answerScheduleProposal).toHaveBeenCalledWith(
@@ -526,6 +526,31 @@ it("answers an agent decision and rereads the decision, task and calendar reads"
   );
   expect(client.getQueryState(["calendar", "owner"])?.isInvalidated).toBe(true);
   expect(client.getQueryState(["tasks"])?.isInvalidated).toBe(true);
+});
+
+it("undoes an answered agent decision through the proposal's undo and rereads", async () => {
+  const { client } = mount();
+  await screen.findByText("Loaded");
+  const result = await act(() => hook.decide(decision, "accept"));
+  if (result.outcome !== "applied" || !result.undo) throw new Error("Expected an Undo");
+  client.setQueryData(["decisions", "owner"], {});
+  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("undone");
+  expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("calendar", decision.recordId);
+  expect(client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(true);
+  // A refused undo leaves the answer: the proposal still reads as accepted.
+  h.api.undoScheduleProposal.mockRejectedValueOnce(
+    Object.assign(new Error("passed"), { status: 409 }),
+  );
+  await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("refused");
+  h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
+  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "stale" });
+  await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("changed");
+  h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
+  h.api.getScheduleProposal.mockRejectedValueOnce(new Error("offline"));
+  await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("failed");
+  h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
+  await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("failed");
 });
 
 it("keeps a decision answered in one account out of the next account", async () => {
@@ -833,6 +858,7 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
     expect(await hook.decide(decision, "decline")).toEqual({
       outcome: "applied",
       title: "Proposal declined",
+      undo: expect.any(Function),
     }),
   );
   // Toasts belong to the shared stack, not the hook.

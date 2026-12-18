@@ -67,6 +67,12 @@ describe("parseMailAuthenticationResults", () => {
 
   it.each([
     "mx.google.com; dmarc=pass header.from=bank.example header.from=evil.example",
+    "mx.google.com; dmarc=pass xheader.from=bank.example",
+    'mx.google.com; dmarc=pass reason="header.from=bank.example"',
+    'mx.google.com; dmarc=pass reason="oops; dmarc=pass header.from=bank.example"',
+    "mx.google.com; dmarc=pass header.from=bank.example header.from=",
+    'mx.google.com; dmarc=pass header.from=bank.example header.from=""',
+
     "mx.google.com; dmarc=pass header.from=bank.example header.from=bank.example",
     "mx.google.com; dmarc=pass-foo header.from=bank.example; dmarc=pass header.from=bank.example",
     "mx.google.com; dmarc=pass.foo header.from=bank.example",
@@ -75,6 +81,17 @@ describe("parseMailAuthenticationResults", () => {
       mailProviderAuthentication("google", { source: "provider", authenticationResults: [result] })
         .dmarc,
     ).toBe("fail");
+  });
+
+  it("ignores quoted reason properties without losing the real aligned domain", () => {
+    expect(
+      mailProviderAuthentication("google", {
+        source: "provider",
+        authenticationResults: [
+          'mx.google.com; dmarc=pass reason="header.from=evil.example; dmarc=fail" header.from=bank.example',
+        ],
+      }),
+    ).toMatchObject({ dmarc: "pass", alignedDomain: "bank.example" });
   });
 
   it("reads Gmail verdicts and the aligned DMARC domain", () => {

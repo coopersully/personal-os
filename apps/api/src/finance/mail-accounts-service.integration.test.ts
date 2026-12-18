@@ -765,6 +765,100 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(2);
   });
 
+  it("invalidates a visible sibling once when a hidden legacy product is revalidated", async () => {
+    const f = await fixture();
+    const card = message(1, "alerts@discover.com", "Statement", "Card ending 7710");
+    const checking = message(
+      2,
+      "alerts@discover.com",
+      "Statement",
+      "Checking account ending in 7710",
+    );
+    f.script(f.gmail.id, page([card, checking], null));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const initial = (await f.service.getFinanceMailAccounts(f.owner.id)).finds;
+    const visible = required(initial.find((row) => row.kind === "checking"));
+    const hidden = required(initial.find((row) => row.kind === "credit_card"));
+    const [stored] = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.id, hidden.id));
+    await database.db
+      .update(financeMailAccountFinds)
+      .set({ findKey: required(stored).findKey.replace(/^attested:v2:/, "") })
+      .where(eq(financeMailAccountFinds.id, hidden.id));
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(1);
+    const revisions: number[] = [];
+    for (let n = 0; n < 2; n++) {
+      f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+      f.script(f.gmail.id, page([card], null));
+      await f.service.scanFinanceMailAccounts(f.context);
+      await f.drain();
+      revisions.push(
+        required(
+          (await f.service.getFinanceMailAccounts(f.owner.id)).finds.find(
+            (row) => row.id === visible.id,
+          ),
+        ).revision,
+      );
+    }
+    expect(revisions).toEqual([visible.revision + 1, visible.revision + 1]);
+    await expect(
+      f.service.answerFinanceMailAccount(
+        visible.id,
+        { revision: visible.revision, answer: "closed" },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("keeps old queued discovery and unverified finds gated independently of ingest consumers", async () => {
+    const f = await fixture();
+    const evidence = message(1, "alerts@discover.com", "Statement", "Card ending 7710");
+    f.script(f.gmail.id, page([evidence], null));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const find = required((await f.service.getFinanceMailAccounts(f.owner.id)).finds[0]);
+    const [stored] = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.id, find.id));
+    await database.db
+      .update(financeMailAccountFinds)
+      .set({ findKey: required(stored).findKey.replace(/^attested:v2:/, "") })
+      .where(eq(financeMailAccountFinds.id, find.id));
+    const [run] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    await database.db
+      .update(financeMailScanRuns)
+      .set({
+        status: "queued",
+        finishedAt: null,
+        nextAttemptAt: start,
+        mailboxes: required(run).mailboxes.map((mailbox) => ({
+          ...mailbox,
+          state: "queued",
+          cursor: null,
+        })),
+      })
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    f.script(f.gmail.id, page([{ ...evidence, authenticationEvidence: undefined }], null));
+    await f.service.runDueScans();
+    const result = await f.service.getFinanceMailAccounts(f.owner.id);
+    expect(result.finds).toEqual([]);
+    expect(result.scan?.mailboxes[0]).toMatchObject({ state: "failed", failure: "unavailable" });
+    await expect(
+      f.service.answerFinanceMailAccount(
+        find.id,
+        { revision: find.revision, answer: "closed" },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
   it("marks a final page capped when an otherwise eligible body exceeded its limit", async () => {
     const f = await fixture();
     f.script(f.gmail.id, (request) => {

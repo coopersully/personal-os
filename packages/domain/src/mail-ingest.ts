@@ -112,7 +112,7 @@ export function parseMailAuthenticationResults(
   const conflicts = new Set<Method>();
   let sawHeader = false;
   for (const raw of evidence.authenticationResults) {
-    const header = raw
+    const header = maskQuotedAuthenticationText(raw)
       .replace(/\([^()]*\)/g, " ")
       .replace(/\s+/g, " ")
       .trim();
@@ -142,7 +142,7 @@ export function parseMailAuthenticationResults(
       if (current !== undefined && current !== verdict && method !== "dkim") conflicts.add(method);
       if (current === undefined || verdict === "pass") stamp[method] = verdict;
       if (method === "dmarc" && verdict === "pass") {
-        const fromClaims = [...clause.matchAll(/header\.from\s*=\s*([^\s;]+)/gi)];
+        const fromClaims = [...clause.matchAll(/(?:^|\s)header\.from\s*=\s*([^\s;]*)/gi)];
         if (fromClaims.length !== 1) conflicts.add("dmarc");
         const domain = fromClaims[0]?.[1]?.toLowerCase();
         if (domain && domain.length <= 253 && /^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?$/.test(domain))
@@ -166,6 +166,26 @@ export function parseMailAuthenticationResults(
     spf: verdicts.spf ?? "none",
     ...(verdicts.dmarc === "pass" && domains.size === 1 ? { alignedDomain: [...domains][0] } : {}),
   };
+}
+
+/** Quoted reason text cannot introduce methods or property names, including via semicolons.
+ * Preserve an invalid value marker so an empty/quoted header.from cannot disappear as absent.
+ */
+function maskQuotedAuthenticationText(raw: string): string {
+  let result = "";
+  let quoted = false;
+  let escaped = false;
+  for (const char of raw) {
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') {
+      quoted = true;
+      result += '""';
+    } else result += char;
+  }
+  return result;
 }
 
 function normalizeVerdict(value: string): MailAuthenticationVerdict {

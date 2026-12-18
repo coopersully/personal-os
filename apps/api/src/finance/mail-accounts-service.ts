@@ -415,7 +415,7 @@ export function createFinanceMailAccountsService({
           .where(legacyMatches)
           .for("update");
         if (legacy.some((row) => row.answer !== null)) continue;
-        await tx
+        const revalidated = await tx
           .update(table)
           .set({
             findKey: key,
@@ -427,7 +427,8 @@ export function createFinanceMailAccountsService({
             receivedAt: find.receivedAt,
             updatedAt: stamp,
           })
-          .where(and(legacyMatches, isNull(table.answer)));
+          .where(and(legacyMatches, isNull(table.answer)))
+          .returning({ id: table.id });
         const [row] = await tx
           .insert(financeMailAccountFinds)
           .values({
@@ -458,8 +459,8 @@ export function createFinanceMailAccountsService({
             setWhere: sql`${table.answer} IS NULL AND ${table.receivedAt} < ${find.receivedAt}`,
           })
           .returning({ inserted: sql<boolean>`(xmax = 0)` });
-        if (row?.inserted) {
-          inserted += 1;
+        if (row?.inserted || revalidated.length > 0) {
+          if (row?.inserted) inserted += 1;
           // A newly conflicting product warrants another look at an already open sibling,
           // not an answer carried over from a card rendered before this evidence arrived.
           await tx

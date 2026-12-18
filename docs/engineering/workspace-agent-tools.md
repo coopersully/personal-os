@@ -1137,6 +1137,47 @@ Record a result for the current claim. Report actual domain receipts for any cha
 }
 ```
 
+## answer_tasks_agent_item
+
+Answer one waiting Tasks agent card for the person, yes or no, naming the revision you read. Yes adds the task from Mail, drops (cancels) a stale task or moves its due date; no changes nothing. Only when the person has answered; the Tasks agent never answers its own cards. Returns stale if the card or its task changed.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `answerTasksAgentItem`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "enum": [
+        "yes",
+        "no"
+      ]
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "answer",
+    "expectedRevision",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## apply_finance_account_repair
 
 Apply a ready repair preview with its exact revision before previewExpiresAt (a day after it was read); an older preview must be repaired again. Adds the bank's missing posted transactions and fills in missing direction and currency on rows unchanged since the preview. It never edits or deletes existing transactions or decisions: conflicting facts and rows the bank no longer returns become Review items. Reuse the idempotency key on uncertain retries. Requires finances:write, finances:execute and Finance execution authority for agents.
@@ -1432,6 +1473,111 @@ Archive one loaded Project. Archive is destructive visibility and organization l
   "required": [
     "expectedRevision",
     "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## ask_about_stale_task
+
+Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to drop a stale task (cancel it) or move its due date. No keeps it. Pass the task's current revision.
+
+- Domain: tasks; stage: commit; policy: approved_rule.
+- Grants (all): tasks:read, tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `askAboutStaleTask`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "taskId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "proposal": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "drop"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "reschedule"
+            },
+            "dueAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "dueAt"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "host",
+    "taskId",
+    "expectedRevision",
+    "reason",
+    "proposal"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -2249,6 +2395,90 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
     "idempotencyKey"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## close_out_task
+
+Tasks agent only. Complete one open task because a record shows it is done: a Mail message (confirmation, receipt), a Calendar event that has ended, or a completed reminder. Pass the task's current revision and the evidence. It is posted in the Tasks channel with Undo. Never on a guess; never deletes. A task the person reopened after a close-out is refused. Repeating the same task and evidence is safe.
+
+- Domain: tasks; stage: commit; policy: approved_rule.
+- Grants (all): tasks:read, tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `closeOutTask`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "taskId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "mail_message",
+            "calendar_event",
+            "reminder"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "summary"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "taskId",
+    "expectedRevision",
+    "evidence"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -11366,6 +11596,23 @@ List and search executable Tasks by List, Project, lifecycle, timing, or system 
 }
 ```
 
+## list_tasks_agent_items
+
+Read every waiting Tasks agent card (to-dos from Mail, stale-task questions) and the 50 most recent handled items, including tasks it closed on evidence and whether they were undone. The same list the app shows.
+
+- Domain: tasks; stage: inspect; policy: read_only.
+- Grants (all): tasks:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `listTasksAgentItems`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_waiting_mail_senders
 
 List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. Pass nextCursor as cursor until it is null. get_mail_sender_screening shows only the first.
@@ -11389,6 +11636,29 @@ List every new sender the new-sender card is waiting on, newest first, each with
       "type": "string",
       "minLength": 1,
       "maxLength": 512
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_week_task_picks
+
+Read the Tasks agent's Sunday picks for a week (weekOf, a date) or the latest week, with each open task's due date, scheduled time and estimate. The Calendar agent reads these to pick when.
+
+- Domain: tasks; stage: inspect; policy: read_only.
+- Grants (all): tasks:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `getWeekTaskPicks`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -11524,7 +11794,7 @@ At each actual invocation load the agent's current instructions on the original 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadManagedMailHostInstructions`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadTasksAgentInstructions`, `loadManagedMailHostInstructions`.
 
 ```json
 {
@@ -12855,6 +13125,79 @@ Record the host's observed active or paused state. Scheduled Claude routines rep
     "observation"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## plan_week_tasks
+
+Tasks agent only. Pick up to 15 open tasks that get time this week, each with a short reason. Tasks picks what; Calendar picks when. Picking again for the same week replaces the picks.
+
+- Domain: tasks; stage: commit; policy: approved_rule.
+- Grants (all): tasks:read, tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `planWeekTasks`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "picks": {
+      "maxItems": 15,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "taskId",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "host",
+    "weekOf",
+    "picks"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -16679,7 +17022,7 @@ Register an existing Mail automation on the calling connection. Pass workspace m
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerManagedMailHost`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerTasksAgent`, `registerManagedMailHost`.
 
 ```json
 {
@@ -21619,6 +21962,130 @@ Submit complete structured coverage of a Finance maintenance candidate. Keep sup
 }
 ```
 
+## suggest_task_from_mail
+
+Tasks agent only. Offer one to-do or deadline from the exact Mail message as a yes/no card; nothing is added until the person says yes. Pass the host from your instructions. Give a deadline only if the message gives one. Leave replies to write (Mail), agreed times (Calendar) and money (Finances) alone. One card per message; repeating the same call is safe.
+
+- Domain: tasks; stage: commit; policy: approved_rule.
+- Grants (all): tasks:read, tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `suggestTaskFromMail`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "mailMessageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "notes": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dueAt": {
+          "default": null,
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "mailMessageId",
+    "task",
+    "evidence"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## surface_calendar_conflict
 
 Calendar agent only. Ask the person once, in the Calendar channel, about a clash between events, task or reminder times and dates in Mail. Include move only for an event the person owns on a nohmi calendar with no attendees; a yes then moves it in the decision stack. The same clash is asked once and returns already_asked after that.
@@ -22035,6 +22502,32 @@ Undo one recap item when the user asks: a filed conversation returns to the inbo
   "required": [
     "id",
     "kind"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_tasks_agent_item
+
+Reopen a task the Tasks agent closed (use when the person says it isn't done), or undo your own answer to a card within two minutes. Repeating it is safe.
+
+- Domain: tasks; stage: recover; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `undoTasksAgentItem`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -26000,7 +26493,7 @@ At each actual invocation load the agent's current instructions on the original 
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadManagedMailHostInstructions`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadTasksAgentInstructions`, `loadManagedMailHostInstructions`.
 
 ```json
 {
@@ -26051,7 +26544,7 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerManagedMailHost`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerTasksAgent`, `registerManagedMailHost`.
 
 ```json
 {

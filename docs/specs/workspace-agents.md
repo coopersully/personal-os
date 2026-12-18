@@ -176,8 +176,8 @@ row, so connecting Claude or Codex once leads into every other agent.
 
 Shipped first (slice 6): Today setup asks "Add nohmi to your Claude or Codex?" right after the day,
 with one message to share, and the "You're set up" screen offers one row for each agent not yet
-added (nohmi, Mail, Finances, Calendar). `GET /v1/today/setup` reports which agents are added.
-The Tasks row appears once its agent exists. The main-chat message follows when the coordinator
+added (nohmi, Mail, Finances, Tasks, Calendar). `GET /v1/today/setup` reports which agents are
+added. The main-chat message follows when the coordinator
 answers the main chat itself; today the texting routine still does.
 
 ### 7. The Calendar agent (slice 9)
@@ -205,14 +205,54 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
   the person answers in the channel.
 - **Reaching other people.** Invites and responses are asked in the Calendar channel first; the
   pack forbids sending, accepting or declining anything.
-- **Sunday plan.** No Tasks hand-off exists yet, so the pack tells the agent not to schedule tasks
-  until the Tasks agent hands over its picks.
+- **Sunday plan.** Pack v2 reads the Tasks agent's picks with `list_week_task_picks` and proposes
+  a slot for each in its run report and when asked in the Calendar channel. It never creates or
+  schedules tasks; turning the slots into schedule decisions waits for the coordinator.
 - The person sees the agent, the setup message and "Added for you" with Undo on iPhone at
   `/calendar/agent`, offered from "You're set up".
 
+### 8. The Tasks agent (slice 8)
+
+The Tasks agent registers with `register_workspace_agent { workspace: "tasks" }` on a connection
+holding exactly `tasksHostScopes`: Tasks read and write, Mail read, Calendar read and Reminders
+read. A broader grant is refused, so it can never write Mail, Calendar or Reminders. It loads its
+hourly pack with `load_workspace_instructions` and answers the Tasks channel through
+`process_workspace_chat { workspace: "tasks" }`. Its label is "Tasks agent" and it speaks as
+`tasks`. It is built on the registry and shared host, not on PR 466's copied host service.
+
+- **To-dos from Mail.** `suggest_task_from_mail` offers one to-do or deadline from one Mail
+  message as a yes/no card; nothing is added until the person says yes. The message must be the
+  person's, one card per message, a retry is the same card. A yes adds the task with where it came
+  from in its notes.
+- **Close-out on evidence (decision 1).** `close_out_task` completes an open task by itself when
+  a record shows it is done: the person's Mail message, a Calendar event that has ended, or a
+  reminder they completed. The task's revision must match. The close-out is posted in the Tasks
+  channel linking the task and the evidence, and has Undo (reopen). The same task and evidence is
+  recorded once, and a task the person reopened after a close-out is never closed again by the
+  agent. It never deletes.
+- **Stale tasks.** `ask_about_stale_task` asks once per task revision, as a card and a channel
+  post, either "Drop it?" (a yes cancels it) or "Move it to <date>?" (a yes moves the due date).
+  No keeps it. A card whose task changed shows as expired and an answer to it writes nothing.
+- **Sunday plan (decision 6).** `plan_week_tasks` records up to 15 picks for a week and posts
+  them in the Tasks channel; `list_week_task_picks` (Tasks read, so Calendar can call it) returns
+  them with each open task's due date, time and estimate.
+- **Answers and Undo.** The person answers cards in the app (`POST
+  /v1/tasks/agent/items/:id/answer`) or through `answer_tasks_agent_item`; the Tasks agent's own
+  grant is refused. An answer is undone only by whoever gave it within `DECISION_UNDO_WINDOW_MS`,
+  and only while the task is as the answer left it: Undo of an added task puts it in Trash, of a
+  drop reopens it, of a move restores the old due date, of a no brings the card back. A close-out
+  Undo has no window; the agent may undo one when the person says in the channel it isn't done.
+- `tasks_agent_items` (migration 0231) holds cards, close-outs and weekly picks, each kept once by
+  a per-person key. `list_tasks_agent_items` and the app list every waiting card and the 50 most
+  recent handled items.
+- iPhone: "Add the Tasks agent" on "You're set up" opens `/tasks/agent`: share the setup message,
+  disconnect, the waiting cards as one decision stack with Undo in the Sonner toast, and "Closed
+  for you" with Undo.
+
 ## Build order
 
-Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are never merged.
+Each slice is a stacked PR. Calendar and Tasks slices were held as drafts until Cooper lifted the
+hold on December 17; both merge after normal review.
 
 | # | Slice | Changes for people |
 | --- | --- | --- |
@@ -223,8 +263,8 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 | 5 | Coordinator entry, registration, hourly instructions, Today ranking and decision stack | Today ranks with reasons once added |
 | 6 | Coordinator in first-run onboarding, offering each workspace agent | One setup step leads into every agent |
 | 7 | Finance pack split into steps behind the shared loader | None |
-| 8 | Tasks on the registry (rebases PR 466), close-out with evidence (draft) | Tasks agent |
-| 9 | Calendar entry, pack and `maintain_calendar`: events from Mail, conflicts across events, tasks and Mail (draft) | Calendar agent |
+| 8 | Tasks on the registry (supersedes PR 466's host), close-out with evidence and Undo | Tasks agent |
+| 9 | Calendar entry, pack and `maintain_calendar`: events from Mail, conflicts across events, tasks and Mail | Calendar agent |
 
 ## Open decisions
 

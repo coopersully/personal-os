@@ -17,7 +17,7 @@ import {
   resolveAgentPermission,
 } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
-import { coordinatorHostScopes } from "./workspace-agents.js";
+import { coordinatorHostScopes, tasksHostScopes } from "./workspace-agents.js";
 
 const policy: AgentPermissionPolicy = { ...agentPermissionDefaults, version: 1 };
 const connection = {
@@ -504,4 +504,30 @@ it.each([
       operation: "register_managed_mail_host",
     }).allowed,
   ).toBe(false);
+});
+
+it.each([
+  "register_workspace_agent",
+  "load_workspace_instructions",
+] as const)("selects the Tasks agent's exact grant for %s", (operation) => {
+  const definition = agentOperationDefinitions[operation];
+  expect(agentOperationConnectionSelected(definition, new Set(tasksHostScopes))).toBe(true);
+  expect(
+    agentOperationConnectionSelected(
+      definition,
+      new Set(tasksHostScopes.filter((scope) => scope !== "tasks:write")),
+    ),
+  ).toBe(false);
+  const action = {
+    operation,
+    workspace: "tasks" as const,
+    ownerId: connection.ownerId,
+    risk: "ordinary" as const,
+    requiredCapabilities: [],
+  };
+  const tasksConnection = { ...connection, selectedWorkspaces: ["tasks"] as const };
+  const enabled = { ...policy, capabilities: { ...policy.capabilities, routines: true } };
+  // The Tasks variant belongs to the tasks workspace, so a Mail-only selection is refused.
+  expect(resolveAgentPermission(enabled, tasksConnection, action).allowed).toBe(true);
+  expect(resolveAgentPermission(enabled, connection, action).reason).toBe("workspace_not_selected");
 });

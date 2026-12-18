@@ -71,6 +71,7 @@ export * from "./task.js";
 export * from "./task-organization.js";
 export * from "./task-workspace.js";
 export * from "./task-workspace-url.js";
+export * from "./tasks-agent.js";
 export * from "./texting.js";
 export * from "./time.js";
 export * from "./today-dashboard.js";

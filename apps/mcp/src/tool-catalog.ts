@@ -6,6 +6,8 @@ import {
   type FinancePresentationKind,
   isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
+  isTasksHostScopeSet,
+  tasksHostScopes,
 } from "@personal-os/domain";
 
 export const personalOsToolStages = [
@@ -30,6 +32,8 @@ export type PersonalOsToolDefinition = {
   coordinatorVariant?: PersonalOsToolDefinition;
   /** Shown instead on the Calendar agent's exact grant. */
   calendarVariant?: PersonalOsToolDefinition;
+  /** Shown instead on the Tasks agent's exact grant. */
+  tasksVariant?: PersonalOsToolDefinition;
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
@@ -113,10 +117,12 @@ function write(
 }
 
 const calendarHostTool = write("calendar", calendarHostScopes);
+const tasksHostTool = write("tasks", tasksHostScopes);
 const workspaceHostTool = {
   ...write("mail", ["mail:read", "mail:write"]),
   coordinatorVariant: write("today", coordinatorHostScopes),
   calendarVariant: calendarHostTool,
+  tasksVariant: tasksHostTool,
 };
 
 export function toolForScopes(
@@ -127,6 +133,7 @@ export function toolForScopes(
     return definition.coordinatorVariant;
   if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
     return definition.calendarVariant;
+  if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return definition.tasksVariant;
   return definition;
 }
 
@@ -516,6 +523,29 @@ export const personalOsToolCatalog = {
     idempotent: true,
   }),
   list_calendar_agent_events: read("calendar", ["calendar:read"]),
+  suggest_task_from_mail: write("tasks", ["tasks:read", "tasks:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  close_out_task: write("tasks", ["tasks:read", "tasks:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  ask_about_stale_task: write("tasks", ["tasks:read", "tasks:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  plan_week_tasks: write("tasks", ["tasks:read", "tasks:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  list_week_task_picks: read("tasks", ["tasks:read"]),
+  list_tasks_agent_items: read("tasks", ["tasks:read"]),
+  answer_tasks_agent_item: write("tasks", ["tasks:write"]),
+  undo_tasks_agent_item: write("tasks", ["tasks:write"], {
+    stage: "recover",
+    idempotent: true,
+  }),
   undo_calendar_agent_event: write("calendar", ["calendar:write"], {
     stage: "recover",
     destructive: true,
@@ -561,6 +591,7 @@ export const personalOsToolCatalog = {
   process_workspace_chat: {
     ...write("mail", ["mail:read", "mail:write"]),
     calendarVariant: calendarHostTool,
+    tasksVariant: tasksHostTool,
   },
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),

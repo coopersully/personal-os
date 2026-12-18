@@ -1225,7 +1225,31 @@ describe("Personal OS MCP server", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
     const tools = (await client.listTools()).tools;
-    const taskTools = tools.filter((tool) => tool._meta?.["nohmi/domain"] === "tasks");
+    // The Tasks agent's own tools are covered with their annotations below.
+    const agentNames = new Set([
+      "suggest_task_from_mail",
+      "close_out_task",
+      "ask_about_stale_task",
+      "plan_week_tasks",
+      "list_week_task_picks",
+      "list_tasks_agent_items",
+      "answer_tasks_agent_item",
+      "undo_tasks_agent_item",
+    ]);
+    const agentTools = tools.filter((tool) => agentNames.has(tool.name));
+    expect(agentTools.map((tool) => tool.name).sort()).toEqual([...agentNames].sort());
+    for (const tool of agentTools)
+      expect(tool.annotations).toMatchObject({
+        destructiveHint: false,
+        openWorldHint: false,
+        readOnlyHint: tool.name.startsWith("list_"),
+      });
+    expect(agentTools.find((tool) => tool.name === "close_out_task")?._meta?.["nohmi/policy"]).toBe(
+      "approved_rule",
+    );
+    const taskTools = tools.filter(
+      (tool) => tool._meta?.["nohmi/domain"] === "tasks" && !agentNames.has(tool.name),
+    );
     const expectedNames = [
       "get_task_settings",
       "list_task_lists",

@@ -77,6 +77,7 @@ import { createRitualsApiClient } from "./features/rituals.js";
 import { createSharingApiClient } from "./features/sharing.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
+import { createTasksAgentApiClient } from "./features/tasks-agent.js";
 import { createTextingApiClient } from "./features/texting.js";
 import { createTodayGlanceApi } from "./features/today-glance.js";
 
@@ -254,6 +255,7 @@ export function createApiClient(options: ClientOptions) {
     ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createCalendarAgentApiClient(request),
+    ...createTasksAgentApiClient(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),

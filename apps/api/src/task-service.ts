@@ -461,6 +461,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     input: CompleteTaskInput | CancelTaskInput | ReopenTaskInput,
     context: MutationContext,
     target: "completed" | "cancelled" | "open",
+    confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
   ): Promise<Task> {
     requireAgentRevision(context, input.expectedRevision);
     const observed = await findTask(context.principal.userId, id, false);
@@ -514,6 +515,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           ...context,
         }),
       );
+      await confirm?.(transaction, serializeTask(after));
       return after;
     });
     return serializeTask(row);
@@ -542,15 +544,33 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   return {
-    async cancel(id: string, input: CancelTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "cancelled");
+    /**
+     * `confirm`, where a method takes it, runs inside the same transaction after the change, so a
+     * caller's own record of it (such as a Tasks agent card) commits or rolls back with it.
+     */
+    async cancel(
+      id: string,
+      input: CancelTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "cancelled", confirm);
     },
 
-    async complete(id: string, input: CompleteTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "completed");
+    async complete(
+      id: string,
+      input: CompleteTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "completed", confirm);
     },
 
-    async create(input: CreateTaskInput, context: MutationContext): Promise<Task> {
+    async create(
+      input: CreateTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
       if (context.principal.actorType === "agent" && !input.idempotencyKey) {
         throw new AppError("invalid_request", "Agent Task creates require an idempotency key.");
       }
@@ -682,7 +702,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
               ...context,
             }),
           );
-          return serializeTask(created);
+          const task = serializeTask(created);
+          await confirm?.(transaction, task);
+          return task;
         });
       } catch (error) {
         if (isUniqueViolation(error, "reminders_task_create_idempotency_idx")) {
@@ -1143,8 +1165,13 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       });
     },
 
-    async reopen(id: string, input: ReopenTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "open");
+    async reopen(
+      id: string,
+      input: ReopenTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "open", confirm);
     },
 
     async restore(id: string, input: RestoreTaskInput, context: MutationContext): Promise<Task> {
@@ -1243,7 +1270,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return serializeTask(row);
     },
 
-    async trash(id: string, input: TrashTaskInput, context: MutationContext): Promise<Task> {
+    async trash(
+      id: string,
+      input: TrashTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
@@ -1283,6 +1315,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             ...context,
           }),
         );
+        await confirm?.(transaction, serializeTask(after));
         return after;
       });
       return serializeTask(row);

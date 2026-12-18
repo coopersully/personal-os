@@ -88,7 +88,7 @@ Branch `claude/project-thread-mife77-deps2`. Supersedes
   the same sandbox; the two `app.integration` cases passed when rerun with one worker.
 - [ ] Hosted CI and frozen-candidate verification before merge.
 
-## Main regression after the merge (Dec 18)
+## Main regression after the merge (Dec 18, PR 645)
 
 Main CI on 2b863693 failed two browser acceptance specs on both viewports:
 

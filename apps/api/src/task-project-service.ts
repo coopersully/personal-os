@@ -24,6 +24,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTaskProject, taskTimingForViewer } from "./serialization.js";
+import { detachTaskAssignment } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -588,6 +589,7 @@ export function createTaskProjectService({
           changedTasks = await transaction
             .update(reminders)
             .set({
+              ...detachTaskAssignment(),
               taskListId: destinationForMove.id,
               taskProjectId: destinationProject?.id ?? null,
               taskRevision: sql<number>`${reminders.taskRevision} + 1`,

@@ -44,6 +44,17 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
   return row !== undefined;
 }
 
+/** Assignments belong to the Project. Only the owner's own timing follows a departing Task. */
+export function detachTaskAssignment() {
+  const otherPlanner = sql`${reminders.assigneeUserId} <> ${reminders.userId}`;
+  return {
+    assigneeUserId: null,
+    scheduledAt: sql`CASE WHEN ${otherPlanner} THEN NULL ELSE ${reminders.scheduledAt} END`,
+    status: sql`CASE WHEN ${otherPlanner} AND ${reminders.status} = 'scheduled'
+      THEN 'inbox' ELSE ${reminders.status} END`,
+  };
+}
+
 /** Match taskTimingForViewer before any schedule-dependent filtering, ranking or counting. */
 export function visibleTaskSchedule(userId: string): SQL<Date | null> {
   return sql<Date | null>`CASE WHEN ${reminders.kind} = 'task'

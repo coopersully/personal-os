@@ -168,8 +168,15 @@ to live in one place in the Tasks domain service, never in each route or tool.
 
 - **Tasks (`reminders` rows with `kind = 'task'`)**: add `created_by_user_id`,
   `completed_by_user_id` and `assignee_user_id`. All are null for personal tasks.
-- **`scheduled_at` on shared tasks** belongs to the assignee: only they can set it, and it only
-  appears on their calendar. Due dates (`due_at`) are shared.
+- **Reserved time** belongs to the assignee, or to the owner while a task is unassigned.
+  Only that person can read or set `scheduled_at`. Other members see the shared deadline
+  (`due_at`). Their task details, filtered results, counts, sorting, cursors, MCP responses and
+  new activity entries treat the private time as absent. A timestamp alone does not confirm a
+  Calendar hold.
+- **Changing Projects** clears the assignment and any other member’s reserved time. The owner’s
+  own time follows the task. This also applies when completing a Project moves open tasks out
+  or restoring from Trash detaches a task. Moving the whole Project to another List preserves
+  assignments and reserved times.
 - **Due alerts and notifications** today go to the row's `user_id`. For shared tasks they must go to
   the assignee, or to nobody if unassigned. Without this fix the owner gets alerts for tasks a
   friend owns.

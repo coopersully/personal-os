@@ -16,6 +16,7 @@ import {
 import {
   type AccessScope,
   createTaskInputSchema,
+  createTaskProjectInputSchema,
   taskListQuerySchema,
   taskWorkspaceQuerySchema,
 } from "@personal-os/domain";
@@ -23,6 +24,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq } from "drizzle-orm";
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createSharingService } from "./sharing-service.js";
+import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
 import type { Principal } from "./types.js";
@@ -455,6 +457,110 @@ describe.sequential("friends and shared Projects", () => {
     await expect(
       createTask("priya", { projectId, title: "Plan for another", scheduledAt }),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("drops another planner's assignment on detachment and keeps the owner's new time private on return", async () => {
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const { id } = await createTask("avery", { projectId, title: "Return spare keys" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    await tasks.update(id, { scheduledAt: dueToday }, as("sam"));
+    const move = async (destinationListId: string, destinationProjectId: string | null) => {
+      const input = { destinationListId, destinationProjectId };
+      const { previewToken } = await tasks.previewMove(id, input, as("avery"));
+      return tasks.move(id, { ...input, previewToken }, as("avery"));
+    };
+    expect(await move(inbox.id, null)).toMatchObject({
+      projectId: null,
+      assigneeUserId: null,
+      scheduledAt: null,
+      legacyStatus: "inbox",
+    });
+    await expect(tasks.get(id, ids.sam)).rejects.toMatchObject({ code: "not_found" });
+    const scheduledAt = "2026-12-11T19:00:00.000Z";
+    expect(await tasks.update(id, { scheduledAt }, as("avery"))).toMatchObject({ scheduledAt });
+    expect(await move(listId, projectId)).toMatchObject({ assigneeUserId: null, scheduledAt });
+    for (const who of ["sam", "priya"] as const) {
+      expect(await tasks.get(id, ids[who])).toMatchObject({
+        scheduledAt: null,
+        legacyStatus: "inbox",
+      });
+      expect(
+        (
+          await listTasks(who, {
+            projectId,
+            scheduledAfter: scheduledAt,
+            scheduledBefore: scheduledAt,
+          })
+        ).items,
+      ).toEqual([]);
+    }
+  });
+
+  it("keeps a whole Project's assignments but releases them on completion moves and detached restores", async () => {
+    const projects = createTaskProjectService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "secret",
+    });
+    const project = await projects.create(
+      createTaskProjectInputSchema.parse({
+        listId,
+        name: "Handover",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+      as("avery"),
+    );
+    const invite = await sharing.createInviteLink(project.id, as("avery"));
+    await sharing.acceptInvite({ token: invite.token }, as("sam"));
+    const plan = async (title: string, who: "sam" | "avery") => {
+      const { id } = await createTask("avery", { projectId: project.id, title });
+      await sharing.assignTask(id, { assigneeUserId: ids[who] }, as("avery"));
+      await tasks.update(id, { scheduledAt: dueToday }, as(who));
+      return id;
+    };
+    const memberTask = await plan("Inspect apartment", "sam");
+    const ownerTask = await plan("Call landlord", "avery");
+    const trashed = await plan("Check windows", "sam");
+    await tasks.trash(trashed, {}, as("avery"));
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const destination = { destinationListId: inbox.id };
+    const { previewToken } = await projects.previewMove(project.id, destination, as("avery"));
+    await projects.move(project.id, { ...destination, previewToken }, as("avery"));
+    expect(await tasks.get(memberTask, ids.sam)).toMatchObject({
+      scheduledAt: dueToday,
+      assigneeUserId: ids.sam,
+      projectId: project.id,
+    });
+    await projects.complete(
+      project.id,
+      { resolution: "move_open_tasks", destinationListId: listId },
+      as("avery"),
+    );
+    const detached = { assigneeUserId: null, projectId: null };
+    expect(await tasks.get(memberTask, ids.avery)).toMatchObject({
+      ...detached,
+      scheduledAt: null,
+      legacyStatus: "inbox",
+    });
+    expect(await tasks.get(ownerTask, ids.avery)).toMatchObject({
+      ...detached,
+      scheduledAt: dueToday,
+      legacyStatus: "scheduled",
+    });
+    expect(await tasks.restore(trashed, {}, as("avery"))).toMatchObject({
+      ...detached,
+      scheduledAt: null,
+      legacyStatus: "inbox",
+    });
+    await sharing.leave(project.id, as("sam"));
   });
 
   it("expires links after seven days", async () => {

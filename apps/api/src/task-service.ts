@@ -49,6 +49,7 @@ import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
 import {
+  detachTaskAssignment,
   memberProjectIds,
   projectIsShared,
   receivesDueAlert,
@@ -1123,6 +1124,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             await transaction
               .update(reminders)
               .set({
+                ...(locked.task.taskProjectId !== (destinationProject?.id ?? null)
+                  ? detachTaskAssignment()
+                  : {}),
                 taskListId: destinationList.id,
                 taskProjectId: destinationProject?.id ?? null,
                 taskRevision: (locked.task.taskRevision as number) + 1,
@@ -1283,6 +1287,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
               .update(reminders)
               .set({
                 deletedAt: null,
+                ...(task.taskProjectId && !restoreProject ? detachTaskAssignment() : {}),
                 taskListId: restoreList.id,
                 taskProjectId: restoreProject?.id ?? null,
                 taskRevision: (task.taskRevision as number) + 1,

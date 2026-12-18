@@ -1,10 +1,13 @@
 import {
+  calendarEvents,
+  calendars,
   type Database,
   financeReviewCases,
   mailRules,
+  workspaceScheduleProposals as proposals,
+  reminders,
   users,
   workspaceDecisionDeferrals,
-  workspaceScheduleProposals,
 } from "@personal-os/database";
 import { deferWorkspaceDecisionSchema, localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
@@ -19,6 +22,60 @@ import { parseBody, requireHuman } from "./support.js";
 async function pendingRevisions(db: Database, userId: string, workspace: "calendar" | "tasks") {
   const pending = await listPendingScheduleProposals(db, userId, workspace);
   return new Map(pending.map((item) => [item.id, item.decisionRevision ?? "1"]));
+}
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function lockScheduleChoice(
+  tx: Transaction,
+  userId: string,
+  workspace: "calendar" | "tasks",
+  id: string,
+) {
+  const scope = and(
+    eq(proposals.userId, userId),
+    eq(proposals.workspace, workspace),
+    eq(proposals.id, id),
+  );
+  // Settlement writes the source before the proposal. Discover the pointer without
+  // taking the proposal lock, then recheck it after acquiring both locks in that order.
+  const [candidate] = await tx
+    .select({ sourceId: proposals.sourceId })
+    .from(proposals)
+    .where(scope);
+  if (!candidate) throw new AppError("not_found", "Decision unavailable.");
+  const { sourceId } = candidate;
+  const [source] =
+    workspace === "tasks"
+      ? await tx
+          .select({ id: reminders.id })
+          .from(reminders)
+          .where(and(eq(reminders.userId, userId), eq(reminders.id, sourceId)))
+          .for("share")
+      : await tx
+          .select({ id: calendarEvents.id })
+          .from(calendarEvents)
+          // Lock both the event and its calendar so writability cannot change after eligibility.
+          .innerJoin(
+            calendars,
+            and(eq(calendars.id, calendarEvents.calendarId), eq(calendars.userId, userId)),
+          )
+          .where(and(eq(calendarEvents.userId, userId), eq(calendarEvents.id, sourceId)))
+          .for("share");
+  if (!source) throw new AppError("conflict", "The decision changed.");
+  const [locked] = await tx
+    .select({ sourceId: proposals.sourceId, proposal: proposals.proposal })
+    .from(proposals)
+    .where(scope)
+    .for("share");
+  if (
+    !locked ||
+    locked.sourceId !== sourceId ||
+    locked.proposal.sourceId !== sourceId ||
+    locked.proposal.id !== id ||
+    locked.proposal.workspace !== workspace
+  )
+    throw new AppError("conflict", "The decision changed.");
 }
 
 export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: () => Date) {
@@ -66,22 +123,8 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
     if (date !== input.date) throw new AppError("conflict", "Your planning day changed.");
     await db.transaction(async (tx) => {
       if (input.workspace === "tasks" || input.workspace === "calendar") {
-        const [row] = await tx
-          .select({ status: workspaceScheduleProposals.status })
-          .from(workspaceScheduleProposals)
-          .where(
-            and(
-              eq(workspaceScheduleProposals.id, input.id),
-              eq(workspaceScheduleProposals.userId, userId),
-              eq(workspaceScheduleProposals.workspace, input.workspace),
-            ),
-          )
-          .for("share");
-        if (!row) throw new AppError("not_found", "Decision unavailable.");
-        if (
-          row.status !== "pending" ||
-          (await pendingRevisions(tx, userId, input.workspace)).get(input.id) !== input.revision
-        )
+        await lockScheduleChoice(tx, userId, input.workspace, input.id);
+        if ((await pendingRevisions(tx, userId, input.workspace)).get(input.id) !== input.revision)
           throw new AppError("conflict", "The decision changed.");
       } else {
         const row =

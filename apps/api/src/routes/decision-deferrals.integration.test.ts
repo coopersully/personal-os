@@ -1,16 +1,18 @@
 import { resolve } from "node:path";
 import {
   calendarEvents,
+  calendars,
   createDatabaseClient,
   migrateDatabase,
   reminders,
+  workspaceDecisionDeferrals,
   workspaceScheduleProposals,
 } from "@personal-os/database";
 import type { AccessScope, DecisionDeferrals } from "@personal-os/domain";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { errorResponse } from "../errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
 import type { AppEnv } from "../types.js";
@@ -78,17 +80,75 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
       expect((await read()).deferred.some((d) => d.id === id)).toBe(false);
       expect((await defer("3")).status).toBe(403);
       scopes.add(`${workspace}:read`);
-      // A source can change without any write to the still-pending proposal.
+      // A racing editor can commit a source change with no proposal write. A
+      // deferral must wait, read the committed eligibility, and leave revision 3 intact.
+      const savedDeferral = () =>
+        db
+          .select({
+            revision: workspaceDecisionDeferrals.revision,
+            writtenBy: sql<string>`xmin::text`,
+          })
+          .from(workspaceDecisionDeferrals)
+          .where(
+            and(
+              eq(workspaceDecisionDeferrals.userId, userId),
+              eq(workspaceDecisionDeferrals.workspace, workspace),
+              eq(workspaceDecisionDeferrals.id, id),
+            ),
+          );
+      const saved = await savedDeferral();
+      expect(saved).toMatchObject([{ revision: "3" }]);
+      const raceEdit = async (edit: (tx: typeof db) => Promise<unknown>) => {
+        const { response } = await db.transaction(async (tx) => {
+          await edit(tx);
+          const response = defer("3");
+          await vi.waitFor(
+            async () => {
+              await tx.execute(sql`SELECT pg_stat_clear_snapshot()`);
+              const blocked = await tx.execute(sql`SELECT 1 FROM pg_stat_activity
+              WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
+              expect(blocked.rows).toHaveLength(1);
+            },
+            { timeout: 5000 },
+          );
+          // An owner settling the edit must still be able to lock the proposal second.
+          await tx
+            .select({ id: workspaceScheduleProposals.id })
+            .from(workspaceScheduleProposals)
+            .where(
+              and(
+                eq(workspaceScheduleProposals.userId, userId),
+                eq(workspaceScheduleProposals.id, id),
+              ),
+            )
+            .for("update", { noWait: true });
+          return { response };
+        });
+        expect((await response).status).toBe(409);
+        // The write must not even replace the same revision with another UPSERT.
+        expect(await savedDeferral()).toEqual(saved);
+      };
       if (workspace === "calendar") {
-        await db
-          .update(calendarEvents)
-          .set({ status: "cancelled" })
-          .where(eq(calendarEvents.id, row.sourceId));
+        const event = await db.query.calendarEvents.findFirst({
+          where: eq(calendarEvents.id, row.sourceId),
+        });
+        if (!event) throw Error("Missing fixture event");
+        const calendar = eq(calendars.id, event.calendarId);
+        await raceEdit((tx) => tx.update(calendars).set({ isWritable: false }).where(calendar));
+        await db.update(calendars).set({ isWritable: true }).where(calendar);
+        await raceEdit((tx) =>
+          tx
+            .update(calendarEvents)
+            .set({ status: "cancelled" })
+            .where(eq(calendarEvents.id, row.sourceId)),
+        );
       } else {
-        await db
-          .update(reminders)
-          .set({ taskRevision: Number(proposal.expectedSourceRevision) + 1 })
-          .where(eq(reminders.id, row.sourceId));
+        await raceEdit((tx) =>
+          tx
+            .update(reminders)
+            .set({ taskRevision: Number(proposal.expectedSourceRevision) + 1 })
+            .where(eq(reminders.id, row.sourceId)),
+        );
       }
       expect((await read()).deferred.some((d) => d.id === id)).toBe(false);
       expect((await defer("3")).status).toBe(409);

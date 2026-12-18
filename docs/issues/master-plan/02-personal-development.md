@@ -40,10 +40,10 @@ No new sources or migration are introduced. API behavior is recorded in
 [Weekly review API sources](../../mcp.md#weekly-review-api-sources).
 
 - [x] Implement Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; add focused HTTP, typed-client and OpenAPI regressions.
-- [ ] Run candidate-focused verification: `pnpm vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts apps/api/src/openapi.test.ts --maxWorkers=1`. New OpenAPI contract evidence is pending the shared test slot; no runtime result is claimed here.
+- [x] Focused OpenAPI contract: `pnpm exec vitest run apps/api/src/openapi.test.ts --maxWorkers=1 -t 'weekly review source selection OpenAPI contract'` — 1 passed, 14 skipped on `add2f6224`.
+- [x] Focused HTTP and typed-client regressions: `pnpm exec vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000` — 10 passed in 2 files on `dc0d48e67`. All five D4 code/test paths were verified byte-identical on `add2f6224`; receipt reused without another test job.
 - [ ] Complete independent acceptance and policy-complete frozen-candidate verification before merge; release evidence remains pending.
 - Dependencies: I1 scoped access, D2 observations and P1 Calendar coverage are required before extending the snapshot to those sources. Existing checklist items below remain open for the full D4 outcome.
-
 
 - [ ] Save a Tasks-only review with versioned references and coverage. On reopening rebuild permitted fields. Revoke Calendar and a sensitive tracker, then search for a distinctive answer with ritual history access. Filter before matching or counting. Reveal no answer, derived explanation, count or misleading zero.
 - [ ] Default to a weekly review and offer monthly and quarterly perspectives on the same observations. Distinguish a missed entry from a missed target. Test that the annual boundary and a mid-period target change preserve prior results.

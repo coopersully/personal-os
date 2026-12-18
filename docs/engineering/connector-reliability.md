@@ -318,3 +318,16 @@ usage. Those require separate Codex and Claude release trials under the Finance 
 contract. `FINANCE_SMS_ENABLED` defaults to false; enabling it is a production configuration change.
 
 Ordered Finance reconciliation failures retain only fixed stage identifiers and validated failed-operation counts in operational diagnostics. Later phases still run; provider exception text, credentials and message content are excluded.
+
+
+## Mail authentication and Finance discovery
+
+Mail origin verification consumes `MailAuthenticationEvidence` only from an established receiving-provider trust boundary. A recognizable authserv-id, header order or a raw header returned by a provider API is insufficient provenance. Current Gmail, iCloud and generic IMAP connectors do not establish that boundary and must omit the evidence field. Keep financial alert activation disabled until a connector-specific attestation path has independent provider-equivalent evidence. Readable Mail and ordinary correspondence remain available.
+
+Attested evidence may contain legitimate split iCloud stamps. Conflicting verdicts, duplicate DMARC `header.from` claims and malformed verdict tokens fail closed. Finance discovery skips unverified bank candidates, continues later pages and other accounts, and records affected coverage as unavailable. A successful scan of another account does not certify the unavailable account.
+
+Ingest version 2 uses this contract. Dispatch accepts legacy version 1 payloads while downgrading their authentication to unknown, preserving message IDs and deduplication. Deploy all producer/drainer readers before enabling consumers: old strict readers cannot consume version 2. No configured financial consumer or production-equivalent provider verification is introduced here. Before rollback, disable financial consumers and retain queued records; never recover capability by trusting raw headers.
+
+Finance find keys prefixed `attested:v2:` identify revalidated evidence. Legacy unanswered finds are hidden and cannot be answered until equivalent attested evidence replaces the source fields in place, even at the same received timestamp. Historical decisions suppress duplicate suggestions without relabeling their old evidence. Undo may clear that decision but leaves an unverified source hidden until fresh verification. The scan's `found` count remains a historical run aggregate; it does not prove current attestation or count currently actionable suggestions. No database migration or deletion is required.
+
+Local parser, replay and PostgreSQL tests establish these application guarantees using explicitly attested fixtures. They do not establish real provider authentication provenance or opt-in alert delivery. Those remain activation gates under M8 in the [communication checklist](../issues/master-plan/04-communication.md#m8--mail-upkeep).

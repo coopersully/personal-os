@@ -460,20 +460,18 @@ describe.sequential("Finance account repair and diagnostics", () => {
           },
         }) as never,
     });
-    await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values({
-        userId: user.id,
-        domain: "finances",
-        scope: { type: "all_outstanding" },
-        status: "completed_with_questions",
-        rulebookVersion: "test",
-        settledResult: {
-          code: "needs_person_facts",
-          recovery: "needs_person_facts",
-          missingFacts: ["commitments", "protection_policy"],
-        },
-      });
+    await database.db.insert(workspaceMaintenanceRuns).values({
+      userId: user.id,
+      domain: "finances",
+      scope: { type: "all_outstanding" },
+      status: "completed_with_questions",
+      rulebookVersion: "test",
+      settledResult: {
+        code: "needs_person_facts",
+        recovery: "needs_person_facts",
+        missingFacts: ["commitments", "protection_policy"],
+      },
+    });
     const questions = createFinancePersonFactQuestions({ db: database.db, now });
     const facts = createFinancePersonFactsService({ db: database.db, now, questions });
     await questions.raise(user.id, ["commitments", "protection_policy"]);
@@ -511,20 +509,18 @@ describe.sequential("Finance account repair and diagnostics", () => {
     });
     // A qualified agent estimate is present, not a missing input, even if its question is active.
     const other = await fixture();
-    await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values({
-        userId: other.user.id,
-        domain: "finances",
-        scope: { type: "all_outstanding" },
-        status: "completed_with_questions",
-        rulebookVersion: "test",
-        settledResult: {
-          code: "needs_person_facts",
-          recovery: "needs_person_facts",
-          missingFacts: ["commitments"],
-        },
-      });
+    await database.db.insert(workspaceMaintenanceRuns).values({
+      userId: other.user.id,
+      domain: "finances",
+      scope: { type: "all_outstanding" },
+      status: "completed_with_questions",
+      rulebookVersion: "test",
+      settledResult: {
+        code: "needs_person_facts",
+        recovery: "needs_person_facts",
+        missingFacts: ["commitments"],
+      },
+    });
     await facts.set(
       { ...other.principal, actorType: "agent", actorId: "agent" },
       {

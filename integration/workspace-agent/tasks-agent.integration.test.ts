@@ -749,6 +749,72 @@ describe("Tasks agent", () => {
     expect((await human.getTask(booked.id)).scheduledAt).toBe(inDays(1));
   });
 
+  it("withdraws the owner's weekly pick without revealing the new assignee's private slot", async () => {
+    const owner = await connectHumanFinanceClient(f);
+    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    const { agent, host } = await registered("tasks-private-handoff");
+    const calendar = await connect([...calendarHostScopes]);
+    const weekOf = "2099-11-16";
+    const list = await owner.createTaskList(createTaskListInputSchema.parse({ name: "Handoff" }));
+    const project = await owner.createTaskProject(
+      createTaskProjectInputSchema.parse({ name: "Repairs", listId: list.id }),
+    );
+    const link = await owner.createProjectInviteLink(project.id);
+    await member.acceptProjectInvite({ token: link.token });
+    const task = await owner.createTask(
+      createTaskInputSchema.parse({
+        title: "Arrange the heating inspection",
+        listId: list.id,
+        projectId: project.id,
+      }),
+    );
+    const mine = await owner.assignTask(task.id, {
+      assigneeUserId: f.owner.id,
+      expectedRevision: task.revision,
+    });
+    await agent.call("plan_week_tasks", {
+      host,
+      weekOf,
+      picks: [{ taskId: task.id, reason: "Before winter" }],
+    });
+    const picked = { plan: { picks: [{ taskId: task.id, title: task.title }] } };
+    expect(await owner.getWeekTaskPicks(weekOf)).toMatchObject(picked);
+    expect(await calendar.call("list_week_task_picks", { weekOf })).toMatchObject(picked);
+
+    const theirs = await owner.assignTask(task.id, {
+      assigneeUserId: f.otherOwner.id,
+      expectedRevision: mine.revision,
+    });
+    const scheduledAt = "2099-11-17T16:37:00.000Z";
+    await member.updateTask(task.id, { scheduledAt, expectedRevision: theirs.revision });
+    const visible = { id: task.id, scheduledAt, legacyStatus: "scheduled" };
+    expect(await member.getTask(task.id)).toMatchObject(visible);
+    const planner = await connect([...calendarHostScopes], f.otherOwner.id);
+    expect(await planner.call("get_task", { id: task.id })).toMatchObject(visible);
+
+    const withdrawn = { plan: { weekOf, picks: [] } };
+    const redacted = { id: task.id, title: task.title, scheduledAt: null, legacyStatus: "inbox" };
+    const picks = await owner.getWeekTaskPicks(weekOf);
+    const detail = await owner.getTask(task.id);
+    expect(picks).toMatchObject(withdrawn);
+    expect(JSON.stringify(picks)).not.toContain(task.title);
+    expect(detail).toMatchObject(redacted);
+    expect(JSON.stringify([picks, detail])).not.toContain(scheduledAt);
+    for (const viewer of [agent, calendar]) {
+      const response = await viewer.client.callTool({
+        name: "list_week_task_picks",
+        arguments: { weekOf },
+      });
+      expect(response.isError).not.toBe(true);
+      expect(response.structuredContent).toMatchObject({ result: withdrawn });
+      expect(JSON.stringify(response)).not.toContain(task.title);
+      const direct = await viewer.client.callTool({ name: "get_task", arguments: { id: task.id } });
+      expect(direct.isError).not.toBe(true);
+      expect(direct.structuredContent).toMatchObject({ result: redacted });
+      expect(JSON.stringify([response, direct])).not.toContain(scheduledAt);
+    }
+  });
+
   it("limits shared picks to the active assignee and uses their planning zone", async () => {
     const owner = await connectHumanFinanceClient(f);
     const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });

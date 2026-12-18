@@ -71,10 +71,29 @@ dates without handing control of the private zone to another member.
 Set a Project task’s first deadline directly in Tasks when another person plans it or
 the planner has a private time zone. Older pending cards for these cases expire.
 
-With C9 `b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
-pick and kept the new planner’s time private. Weekly pick filtering still depends on
-[C9](#c9--tasks-upkeep). Audit older detached assignments before recovery. Only
-[Calendar P2](03-intelligent-planning.md#p2--protect-time) can confirm a hold.
+**Combined Tasks changes**
+
+| Source | Behavior | Verification |
+| --- | --- | --- |
+| [C9](#c9--tasks-upkeep) `b1b035f0c` | [Weekly eligibility](../../../apps/api/src/task-eligibility.ts) withdraws reassigned picks. | [Tasks agent and MCP](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
+| C5 `2961f57ed` | [Task reads and edits](../../../apps/api/src/task-service.ts) protect the planner’s private time. | [Shared Task tests](../../../apps/api/src/sharing-service.integration.test.ts) |
+| [C6](#c6--evidence-and-collaboration) `d9c301747` | [Project invitations](../../../apps/api/src/sharing-service.ts) recheck access and capacity during joins. | [Concurrent invitations](../../../apps/api/src/sharing-service.edges.integration.test.ts) |
+| [C2](#c2--complete-the-task-editor-and-views) `26a1f4722` | [Web batch recovery](../../../apps/web/src/features/tasks/workspace-actions.ts) drops inaccessible rows after access loss. | [Workspace tests](../../../apps/web/src/features/tasks/workspace-page.test.tsx) |
+
+The earlier C5 and C9 integration test (`ae6a66a41`, with MCP response checks from
+`1c3abe055`) confirmed that reassignment withdrew the pick and hid the new planner’s time.
+Audit older detached assignments before recovery. [C8](#c8--reuse-a-project) still needs
+to supply live prerequisite revisions. Only [Calendar P2](03-intelligent-planning.md#p2--protect-time)
+can confirm a hold.
+
+**Calendar and Today handoff.** While holding the source Task lock, require
+[`receivesDueAlert(viewerId)`](../../../apps/api/src/task-sharing-access.ts), `kind = 'task'`
+and `deletedAt IS NULL`. Pending decisions require an open task at the expected revision.
+For Undo of an accepted decision, recheck the current audience and the revision produced
+by acceptance. Calendar’s assignee and Undo checks passed with C5 at `785e90df7`.
+Today still filters by owner in `decision-deferrals.ts:52` at `c6cfb1325`. Keep live
+decisions disabled until [M3](04-communication.md#m3--one-decision-inbox) checks the
+same audience and revisions.
 
 - [ ] Filter private slots before queries, sorting, pagination, counts and serialization. Compare detail, filtered lists and MCP as planner, assignee and third member before and after reassignment. Only the planner can infer the time. Require P2 confirmation before treating a timestamp as a hold.
 - [ ] **Tasks** expose a revisioned reservation request with source, duration, deadline, flexibility and privacy. **Calendar** owns the block and destination in [P2](03-intelligent-planning.md#p2--protect-time). Share a stable operation ID and a link in each direction.

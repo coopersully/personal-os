@@ -2,7 +2,7 @@ import type { CalendarAheadItem, CalendarToday } from "@personal-os/domain";
 import { parseLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -13,6 +13,7 @@ import {
   durationLabel,
   freeBlockLabel,
   freeTimeCaveats,
+  hasCompleteAvailability,
   mustDoSummary,
   occurrenceEvent,
   restOfToday,
@@ -72,9 +73,15 @@ export function TodayAnswer({
   const rows = restOfToday(today);
   const caveats = freeTimeCaveats(today);
   const next = today.next?.occurrence;
-  const notes = dayNotes(today.checks, today.timeZone, now);
+  const availabilityComplete = hasCompleteAvailability(today);
+  const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];
   const { mustDos } = today.checks;
-  const mustDoLine = mustDoSummary(mustDos);
+  const mustDoLine = mustDoSummary(mustDos, availabilityComplete);
+  const hasRest =
+    today.allDay.length + rows.length > 0 ||
+    notes.length > 0 ||
+    caveats.length > 0 ||
+    (availabilityComplete && today.freeTime.totalMinutes > 0);
   return (
     <>
       <View style={{ gap: spacing.sm }}>
@@ -96,68 +103,66 @@ export function TodayAnswer({
           </Card>
         ) : (
           <Card>
-            <Copy>{today.nothingLeft ? "Nothing left today." : "No other commitments today."}</Copy>
+            <Copy>No upcoming events on shown calendars.</Copy>
           </Card>
         )}
       </View>
-      <View style={{ gap: spacing.sm }}>
-        <SectionTitle>Rest of today</SectionTitle>
-        {!!today.freeTime.totalMinutes && (
-          <Copy>{`${durationLabel(today.freeTime.totalMinutes)} free`}</Copy>
-        )}
-        {today.allDay.length + rows.length ? (
-          <Card rows>
-            {today.allDay.map((occurrence) => (
-              <EventRow
-                key={`all-day-${occurrence.event.id}-${occurrence.startsAt}`}
-                event={occurrenceEvent(occurrence)}
-                day={day}
-                timeZone={today.timeZone}
-                calendars={calendars}
-              />
-            ))}
-            {rows.map((row) =>
-              row.kind === "free" ? (
-                <RecordRow
-                  key={row.key}
-                  title={`Free · ${durationLabel(row.block.minutes)}`}
-                  subtitle={freeBlockLabel(row.block, today.timeZone)}
-                  leading={<Icon name="clock" size={18} color={t.secondary} />}
-                  interactive={false}
-                />
-              ) : (
+      {hasRest && (
+        <View style={{ gap: spacing.sm }}>
+          <SectionTitle>Rest of today</SectionTitle>
+          {availabilityComplete && !!today.freeTime.totalMinutes && (
+            <Copy>{`${durationLabel(today.freeTime.totalMinutes)} free`}</Copy>
+          )}
+          {today.allDay.length + rows.length ? (
+            <Card rows>
+              {today.allDay.map((occurrence) => (
                 <EventRow
-                  key={row.key}
-                  event={occurrenceEvent(row.occurrence)}
+                  key={`all-day-${occurrence.event.id}-${occurrence.startsAt}`}
+                  event={occurrenceEvent(occurrence)}
                   day={day}
                   timeZone={today.timeZone}
                   calendars={calendars}
                 />
-              ),
-            )}
-          </Card>
-        ) : (
-          <Card>
-            <Copy>Nothing left today.</Copy>
-          </Card>
-        )}
-        {notes.map((note) => (
-          <View
-            key={note.key}
-            style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
-          >
-            <Icon
-              name={note.kind === "meal" ? "categoryDining" : "attention"}
-              size={16}
-              color={t.secondary}
-            />
-            <Copy>{note.text}</Copy>
-          </View>
-        ))}
-        {caveats.map((caveat) => (
-          <Copy key={caveat}>{caveat}</Copy>
-        ))}
-      </View>
+              ))}
+              {rows.map((row) =>
+                row.kind === "free" ? (
+                  <RecordRow
+                    key={row.key}
+                    title={`Free · ${durationLabel(row.block.minutes)}`}
+                    subtitle={freeBlockLabel(row.block, today.timeZone)}
+                    leading={<Icon name="clock" size={18} color={t.secondary} />}
+                    interactive={false}
+                  />
+                ) : (
+                  <EventRow
+                    key={row.key}
+                    event={occurrenceEvent(row.occurrence)}
+                    day={day}
+                    timeZone={today.timeZone}
+                    calendars={calendars}
+                  />
+                ),
+              )}
+            </Card>
+          ) : null}
+          {notes.map((note) => (
+            <View
+              key={note.key}
+              style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
+            >
+              <Icon
+                name={note.kind === "meal" ? "categoryDining" : "attention"}
+                size={16}
+                color={t.secondary}
+              />
+              <Copy>{note.text}</Copy>
+            </View>
+          ))}
+          {caveats.map((caveat) => (
+            <Copy key={caveat}>{caveat}</Copy>
+          ))}
+        </View>
+      )}
       {mustDoLine && (
         <View style={{ gap: spacing.sm }}>
           <SectionTitle>Must-dos today</SectionTitle>

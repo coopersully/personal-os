@@ -159,6 +159,7 @@ function answer(values: Partial<CalendarToday> = {}): CalendarToday {
       ],
     },
     freeTime: {
+      coverage: { complete: true, reasons: [] },
       window: { startsAt: "2026-12-09T15:00:00.000Z", endsAt: "2026-12-09T22:00:00.000Z" },
       blocks: [
         { startsAt: "2026-12-09T16:00:00.000Z", endsAt: "2026-12-09T18:00:00.000Z", minutes: 120 },
@@ -267,13 +268,12 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
     }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findAllByText("Nothing left today.")).toHaveLength(2);
+  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
   expect(
     screen.getByText("Sam belongs to someone else and doesn’t reduce free time."),
   ).toBeVisible();
-  expect(
-    screen.getByText("2 repeating events couldn’t be read, so free time may be shorter."),
-  ).toBeVisible();
+  expect(screen.queryByText(/repeating events couldn’t be read/)).toBeNull();
   expect(screen.getByText("Nothing due later this week.")).toBeVisible();
   expect(screen.getByText("Deadlines from Tasks aren’t included.")).toBeVisible();
 });
@@ -349,4 +349,132 @@ it("shows no checks or must-dos section when the day has room and nothing is due
   expect(screen.queryByText(/No room for/)).toBeNull();
   expect(screen.queryByText(/with no break/)).toBeNull();
   expect(screen.queryByRole("heading", { name: "Must-dos today" })).toBeNull();
+});
+
+function occupiedDay(coverage: CalendarToday["freeTime"]["coverage"]) {
+  const today = answer();
+  return answer({
+    next: null,
+    later: [],
+    nothingLeft: true,
+    freeTime: { ...today.freeTime, coverage, blocks: [], totalMinutes: 0 },
+    checks: {
+      ...today.checks,
+      meals: [meal("lunch", "2026-12-09T16:30:00.000Z", "2026-12-09T19:00:00.000Z", false)],
+      mustDos: {
+        included: true,
+        tasks: [
+          {
+            id: "must-do",
+            title: "Prepare report",
+            dueAt: "2026-12-09T20:00:00.000Z",
+            estimateMinutes: 45,
+          },
+        ],
+        estimatedMinutes: 45,
+        unestimated: 0,
+        freeMinutes: 0,
+      },
+    },
+  });
+}
+
+it.each([
+  [
+    "stale",
+    { complete: false, reasons: ["stale"] },
+    "Calendar availability is out of date. Free time is unconfirmed.",
+  ],
+  [
+    "disconnected",
+    { complete: false, reasons: ["disconnected"] },
+    "Calendar availability is incomplete. Free time is unconfirmed.",
+  ],
+  ["legacy", undefined, "Free time hasn’t been checked."],
+] as const)(
+  "keeps %s availability honest without implying a full or clear day",
+  async (_name, coverage, caveat) => {
+    const today = occupiedDay(
+      coverage ? { complete: coverage.complete, reasons: [...coverage.reasons] } : undefined,
+    );
+    h.api.getCalendarToday.mockResolvedValue(today);
+    mount(<CalendarRoute />);
+    expect(await screen.findByText(caveat)).toBeVisible();
+    expect(screen.getByText("45 min of must-dos")).toBeVisible();
+    expect(screen.queryByText(/No free time left|Nothing left today|No room for lunch/)).toBeNull();
+    expect(screen.queryByText(/^(Free ·|0 min free)/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Prepare report/ })).toBeVisible();
+  },
+);
+
+it("distinguishes a fully occupied hidden schedule from no visible events", async () => {
+  h.api.getCalendarToday.mockResolvedValue(occupiedDay({ complete: true, reasons: [] }));
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
+  expect(screen.getByText("45 min of must-dos · No free time left")).toBeVisible();
+  expect(screen.getByText("No room for lunch, 11:30 AM – 2:00 PM.")).toBeVisible();
+  expect(screen.queryByText("Nothing left today.")).toBeNull();
+});
+
+it("shows confirmed free windows when only hidden calendars occupy part of the day", async () => {
+  const today = answer();
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: null,
+      later: [],
+      nothingLeft: true,
+      freeTime: {
+        ...today.freeTime,
+        countedCalendarIds: [],
+        totalMinutes: 120,
+        blocks: today.freeTime.blocks.slice(0, 1),
+      },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(screen.getByText("2 hr free")).toBeVisible();
+  expect(screen.getByText("Free · 2 hr")).toBeVisible();
+  expect(screen.queryByText("Nothing left today.")).toBeNull();
+});
+
+it("trusts complete day coverage despite an unresolved display-only recurrence", async () => {
+  const today = answer();
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({ freeTime: { ...today.freeTime, unexpandedRepeatingEvents: 2 } }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("5 hr free")).toBeVisible();
+  expect(screen.getByText("Free · 2 hr")).toBeVisible();
+  expect(screen.queryByText(/unconfirmed|repeating events couldn’t be read/)).toBeNull();
+});
+
+it("uses one empty answer when no visible events, free windows or checks remain", async () => {
+  const today = answer();
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: null,
+      later: [],
+      nothingLeft: true,
+      freeTime: { ...today.freeTime, blocks: [], totalMinutes: 0 },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Rest of today" })).toBeNull();
+  expect(screen.queryByText("Nothing left today.")).toBeNull();
+});
+
+it("keeps visible events but withholds legacy free windows that lack coverage", async () => {
+  const today = answer();
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({ freeTime: { ...today.freeTime, coverage: undefined } }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Weekly 1:1")).toBeVisible();
+  expect(screen.getByText("Design review")).toBeVisible();
+  expect(screen.getByText("Free time hasn’t been checked.")).toBeVisible();
+  expect(screen.queryByText("5 hr free")).toBeNull();
+  expect(screen.queryByText(/^Free ·/)).toBeNull();
 });

@@ -17,7 +17,7 @@ published pull requests and their source branches have not changed.
 | P1 · [PR #654 — Protect hidden calendar time](https://github.com/coopersully/personal-os/pull/654) | `bcdbdf0b5` supplies occupancy and Next. P7 extends the mounted Next view and the editor time check extends the Today service. |
 | P2 · [PR #684 — Keep Calendar additions from Mail private](https://github.com/coopersully/personal-os/pull/684) | `a647e2136` supplies the local Mail action, guarded Undo and tests. The generated tool dictionary matches the earlier P1 and P2 combination `d634b1fee`. |
 | P6 · [PR #655 — Keep Calendar drafts accurate](https://github.com/coopersully/personal-os/pull/655) | `d6ee301c1` plus the isolated correction `8c47cca1f` at `3e25235b5`. All six editor files matched integrated editor `f3a6d4be9` before the availability work. |
-| P7 · Attendance | `7c619b897` supplies Join and Directions. All five implementation and test files match. |
+| P7 · Attendance | `7c619b897` supplies Join and Directions. All five files matched at `8b15bf333`. The final privacy fix updates the handoff and its mounted test. |
 | P6 · Editor availability | `d85484126` through `ae9c21221` added time checks. `32ff5881e` bounded API inputs, `9b1db9bd9` restored source reads, `58dd1c506` fixed duplicate feedback and `4d7b928c9` stabilized the test harness. The final editor pin is `6c253c3f7`. |
 
 Checkpoint `2d1edcf24` combined the corrected editor, attendance, occupancy and private Mail.
@@ -32,6 +32,14 @@ Desktop correction `fc0d3e4ef` brought the source checkpoint to `35cc0d533` and 
 only four desktop files. Mac CalendarNowTests passed 10/10 under the Swift interpreter
 with XCTest. Swift parsing and Rust formatting passed. Rust execution, native builds
 and desktop snapshots remain unverified.
+
+The dense timeline correction `e8fb32819` preserved both expiry boundaries and the
+planning-zone midnight when 80 event boundaries competed for 60 entries. All 11 Mac
+CalendarNowTests passed under the Swift interpreter. The four desktop files match that pin.
+At `ced932e18`, the Directions handoff withheld locations containing lockbox instructions
+or access codes. The mounted Next suite passed 54/54. The two attendance changes and
+the desktop correction were the only source differences after the server run. The final
+source checkpoint `f986ebf9b` matched all 45 source, test and reference files at their pins.
 
 A full combined build, real-device checks and live provider acceptance remain open.
 The time check is advisory. A fresh occupancy check at booking and verified incoming

@@ -1925,6 +1925,12 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         let clock = now();
         const currentNow = () => clock;
         const f = await fixture({ now: currentNow });
+        const owner: Principal = {
+          actorType: "user",
+          actorId: f.userId,
+          userId: f.userId,
+          scopes: new Set(["finances:read", "finances:write"]),
+        };
         const questions = createFinancePersonFactQuestions({ db: database.db, now: currentNow });
         const facts = createFinancePersonFactsService({
           db: database.db,
@@ -1966,7 +1972,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         expect(result.communication.headline).not.toContain("waiting on facts only the person");
         expect(result.communication.headline).not.toMatch(/period review/u);
         if (mode === "correction") {
-          await facts.set(f.principal, {
+          await facts.set(owner, {
             facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }],
           });
           const partial = await f.service.maintainFinances(
@@ -1974,7 +1980,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
             f.principal,
           );
           expect(partial.nextAction?.reason).toContain("(protection_policy)");
-          await facts.set(f.principal, {
+          await facts.set(owner, {
             facts: [{ fact: "protection_policy", amountCents: 0, expectedRevision: null }],
           });
         } else {

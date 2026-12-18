@@ -2324,20 +2324,63 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     );
   });
   it.each([
-    { source: "inferred" as const, status: "needs_review" as const, anchored: false, sole: false },
-    { source: "inferred" as const, status: "cancelled" as const, anchored: false, sole: false },
-    { source: "inferred" as const, status: "cancelled" as const, anchored: true, sole: false },
-    { source: "user" as const, status: "active" as const, anchored: false, sole: false },
-    { source: "user" as const, status: "cancelled" as const, anchored: false, sole: false },
-    { source: "inferred" as const, status: "needs_review" as const, anchored: false, sole: true },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "cancelled" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "cancelled" as const,
+      anchored: true,
+      sole: false,
+      subscription: false,
+    },
+    {
+      source: "user" as const,
+      status: "active" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+    },
+    {
+      source: "user" as const,
+      status: "cancelled" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: true,
+      subscription: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+    },
   ])(
     "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole)",
-    async ({ source, status, anchored, sole }) => {
+    async ({ source, status, anchored, sole, subscription }) => {
       const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
       const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
       let gym: Awaited<ReturnType<typeof create>> | undefined;
       for (const date of months) {
-        gym = await create("Gym Club", 50, date, "Fitness");
+        gym = await create("Gym Club", 50, date, subscription ? "Subscriptions" : "Fitness");
         await create("Corner Grocer", 60, date, "Groceries");
       }
       if (!gym) throw new Error("Gym charge missing.");
@@ -2371,6 +2414,8 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         .insert(financeRecurringObligations)
         .values({
           ...inferred("gym club membership", gymRow?.merchantId ?? null),
+          status: subscription ? "active" : "needs_review",
+          kind: subscription ? "subscription" : "bill",
           id: crypto.randomUUID(),
           createdAt: new Date("2026-01-01T00:00:00Z"),
         })
@@ -2424,7 +2469,8 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           .where(eq(financeRecurringObligations.userId, ownerId))
           .orderBy(financeRecurringObligations.id);
       const obligations = await readObligations();
-      const aliasRetained = sole || (source === "inferred" && status === "cancelled");
+      const aliasRetained =
+        subscription || sole || (source === "inferred" && status === "cancelled");
       if (canonical)
         expect(obligations.find((row) => row.id === canonical.id)).toMatchObject({
           merchant: "gym club",
@@ -2432,14 +2478,14 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         });
       expect(obligations.find((row) => row.id === alias.id)).toMatchObject({
         merchant: sole || (aliasRetained && anchored) ? "gym club" : "gym club membership",
-        status: aliasRetained ? "needs_review" : "cancelled",
+        status: subscription ? "active" : aliasRetained ? "needs_review" : "cancelled",
       });
       expect(obligations.find((row) => row.merchant === "corner grocer")?.status).toBe("cancelled");
       expect(obligations.filter((row) => row.status === "cancelled")).toHaveLength(
         sole ? 1 : source === "user" && status === "cancelled" ? 3 : 2,
       );
       // Normalizing a sole alias preserves matching even if provider merchant identity disappears.
-      if (sole)
+      if (sole || (aliasRetained && !anchored))
         await database.db
           .update(financeTransactions)
           .set({ merchantId: null })
@@ -2458,6 +2504,38 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         ),
       ).resolves.toEqual({ refreshed: true });
       expect(await readObligations()).toEqual(obligations);
+      if (subscription)
+        expect(obligations.filter((row) => row.status === "active")).toHaveLength(1);
+      if (aliasRetained && !sole && !anchored) {
+        const [otherMerchant] = await database.db
+          .select({ merchantId: financeTransactions.merchantId })
+          .from(financeTransactions)
+          .where(
+            and(
+              eq(financeTransactions.userId, ownerId),
+              eq(financeTransactions.merchant, "Corner Grocer"),
+            ),
+          );
+        if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
+        await database.db.insert(financeRecurringObligations).values({
+          ...inferred("another gym label", otherMerchant.merchantId),
+          displayName: "Gym Club",
+          lastObservedDate: "2026-06-05",
+        });
+        const withUnrelatedPeer = await readObligations();
+        await service.refreshCashflowForUser(
+          ownerId,
+          { type: "all_outstanding" },
+          {
+            ...maintenanceContext,
+            maintenance: {
+              ...maintenanceContext.maintenance,
+              idempotencyKey: "finances:rules:v1:withdrawn:ambiguous",
+            },
+          },
+        );
+        expect(await readObligations()).toEqual(withUnrelatedPeer);
+      }
       const audits = await database.db
         .select({ action: auditEvents.action, after: auditEvents.after })
         .from(auditEvents)
@@ -2468,7 +2546,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
             audit.action === "finance.recurring_refreshed" &&
             (audit.after as { status?: string }).status === "cancelled",
         ),
-      ).toHaveLength(aliasRetained ? 1 : 2);
+      ).toHaveLength(aliasRetained && !subscription ? 1 : 2);
     },
   );
 });

@@ -9,6 +9,7 @@
 ## F1 · One defensible Finance answer
 
 - [ ] Use one balance-reflection calculation for position and payday. A $100 pending debit against $500 already reflecting it or $600 excluding it leaves $500 before other reservations. Post the replacement and verify the same result in both views.
+  - **Finance and reconciliation** shares the balance reservation in position and payday. `glance-service.integration.test.ts` compares both balances through posting. Recheck owner-supplied commitments and protection against the persisted facts from `8e2876a57` after integration.
 - [ ] With upkeep off, search across a bank and a card, identify a recurring charge, correct its category and trace the change through spending, budget and forecast. Show the source of each number and verify a card payment never counts as new spending. Repeat with upkeep and compare the questions the person had to answer.
 
 - [ ] **Finances** use one position and verdict across setup, glance, account screens, forecasts and MCP. Show which accounts, ownership shares, currency, obligations, evidence dates and pending exclusions contribute. Compare a negative amount, zero, missing inputs and mixed currencies on every client.
@@ -104,6 +105,7 @@
 ## F10 · See when money runs short
 
 - [ ] Build the rolling timeline independently of steady pay or a month-end estimate. Replay late partial pay, split deposits, backfill and reversal across a budget boundary. Preserve the chosen period. Invalidate stale proposals and withhold unsupported verdicts.
+  - **Finance and reconciliation** tracks the debit-first low, floor breach and overdraft separately from the close. `payday-projection.test.ts` covers the $50 low and $250 close. Boundary replay, stale proposal checks and integration with the protection floor from `8e2876a57` remain open.
 - [ ] At rollover reset flexible lines, carry goals and set-asides and allocate surplus by priority. Simulate overspend through buffer, flexible lines and then lowest-priority goals. Never consume bills or next month. Explain an uncovered remainder and verify no bank transfer.
 - [ ] From Safe to spend, open a daily timeline through payday with an equivalent list. Mark pay, transfers, card payments, renewals and the first day below the protection floor. Open any point to its running arithmetic and source postings. Distinguish a positive balance below the floor from an overdraft.
 - [ ] Reuse the [commitments and protection floor inputs](standalone.md#what-counts-as-underway). Label estimated, agent-set and owner-set values with dates and basis. Let the person confirm or correct once. Recompute dependent views without overwriting a supplied value on refresh.

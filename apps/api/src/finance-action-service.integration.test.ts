@@ -3956,10 +3956,17 @@ describe.sequential("finance action service", () => {
   });
 
   it("excludes question rows from approvals and terminalizes a valid answer", async () => {
-    await database.db
-      .update(executionPolicySettings)
-      .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(executionPolicySettings.userId, userId));
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Question owner",
+        email: "action-question@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing question owner.");
+    const userId = owner.id;
+    await database.db.insert(executionPolicySettings).values({ userId, reviewBypassEnabled: true });
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -4037,6 +4044,29 @@ describe.sequential("finance action service", () => {
     if (!publicQuestion) throw new Error("Question was not listed.");
     expect(publicQuestion).not.toHaveProperty("privatePayload");
     expect(publicQuestion).not.toHaveProperty("answer");
+
+    // A known question remains owner-addressable even when three older questions fill the list.
+    await database.db.insert(financeAgentActionReviews).values(
+      [1, 2, 3].map((offset) => ({
+        userId,
+        actionKind: "question",
+        createdAt: new Date(stored.createdAt.getTime() - offset * 1000),
+        fingerprint: crypto.randomUUID(),
+        privatePayload: stored.privatePayload,
+        requestingAgentId: stored.requestingAgentId,
+      })),
+    );
+    const visible = await service.listQuestions(userId, 50);
+    expect(visible).toHaveLength(3);
+    expect(visible.map((row) => row.id)).not.toContain(stored.id);
+    await expect(service.listQuestions(userId, 50, stored.id)).resolves.toEqual([publicQuestion]);
+    await expect(service.listQuestions(crypto.randomUUID(), 50, stored.id)).resolves.toEqual([]);
+    // The bound never hides a question from a page: every pending one is listed with its total.
+    const page = await service.listQuestionsPage(userId, 50);
+    expect(page.total).toBe(4);
+    expect(page.questions.map((row) => row.id)).toContain(stored.id);
+    expect(page.questions).toHaveLength(4);
+    expect(page.nextAfter).toBeNull();
     const previous = stored.privatePayload;
     await database.db
       .update(financeAgentActionReviews)

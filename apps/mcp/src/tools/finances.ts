@@ -957,7 +957,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
+        "Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
       inputSchema: {},
       title: "Get Finance Inbox",
     },

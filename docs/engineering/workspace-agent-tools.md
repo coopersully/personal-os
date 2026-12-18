@@ -7707,7 +7707,7 @@ Read a bounded page of immutable prompts nohmi issued for this schedule under it
 
 ## get_finance_inbox
 
-Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
+Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

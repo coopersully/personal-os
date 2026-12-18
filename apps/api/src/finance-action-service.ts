@@ -88,6 +88,7 @@ import {
 import { reservedLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { financeQuestionLimit } from "./finance/question-limit.js";
 import { findClaimReplay } from "./finance/reimbursement-create-replay.js";
 import {
   directReviewManifest,
@@ -3415,16 +3416,28 @@ export function createFinanceActionService({
           eq(rows.userId, userId),
           questions ? eq(rows.actionKind, "question") : ne(rows.actionKind, "question"),
           id ? eq(rows.id, id) : eq(rows.status, "pending"),
-          after
-            ? sql`(${rows.createdAt}, ${rows.id}) < (
+          // Questions read oldest first so the bounded queue keeps its order; reviews read newest
+          // first. Pages honor the requested limit, so paging with `after` reaches the total.
+          after && questions
+            ? sql`(${rows.createdAt}, ${rows.id}) > (
         select anchor.created_at, anchor.id from finance_agent_action_reviews as anchor
         where anchor.id = ${after} and anchor.user_id = ${userId}
-        and (anchor.action_kind = 'question') = ${questions}
+        and anchor.action_kind = 'question'
       )`
-            : undefined,
+            : after
+              ? sql`(${rows.createdAt}, ${rows.id}) < (
+        select anchor.created_at, anchor.id from finance_agent_action_reviews as anchor
+        where anchor.id = ${after} and anchor.user_id = ${userId}
+        and anchor.action_kind <> 'question'
+      )`
+              : undefined,
         ),
       )
-      .orderBy(desc(rows.createdAt), desc(rows.id))
+      .orderBy(
+        ...(questions
+          ? [asc(rows.createdAt), asc(rows.id)]
+          : [desc(rows.createdAt), desc(rows.id)]),
+      )
       .limit(limit);
   }
 
@@ -3993,8 +4006,18 @@ export function createFinanceActionService({
         unreadable,
       };
     },
-    async listQuestions(userId: string, limit = 50, id?: string, after?: string) {
-      const rows = await actionRows(userId, true, limit, id, after);
+    /**
+     * The bounded question queue, oldest first: at most three unless an exact ID is requested.
+     * Agents page every pending question with listQuestionsPage, which reports the total.
+     */
+    async listQuestions(userId: string, limit = financeQuestionLimit, id?: string, after?: string) {
+      const rows = await actionRows(
+        userId,
+        true,
+        id ? limit : Math.min(limit, financeQuestionLimit),
+        id,
+        after,
+      );
       return Promise.all(
         rows.map(async (row): Promise<FinanceQuestion> => {
           const question = await projectFinanceActionQuestion(db, row);

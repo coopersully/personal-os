@@ -61,6 +61,7 @@ import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
+import { financeQuestionLimit } from "./finance/question-limit.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
@@ -266,7 +267,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               eq(financeAgentActionReviews.status, "pending"),
             ),
           )
-          .orderBy(financeAgentActionReviews.createdAt);
+          .orderBy(financeAgentActionReviews.createdAt, financeAgentActionReviews.id);
         const targetReview =
           scope.type === "target" && scope.entityType === "finance_review_case"
             ? reviews.find((review) => review.id === scope.id)
@@ -906,6 +907,16 @@ export function createFinanceStatusService({ db, now }: Options) {
               ...(!hasStatedGoalPriority ? ["goal_priority"] : []),
             ]
           : [];
+        const goalQuestions =
+          needsFirstBudgetFacts && !hasStatedGoalPriority
+            ? [
+                planningQuestion(
+                  "goal_priority",
+                  "Which financial goal should this budget prioritize first?",
+                  "A first budget needs one goal priority to guide tradeoffs.",
+                ),
+              ]
+            : [];
         const planningQuestions = [
           ...(needsFirstBudgetFacts && monthlyIncome === null
             ? [
@@ -925,6 +936,8 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
+          // Ask about existing goals before general setup can fill the interview.
+          ...(goals.length > 0 ? goalQuestions : []),
           ...(needsFirstBudgetFacts && householdSize == null
             ? [
                 planningQuestion(
@@ -943,31 +956,27 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
-          ...(needsFirstBudgetFacts && !hasStatedGoalPriority
-            ? [
-                planningQuestion(
-                  "goal_priority",
-                  "Which financial goal should this budget prioritize first?",
-                  "A first budget needs one goal priority to guide tradeoffs.",
-                ),
-              ]
-            : []),
+          ...(goals.length === 0 ? goalQuestions : []),
         ];
+        // Classify every pending action question so counts and unreadable items stay complete;
+        // only the interview prompts are bounded, pending actions first.
         const unreadableQuestions: UnreadableFinanceQuestion[] = [];
-        const questions = [
-          ...planningQuestions,
-          ...(
-            await Promise.all(
-              actionQuestions.map(async (row) => {
-                const unreadable = unreadableFinanceQuestion(row);
-                if (!unreadable) return [await projectFinanceActionQuestion(tx, row)];
-                // Surface it rather than drop it: the person still owes this answer.
-                unreadableQuestions.push(unreadable);
-                return [];
-              }),
-            )
-          ).flat(),
-        ];
+        const readableActionQuestions = (
+          await Promise.all(
+            actionQuestions.map(async (row) => {
+              const unreadable = unreadableFinanceQuestion(row);
+              if (!unreadable) return [await projectFinanceActionQuestion(tx, row)];
+              // Surface it rather than drop it: the person still owes this answer.
+              unreadableQuestions.push(unreadable);
+              return [];
+            }),
+          )
+        ).flat();
+        const pendingQuestionCount = readableActionQuestions.length + planningQuestions.length;
+        const questions = [...readableActionQuestions, ...planningQuestions].slice(
+          0,
+          financeQuestionLimit,
+        );
         const latestRun = maintenanceRuns[0];
         const activeRun =
           latestRun &&
@@ -1052,7 +1061,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             scopedTransactions.filter((row) => row.needsReview && !reviewTransactionIds.has(row.id))
               .length,
           awaitingApproval: latestRun?.status === "awaiting_approval" ? 1 : 0,
-          awaitingInput: questions.length + unreadableQuestions.length,
+          awaitingInput: pendingQuestionCount + unreadableQuestions.length,
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };

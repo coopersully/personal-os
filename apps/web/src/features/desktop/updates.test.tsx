@@ -45,6 +45,9 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+function restartCalls() {
+  return mocks.invoke.mock.calls.filter(([command]) => command === "desktop_update_restart");
+}
 it("never mounts interactive content before startup resolves; escape opens safely", async () => {
   mount(
     <DesktopStartupGate>
@@ -87,13 +90,15 @@ it("shows progress and requires confirmation before restart", async () => {
   expect(await screen.findByText("nohmi 0.2.0 is ready to install")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
-  expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+  expect(restartCalls()).toHaveLength(0);
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Restart to update" }),
   );
-  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("desktop_update_restart"));
+  await waitFor(() =>
+    expect(restartCalls()).toEqual([["desktop_update_restart", { expectedVersion: "0.2.0" }]]),
+  );
 });
-it.each(["replaced", "unreadable"])(
+it.each(["replaced", "unreadable", "missing", "blank", "no longer ready"])(
   "withdraws restart confirmation when the update is %s",
   async (change) => {
     status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
@@ -102,6 +107,9 @@ it.each(["replaced", "unreadable"])(
     fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
     expect(screen.getByRole("dialog")).toBeVisible();
     if (change === "replaced") status.availableVersion = "0.3.0";
+    else if (change === "missing") status.availableVersion = null;
+    else if (change === "blank") status.availableVersion = "  ";
+    else if (change === "no longer ready") status.phase = "current";
     else mocks.invoke.mockRejectedValueOnce(new Error("unavailable"));
     await act(async () => {
       await client.invalidateQueries({ queryKey: ["desktop-update-status"] });
@@ -113,9 +121,38 @@ it.each(["replaced", "unreadable"])(
     } else {
       expect(screen.queryByText(/ready to install/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Restart to update" })).not.toBeInTheDocument();
-      expect(toast.error).toHaveBeenCalled();
+      if (change !== "no longer ready") expect(toast.error).toHaveBeenCalled();
     }
-    expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+    expect(restartCalls()).toHaveLength(0);
+  },
+);
+it.each(["replaced", "missing", "unreadable", "no longer ready", "native mismatch"])(
+  "requires fresh confirmation when the update is %s at install time",
+  async (change) => {
+    status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+    mount(<DesktopUpdates />);
+    fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Save your work before restarting to install nohmi 0.2.0");
+    if (change === "replaced") status.availableVersion = "0.3.0";
+    else if (change === "missing") status.availableVersion = null;
+    else if (change === "no longer ready") status.phase = "checking";
+    else if (change === "unreadable") mocks.invoke.mockRejectedValueOnce(new Error("unavailable"));
+    else mocks.invoke.mockResolvedValueOnce({ ...status }).mockRejectedValueOnce("stale_update");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restart to update" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toast.error).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/stale_update|unavailable/)).not.toBeInTheDocument();
+    if (change === "native mismatch") {
+      expect(restartCalls()).toEqual([["desktop_update_restart", { expectedVersion: "0.2.0" }]]);
+    } else {
+      expect(restartCalls()).toHaveLength(0);
+    }
+    if (change === "replaced") {
+      fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+      expect(screen.getByRole("dialog")).toHaveTextContent("install nohmi 0.3.0");
+    }
   },
 );
 it("offers manual check after a failed request", async () => {
@@ -158,8 +195,7 @@ it("recovers from an unavailable native status without mounting forms early", as
   expect(screen.queryByText("Work")).not.toBeInTheDocument();
 });
 it("keeps restart confirmation open and reports a ritual restart refusal", async () => {
-  status.phase = "ready";
-  status.startupBlocking = false;
+  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "desktop_update_restart")
       throw new Error("Finish or snooze the ritual before restarting");
@@ -179,11 +215,11 @@ it("keeps restart confirmation open and reports a ritual restart refusal", async
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 it("allows canceling restart without invoking installation", async () => {
-  status.phase = "ready";
+  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
   mount(<DesktopUpdates />);
   fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
   fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-  expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+  expect(restartCalls()).toHaveLength(0);
 });
 it("supports retrying an unreadable settings status", async () => {
   mocks.invoke.mockRejectedValueOnce(new Error("unavailable"));
@@ -293,5 +329,5 @@ it("dismisses the idle restart confirmation with Escape", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+  expect(restartCalls()).toHaveLength(0);
 });

@@ -27,7 +27,9 @@ import {
   checkForUpdate,
   getUpdateStatus,
   openWithoutUpdate,
+  readyVersion,
   restartForUpdate,
+  staleUpdate,
   type UpdateStatus,
 } from "./update-bridge.js";
 
@@ -134,7 +136,11 @@ export function DesktopUpdates() {
     onSettled: refresh,
     feedback: { action: "check for updates", safeToRetry: true },
   });
-  useSettingsError(status.error, "Couldn’t read desktop update status.", () => status.refetch());
+  const version = readyVersion(status.data);
+  const missingVersion = status.data?.phase === "ready" && !version;
+  useSettingsError(status.error ?? missingVersion, "Couldn’t read desktop update status.", () =>
+    status.refetch(),
+  );
   useSettingsError(
     status.data?.error,
     "Couldn’t complete the desktop update. Try checking again or download the latest release.",
@@ -152,7 +158,7 @@ export function DesktopUpdates() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {!status.isError && status.data && status.data.phase !== "error" ? (
+        {!status.isError && !missingVersion && status.data && status.data.phase !== "error" ? (
           <UpdateProgress status={status.data} />
         ) : null}
         {status.data?.checkedAt ? (
@@ -162,8 +168,8 @@ export function DesktopUpdates() {
         ) : null}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        {!status.isError && status.data?.phase === "ready" ? (
-          <RestartUpdateDialog key={status.data.availableVersion}>
+        {!status.isError && version ? (
+          <RestartUpdateDialog key={version} version={version}>
             <Button>Restart to update</Button>
           </RestartUpdateDialog>
         ) : (
@@ -188,11 +194,14 @@ export function DesktopUpdates() {
   );
 }
 
-function RestartUpdateDialog({ children }: { children: ReactNode }) {
+function RestartUpdateDialog({ children, version }: { children: ReactNode; version: string }) {
   const cache = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const restart = useFeedbackMutation({
-    mutationFn: restartForUpdate,
+    mutationFn: () => restartForUpdate(version),
+    onError: (error: unknown) => {
+      if (error === staleUpdate) setConfirm(false);
+    },
     onSettled: () => cache.invalidateQueries({ queryKey: updateKey }),
     feedback: { action: "restart to update" },
   });
@@ -215,7 +224,8 @@ function RestartUpdateDialog({ children }: { children: ReactNode }) {
         <DialogHeader>
           <DialogTitle>Restart to update?</DialogTitle>
           <DialogDescription>
-            Save your work before restarting. Your account and saved data will stay in place.
+            Save your work before restarting to install nohmi {version}. Your account and saved data
+            will stay in place.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

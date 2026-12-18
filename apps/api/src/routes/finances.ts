@@ -67,6 +67,7 @@ import {
   splitFinanceTransactionInputSchema,
   startFinanceAccountConnectionInputSchema,
   submitFinanceLedgerChallengeInputSchema,
+  undoFinanceReviewAnswerInputSchema,
   updateFinanceAccountInputSchema,
   updateFinanceBudgetBucketInputSchema,
   updateFinanceIncomeStreamInputSchema,
@@ -1038,6 +1039,15 @@ export function registerFinanceRoutes({
       ),
     );
   });
+  app.post("/v1/finances/inbox/:id/undo", async (context) =>
+    context.json(
+      await finances.undoFinanceReviewAnswer(
+        routeId(context),
+        await parseBody(context, undoFinanceReviewAnswerInputSchema),
+        await financeContext(context),
+      ),
+    ),
+  );
   // Proposal generation never mutates the ledger, so it remains available on both verbs.
   const proposeCategorizations = async (context: Context<AppEnv>) => {
     const page = await finances.proposeCategorizations(

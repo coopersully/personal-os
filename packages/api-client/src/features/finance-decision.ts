@@ -1,8 +1,10 @@
 import {
   type FinanceInboxCase,
   type FinanceReviewCase,
+  type FinanceReviewHistoryItem,
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
+  financeReviewUndoUntil,
   normalizeReplyCommand,
 } from "@personal-os/domain";
 import type { PersonalOsApiClient } from "../client.js";
@@ -17,6 +19,7 @@ export type FinanceDecision = {
 };
 type Reader = Pick<PersonalOsApiClient, "getFinanceInbox" | "getFinanceCategories">;
 type Writer = Pick<PersonalOsApiClient, "answerFinanceReview" | "getFinanceReviewHistoryItem">;
+type Undoer = Pick<PersonalOsApiClient, "undoFinanceReviewAnswer" | "getFinanceReviewHistoryItem">;
 
 export async function readFinanceDecisions(api: Reader): Promise<FinanceDecision[]> {
   const inbox = await api.getFinanceInbox();
@@ -53,12 +56,82 @@ export async function applyFinanceDecision(
   card: FinanceDecision,
   side: Side,
 ): Promise<DecisionOutcome> {
+  return (await answerFinanceDecision(api, card, side)).outcome;
+}
+
+/**
+ * Answers a Finance decision and reports whether the server recorded an exact inverse for it.
+ * `undoRevision` is present only while the answer can still be undone.
+ */
+export async function answerFinanceDecision(
+  api: Writer,
+  card: FinanceDecision,
+  side: Side,
+): Promise<{ outcome: DecisionOutcome; undoRevision?: string }> {
   const resolution =
     side === "accept"
       ? card.proposal
       : { type: "dismiss" as const, rationale: "Declined the proposed category." };
   const answer = side === "accept" ? `Use ${card.category}` : "Decline category";
-  return recordFinanceChoice(api, card, resolution, answer, side);
+  const { outcome, history } = await recordFinanceChoiceWithHistory(
+    api,
+    card,
+    resolution,
+    answer,
+    side,
+  );
+  // The server's clock owns the window; the app's ten-second Undo sits well inside it.
+  const until = history && outcome === "applied" ? financeReviewUndoUntil(history) : null;
+  return until && history?.revision ? { outcome, undoRevision: history.revision } : { outcome };
+}
+
+/** One of the stack's undo outcomes (see the app's confirmWithUndo). */
+export type DecisionUndoOutcome = "undone" | "changed" | "refused" | "failed";
+
+/**
+ * Undoes a recent Finance decision. After a lost response, the case's own history decides
+ * whether the undo landed; a refusal leaves the answer in place.
+ */
+export async function undoFinanceDecision(
+  api: Undoer,
+  id: string,
+  revision: string,
+): Promise<DecisionUndoOutcome> {
+  let refused = false;
+  try {
+    await api.undoFinanceReviewAnswer(id, { expectedRevision: revision });
+  } catch (error) {
+    refused = typeof error === "object" && error !== null && "status" in error;
+  }
+  try {
+    const history = await api.getFinanceReviewHistoryItem(id);
+    if (history.status !== "resolved") return "undone";
+    if (history.revision !== revision) return "changed";
+    return refused ? "refused" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Undoes a recent schedule answer, reading the proposal back after a lost response. */
+export async function undoScheduleDecision(
+  api: Pick<PersonalOsApiClient, "undoScheduleProposal" | "getScheduleProposal">,
+  card: { workspace: "tasks" | "calendar"; id: string },
+): Promise<DecisionUndoOutcome> {
+  let refused = false;
+  try {
+    await api.undoScheduleProposal(card.workspace, card.id);
+  } catch (error) {
+    refused = typeof error === "object" && error !== null && "status" in error;
+  }
+  try {
+    const fresh = await api.getScheduleProposal(card.workspace, card.id);
+    if (fresh.status === "pending") return "undone";
+    if (fresh.status === "stale") return "changed";
+    return refused ? "refused" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 export async function recordFinanceChoice(
@@ -68,7 +141,17 @@ export async function recordFinanceChoice(
   answer: string,
   command: string,
 ): Promise<DecisionOutcome> {
-  if (!card.transaction.revision) return "stale";
+  return (await recordFinanceChoiceWithHistory(api, card, resolution, answer, command)).outcome;
+}
+
+async function recordFinanceChoiceWithHistory(
+  api: Writer,
+  card: Pick<FinanceDecision, "id" | "revision" | "transaction">,
+  resolution: FinanceReviewResolution,
+  answer: string,
+  command: string,
+): Promise<{ outcome: DecisionOutcome; history?: FinanceReviewHistoryItem }> {
+  if (!card.transaction.revision) return { outcome: "stale" };
   const idempotencyKey = [
     "decision",
     card.id,
@@ -90,17 +173,20 @@ export async function recordFinanceChoice(
   try {
     const history = await api.getFinanceReviewHistoryItem(card.id);
     if (resolution.type !== "clarify" && history.status !== "resolved")
-      return (history.revision && history.revision !== card.revision) ||
-        (history.context?.revision && history.context.revision !== card.transaction.revision)
-        ? "stale"
-        : "unconfirmed";
+      return {
+        outcome:
+          (history.revision && history.revision !== card.revision) ||
+          (history.context?.revision && history.context.revision !== card.transaction.revision)
+            ? "stale"
+            : "unconfirmed",
+      };
     const saved = history.resolution;
     return saved?.answer === answer &&
       Object.entries(resolution).every(([key, value]) => saved[key] === value)
-      ? "applied"
-      : "stale";
+      ? { outcome: "applied", history }
+      : { outcome: "stale" };
   } catch {
-    return "unconfirmed";
+    return { outcome: "unconfirmed" };
   }
 }
 

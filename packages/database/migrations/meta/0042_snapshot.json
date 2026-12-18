@@ -1,6 +1,6 @@
 {
-  "id": "b67f51e3-c16b-4969-a833-6f43e73f5541",
-  "prevId": "5dc77b05-0304-482b-b473-69d6725beaf5",
+  "id": "5dc77b05-0304-482b-b473-69d6725beaf5",
+  "prevId": "4d98aab0-f001-4b4c-a517-074fb4a1e3bb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -282,18 +282,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "default_task_active_reminder": {
-          "name": "default_task_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_reminder_active_reminder": {
-          "name": "default_reminder_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -9529,6 +9517,103 @@
         "finance_channel_copy_singleton": {
           "name": "finance_channel_copy_singleton",
           "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.finance_channel_outbox": {
+      "name": "finance_channel_outbox",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "finance_channel_outbox_due_idx": {
+          "name": "finance_channel_outbox_due_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_channel_outbox_message_fk": {
+          "name": "finance_channel_outbox_message_fk",
+          "tableFrom": "finance_channel_outbox",
+          "tableTo": "finance_conversation_messages",
+          "columnsFrom": [
+            "user_id",
+            "message_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_channel_outbox_user_id_message_id_pk": {
+          "name": "finance_channel_outbox_user_id_message_id_pk",
+          "columns": [
+            "user_id",
+            "message_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_outbox_attempts_check": {
+          "name": "finance_channel_outbox_attempts_check",
+          "value": "\"finance_channel_outbox\".\"attempts\" >= 0"
         }
       },
       "isRLSEnabled": false

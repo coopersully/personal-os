@@ -2323,87 +2323,375 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       /^This incoming payment has 2 plausible outstanding reimbursement candidates\./,
     );
   });
-  it("withdraws repeated or everyday inferred bills during attributed maintenance", async () => {
-    const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
-    const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
-    let gym: Awaited<ReturnType<typeof create>> | undefined;
-    for (const date of months) {
-      gym = await create("Gym Club", 50, date, "Fitness");
-      await create("Corner Grocer", 60, date, "Groceries");
-    }
-    if (!gym) throw new Error("Gym charge missing.");
-    const [gymRow] = await database.db
-      .select({ merchantId: financeTransactions.merchantId })
-      .from(financeTransactions)
-      .where(eq(financeTransactions.id, gym.id));
-    const inferred = (merchant: string, merchantId: string | null) => ({
-      accountId: account.id,
-      amountTolerance: 400,
-      cadence: "monthly" as const,
-      confidence: 8_200,
-      displayName: merchant,
-      expectedAmount: 5_000,
-      kind: "bill" as const,
-      merchant,
-      merchantId,
-      nextExpectedDate: "2026-07-05",
+  it.each([
+    {
       source: "inferred" as const,
       status: "needs_review" as const,
-      userId: ownerId,
-    });
-    // Replace what was inferred on entry with two inferred twins of the same gym bill (one
-    // matched by merchant identity) and an inferred grocery bill.
-    await database.db
-      .delete(financeRecurringObligations)
-      .where(eq(financeRecurringObligations.userId, ownerId));
-    await database.db.insert(financeRecurringObligations).values(inferred("gym club", null));
-    await database.db
-      .insert(financeRecurringObligations)
-      .values(inferred("gym club membership", gymRow?.merchantId ?? null));
-    await database.db.insert(financeRecurringObligations).values(inferred("corner grocer", null));
-    const runId = await maintenanceRun(ownerId, { type: "all_outstanding" });
-    const [run] = await database.db
-      .select({ leaseClaimId: workspaceMaintenanceRuns.leaseClaimId })
-      .from(workspaceMaintenanceRuns)
-      .where(eq(workspaceMaintenanceRuns.id, runId));
-    const maintenanceContext = {
-      maintenance: {
-        idempotencyKey: "finances:rules:v1:withdrawn",
-        policy: "approved_rule" as const,
-        rulebookVersion: "rules:v1",
-        runId,
-      },
-      maintenanceClaim: { claimId: run?.leaseClaimId ?? "", runId },
-      principal: agentPrincipal(ownerId),
-      requestId: `maintenance:${runId}:withdrawn`,
-    };
+      anchored: false,
+      sole: false,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "cancelled" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "cancelled" as const,
+      anchored: true,
+      sole: false,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "user" as const,
+      status: "active" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "user" as const,
+      status: "cancelled" as const,
+      anchored: false,
+      sole: false,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: true,
+      subscription: false,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+      merged: false,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+      merged: true,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+      merged: false,
+      intact: true,
+    },
+  ])(
+    "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole, subscription=$subscription, merged=$merged, intact=$intact)",
+    async ({ source, status, anchored, sole, subscription, merged, intact }) => {
+      const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
+      const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
+      let gym: Awaited<ReturnType<typeof create>> | undefined;
+      for (const date of months) {
+        gym = await create("Gym Club", 50, date, subscription ? "Subscriptions" : "Fitness");
+        await create("Corner Grocer", 60, date, "Groceries");
+      }
+      if (!gym) throw new Error("Gym charge missing.");
+      const [gymRow] = await database.db
+        .select({ merchantId: financeTransactions.merchantId })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, gym.id));
+      const inferred = (merchant: string, merchantId: string | null) => ({
+        accountId: account.id,
+        amountTolerance: 400,
+        cadence: "monthly" as const,
+        confidence: 8_200,
+        displayName: merchant,
+        expectedAmount: 5_000,
+        kind: "bill" as const,
+        merchant,
+        merchantId,
+        nextExpectedDate: "2026-07-05",
+        source: "inferred" as const,
+        status: "needs_review" as const,
+        userId: ownerId,
+      });
+      // Replace what was inferred on entry with two inferred twins of the same gym bill (one
+      // matched by merchant identity) and an inferred grocery bill.
+      await database.db
+        .delete(financeRecurringObligations)
+        .where(eq(financeRecurringObligations.userId, ownerId));
+      // The alias sorts first by timestamp: keeper choice must not depend
+      // on insertion timing or random IDs. A cancelled canonical may still own the key.
+      const [alias] = await database.db
+        .insert(financeRecurringObligations)
+        .values({
+          ...inferred("gym club membership", gymRow?.merchantId ?? null),
+          status: subscription ? "active" : "needs_review",
+          kind: subscription ? "subscription" : "bill",
+          id: crypto.randomUUID(),
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+        })
+        .returning();
+      const [canonical] = sole
+        ? []
+        : await database.db
+            .insert(financeRecurringObligations)
+            .values({
+              ...inferred("gym club", null),
+              source,
+              status,
+              anchorTransactionId: anchored ? gym.id : null,
+              sourceCurrencyCode: anchored ? "USD" : null,
+              createdAt: new Date("2026-02-01T00:00:00Z"),
+            })
+            .returning();
+      if (!alias || (!sole && !canonical)) throw new Error("Recurring peers missing.");
+      await database.db.insert(financeRecurringObligations).values(inferred("corner grocer", null));
+      const runId = await maintenanceRun(ownerId, { type: "all_outstanding" });
+      const [run] = await database.db
+        .select({ leaseClaimId: workspaceMaintenanceRuns.leaseClaimId })
+        .from(workspaceMaintenanceRuns)
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      const maintenanceContext = {
+        maintenance: {
+          idempotencyKey: "finances:rules:v1:withdrawn",
+          policy: "approved_rule" as const,
+          rulebookVersion: "rules:v1",
+          runId,
+        },
+        maintenanceClaim: { claimId: run?.leaseClaimId ?? "", runId },
+        principal: agentPrincipal(ownerId),
+        requestId: `maintenance:${runId}:withdrawn`,
+      };
 
-    await service.refreshCashflowForUser(ownerId, { type: "all_outstanding" }, maintenanceContext);
+      await service.refreshCashflowForUser(
+        ownerId,
+        { type: "all_outstanding" },
+        maintenanceContext,
+      );
 
-    const obligations = await database.db
-      .select({
-        merchant: financeRecurringObligations.merchant,
-        status: financeRecurringObligations.status,
-      })
-      .from(financeRecurringObligations)
-      .where(eq(financeRecurringObligations.userId, ownerId));
-    expect(obligations).toEqual(
-      expect.arrayContaining([
-        { merchant: "corner grocer", status: "cancelled" },
-        { merchant: "gym club membership", status: "cancelled" },
-      ]),
-    );
-    expect(obligations.filter((row) => row.status === "cancelled")).toHaveLength(2);
-    const audits = await database.db
-      .select({ action: auditEvents.action, after: auditEvents.after })
-      .from(auditEvents)
-      .where(eq(auditEvents.requestId, maintenanceContext.requestId));
-    expect(
-      audits.filter(
-        (audit) =>
-          audit.action === "finance.recurring_refreshed" &&
-          (audit.after as { status?: string }).status === "cancelled",
-      ),
-    ).toHaveLength(2);
-  });
+      const readObligations = () =>
+        database.db
+          .select({
+            id: financeRecurringObligations.id,
+            merchant: financeRecurringObligations.merchant,
+            status: financeRecurringObligations.status,
+          })
+          .from(financeRecurringObligations)
+          .where(eq(financeRecurringObligations.userId, ownerId))
+          .orderBy(financeRecurringObligations.id);
+      let obligations = await readObligations();
+      const aliasRetained =
+        subscription || sole || (source === "inferred" && status === "cancelled");
+      if (canonical)
+        expect(obligations.find((row) => row.id === canonical.id)).toMatchObject({
+          merchant: "gym club",
+          status: source === "user" ? status : aliasRetained ? "cancelled" : "needs_review",
+        });
+      expect(obligations.find((row) => row.id === alias.id)).toMatchObject({
+        merchant: sole || (aliasRetained && anchored) ? "gym club" : "gym club membership",
+        status: subscription ? "active" : aliasRetained ? "needs_review" : "cancelled",
+      });
+      expect(obligations.find((row) => row.merchant === "corner grocer")?.status).toBe("cancelled");
+      expect(obligations.filter((row) => row.status === "cancelled")).toHaveLength(
+        sole ? 1 : source === "user" && status === "cancelled" ? 3 : 2,
+      );
+      // Normalizing a sole alias preserves matching even if provider merchant identity disappears.
+      const [otherMerchant] = await database.db
+        .select({ merchantId: financeTransactions.merchantId })
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, ownerId),
+            eq(financeTransactions.merchant, "Corner Grocer"),
+          ),
+        );
+      if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
+      if (merged) {
+        const [targetSubscription] = await database.db
+          .insert(financeRecurringObligations)
+          .values({
+            ...inferred("target subscription", otherMerchant.merchantId),
+            kind: "subscription",
+            status: "active",
+            cadence: "yearly",
+            expectedAmount: 9_000,
+            nextExpectedDate: "2027-02-03",
+          })
+          .returning();
+        if (!targetSubscription) throw new Error("Target subscription fixture missing");
+        const readSchedules = () =>
+          database.db
+            .select({
+              id: financeRecurringObligations.id,
+              amount: financeRecurringObligations.expectedAmount,
+              nextDate: financeRecurringObligations.nextExpectedDate,
+            })
+            .from(financeRecurringObligations)
+            .where(
+              and(
+                eq(financeRecurringObligations.userId, ownerId),
+                eq(financeRecurringObligations.status, "active"),
+              ),
+            )
+            .orderBy(financeRecurringObligations.id);
+        const schedules = await readSchedules();
+        expect(schedules).toHaveLength(2);
+        obligations = await readObligations();
+        if (!gymRow?.merchantId) throw new Error("Merge source fixture missing");
+        await service.mergeMerchants(
+          {
+            sourceMerchantId: gymRow.merchantId,
+            targetMerchantId: otherMerchant.merchantId,
+            rationale: "Combine attributed merchant records",
+          },
+          { principal: userPrincipal(ownerId), requestId: `merge:${ownerId}` },
+        );
+        const [mergedAlias] = await database.db
+          .select({ merchantId: financeRecurringObligations.merchantId })
+          .from(financeRecurringObligations)
+          .where(eq(financeRecurringObligations.id, alias.id));
+        expect(mergedAlias?.merchantId).toBeNull();
+        for (const phase of ["merged", "merged-replay"]) {
+          await service.refreshCashflowForUser(
+            ownerId,
+            { type: "all_outstanding" },
+            {
+              ...maintenanceContext,
+              maintenance: {
+                ...maintenanceContext.maintenance,
+                idempotencyKey: `finances:rules:v1:withdrawn:${phase}`,
+              },
+            },
+          );
+          expect(await readObligations()).toEqual(obligations);
+          expect(await readSchedules()).toEqual(schedules);
+        }
+      }
+      if (!intact && (sole || (aliasRetained && !anchored)))
+        await database.db
+          .update(financeTransactions)
+          .set({ merchantId: null })
+          .where(eq(financeTransactions.userId, ownerId));
+      await expect(
+        service.refreshCashflowForUser(
+          ownerId,
+          { type: "all_outstanding" },
+          {
+            ...maintenanceContext,
+            maintenance: {
+              ...maintenanceContext.maintenance,
+              idempotencyKey: "finances:rules:v1:withdrawn:replay",
+            },
+          },
+        ),
+      ).resolves.toEqual({ refreshed: true });
+      expect(await readObligations()).toEqual(obligations);
+      if (subscription)
+        expect(obligations.filter((row) => row.status === "active")).toHaveLength(merged ? 2 : 1);
+      if (subscription && !merged) {
+        const [template] = await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, gym.id));
+        if (!template) throw new Error("Subscription posting fixture missing");
+        await database.db.insert(financeTransactions).values({
+          ...template,
+          contextualRevision: 1n,
+          reimbursementRelationshipRevision: 1n,
+          reimbursementRelationshipState: [],
+          id: crypto.randomUUID(),
+          providerTransactionId: null,
+          merchantId: intact ? gymRow?.merchantId : null,
+          amount: 5_500,
+          transactionDate: "2026-07-05",
+        });
+        for (const phase of ["price-change", "price-replay"]) {
+          await service.refreshCashflowForUser(
+            ownerId,
+            { type: "all_outstanding" },
+            {
+              ...maintenanceContext,
+              maintenance: {
+                ...maintenanceContext.maintenance,
+                idempotencyKey: `finances:rules:v1:withdrawn:${phase}`,
+              },
+            },
+          );
+          expect(await readObligations()).toEqual(obligations);
+          expect((await readObligations()).filter((row) => row.status === "active")).toHaveLength(
+            1,
+          );
+        }
+      }
+      if (intact) {
+        const priceAlerts = await database.db
+          .select({
+            type: financeAlerts.type,
+            recurringObligationId: financeAlerts.recurringObligationId,
+          })
+          .from(financeAlerts)
+          .where(
+            and(
+              eq(financeAlerts.userId, ownerId),
+              eq(financeAlerts.type, "subscription_price_changed"),
+            ),
+          );
+        expect(priceAlerts).toEqual([
+          { type: "subscription_price_changed", recurringObligationId: alias.id },
+        ]);
+      }
+      if (!intact && aliasRetained && !sole && !anchored) {
+        await database.db.insert(financeRecurringObligations).values({
+          ...inferred("another gym label", otherMerchant.merchantId),
+          displayName: "Gym Club",
+          lastObservedDate: "2026-06-05",
+        });
+        const withUnrelatedPeer = await readObligations();
+        await service.refreshCashflowForUser(
+          ownerId,
+          { type: "all_outstanding" },
+          {
+            ...maintenanceContext,
+            maintenance: {
+              ...maintenanceContext.maintenance,
+              idempotencyKey: "finances:rules:v1:withdrawn:ambiguous",
+            },
+          },
+        );
+        expect(await readObligations()).toEqual(withUnrelatedPeer);
+      }
+      const audits = await database.db
+        .select({ action: auditEvents.action, after: auditEvents.after })
+        .from(auditEvents)
+        .where(eq(auditEvents.requestId, maintenanceContext.requestId));
+      expect(
+        audits.filter(
+          (audit) =>
+            audit.action === "finance.recurring_refreshed" &&
+            (audit.after as { status?: string }).status === "cancelled",
+        ),
+      ).toHaveLength(aliasRetained && !subscription ? 1 : 2);
+    },
+  );
 });

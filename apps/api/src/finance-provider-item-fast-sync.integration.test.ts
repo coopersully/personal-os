@@ -479,7 +479,12 @@ describe.sequential("Finance fast sync requests", () => {
         syncErrorCode: "finance_account_disconnected",
       });
       release();
-      await expect(running).resolves.toMatchObject({ succeeded: 0 });
+      await expect(running).resolves.toMatchObject({
+        attempted: 1,
+        skipped: 1,
+        failed: 0,
+        succeeded: 0,
+      });
       expect(
         await database.db.select().from(financeAccounts).where(eq(financeAccounts.id, account.id)),
       ).toEqual([stopped]);

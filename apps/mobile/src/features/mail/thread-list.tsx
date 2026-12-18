@@ -56,7 +56,12 @@ import {
   useMailSenderScreening,
   useScreenSender,
 } from "./rules";
-import { incompleteSearch, MailSearchFilters, searchAccounts } from "./search-filters";
+import {
+  incompleteSearch,
+  MailSearchFilters,
+  searchAccounts,
+  searchResultLabel,
+} from "./search-filters";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -632,7 +637,7 @@ export function MailThreadList({
                 >
                   {!!query && (
                     <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
-                      Results for “{query}”
+                      Results for “{searchResultLabel(inScope, query)}”
                     </Text>
                   )}
                   <SettingsAccentProvider workspace="mail">

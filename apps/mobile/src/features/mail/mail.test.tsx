@@ -542,6 +542,41 @@ it("requires a stable choice for a shared label in Mail search filters", async (
   expect(h.setParams).toHaveBeenCalledWith({ mailSearch: "account:work" });
 });
 
+it("clears duplicate Mail search filters without activating leftover keywords", async () => {
+  h.params = { mailSearch: "account:work account:personal from:ada from:bob" };
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(screen.getByRole("button", { name: "Keywords, account:personal from:bob" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByLabelText("Account")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: 'keywords:"account:personal from:bob"' });
+});
+
+it("displays a readable account in Mail search filters while applying a stable ID and literal keywords", async () => {
+  const id = "f1000000-0000-4000-8000-0000000000c2";
+  h.params = { mailSearch: `invoice account:${id}` };
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row) => (row.accountId === "work" ? { ...row, accountId: id } : row)),
+  });
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Results for “invoice account:work@example.test”")).toBeTruthy();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: `invoice account:${id}` }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("Account")).toHaveValue("work@example.test");
+  fireEvent.change(screen.getByLabelText("Keywords"), {
+    target: { value: "account:personal has:attachment" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(h.setParams).toHaveBeenCalledWith({
+    mailSearch: `keywords:"account:personal has:attachment" account:${id}`,
+  });
+});
+
 it("limits Mail search filters and coverage to the selected inbox", async () => {
   h.params = { mailSearch: "invoice" };
   h.accounts.mockResolvedValue({

@@ -42,6 +42,24 @@ export function searchAccount(accounts: MailSetupAccount[], value: string) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function accountName(accounts: MailSetupAccount[], account: MailSetupAccount) {
+  return (
+    [account.email, account.label].find(
+      (value) => value && searchAccount(accounts, value)?.accountId === account.accountId,
+    ) ??
+    account.email ??
+    account.label
+  );
+}
+
+/** Display a familiar identity while the route and request retain the stable account ID. */
+export function searchResultLabel(accounts: MailSetupAccount[], query: string) {
+  const search = parseMailSearch(query);
+  const chosen = accounts.find((row) => row.accountId === search.account.toLowerCase());
+  if (!chosen) return query;
+  return formatMailSearch({ ...search, account: accountName(accounts, chosen) });
+}
+
 export function incompleteSearch(accounts: MailSetupAccount[], query: string) {
   const account = parseMailSearch(query).account;
   if (account) return searchAccount(accounts, account)?.historyCoverage !== "traversed";
@@ -65,11 +83,14 @@ export function MailSearchFilters({
   const [search, set] = useState(() => parseMailSearch(query));
   const resolved = searchAccount(accounts, search.account);
   const next = formatMailSearch({ ...search, account: resolved?.accountId ?? search.account });
-  const chosen = accounts.find((row) => row.accountId === search.account);
+  const chosen = accounts.find((row) => row.accountId === search.account.toLowerCase());
   const error =
     mailSearchDateError(search) ??
     (search.account.trim() && !resolved ? "Choose an account from the list." : null) ??
-    (next.length > 200 ? "Use 200 characters or fewer." : null);
+    (next.length > 200 ? "Use 200 characters or fewer." : null) ??
+    (parseMailSearch(next).text !== search.text.trim()
+      ? "Remove line breaks or control characters from Keywords."
+      : null);
   return (
     <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
       <SettingsAccentProvider workspace="mail">
@@ -124,7 +145,7 @@ export function MailSearchFilters({
             <Text style={{ color: t.secondary, fontSize: 13 }}>Dates use {timeZone}.</Text>
             <Field
               label="Account"
-              value={chosen?.email ?? chosen?.label ?? search.account}
+              value={chosen ? accountName(accounts, chosen) : search.account}
               onChangeText={(account) => set({ ...search, account })}
               placeholder="Selected inboxes"
               autoCapitalize="none"
@@ -134,7 +155,7 @@ export function MailSearchFilters({
               {accounts.map((account) => (
                 <Action
                   key={account.accountId}
-                  label={account.email ?? account.label}
+                  label={accountName(accounts, account)}
                   onPress={() => set({ ...search, account: account.accountId })}
                 />
               ))}

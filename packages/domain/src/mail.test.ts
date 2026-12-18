@@ -95,6 +95,25 @@ describe("Mail thread summaries", () => {
     ).toEqual(match);
   });
 
+  it("keeps operator-shaped keywords literal after editing or clearing Mail search filters", () => {
+    const parsed = parseMailSearch(
+      'account:work account:home from:alice from:bob filename:a.txt filename:"b 2.txt" after:2026-04-01 after:2026-04-02 before:2026-06-01 before:2026-06-02 has:attachment has:attachment',
+    );
+    expect(parsed.text).toBe(
+      'account:home from:bob filename:"b 2.txt" after:2026-04-02 before:2026-06-02 has:attachment',
+    );
+    for (const edited of [
+      parsed,
+      { ...parsed, account: "other", from: "Claire" },
+      { ...parseMailSearch(""), text: parsed.text },
+      { ...parseMailSearch(""), text: 'keywords:"from:test" account:home has:attachment' },
+    ]) {
+      const formatted = formatMailSearch(edited);
+      expect(parseMailSearch(formatted)).toEqual(edited);
+      expect(formatMailSearch(parseMailSearch(formatted))).toBe(formatted);
+    }
+  });
+
   it("leaves the full thread contract used by the web client unchanged", () => {
     expect(mailThreadSchema.parse(thread)).toEqual(thread);
     for (const field of ["bodyText", "remoteThreadId", "to"]) {

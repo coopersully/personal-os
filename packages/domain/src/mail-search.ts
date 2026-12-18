@@ -33,7 +33,7 @@ export function parseMailSearch(query: string): MailSearch {
   };
   result.text = query
     .replace(
-      /(?:^|\s)(from|filename|after|before|account|has):("(?:\\.|[^"\\])*"|[^\s"]+)(?=\s|$)/giu,
+      /(?:^|\s)(from|filename|after|before|account|has|keywords):("(?:\\.|[^"\\])*"|[^\s"]+)(?=\s|$)/giu,
       (literal: string, key: string, raw: string) => {
         let value: string;
         try {
@@ -44,6 +44,10 @@ export function parseMailSearch(query: string): MailSearch {
         if (!value.trim() || Array.from(value).some((character) => character.charCodeAt(0) < 32))
           return literal;
         const name = key.toLowerCase();
+        // Replacement text is never parsed a second time. This lets the editor
+        // preserve a literal operator when its corresponding filter is cleared.
+        if (name === "keywords" && raw.startsWith('"'))
+          return literal.startsWith(key) ? value : ` ${value}`;
         if (name === "has" && value.toLowerCase() === "attachment" && !result.attachment) {
           result.attachment = true;
           return "";
@@ -68,11 +72,9 @@ export function formatMailSearch(search: MailSearch): string {
     if (value) parts.push(`${field}:${/[\s"\\]/u.test(value) ? JSON.stringify(value) : value}`);
   }
   if (search.attachment) parts.push("has:attachment");
-  // Keep a duplicate operator in the literal part behind the chosen filter.
-  // Otherwise formatting a query could silently switch the active account.
-  if (text) {
-    if (parseMailSearch(text).text !== text) parts.push(text);
-    else parts.unshift(text);
-  }
+  // The Keywords field is literal, including duplicate operators parsed from
+  // a typed query. Clearing a filter must not promote its duplicate.
+  if (text)
+    parts.unshift(parseMailSearch(text).text === text ? text : `keywords:${JSON.stringify(text)}`);
   return parts.join(" ");
 }

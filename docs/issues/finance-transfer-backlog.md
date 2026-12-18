@@ -20,10 +20,14 @@ preview, owner-approval and undo paths.
 - [ ] Admit missing provider direction and currency on the legacy vault legs from provider evidence.
 - [ ] Prepare transfer-pair batches and publish them to Finances chat for one-tap owner approval.
 - [ ] Ask the owner about one-sided movements (Venmo, recurring "SoFi" withdrawals) instead of guessing.
-- [ ] Same-day duplicate amounts between SoFi Savings and Checking (about 60 legs) need a 1:1
-      pairing rule; they are ambiguous under the uniqueness rule.
+- [x] Same-day duplicate amounts between SoFi Savings and Checking (about 60 legs) and repeated
+      sub-$1 vault round-ups (34 legs) pair 1:1 when their counterparts are interchangeable
+      duplicates inside one connection (closed same-account, same-day, same-amount group).
 
 ## Acceptance evidence
 
 - `review-batch-service.integration.test.ts`: vault pair across one connection previews and
   applies; across two connections and with a receipt-bound leg it is rejected. Full file: 139 passed.
+- `review-batch-service.integration.test.ts`: two identical outs and two identical ins pair 1:1
+  in one batch; three outs against two ins pair two and reject the third; counterparts differing
+  by posting day or account still reject. Full file: 146 passed.

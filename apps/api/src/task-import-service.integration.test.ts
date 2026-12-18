@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -12,6 +13,7 @@ import {
   updateTaskInputSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "drizzle-orm";
 import { createTaskImportService } from "./task-import-service.js";
 import { createTaskService } from "./task-service.js";
 import type { Principal } from "./types.js";
@@ -67,9 +69,23 @@ describe.sequential("Apple Reminders copy", { timeout: 30_000 }, () => {
     accountId: crypto.randomUUID(),
     items: [item()],
   });
+  type GrantReader = Parameters<typeof createTaskImportService>[0]["lockGrant"];
+  const withGrant = (lockGrant: GrantReader) =>
+    createTaskImportService({ db: database.db, movePreviewSecret: "unused", now, lockGrant });
   const adapter = (
-    authorize: Parameters<typeof createTaskImportService>[0]["authorize"] = async () => ({}),
-  ) => createTaskImportService({ db: database.db, movePreviewSecret: "unused", now, authorize });
+    authorize: (
+      binding: Parameters<GrantReader>[1],
+      key: string,
+    ) => Promise<{ legacyTaskId?: string } | null> = async () => ({}),
+  ) =>
+    withGrant(async (_, binding, keys) => {
+      const allowed = new Map<string, { legacyTaskId?: string }>();
+      for (const key of keys) {
+        const access = await authorize(binding, key);
+        if (access) allowed.set(key, access);
+      }
+      return { copier: "account_bound", revision: 1, allowed };
+    });
   const newRun = () => ({ runId: crypto.randomUUID() });
 
   it("keeps the same source key and title distinct across provider accounts and owners", async () => {
@@ -108,10 +124,15 @@ describe.sequential("Apple Reminders copy", { timeout: 30_000 }, () => {
     await expect(
       adapter().copy({ ...input, items: [{ ...second, title: "Changed" }, first] }, owner),
     ).rejects.toMatchObject({ code: "conflict" });
-    const resumed = await adapter(async (_, key) => {
-      expect(key).not.toBe(first.key);
-      return {};
-    }).copy({ ...input, items: [second, first] }, owner);
+    const firstRevoked = adapter(async (_, key) => (key === first.key ? null : {}));
+    await expect(firstRevoked.copy(input, owner)).rejects.toMatchObject({ code: "forbidden" });
+    const partial = await database.pool.query(
+      "SELECT cursor FROM task_import_runs WHERE run_id=$1",
+      [input.runId],
+    );
+    expect(partial.rows).toEqual([{ cursor: 1 }]);
+    const resumed = await adapter().copy({ ...input, items: [second, first] }, owner);
+    await expect(firstRevoked.copy(input, owner)).rejects.toMatchObject({ code: "forbidden" });
     expect(resumed.items.map((i) => i.outcome)).toEqual(["created", "created"]);
     expect(resumed.items[0]).toMatchObject({
       taskId: stored.rows[0].task_id,
@@ -207,16 +228,80 @@ describe.sequential("Apple Reminders copy", { timeout: 30_000 }, () => {
     expect((await tasks.get(old.id, owner.principal.userId)).title).toBe("Original");
   });
 
-  it("rechecks authorization before disclosing committed results, even on replay", async () => {
-    const input = snapshot();
-    const committed = await adapter().copy(input, owner);
+  it("rechecks every disclosed key after commit, including skipped reminders", async () => {
+    const skipped = { ...item(), completed: true as const };
+    const input = { ...snapshot(), items: [item(), skipped] };
     let checks = 0;
-    const denied = adapter(async () => {
-      if (++checks === 2) throw new Error("Revoked");
-      return {};
+    const denied = adapter(async (_, key) => (key === skipped.key && ++checks === 2 ? null : {}));
+    await expect(denied.copy(input, owner)).rejects.toMatchObject({ code: "forbidden" });
+    const replay = await adapter().copy(input, owner);
+    expect(replay.items.map((row) => row.outcome)).toEqual(["created", "skipped"]);
+  });
+
+  it("refuses a concurrent rollout with the account-less onboarding copier", async () => {
+    const input = snapshot();
+    const legacy = withGrant(async () => ({
+      copier: "onboarding",
+      revision: 1,
+      allowed: new Map(),
+    }));
+    await expect(legacy.copy(input, owner)).rejects.toMatchObject({ code: "forbidden" });
+    expect(
+      (await database.pool.query("SELECT * FROM task_import_runs WHERE run_id=$1", [input.runId]))
+        .rows,
+    ).toHaveLength(0);
+  });
+
+  it("rolls back a cursor claim if authority changed while waiting on the source lock", async () => {
+    const first = item();
+    const input = { ...snapshot(), items: [first] };
+    const lock = createHash("sha256")
+      .update(JSON.stringify([owner.principal.userId, input.provider, input.accountId, first.key]))
+      .digest("hex");
+    await database.pool.query(
+      "CREATE TABLE task_import_test_grant(revision integer NOT NULL); INSERT INTO task_import_test_grant VALUES (1)",
+    );
+    const guarded = withGrant(async (tx, _, keys) => {
+      const grant = await tx.execute<{ revision: number }>(
+        sql`SELECT revision FROM task_import_test_grant FOR SHARE`,
+      );
+      return {
+        copier: "account_bound",
+        revision: grant.rows[0]?.revision ?? 0,
+        allowed: new Map(keys.map((key) => [key, {}])),
+      };
     });
-    await expect(denied.copy(input, owner)).rejects.toThrow("Revoked");
-    expect(await adapter().copy(input, owner)).toEqual(committed);
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      const held = await blocker.query(
+        "SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended($1,0))",
+        [lock],
+      );
+      const pending = guarded.copy(input, owner);
+      await vi.waitFor(
+        async () => {
+          const blocked = await database.pool.query(
+            "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [held.rows[0].pid],
+          );
+          expect(blocked.rowCount).toBe(1);
+        },
+        { timeout: 10000 },
+      );
+      await database.pool.query("UPDATE task_import_test_grant SET revision=2");
+      await blocker.query("COMMIT");
+      await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+      const run = await database.pool.query("SELECT cursor FROM task_import_runs WHERE run_id=$1", [
+        input.runId,
+      ]);
+      expect(run.rows).toEqual([{ cursor: 0 }]);
+      const retry = await guarded.copy(input, owner);
+      expect(retry.items[0]?.outcome).toBe("created");
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
   });
 
   it("serializes racing runs and prevents agent copies", async () => {

@@ -36,13 +36,25 @@ const request = z
 export type TaskImportRequest = z.input<typeof request>;
 type Context = { principal: Principal; requestId: string };
 type Binding = Pick<TaskImportRequest, "accountId" | "provider"> & { userId: string };
+type Grant = {
+  revision: number;
+  copier: "onboarding" | "account_bound";
+  allowed: ReadonlyMap<string, { legacyTaskId?: string }>;
+};
 type Options = {
   db: Database;
   now: () => Date;
   movePreviewSecret: string;
-  // Verified by the source adapter. Only associate an old, account-less create
-  // retry with a provider account when the adapter can prove the old binding.
-  authorize: (binding: Binding, key: string | null) => Promise<{ legacyTaskId?: string }>;
+  /**
+   * Local database reads only. Lock the account policy and requested source
+   * grants for share through commit. Throw when the account is inaccessible.
+   * Include an old Task ID only for a verified historical account binding.
+   *
+   * Cutover is mutually exclusive per owner. Disable and drain the onboarding
+   * copier (including old clients) before enabling account_bound, and gate the
+   * old create path on that same policy. Never run both writers concurrently.
+   */
+  lockGrant: (tx: Transaction, binding: Binding, keys: readonly string[]) => Promise<Grant>;
 };
 type Item = {
   key: string;
@@ -56,6 +68,25 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 const digest = (input: unknown) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
 
+async function checkGrant(
+  options: Options,
+  tx: Transaction,
+  binding: Binding,
+  keys: readonly string[],
+  expectedRevision?: number,
+) {
+  const grant = await options.lockGrant(tx, binding, keys);
+  if (
+    grant.copier !== "account_bound" ||
+    !Number.isSafeInteger(grant.revision) ||
+    (expectedRevision !== undefined && grant.revision !== expectedRevision) ||
+    keys.some((key) => !grant.allowed.has(key))
+  ) {
+    throw new AppError("forbidden", "Reminder access or the active copier changed.");
+  }
+  return grant;
+}
+
 async function copyOpen(
   tx: Transaction,
   options: Options,
@@ -67,9 +98,6 @@ async function copyOpen(
 ) {
   const { userId, provider, accountId } = binding;
   const { key, version, title, notes, dueAt, timezone } = row;
-  // Serialize first copies across runs, including a retry with a changed payload.
-  const lock = digest([userId, provider, accountId, key]);
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))`);
   const [prior] = (
     await tx.execute<{
       taskId: string;
@@ -174,7 +202,7 @@ async function copyOpen(
  * The first occurrence is a singleton. Repetition requires a separate, explicit edit.
  */
 export function createTaskImportService(options: Options) {
-  const { db, authorize } = options;
+  const { db } = options;
   return {
     async copy(input: TaskImportRequest, context: Context) {
       const { principal } = context;
@@ -191,13 +219,16 @@ export function createTaskImportService(options: Options) {
         throw new AppError("invalid_request", "The snapshot contains duplicate reminder keys.");
       const binding = { userId: principal.userId, provider, accountId };
       const { userId } = binding;
-      await authorize(binding, null);
       const manifest = digest([provider, accountId, items]);
-      await db.execute(sql`
+      const revision = await db.transaction(async (tx) => {
+        const grant = await checkGrant(options, tx, binding, []);
+        await tx.execute(sql`
         INSERT INTO task_import_runs(user_id,run_id,provider,account_id,fingerprint,item_count,ordered_keys)
         VALUES (${userId},${runId},${provider},${accountId},${manifest},${items.length},${JSON.stringify([...byKey.keys()])}::jsonb)
         ON CONFLICT (user_id,run_id) DO NOTHING
       `);
+        return grant.revision;
+      });
       const run = requireDatabaseRecord(
         (
           await db.execute<{ cursor: number; fingerprint: string; orderedKeys: string[] }>(sql`
@@ -214,10 +245,15 @@ export function createTaskImportService(options: Options) {
         run.fingerprint !== digest([provider, accountId, ordered])
       )
         throw new AppError("conflict", "Resume with the original snapshot or start a new import.");
+      // Confirm access to already-copied rows before resuming a partial run.
+      if (run.cursor > 0 && run.cursor < ordered.length) {
+        await db.transaction((tx) =>
+          checkGrant(options, tx, binding, run.orderedKeys.slice(0, run.cursor), revision),
+        );
+      }
       for (const [position, item] of ordered.entries()) {
         const row = requireDatabaseRecord(item, "The import snapshot is incomplete.");
         if (position < run.cursor) continue;
-        const { legacyTaskId } = await authorize(binding, row.key);
         await db.transaction(async (tx) => {
           // A racing resume may have advanced the same run. If this item fails,
           // the cursor, canonical Task and receipt all roll back together.
@@ -226,6 +262,11 @@ export function createTaskImportService(options: Options) {
             WHERE user_id=${userId} AND run_id=${runId} AND cursor=${position}
           `);
           if (!claimed.rowCount) return;
+          // Check the live grant after waiting on both the run and the source.
+          const lock = digest([userId, provider, accountId, row.key]);
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))`);
+          const grant = await checkGrant(options, tx, binding, [row.key], revision);
+          const legacyTaskId = grant.allowed.get(row.key)?.legacyTaskId;
           const fingerprint = digest(row);
           const result = row.completed
             ? { taskId: null, taskRevision: null, occurrenceId: null, outcome: "skipped" }
@@ -236,13 +277,16 @@ export function createTaskImportService(options: Options) {
           `);
         });
       }
-      await authorize(binding, null);
-      const results = await db.execute<Item>(sql`
+      return db.transaction(async (tx) => {
+        // Replays also disclose historical outcomes, including skipped items.
+        await checkGrant(options, tx, binding, run.orderedKeys, revision);
+        const results = await tx.execute<Item>(sql`
         SELECT external_id AS key,source_version AS version,outcome,task_id AS "taskId",
           task_revision AS "taskRevision",occurrence_id AS "occurrenceId"
         FROM task_import_items WHERE user_id=${userId} AND run_id=${runId} ORDER BY position
       `);
-      return { runId, items: results.rows };
+        return { runId, items: results.rows };
+      });
     },
   };
 }

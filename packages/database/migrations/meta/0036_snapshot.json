@@ -1,6 +1,6 @@
 {
-  "id": "77bec16f-6d04-445f-ab97-0524047e5b12",
-  "prevId": "62c9f49e-2626-4ad8-9dc1-b71f91be1d79",
+  "id": "62c9f49e-2626-4ad8-9dc1-b71f91be1d79",
+  "prevId": "babdd8c8-4a1b-4476-9b1c-1b24fc7ea8b2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9452,6 +9452,103 @@
         "finance_channel_copy_singleton": {
           "name": "finance_channel_copy_singleton",
           "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.finance_channel_outbox": {
+      "name": "finance_channel_outbox",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "finance_channel_outbox_due_idx": {
+          "name": "finance_channel_outbox_due_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_channel_outbox_message_fk": {
+          "name": "finance_channel_outbox_message_fk",
+          "tableFrom": "finance_channel_outbox",
+          "tableTo": "finance_conversation_messages",
+          "columnsFrom": [
+            "user_id",
+            "message_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_channel_outbox_user_id_message_id_pk": {
+          "name": "finance_channel_outbox_user_id_message_id_pk",
+          "columns": [
+            "user_id",
+            "message_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_outbox_attempts_check": {
+          "name": "finance_channel_outbox_attempts_check",
+          "value": "\"finance_channel_outbox\".\"attempts\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -34372,12 +34469,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "verified_phone": {
-          "name": "verified_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "password_hash": {
           "name": "password_hash",
           "type": "text",
@@ -34481,80 +34572,8 @@
           "columns": [
             "email"
           ]
-        },
-        "users_verified_phone_unique": {
-          "name": "users_verified_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "verified_phone"
-          ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_email_challenges": {
-      "name": "waitlist_email_challenges",
-      "schema": "",
-      "columns": {
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "waitlist_email_challenges_expiry": {
-          "name": "waitlist_email_challenges_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -34585,13 +34604,7 @@
           "name": "phone",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "intended_use": {
           "name": "intended_use",

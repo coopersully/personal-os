@@ -848,6 +848,11 @@ export const personalOsToolCatalog = {
     idempotent: true,
     policy: "approved_rule",
   }),
+  undo_finance_review_answer: write("finances", ["finances:write"], {
+    idempotent: true,
+    policy: "approved_rule",
+    stage: "recover",
+  }),
   get_finance_snapshot: read("finances", ["finances:read"], "context", {
     presentation: "finance_snapshot",
   }),

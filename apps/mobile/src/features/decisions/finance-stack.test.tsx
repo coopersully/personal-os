@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FinanceDecisionStack } from "./finance-stack";
 
@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
   getFinanceReviewHistoryItem: vi.fn(),
+  undoFinanceReviewAnswer: vi.fn(),
   listDecisionDeferrals: vi.fn(),
   deferWorkspaceDecision: vi.fn(),
   toast: {
@@ -106,7 +107,7 @@ it("stacks Finance category decisions and accepts the top one through the review
   );
   await screen.findByText("Cafe · $22.00");
   expect(screen.queryByText("Market · $22.00")).toBeNull();
-  // A category answer has no server inverse, so its toast offers no Undo.
+  // This answer recorded no inverse (no undo window in its provenance), so no Undo.
   expect(h.toast.success.mock.calls[0]?.[1]).not.toHaveProperty("action");
   expect(screen.queryByText("Category accepted")).toBeNull();
 });
@@ -217,5 +218,75 @@ it("shows the proposal's meaning and the person's note, and declines through the
   expect(h.answerFinanceReview).toHaveBeenCalledWith(
     "one",
     expect.objectContaining({ answer: "Decline category" }),
+  );
+});
+
+it("offers Undo while the answer can be undone and reopens the card through the undo API", async () => {
+  let resolved = false;
+  h.getFinanceInbox.mockImplementation(async () => ({
+    data: resolved ? [] : [row("one", "Market")],
+  }));
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
+  h.answerFinanceReview.mockImplementation(async () => {
+    resolved = true;
+  });
+  const until = new Date(Date.now() + 60_000).toISOString();
+  h.getFinanceReviewHistoryItem.mockResolvedValueOnce({
+    status: "resolved",
+    revision: "3",
+    resolution: { ...proposal, answer: "Use Groceries" },
+    resolutionProvenance: { actorType: "user", undo: { until } },
+  });
+  mount();
+  await screen.findByText("Market · $22.00");
+  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Category accepted",
+      expect.objectContaining({
+        id: "toast-1",
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  await waitFor(() => expect(screen.queryByText("Market · $22.00")).toBeNull());
+  h.undoFinanceReviewAnswer.mockImplementation(async () => {
+    resolved = false;
+  });
+  h.getFinanceReviewHistoryItem.mockResolvedValueOnce({ status: "open", revision: "4" });
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => action.onClick());
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenLastCalledWith(
+      "Undo",
+      expect.objectContaining({ description: "Change undone." }),
+    ),
+  );
+  expect(h.undoFinanceReviewAnswer).toHaveBeenCalledWith("one", { expectedRevision: "3" });
+  await screen.findByText("Market · $22.00");
+  expect(screen.queryByText(/Change undone|Category accepted/)).toBeNull();
+});
+
+it("offers no Undo when the answer recorded no inverse", async () => {
+  h.getFinanceInbox.mockResolvedValue({ data: [row("one", "Market")] });
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
+  h.answerFinanceReview.mockResolvedValue({});
+  h.getFinanceReviewHistoryItem.mockResolvedValue({
+    status: "resolved",
+    revision: "3",
+    resolution: {
+      type: "dismiss",
+      rationale: "Declined the proposed category.",
+      answer: "Decline category",
+    },
+    resolutionProvenance: { actorType: "user" },
+  });
+  mount();
+  await screen.findByText("Market · $22.00");
+  fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Proposal declined", { id: "toast-1" }),
   );
 });

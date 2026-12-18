@@ -160,6 +160,32 @@ describe("inferFinanceCommitments", () => {
     }
   });
 
+  it("keeps January's month-end rent anchor through February", () => {
+    const input = {
+      ...base,
+      today: "2027-03-15",
+      incomeStreams: [{ status: "active", cadence: "monthly", nextExpectedDate: "2027-03-30" }],
+      obligations: [bill("Rent", 150_000, "2027-02-28", { anchorDate: "2027-01-31" })],
+    };
+    expect(inferFinanceCommitments(input)?.amountCents).toBe(0);
+    expect(inferFinanceCommitments({ ...input, incomeStreams: [] })?.evidence).toEqual([
+      "2027-03-31 Rent $1,500.00",
+    ]);
+  });
+
+  it("counts every weekly bill in the window after more than 60 past occurrences", () => {
+    const result = inferFinanceCommitments({
+      ...base,
+      obligations: [bill("Gym", 1_500, "2025-01-01", { cadence: "weekly" })],
+    });
+    expect(result?.amountCents).toBe(4_500);
+    expect(result?.evidence).toEqual([
+      "2026-12-16 Gym $15.00",
+      "2026-12-23 Gym $15.00",
+      "2026-12-30 Gym $15.00",
+    ]);
+  });
+
   it("advances a payday more than 60 occurrences in the past", () => {
     const weekly = inferFinanceCommitments({
       ...base,
@@ -204,6 +230,17 @@ describe("inferFinanceProtectionFloor", () => {
     expect(result?.amountCents).toBe(20_000);
     expect(result?.basis).toContain("the lower of");
     expect(result?.evidence).toContain("Odd $99.99 irregular (not counted)");
+  });
+
+  it("includes today in the 90-day window and uses rank nine even with 91 snapshots", () => {
+    const result = inferFinanceProtectionFloor({
+      ...base,
+      spendingBalances: history(91, (day) => (day + 1) * 1_000),
+    });
+    expect(result?.amountCents).toBe(9_000);
+    expect(result?.evidence).toEqual([
+      "90 days of spending balance since 2026-09-12; 10th percentile $90.00",
+    ]);
   });
 
   it("uses fixed outflows alone when balance history is too short, rounded down", () => {

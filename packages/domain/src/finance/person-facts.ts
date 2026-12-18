@@ -113,6 +113,7 @@ export type FinancePersonFactInferenceInput = {
     cadence: string;
     expectedAmountCents: number;
     nextExpectedDate: string | null;
+    anchorDate?: string | null;
   }[];
   /** End-of-day owned balance of every spending account, by planning day. */
   spendingBalances: readonly { accountId: string; date: string; balanceCents: number }[];
@@ -177,32 +178,30 @@ function nextPayAfter(
     }
     return date > today ? date : null;
   }
-  // The occurrence helper walks at most 60 steps from its start, so a date older than that is
-  // first moved forward in 60-step hops (each hop restarts from the last occurrence on or before
-  // today) until today is within reach. The stored date stays the anchor, so a monthly payday on
-  // the 31st is not pulled to the 28th by a February hop.
-  const anchor = nextExpectedDate;
-  let start = nextExpectedDate;
-  for (let hop = 0; hop < 100; hop += 1) {
-    const next = financeSetupOccurrencesBetween(
-      start,
-      cadence,
-      addDays(today, 1),
-      addDays(today, 400),
-      anchor,
-    )[0];
-    if (next) return next;
-    const passed = financeSetupOccurrencesBetween(
-      start,
-      cadence,
-      start,
-      addDays(today, 1),
-      anchor,
-    ).at(-1);
-    if (!passed || passed <= start) return null;
-    start = passed;
+  return (
+    occurrencesInWindow(nextExpectedDate, cadence, addDays(today, 1), addDays(today, 400))[0] ??
+    null
+  );
+}
+
+/** The setup helper evaluates at most 60 occurrences. Advance to the last one before
+ * the window so old schedules cannot truncate it, keeping the original month-end anchor. */
+function occurrencesInWindow(
+  nextDate: string | null,
+  cadence: string,
+  from: string,
+  until: string,
+  anchorDate?: string | null,
+): string[] {
+  if (!nextDate) return [];
+  const anchor = anchorDate ?? nextDate;
+  let start = nextDate;
+  for (let hop = 0; start < from && hop < 100; hop += 1) {
+    const last = financeSetupOccurrencesBetween(start, cadence, start, from, anchor).at(-1);
+    if (!last || last <= start) break;
+    start = last;
   }
-  return null;
+  return financeSetupOccurrencesBetween(start, cadence, from, until, anchor);
 }
 
 /**
@@ -244,9 +243,13 @@ export function inferFinanceCommitments(
   const due = input.obligations
     .filter((row) => row.status === "active")
     .flatMap((row) =>
-      financeSetupOccurrencesBetween(row.nextExpectedDate, row.cadence, input.today, until).map(
-        (date) => ({ date, name: row.displayName, cents: Math.abs(row.expectedAmountCents) }),
-      ),
+      occurrencesInWindow(
+        row.nextExpectedDate,
+        row.cadence,
+        input.today,
+        until,
+        row.anchorDate,
+      ).map((date) => ({ date, name: row.displayName, cents: Math.abs(row.expectedAmountCents) })),
     )
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   const amountCents = due.reduce((sum, item) => sum + item.cents, 0);
@@ -288,7 +291,7 @@ export function inferFinanceProtectionFloor(
     const monthly = financeSetupMonthlyCents(Math.abs(row.expectedAmountCents), row.cadence);
     if (monthly !== null) monthlyFixed = (monthlyFixed ?? 0) + monthly;
   }
-  const from = addDays(input.today, -financeProtectionHistoryDays);
+  const from = addDays(input.today, 1 - financeProtectionHistoryDays);
   const byDay = new Map<string, Map<string, number>>();
   for (const row of input.spendingBalances) {
     if (row.date < from || row.date > input.today) continue;

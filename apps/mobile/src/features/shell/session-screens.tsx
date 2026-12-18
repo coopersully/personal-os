@@ -1,7 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { passwordSchema } from "@personal-os/domain";
 import { router } from "expo-router";
-import { type PropsWithChildren, useRef, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -18,13 +18,15 @@ import { AuthField } from "../auth/auth-field";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
 import { shellNavigate } from "./navigate";
+import { PolicyLinks } from "./policy-links";
 
 /** The full-screen frame of every session screen: the nohmi wordmark over one short form. */
-function SessionFrame({
+export function SessionFrame({
   title,
   description,
+  footer,
   children,
-}: PropsWithChildren<{ title: string; description?: string }>) {
+}: PropsWithChildren<{ title: string; description?: string; footer?: ReactNode }>) {
   const t = useTheme();
   return (
     <KeyboardScrollView
@@ -41,11 +43,13 @@ function SessionFrame({
         ) : null}
         {children}
       </View>
+      {footer}
+      <PolicyLinks />
     </KeyboardScrollView>
   );
 }
 
-function PrimaryButton({
+export function PrimaryButton({
   label,
   busy,
   onPress,
@@ -130,20 +134,32 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
   );
 }
 
-/** The iPhone sign-in form, with the web's way to redeem an invitation. */
+/**
+ * A link between the signed-out screens. It adds a history entry, as the web's mode switch does,
+ * so Back returns to the screen it left, and it keeps the query (the return target) on the way.
+ */
+export function SessionSwitch({ label, path }: { label: string; path: string }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={() => shellNavigate(`${path}${window.location.search}`)}
+      style={styles.footer}
+    >
+      <Text style={{ color: t.secondary }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** The iPhone sign-in form, with the web's way to redeem an invitation and its policy links. */
 export function ShellSignIn() {
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <SignIn />
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel="Have an invite? Create an account"
-        onPress={() => shellNavigate(`/signup${window.location.search}`)}
-        style={styles.footer}
-      >
-        <Text style={{ color: t.secondary }}>Have an invite? Create an account</Text>
-      </Pressable>
+      <SessionSwitch label="Have an invite? Create an account" path="/signup" />
+      <PolicyLinks />
     </View>
   );
 }

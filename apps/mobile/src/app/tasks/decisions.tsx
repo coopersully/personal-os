@@ -1,5 +1,14 @@
+import { useLocalSearchParams } from "expo-router";
+import { View } from "react-native";
 import { WorkspaceDecisions } from "../../features/decisions/finance-decisions";
+import { ItemReview } from "../../features/decisions/item-review";
 
 export default function TasksDecisionsRoute() {
-  return <WorkspaceDecisions workspace="tasks" list />;
+  const { review, return: returnTo } = useLocalSearchParams<{ review?: string; return?: string }>();
+  return (
+    <View style={{ gap: 12 }}>
+      {review && <ItemReview key={review} workspace="tasks" item={review} returnTo={returnTo} />}
+      <WorkspaceDecisions workspace="tasks" list />
+    </View>
+  );
 }

@@ -25,6 +25,27 @@ describe("owns", () => {
     // Aliased to the workspace decisions and Finance screens (NOH-163).
     ["/tasks", "?review=open"],
     ["/finances", "?review=open"],
+    // Workspace review items and managed Mail pages open Expo decisions and Mail screens
+    // (package 19).
+    ["/tasks", "?review=open&view=all"],
+    ["/tasks", `?review=attention:${id}`],
+    ["/tasks", `?view=today&review=attention:${id}`],
+    ["/calendar", `?review=attention:${id}`],
+    ["/calendar", `?review=calendar-question:${id}`],
+    ["/calendar", `?view=month&review=reconnect:calendar:${id}`],
+    ["/mail", `?review=mail-question:${id}`],
+    ["/mail", `?review=mail-rule:${id}`],
+    ["/mail", `?review=mail-run:${id}&thread=${id}`],
+    ["/mail", "?view=questions"],
+    ["/mail", "?view=lists"],
+    ["/mail", "?view=setup"],
+    ["/mail", "?view=decisions"],
+    ["/mail", "?managed=lists"],
+    ["/mail", `?managed=lists&list=${list}`],
+    ["/mail", "?managed=setup"],
+    ["/mail", "?managed=decisions"],
+    ["/tasks/decisions", `?review=attention:${id}&return=%2Ftasks%3Fview%3Dtoday`],
+    ["/mail/decisions", "?view=questions"],
     ["/finances/activity", ""],
     ["/mail", `?thread=${id}&account=${list}`],
     ["/mail", `?view=all&thread=${id}`],
@@ -70,7 +91,13 @@ describe("owns", () => {
     ["/calendar", "?view=day&layout=desktop"],
     ["/calendar", "?view=week&layout=desktop"],
     ["/mail", "?compose=reply"],
-    ["/mail", "?view=questions"],
+    // Managed Mail pages beside other keys, and shapes with no managed reading.
+    ["/mail", `?view=lists&account=${id}`],
+    ["/mail", "?view=questions&view=lists"],
+    ["/mail", "?managed=questions"],
+    ["/mail", "?managed=decisions&decision=abc"],
+    ["/mail", "?managed=lists&list=a%2Fb"],
+    ["/mail", "?view=lists&managed=lists"],
     // Ledger tools and presentations the Expo ledger has no screen for (inventory I-3).
     ["/finances/transactions", "?import=1"],
     ["/finances/transactions", "?checks=1"],
@@ -90,10 +117,10 @@ describe("owns", () => {
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
     // Review links Expo has no screen for stay with the web review overlay (inventory A-*).
-    ["/tasks", "?review=open&view=all"],
-    ["/mail", `?review=mail-question:${id}`],
-    ["/calendar", `?review=calendar-question:${id}`],
     ["/finances", "?review=finance-budget:plan"],
+    // A repeated or malformed review token has no single item to focus.
+    ["/tasks", `?review=attention:${id}&review=open`],
+    ["/tasks", "?review=a%2Fb"],
     ["/finances/activity", "?cursor=1"],
     ["/finances/reviews/nope", ""],
   ])("the compatibility renderer owns %s%s", (path, search) => {
@@ -209,10 +236,41 @@ describe("dispatch", () => {
     ["/tasks?review=open", { owner: "expo", href: "/tasks/decisions", replace: true }],
     ["/mail/review", { owner: "expo", href: "/mail/decisions", replace: true }],
     ["/calendar/review", { owner: "expo", href: "/calendar/decisions", replace: true }],
-    // A review item Expo has no screen for keeps its canonical web overlay.
+    // A review item opens its workspace decisions focused on it (package 19); the page it was
+    // opened over is kept as the address the review closes to.
     [
       `/mail/review?question=${id}`,
-      { owner: "web", href: `/mail?review=mail-question%3A${id}`, replace: true },
+      { owner: "expo", href: `/mail/decisions?review=mail-question%3A${id}`, replace: true },
+    ],
+    [
+      `/tasks?review=attention:${id}`,
+      { owner: "expo", href: `/tasks/decisions?review=attention%3A${id}`, replace: true },
+    ],
+    [
+      `/calendar?view=month&date=2026-12-01&review=attention:${id}#card`,
+      {
+        owner: "expo",
+        href: `/calendar/decisions?review=attention%3A${id}&return=%2Fcalendar%3Fview%3Dmonth%26date%3D2026-12-01#card`,
+        replace: true,
+      },
+    ],
+    ["/tasks?view=all&review=open", { owner: "expo", href: "/tasks/decisions", replace: true }],
+    ["/mail?view=lists", { owner: "expo", href: "/mail/managed", replace: true }],
+    ["/mail?view=setup", { owner: "expo", href: "/mail/managed?view=setup", replace: true }],
+    ["/mail?view=decisions", { owner: "expo", href: "/mail/decisions", replace: true }],
+    [
+      "/mail?view=questions",
+      { owner: "expo", href: "/mail/decisions?view=questions", replace: true },
+    ],
+    [
+      `/mail?managed=lists&list=${list}`,
+      { owner: "expo", href: `/mail/managed?list=${list}`, replace: true },
+    ],
+    ["/mail?managed=setup", { owner: "expo", href: "/mail/managed?view=setup", replace: true }],
+    // Reload of a focused review keeps it as written.
+    [
+      `/tasks/decisions?review=attention%3A${id}`,
+      { owner: "expo", href: `/tasks/decisions?review=attention%3A${id}`, replace: false },
     ],
   ])("%s", (location, expected) => {
     expect(dispatch(location)).toEqual(expected);
@@ -254,6 +312,10 @@ describe("Expo aliases", () => {
     `/finances/reviews/${id}`,
     "/tasks?review=open",
     "/mail/review",
+    `/mail/review?question=${id}`,
+    `/tasks?view=today&review=attention:${id}`,
+    "/mail?view=questions",
+    "/mail?managed=lists",
   ])("signs in back to the Expo screen for %s", (location) => {
     const { href } = dispatch(location);
     const next = navigationReturnTarget(href);

@@ -1,0 +1,416 @@
+// @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ItemReview, MailQuestionsReview, readWorkItems, reviewExit } from "./item-review";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("../../theme", () => ({
+  useTheme: () => ({}),
+  workspaceColor: () => "green",
+}));
+const h = vi.hoisted(() => ({
+  live: true,
+  listAgentAccessWorkItems: vi.fn(),
+  listAttentionItems: vi.fn(),
+  updateAttentionItem: vi.fn(),
+  getMailQuestion: vi.fn(),
+  answerMailQuestion: vi.fn(),
+  replace: vi.fn(),
+  push: vi.fn(),
+  toast: {
+    loading: vi.fn(() => "toast"),
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
+vi.mock("expo-router", () => ({
+  router: { replace: h.replace, push: h.push, canGoBack: () => false },
+}));
+vi.mock("../finances/data", () => ({
+  useFinance: () => ({ api: h, owner: "demo", currentSession: () => h.live }),
+}));
+vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), h.toast) }));
+
+const id = "10000000-0000-4000-8000-000000000001";
+const thread = "20000000-0000-4000-8000-000000000002";
+const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({
+  items,
+  nextCursor: null,
+  unavailableDomains: [],
+  ...extra,
+});
+const attention = {
+  id: `attention:${id}`,
+  domain: "tasks",
+  kind: "attention",
+  priority: "normal",
+  title: "Pay the plumber",
+  summary: "The invoice is due Friday.",
+  preview: [{ label: "Amount", value: "$120" }],
+  action: { label: "Open Tasks", to: "/tasks" },
+};
+const question = {
+  id: `mail-question:${id}`,
+  domain: "mail",
+  kind: "review",
+  priority: "person_review",
+  title: "Answer a Mail stewardship question",
+  summary: `Is this a receipt? Account ${id}; thread ${thread}.`,
+  action: { label: "Answer in Mail", to: `/mail/review?question=${id}` },
+};
+const openQuestion = {
+  id,
+  status: "open",
+  version: 3,
+  reason: "Is this a receipt?",
+  threadId: thread,
+  options: [
+    { label: "Yes", value: "yes" },
+    { label: "No", value: "no" },
+  ],
+};
+
+function show(children: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
+}
+
+/** Action results reach Sonner only; nothing on the card reports them. */
+function expectNoInlineResult() {
+  for (const copy of [
+    /Marked resolved/,
+    /Dismissed/,
+    /Answer sent/,
+    /no longer available/,
+    /Couldn’t/,
+  ])
+    expect(screen.queryByText(copy)).toBeNull();
+}
+
+beforeEach(() => {
+  h.live = true;
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+it("reads every page of a workspace's work items and notes an unavailable source", async () => {
+  h.listAgentAccessWorkItems
+    .mockResolvedValueOnce(page([attention], { nextCursor: "next" }))
+    .mockResolvedValueOnce(page([question], { unavailableDomains: ["tasks"] }));
+  await expect(readWorkItems(h as never, "tasks")).resolves.toEqual({
+    items: [attention, question],
+    unavailable: true,
+  });
+  expect(h.listAgentAccessWorkItems).toHaveBeenNthCalledWith(1, { domain: "tasks", limit: 10 });
+  expect(h.listAgentAccessWorkItems).toHaveBeenNthCalledWith(2, {
+    domain: "tasks",
+    limit: 10,
+    cursor: "next",
+  });
+});
+
+it("closes to the page the review opened over, in the same workspace only", () => {
+  expect(reviewExit("tasks")).toBe("/tasks/decisions");
+  expect(reviewExit("tasks", "/tasks?view=today")).toBe("/tasks?view=today");
+  // The return goes through dispatch, so an aliased page opens its Expo screen.
+  expect(reviewExit("mail", "/mail?view=questions")).toBe("/mail/decisions?view=questions");
+  expect(reviewExit("calendar", "/calendar?follow=0&view=day")).toBe("/calendar?view=day&follow=0");
+  for (const unsafe of ["/mail?thread=x", "//evil.example/tasks", "https://evil.example/tasks"])
+    expect(reviewExit("tasks", unsafe)).toBe("/tasks/decisions");
+});
+
+it("focuses an attention item, resolves it with Undo and closes to the page it opened over", async () => {
+  // Once resolved, the item leaves the workspace's work items.
+  h.listAgentAccessWorkItems.mockResolvedValueOnce(page([attention])).mockResolvedValue(page([]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  h.updateAttentionItem
+    .mockResolvedValueOnce({ id, version: 3 })
+    .mockResolvedValueOnce({ id, version: 4 });
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} returnTo="/tasks?view=today" />);
+  expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
+  expect(screen.getByText("The invoice is due Friday.")).toBeVisible();
+  expect(screen.getByText("$120")).toBeVisible();
+  const resolve = screen.getByRole("button", { name: "Mark resolved" });
+  await waitFor(() => expect(resolve).toBeEnabled());
+  fireEvent.click(resolve);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks?view=today"));
+  expect(h.listAttentionItems).toHaveBeenCalledWith({
+    domain: "tasks",
+    id,
+    status: "open",
+    limit: 1,
+  });
+  expect(h.updateAttentionItem).toHaveBeenCalledWith("tasks", id, {
+    expectedVersion: 2,
+    status: "resolved",
+  });
+  expect(h.toast.loading).toHaveBeenCalledWith("Resolving…");
+  const [title, options] = h.toast.success.mock.calls[0] as [
+    string,
+    { id: string; action: { onClick: () => void } },
+  ];
+  expect(title).toBe("Marked resolved");
+  // The refresh after the answer is not a gone item.
+  expect(h.toast.info).not.toHaveBeenCalled();
+  expect(options.id).toBe("toast");
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.updateAttentionItem).toHaveBeenLastCalledWith("tasks", id, {
+      expectedVersion: 3,
+      status: "open",
+    }),
+  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenLastCalledWith("Undo", expect.anything()));
+  expectNoInlineResult();
+});
+
+it("reports a changed attention item and keeps the review open", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([{ ...attention, domain: "calendar" }]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  h.updateAttentionItem.mockRejectedValueOnce(
+    new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
+  );
+  show(<ItemReview workspace="calendar" item={`attention:${id}`} />);
+  const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+  await waitFor(() => expect(dismiss).toBeEnabled());
+  fireEvent.click(dismiss);
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith("Item changed", {
+      id: "toast",
+      description: "It changed since it loaded. Check the latest version.",
+    }),
+  );
+  expect(h.updateAttentionItem).toHaveBeenCalledWith("calendar", id, {
+    expectedVersion: 2,
+    status: "dismissed",
+  });
+  expect(h.replace).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("answers a Mail question by its choice and leaves for the Mail decisions", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.answerMailQuestion.mockResolvedValue({});
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  // The work item's summary names internal ids, so the card shows the question's own reason.
+  expect(screen.queryByText(/Account/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  expect(h.push).toHaveBeenCalledWith(`/mail?thread=${thread}`);
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.answerMailQuestion).toHaveBeenCalledWith(id, {
+    answer: "yes",
+    expectedVersion: 3,
+    generalize: false,
+  });
+  expect(h.toast.success).toHaveBeenCalledWith("Answer sent", { id: "toast" });
+  expect(h.toast.info).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("sends a typed answer and reports a failure without leaving", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue({ ...openQuestion, options: [] });
+  h.answerMailQuestion.mockRejectedValueOnce(
+    new ApiClientError({ code: "not_found", message: "gone", status: 404 }),
+  );
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  const send = await screen.findByRole("button", { name: "Send answer" });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), {
+    target: { value: " Keep it " },
+  });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send answer", {
+      id: "toast",
+      description: "This question is no longer available.",
+    }),
+  );
+  expect(h.answerMailQuestion).toHaveBeenCalledWith(id, {
+    answer: "Keep it",
+    expectedVersion: 3,
+    generalize: false,
+  });
+  expect(h.replace).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("closes a review that is gone with one Sonner notice", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([]));
+  show(<ItemReview workspace="calendar" item={`attention:${id}`} returnTo="/calendar?view=day" />);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/calendar?view=day"));
+  expect(h.toast.info).toHaveBeenCalledTimes(1);
+  expect(h.toast.info).toHaveBeenCalledWith("Review unavailable", {
+    description: "This review is no longer available. It may already be resolved.",
+  });
+  expectNoInlineResult();
+});
+
+it("says it couldn't check a missing review when a source is unavailable", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([], { unavailableDomains: ["tasks"] }));
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks/decisions"));
+  expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check this review", expect.anything());
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("offers Retry when the review can't be read", async () => {
+  h.listAgentAccessWorkItems.mockRejectedValueOnce(Error("offline")).mockResolvedValue(page([]));
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this review", expect.anything()),
+  );
+  const [, options] = h.toast.error.mock.calls[0] as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() => expect(h.listAgentAccessWorkItems).toHaveBeenCalledTimes(2));
+});
+
+it("leaves a Mail rule to the decision deck and opens other items' own screens", async () => {
+  const rule = { ...question, id: `mail-rule:${id}`, title: "Review this rule" };
+  const reconnect = {
+    ...attention,
+    id: `reconnect:mail:${id}`,
+    title: "Reconnect Work for Mail",
+    action: { label: "Reconnect", to: "/settings?section=connections" },
+  };
+  h.listAgentAccessWorkItems.mockResolvedValue(page([rule, reconnect]));
+  const view = show(<ItemReview workspace="mail" item={`mail-rule:${id}`} />);
+  await waitFor(() => expect(h.listAgentAccessWorkItems).toHaveBeenCalled());
+  expect(screen.queryByRole("heading")).toBeNull();
+  view.unmount();
+  show(<ItemReview workspace="mail" item={`reconnect:mail:${id}`} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+  expect(h.push).toHaveBeenCalledWith("/settings?page=connections");
+  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  expect(h.replace).toHaveBeenCalledWith("/mail/decisions");
+});
+
+it("shows a blocked Mail turn with its open questions", async () => {
+  const run = {
+    ...question,
+    id: `mail-run:${id}`,
+    title: "Mail needs your input",
+    summary: "A Mail maintenance turn settled with questions.",
+    action: { label: "Review Mail", to: "/mail/review" },
+  };
+  h.listAgentAccessWorkItems.mockResolvedValue(page([run, question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  show(<ItemReview workspace="mail" item={`mail-run:${id}`} />);
+  expect(await screen.findByRole("heading", { name: "Mail needs your input" })).toBeVisible();
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  // Its own action is the Mail decisions this review already sits on.
+  expect(screen.queryByRole("button", { name: "Review Mail" })).toBeNull();
+});
+
+it("lists the open Mail questions and leaves when none are waiting", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValueOnce(page([question, attention]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  const view = show(<MailQuestionsReview />);
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  expect(screen.queryByText("Pay the plumber")).toBeNull();
+  view.unmount();
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention]));
+  show(<MailQuestionsReview />);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.toast.info).toHaveBeenCalledWith("No Mail questions", {
+    description: "Nothing is waiting for your answer.",
+  });
+});
+
+it("reports an Undo that lost to a newer change and a failed update", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([{ ...attention, domain: null }]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  h.updateAttentionItem
+    .mockResolvedValueOnce({ id, version: 3 })
+    .mockRejectedValueOnce(new ApiClientError({ code: "conflict", message: "x", status: 409 }))
+    .mockRejectedValueOnce(Error("offline"));
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+  await waitFor(() => expect(dismiss).toBeEnabled());
+  fireEvent.click(dismiss);
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+  const [title, options] = h.toast.success.mock.calls[0] as [
+    string,
+    { action: { onClick: () => void } },
+  ];
+  expect(title).toBe("Dismissed");
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Undo", {
+      id: "toast",
+      action: undefined,
+      description: "It changed again since. Nothing was undone.",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Mark resolved" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t update this item", {
+      id: "toast",
+      description: "Nothing was confirmed. You can retry.",
+    }),
+  );
+  expectNoInlineResult();
+});
+
+it("drops the result of an answer that lands after the account changed", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention, question]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.updateAttentionItem.mockImplementationOnce(async () => {
+    h.live = false;
+    return { id, version: 3 };
+  });
+  h.answerMailQuestion.mockImplementationOnce(async () => {
+    h.live = false;
+    throw Error("offline");
+  });
+  const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  await waitFor(() => expect(resolve).toBeEnabled());
+  fireEvent.click(resolve);
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+  view.unmount();
+  h.live = true;
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  fireEvent.click(await screen.findByRole("button", { name: "No" }));
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledTimes(2));
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("answers from the question list and reads the list again", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.answerMailQuestion.mockResolvedValue({});
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+  await waitFor(() => expect(h.listAgentAccessWorkItems.mock.calls.length).toBeGreaterThan(1));
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("shows an item without its own action as a card that can only wait", async () => {
+  const bare = { ...attention, id: `reconnect:tasks:${id}`, action: null };
+  h.listAgentAccessWorkItems.mockResolvedValue(page([bare]));
+  show(<ItemReview workspace="tasks" item={`reconnect:tasks:${id}`} />);
+  expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Later"]);
+});

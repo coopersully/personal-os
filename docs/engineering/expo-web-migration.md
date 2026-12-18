@@ -59,8 +59,11 @@ single dispatch point. `owns(path, search)` combines the exact-path allowlist wi
 feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
 `owns`. To switch a route, edit this module, its inventory row and its parity case together.
 `expoAlias(path, search)` (NOH-163) names the Expo screen that replaces a legacy or web-only
-address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
-activity and push links open their Finance screens. The browser host applies it at entry
+address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions; a review item
+(`?review=<item>`, package 19) opens them focused on that item, keeping the page it was opened over
+as `return`; the managed Mail pages (`view=` or `managed=` `lists|setup|decisions|questions`) open
+`/mail/managed` or `/mail/decisions`; and Finance review, activity and push links open their
+Finance screens. The browser host applies it at entry
 (`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
 (`AliasFollower` in `_layout.web.tsx`, which reads the entry and its fragment from one window
 snapshot and never replaces an entry newer than the aliased one). The convergence audit and the remaining-fallback list are in

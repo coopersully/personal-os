@@ -47,7 +47,9 @@ it("requests body-free summaries with filters and the page cursor", async () => 
   ).resolves.toEqual([{ id: "summary" }]);
   const url = new URL(String(fetch.mock.calls[0]?.[0]));
   expect(url.pathname).toBe("/v1/mail/thread-summaries");
-  expect(Object.fromEntries(url.searchParams)).toEqual({
+  expect(url.search).toBe("");
+  expect(fetch.mock.calls[0]?.[1]?.method).toBe("POST");
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
     accountIds: "one,two",
     beforeId: "last",
     beforeReceivedAt: "2026-11-09T12:00:00.000Z",
@@ -55,6 +57,19 @@ it("requests body-free summaries with filters and the page cursor", async () => 
     mailboxRole: "inbox",
     query: "board packet",
   });
+});
+
+it("keeps typed Mail searches out of the full thread request URL", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(new Response(JSON.stringify({ threads: [] })));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  const query = 'from:alice@example.test filename:"private file.pdf"';
+  await client.listMailThreads({ query, unread: true });
+  const [url, init] = fetch.mock.calls[0] ?? [];
+  expect(String(url)).toBe("https://example.test/v1/mail/threads");
+  expect(init?.method).toBe("POST");
+  expect(JSON.parse(String(init?.body))).toEqual({ query, unread: "true" });
 });
 
 it("keeps the web thread list on the full thread endpoint", async () => {

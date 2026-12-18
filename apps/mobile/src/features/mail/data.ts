@@ -54,6 +54,7 @@ export function useMail() {
   const { session, state } = useAuth();
   return {
     api: session.api(),
+    epoch: session.epoch?.() ?? 0,
     owner: state.user?.id,
     timeZone: planningZone(state.user?.planningTimezone),
   };
@@ -83,13 +84,15 @@ export function useMailThreads(
   /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
   rules?: "sorted" | "filed",
 ) {
-  const { api, owner } = useMail();
+  const { api, owner, epoch } = useMail();
   const typed = search.trim();
-  const [query, setQuery] = useState(typed);
+  const [settled, setQuery] = useState({ typed, owner, epoch });
+  // Never issue the previous session's debounced term under the next owner.
+  const query = settled.owner === owner && settled.epoch === epoch ? settled.typed : typed;
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(typed), 250);
+    const timer = setTimeout(() => setQuery({ typed, owner, epoch }), 250);
     return () => clearTimeout(timer);
-  }, [typed]);
+  }, [typed, owner, epoch]);
   const target = scopeTarget(scope);
   const threads = useInfiniteQuery({
     queryKey: [
@@ -104,7 +107,7 @@ export function useMailThreads(
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
-    meta,
+    meta: query ? messageMeta : meta,
     enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
     queryFn: async ({ pageParam }) => {

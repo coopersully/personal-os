@@ -46,6 +46,7 @@ import {
   withMailChanges,
 } from "./logic";
 import { NewSenderCard } from "./new-sender-card";
+import { usePrivateMailSearch } from "./private-search";
 import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
@@ -104,7 +105,7 @@ export function MailThreadList({
   const inset = useWorkspaceHeaderInset();
   const bottom = useWorkspaceListPadding();
   const {
-    mailSearch = "",
+    mailSearch: routeSearch = "",
     mailThread,
     mailDraft,
     notification,
@@ -122,7 +123,10 @@ export function MailThreadList({
   }>();
   const controls = useContext(InboxControls);
   const inboxFilter = !onBack ? controls?.accountIds : undefined;
-  const { timeZone, owner, api } = useMail();
+  const { timeZone, owner, api, epoch } = useMail();
+  const privateSearch = usePrivateMailSearch(owner, epoch);
+  const mailSearch = privateSearch.read(routeSearch);
+  const expired = !browser && mailSearch === undefined;
   const showLists = !!controls && !onBack;
   const managed = useQuery({
     queryKey: managedMailKey(owner),
@@ -144,10 +148,10 @@ export function MailThreadList({
   // The main inbox applies the plain rules; the Filed chip lists what they took out.
   const ruled = showLists && scope.kind === "inbox";
   const filedView = ruled && chosenList === FILED_VIEW;
-  const emptyFilter = inboxFilter?.length === 0;
+  const emptyFilter = expired || inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
-    browser?.query ?? mailSearch,
+    browser?.query ?? mailSearch ?? "",
     browser?.accountIds ?? inboxFilter,
     !emptyFilter,
     list?.id,
@@ -164,7 +168,7 @@ export function MailThreadList({
     ? []
     : searchAccounts(accounts.data ?? [], scope, browser?.accountIds ?? inboxFilter);
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
-  const searchText = browser?.query ?? mailSearch;
+  const searchText = browser?.query ?? mailSearch ?? "";
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
   const triage = useMailTriage();
@@ -497,7 +501,7 @@ export function MailThreadList({
           apply={(next) => {
             setFiltersOpen(false);
             if (browser) browser.search?.(next);
-            else router.setParams({ mailSearch: next });
+            else router.setParams({ mailSearch: privateSearch.save(next) });
           }}
         />
       )}
@@ -764,7 +768,9 @@ export function MailThreadList({
               !emptyFilter &&
               !threads.isError ? null : emptyFilter ? (
                 <Text style={{ color: t.secondary }}>
-                  Select an inbox to see its conversations.
+                  {expired
+                    ? "Search expired. Enter your search again."
+                    : "Select an inbox to see its conversations."}
                 </Text>
               ) : searching ? null : threads.isPending ? (
                 <MailLoading kind="inbox" label={`Loading ${title}`} />

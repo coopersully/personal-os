@@ -101,7 +101,13 @@ vi.mock("./filter-menu", () => ({
     </fieldset>
   ),
 }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => h.selected }));
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return {
+    ...createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query"),
+    useQuery: () => h.selected,
+  };
+});
 vi.mock("./data", () => ({
   useMail: () => ({ api: {}, owner: "owner" }),
   useMailConversationLayout: () => h.layout,
@@ -196,7 +202,7 @@ describe("addresses", () => {
   });
 
   it("combines accounts, a mailbox, a scope and a search into one list", () => {
-    show(`?account=${work}&mailbox=${receipts}&view=snoozed&q=invoice`);
+    const view = show(`?account=${work}&mailbox=${receipts}&view=snoozed&q=invoice`);
     expect(list().scope).toEqual({
       kind: "mailbox",
       mailboxId: receipts,
@@ -211,8 +217,21 @@ describe("addresses", () => {
       account: work,
       mailbox: receipts,
       view: "snoozed",
-      q: "invoice from:ada",
+      q: expect.stringMatching(/^~mail-search-/u),
     });
+    expect(url.href).not.toMatch(/invoice|ada/);
+    h.search = url.search;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(list().browser.query).toBe("invoice from:ada");
+    list().browser.open(thread);
+    const opened = String(h.navigate.mock.calls.at(-1)?.[0]);
+    expect(opened).not.toMatch(/invoice|ada/);
+    expect(new URL(opened, "https://example.test").searchParams.get("q")).toBe(
+      url.searchParams.get("q"),
+    );
+    view.unmount();
+    show(url.search);
+    expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
   });
 
   it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {

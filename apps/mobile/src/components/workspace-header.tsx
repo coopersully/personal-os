@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useAuth } from "../features/auth/context";
+import { usePrivateMailSearch } from "../features/mail/private-search";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
 import { workspaceSettingsPath } from "../features/settings/navigation";
@@ -67,7 +68,8 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         (workspace.id === "finances" && path.startsWith("/finance-")),
     ) ?? workspaces[0];
   const isSettings = path === "/settings" || path.startsWith("/settings/");
-  // Mail lists read this route param and search the server, so no results overlay applies.
+  const privateSearch = usePrivateMailSearch(auth.user?.id, session.epoch?.());
+  // Mail lists resolve the same session-bound reference and search on the server.
   const isMail = !isSettings && current.id === "mail";
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -237,7 +239,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
               isFinanceAccounts
                 ? accountSearch
                 : isMail
-                  ? mailSearch
+                  ? (privateSearch.read(mailSearch) ?? "")
                   : current.id === "tasks"
                     ? taskSearch.search
                     : query
@@ -245,7 +247,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             onChangeText={(value) => {
               close();
               if (isFinanceAccounts) router.setParams({ accountSearch: value });
-              else if (isMail) router.setParams({ mailSearch: value });
+              else if (isMail) router.setParams({ mailSearch: privateSearch.save(value) });
               else if (current.id === "tasks") taskSearch.setSearch(value);
               else setQuery(value);
             }}

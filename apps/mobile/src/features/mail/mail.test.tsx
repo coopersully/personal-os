@@ -21,6 +21,7 @@ import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
+import { readMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
@@ -491,6 +492,16 @@ it("searches on the server after a pause and keeps results apart from the inbox"
   expect(screen.queryByText(/Results for/)).toBeNull();
 });
 
+function expectPrivateSearch(expected: string) {
+  const token = h.setParams.mock.calls.at(-1)?.[0]?.mailSearch;
+  expect(token).toMatch(/^~mail-search-/u);
+  expect(token).not.toContain(expected);
+  expect(readMailSearch(client, h.owner, h.epoch, token)).toBe(expected);
+  expect(readMailSearch(client, "another-owner", h.epoch, token)).toBeUndefined();
+  expect(readMailSearch(client, h.owner, h.epoch + 1, token)).toBeUndefined();
+  return token as string;
+}
+
 it("edits typed Mail search filters and previews the matching message without reading bodies", async () => {
   h.params = {
     mailSearch:
@@ -515,10 +526,9 @@ it("edits typed Mail search filters and previews the matching message without re
   expect(screen.getByLabelText("Before")).toHaveValue("2026-05-01");
   fireEvent.change(screen.getByLabelText("From"), { target: { value: "Ada Smith" } });
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(h.setParams).toHaveBeenCalledWith({
-    mailSearch:
-      'invoice from:"Ada Smith" filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
-  });
+  expectPrivateSearch(
+    'invoice from:"Ada Smith" filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
+  );
 });
 
 it("distinguishes partial Mail history from a completed search", async () => {
@@ -539,7 +549,38 @@ it("requires a stable choice for a shared label in Mail search filters", async (
   expect(await screen.findByText("Choose an account from the list.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: "account:work" });
+  expectPrivateSearch("account:work");
+});
+
+it("distinguishes identical addresses in Mail search filters and expires the saved search across sessions", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row, i) => ({
+      ...row,
+      accountId: `00000000-0000-4000-8000-00000000000${i}`,
+      provider: "imap",
+      label: "Shared",
+      email: "same@example.test",
+    })),
+  });
+  const view = render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(
+    await screen.findByRole("button", { name: "same@example.test · IMAP · …0000" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "same@example.test · IMAP · …0001" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  const expected = "account:00000000-0000-4000-8000-000000000001";
+  const token = expectPrivateSearch(expected);
+  h.params = { mailSearch: token };
+  view.rerender(wrap(<InboxRoute />));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ query: expected })),
+  );
+  h.summaries.mockClear();
+  h.epoch++;
+  view.rerender(wrap(<InboxRoute />));
+  expect(await screen.findByText("Search expired. Enter your search again.")).toBeTruthy();
+  expect(h.summaries).not.toHaveBeenCalled();
 });
 
 it("clears duplicate Mail search filters without activating leftover keywords", async () => {
@@ -551,7 +592,7 @@ it("clears duplicate Mail search filters without activating leftover keywords", 
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByLabelText("Account")).toHaveValue("");
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: 'keywords:"account:personal from:bob"' });
+  expectPrivateSearch('keywords:"account:personal from:bob"');
 });
 
 it("displays a readable account in Mail search filters while applying a stable ID and literal keywords", async () => {
@@ -572,9 +613,7 @@ it("displays a readable account in Mail search filters while applying a stable I
     target: { value: "account:personal has:attachment" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(h.setParams).toHaveBeenCalledWith({
-    mailSearch: `keywords:"account:personal has:attachment" account:${id}`,
-  });
+  expectPrivateSearch(`keywords:"account:personal has:attachment" account:${id}`);
 });
 
 it("limits Mail search filters and coverage to the selected inbox", async () => {
@@ -601,7 +640,7 @@ it("limits Mail search filters and coverage to the selected inbox", async () => 
   expect(screen.queryByRole("button", { name: "me@example.test" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: "invoice account:work" });
+  expectPrivateSearch("invoice account:work");
 });
 
 it("opens a conversation, reads its messages on demand and discards them on close", async () => {

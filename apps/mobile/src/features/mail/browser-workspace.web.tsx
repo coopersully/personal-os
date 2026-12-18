@@ -29,6 +29,7 @@ import { MailFilterMenu } from "./filter-menu";
 import { InboxControls } from "./inbox-controls";
 import { mailboxLabel, sortMailboxes } from "./logic";
 import { MailboxesScreen } from "./mailboxes";
+import { usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 
@@ -67,7 +68,9 @@ export function BrowserMailWorkspace() {
 function Workspace({ destination }: { destination: MailDestination }) {
   const t = useTheme();
   const navigate = useRendererNavigate();
-  const { api, owner } = useMail();
+  const { api, owner, epoch } = useMail();
+  const privateSearch = usePrivateMailSearch(owner, epoch);
+  const query = privateSearch.read(destination.q ?? "");
   const accounts = useMailAccounts();
   const conversationLayout = useMailConversationLayout();
   const { width } = useWindowDimensions();
@@ -255,6 +258,15 @@ function Workspace({ destination }: { destination: MailDestination }) {
     }
     navigate(originatingMailbox(destination), { replace: true });
   };
+  if (query === undefined)
+    return (
+      <View style={{ padding: spacing.page }}>
+        <Text style={{ color: t.ink }}>Search expired. Enter your search again.</Text>
+        <button type="button" onClick={() => go({ q: null }, { replace: true })}>
+          Clear search
+        </button>
+      </View>
+    );
   return (
     <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
       <View style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}>
@@ -294,11 +306,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
                 >
                   {filters}
                 </View>
-                <MailboxesScreen
-                  draftsOnly
-                  accountIds={[...accountIds]}
-                  search={destination.q ?? ""}
-                />
+                <MailboxesScreen draftsOnly accountIds={[...accountIds]} search={query} />
               </View>
               {selected.data && (
                 <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
@@ -331,8 +339,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
             ].join("/")}
             scope={listScope}
             browser={{
-              query: destination.q ?? "",
-              search: (q) => go({ q, thread: null, ...replyEnds }),
+              query,
+              search: (q) => go({ q: privateSearch.save(q), thread: null, ...replyEnds }),
               accountIds: [...accountIds],
               thread: selected.data ?? null,
               open,

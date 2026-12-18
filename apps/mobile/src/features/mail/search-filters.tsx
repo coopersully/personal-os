@@ -43,13 +43,27 @@ export function searchAccount(accounts: MailSetupAccount[], value: string) {
 }
 
 function accountName(accounts: MailSetupAccount[], account: MailSetupAccount) {
-  return (
-    [account.email, account.label].find(
-      (value) => value && searchAccount(accounts, value)?.accountId === account.accountId,
-    ) ??
-    account.email ??
-    account.label
+  const unique = [account.email, account.label].find(
+    (value) => value && searchAccount(accounts, value)?.accountId === account.accountId,
   );
+  if (unique) return unique;
+  const base = account.email ?? account.label;
+  const provider = { google: "Gmail", icloud: "iCloud", imap: "IMAP" }[account.provider];
+  const peers = accounts.filter(
+    (row) =>
+      row.accountId !== account.accountId &&
+      row.provider === account.provider &&
+      (row.email ?? row.label).toLowerCase() === base.toLowerCase(),
+  );
+  if (!peers.length) return `${base} · ${provider}`;
+  // Extend only as far as needed to distinguish two otherwise identical names.
+  let length = 4;
+  while (
+    length < account.accountId.length &&
+    peers.some((peer) => peer.accountId.slice(-length) === account.accountId.slice(-length))
+  )
+    length++;
+  return `${base} · ${provider} · …${account.accountId.slice(-length)}`;
 }
 
 /** Display a familiar identity while the route and request retain the stable account ID. */

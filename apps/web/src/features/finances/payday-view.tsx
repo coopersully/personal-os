@@ -17,7 +17,10 @@ import { FinanceDisclosure } from "./disclosure";
 
 // Optional fields preserve saved projections from before debit-first ordering.
 // Matches the domain producer; remove the local extension after its integration.
-type EstimatedProjection = Extract<FinanceCashflowProjectionView["projection"], { status: "estimated" }>;
+type EstimatedProjection = Extract<
+  FinanceCashflowProjectionView["projection"],
+  { status: "estimated" }
+>;
 type IntradayProjection = Omit<EstimatedProjection, "days" | "protectedFloor"> & {
   lowestIntradayBalance?: { amountMinorUnits: number; localDate: string };
   firstOverdraftLocalDate?: string | null;
@@ -95,20 +98,27 @@ export function PaydayView({
           </div>
           {qualified.lowestIntradayBalance ? (
             <div className="grid gap-1">
-              <p>Estimated intraday low {money(qualified.lowestIntradayBalance.amountMinorUnits)} on {qualified.lowestIntradayBalance.localDate}.</p>
-              <p>{qualified.firstOverdraftLocalDate === undefined
-                ? "First overdraft date unavailable."
-                : qualified.firstOverdraftLocalDate === null
-                  ? "No estimated overdraft."
-                  : `First estimated overdraft: ${qualified.firstOverdraftLocalDate}.`}</p>
+              <p>
+                Estimated intraday low {money(qualified.lowestIntradayBalance.amountMinorUnits)} on{" "}
+                {qualified.lowestIntradayBalance.localDate}.
+              </p>
+              <p>
+                {qualified.firstOverdraftLocalDate === undefined
+                  ? "First overdraft date unavailable."
+                  : qualified.firstOverdraftLocalDate === null
+                    ? "No estimated overdraft."
+                    : `First estimated overdraft: ${qualified.firstOverdraftLocalDate}.`}
+              </p>
             </div>
-          ) : <p>Intraday low unavailable in this saved estimate.</p>}
+          ) : (
+            <p>Intraday low unavailable in this saved estimate.</p>
+          )}
           <p>
             {qualified.protectedFloor.status === "unknown"
               ? "Protected floor unknown. No zero floor or affordability is assumed; a floor is optional."
               : qualified.protectedFloor.lowestIntradayMarginMinorUnits !== undefined
                 ? `User-confirmed floor ${money(qualified.protectedFloor.amountMinorUnits)}. Protection gap ${money(Math.max(0, -qualified.protectedFloor.lowestIntradayMarginMinorUnits))}. ${qualified.protectedFloor.firstBelowFloorLocalDate === undefined ? "First breach date unavailable." : qualified.protectedFloor.firstBelowFloorLocalDate === null ? "No estimated breach of the floor." : `First breach: ${qualified.protectedFloor.firstBelowFloorLocalDate}.`} A floor breach is separate from an overdraft.`
-              : `User-confirmed floor ${money(qualified.protectedFloor.amountMinorUnits)}. Lowest stated/end-of-day margin ${money(qualified.protectedFloor.lowestEndOfDayMarginMinorUnits)}; this is not an intraday affordability guarantee.`}
+                : `User-confirmed floor ${money(qualified.protectedFloor.amountMinorUnits)}. Lowest stated/end-of-day margin ${money(qualified.protectedFloor.lowestEndOfDayMarginMinorUnits)}; this is not an intraday affordability guarantee.`}
           </p>
           <FinanceDisclosure title="Daily movements">
             <Table aria-label="Estimated cycle movements">
@@ -129,7 +139,11 @@ export function PaydayView({
                     <TableCell>{money(day.expectedIncomingMinorUnits)}</TableCell>
                     <TableCell>{money(day.expectedOutgoingMinorUnits)}</TableCell>
                     <TableCell>{money(day.unreflectedActualNetMinorUnits)}</TableCell>
-                    <TableCell>{day.estimatedIntradayLowMinorUnits === undefined ? "Unavailable" : money(day.estimatedIntradayLowMinorUnits)}</TableCell>
+                    <TableCell>
+                      {day.estimatedIntradayLowMinorUnits === undefined
+                        ? "Unavailable"
+                        : money(day.estimatedIntradayLowMinorUnits)}
+                    </TableCell>
                     <TableCell>{money(day.estimatedEndOfDayBalanceMinorUnits)}</TableCell>
                   </TableRow>
                 ))}

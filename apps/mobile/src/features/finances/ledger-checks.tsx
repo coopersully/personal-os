@@ -98,85 +98,92 @@ export function LedgerChecks() {
       <SettingsAccentProvider workspace="finances">
         <ReadState query={health}>
           <ReadState query={accounts}>
-          {checks ? (
-            <>
-              <Card rows>
-                <FinanceRow
-                  title="Unconfirmed transfers"
-                  subtitle="Movements that look like transfers but are not confirmed."
-                  value={String(checks.candidateTransfers)}
-                  valueTone={flag(checks.candidateTransfers)}
-                  icon="refresh"
-                />
-                <FinanceRow
-                  title="Possible duplicates"
-                  subtitle="Transactions that may be recorded twice."
-                  value={String(checks.possibleDuplicates)}
-                  valueTone={flag(checks.possibleDuplicates)}
-                  icon="categoryLayers"
-                />
-                <FinanceRow
-                  title="Classification sources missing"
-                  subtitle="Categories with no record of where they came from."
-                  value={String(checks.missingProvenance)}
-                  valueTone={flag(checks.missingProvenance)}
-                  icon="info"
-                />
-                <FinanceRow
-                  centered
-                  title="Pending transactions"
-                  value={String(checks.pendingTransactions)}
-                  icon="clock"
-                />
-                <FinanceRow
-                  centered
-                  title="Accounts needing an update"
-                  value={String(checks.staleAccounts)}
-                  valueTone={flag(checks.staleAccounts)}
-                  icon="finances"
-                />
-                <FinanceRow
-                  centered
-                  title="Balance-only accounts"
-                  value={String(checks.balanceOnlyAccounts)}
-                  icon="finances"
-                />
-                <FinanceRow
-                  centered
-                  title="Unresolved reviews"
-                  value={String(checks.unresolvedReviews)}
-                  icon="history"
-                  onPress={() =>
-                    router.push({ pathname: "/finance-reviews", params: { view: "backlog" } })
-                  }
-                />
-              </Card>
-              <Section title="Balance reconciliation">
-                {evidence?.balances.message ? <Copy secondary>{evidence.balances.message}</Copy> : null}
-                {evidence?.balances.rows.map((row) => (
-                  <Card key={row.accountId}>
-                    <Copy>{row.title}</Copy>
-                    <Copy>{row.status}</Copy>
-                    <Copy secondary>{row.description}</Copy>
-                  </Card>
-                ))}
-              </Section>
-              <Section title="Forecast accuracy">
-                {evidence?.forecast.counts.length ? (
-                  <Card rows>
-                    {evidence.forecast.counts.map((row) => (
-                      <FinanceRow key={row.title} title={row.title} value={row.value} icon="history" />
-                    ))}
-                  </Card>
-                ) : null}
-                <Copy secondary>{evidence?.forecast.description}</Copy>
-              </Section>
-              <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
-              <RepairSuggestions suggestions={checks.repairSuggestions ?? []} disabled={locked} />
-            </>
-          ) : (
-            <Copy secondary>Ledger checks are unavailable.</Copy>
-          )}
+            {checks ? (
+              <>
+                <Card rows>
+                  <FinanceRow
+                    title="Unconfirmed transfers"
+                    subtitle="Movements that look like transfers but are not confirmed."
+                    value={String(checks.candidateTransfers)}
+                    valueTone={flag(checks.candidateTransfers)}
+                    icon="refresh"
+                  />
+                  <FinanceRow
+                    title="Possible duplicates"
+                    subtitle="Transactions that may be recorded twice."
+                    value={String(checks.possibleDuplicates)}
+                    valueTone={flag(checks.possibleDuplicates)}
+                    icon="categoryLayers"
+                  />
+                  <FinanceRow
+                    title="Classification sources missing"
+                    subtitle="Categories with no record of where they came from."
+                    value={String(checks.missingProvenance)}
+                    valueTone={flag(checks.missingProvenance)}
+                    icon="info"
+                  />
+                  <FinanceRow
+                    centered
+                    title="Pending transactions"
+                    value={String(checks.pendingTransactions)}
+                    icon="clock"
+                  />
+                  <FinanceRow
+                    centered
+                    title="Accounts needing an update"
+                    value={String(checks.staleAccounts)}
+                    valueTone={flag(checks.staleAccounts)}
+                    icon="finances"
+                  />
+                  <FinanceRow
+                    centered
+                    title="Balance-only accounts"
+                    value={String(checks.balanceOnlyAccounts)}
+                    icon="finances"
+                  />
+                  <FinanceRow
+                    centered
+                    title="Unresolved reviews"
+                    value={String(checks.unresolvedReviews)}
+                    icon="history"
+                    onPress={() =>
+                      router.push({ pathname: "/finance-reviews", params: { view: "backlog" } })
+                    }
+                  />
+                </Card>
+                <Section title="Balance reconciliation">
+                  {evidence?.balances.message ? (
+                    <Copy secondary>{evidence.balances.message}</Copy>
+                  ) : null}
+                  {evidence?.balances.rows.map((row) => (
+                    <Card key={row.accountId}>
+                      <Copy>{row.title}</Copy>
+                      <Copy>{row.status}</Copy>
+                      <Copy secondary>{row.description}</Copy>
+                    </Card>
+                  ))}
+                </Section>
+                <Section title="Forecast accuracy">
+                  {evidence?.forecast.counts.length ? (
+                    <Card rows>
+                      {evidence.forecast.counts.map((row) => (
+                        <FinanceRow
+                          key={row.title}
+                          title={row.title}
+                          value={row.value}
+                          icon="history"
+                        />
+                      ))}
+                    </Card>
+                  ) : null}
+                  <Copy secondary>{evidence?.forecast.description}</Copy>
+                </Section>
+                <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
+                <RepairSuggestions suggestions={checks.repairSuggestions ?? []} disabled={locked} />
+              </>
+            ) : (
+              <Copy secondary>Ledger checks are unavailable.</Copy>
+            )}
           </ReadState>
         </ReadState>
         <Actions inset={false}>

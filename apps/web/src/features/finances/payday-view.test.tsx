@@ -236,18 +236,40 @@ it("separates a same-day floor breach from the closing balance and overdraft", (
     endingBalanceMinorUnits: 25000,
     lowestIntradayBalance: { amountMinorUnits: 5000, localDate: "2026-10-01" },
     firstOverdraftLocalDate: null,
-    lowestEndOfDayBalance: { amountMinorUnits: 25000, localDate: "2026-10-01", basis: "end_of_day" },
-    protectedFloor: {
-      status: "confirmed", amountMinorUnits: 10000, sourceRevision: "floor:1",
-      lowestIntradayMarginMinorUnits: -5000, firstBelowFloorLocalDate: "2026-10-01",
-      lowestEndOfDayMarginMinorUnits: 15000, belowFloorAtEndOfDay: false,
+    lowestEndOfDayBalance: {
+      amountMinorUnits: 25000,
+      localDate: "2026-10-01",
+      basis: "end_of_day",
     },
-    days: [{ localDate: "2026-10-01", expectedIncomingMinorUnits: 20000,
-      expectedOutgoingMinorUnits: 45000, unreflectedActualNetMinorUnits: 0,
-      estimatedIntradayLowMinorUnits: 5000, estimatedEndOfDayBalanceMinorUnits: 25000, events: [],
-    }],
+    protectedFloor: {
+      status: "confirmed",
+      amountMinorUnits: 10000,
+      sourceRevision: "floor:1",
+      lowestIntradayMarginMinorUnits: -5000,
+      firstBelowFloorLocalDate: "2026-10-01",
+      lowestEndOfDayMarginMinorUnits: 15000,
+      belowFloorAtEndOfDay: false,
+    },
+    days: [
+      {
+        localDate: "2026-10-01",
+        expectedIncomingMinorUnits: 20000,
+        expectedOutgoingMinorUnits: 45000,
+        unreflectedActualNetMinorUnits: 0,
+        estimatedIntradayLowMinorUnits: 5000,
+        estimatedEndOfDayBalanceMinorUnits: 25000,
+        events: [],
+      },
+    ],
   });
-  render(<PaydayView view={view} incomeStreams={incomeStreams} selectedIncomeStreamId="job-a" {...actions()} />);
+  render(
+    <PaydayView
+      view={view}
+      incomeStreams={incomeStreams}
+      selectedIncomeStreamId="job-a"
+      {...actions()}
+    />,
+  );
   expect(screen.getByText(/Estimated intraday low \$50.00 on 2026-10-01/)).toBeVisible();
   expect(screen.getByText(/Protection gap \$50.00/)).toHaveTextContent("First breach: 2026-10-01");
   expect(screen.getByText("No estimated overdraft.")).toBeVisible();
@@ -259,5 +281,7 @@ it("separates a same-day floor breach from the closing balance and overdraft", (
     expect(within(table).getByRole("cell", { name: amount })).toBeVisible();
   fireEvent.click(screen.getByText("How this estimate works"));
   expect(screen.getByText(/ambiguous order are estimated debit-first/)).toBeVisible();
-  expect(screen.queryByText(/intraday order and any intraday low are unknown/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/intraday order and any intraday low are unknown/),
+  ).not.toBeInTheDocument();
 });

@@ -1,4 +1,3 @@
-import { FinanceLedgerHealthDisclosure } from "./ledger-checks";
 import type {
   FinanceAccount,
   FinanceBudgetPacePeriod,
@@ -144,6 +143,7 @@ import { FinanceBulkCategorization, useFinanceBulkSelection } from "./bulk-categ
 import { FinanceCategoryDialog } from "./category-dialog";
 import { AddTransactionContext } from "./contextual-question.js";
 import { FinanceEntitySelector } from "./entity-selector";
+import { FinanceLedgerHealthDisclosure } from "./ledger-checks";
 import { useFinancePresentationParams } from "./presentation-preferences";
 import { useRulePreview } from "./rule-preview.js";
 import { FinanceTransactionChecks } from "./transaction-checks";

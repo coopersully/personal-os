@@ -8,14 +8,21 @@ import {
   CollapsibleTrigger as ShadcnCollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import {
-  Item as ShadcnItem, ItemActions as ShadcnItemActions,
-  ItemContent as ShadcnItemContent, ItemDescription as ShadcnItemDescription,
-  ItemGroup as ShadcnItemGroup, ItemTitle as ShadcnItemTitle,
+  Item as ShadcnItem,
+  ItemActions as ShadcnItemActions,
+  ItemContent as ShadcnItemContent,
+  ItemDescription as ShadcnItemDescription,
+  ItemGroup as ShadcnItemGroup,
+  ItemTitle as ShadcnItemTitle,
 } from "@/components/ui/item";
 
-export function FinanceLedgerHealthDisclosure({ health, accounts }: {
+export function FinanceLedgerHealthDisclosure({
+  health,
+  accounts,
+}: {
   health: FinanceLedgerHealth;
-  accounts: readonly (Pick<FinanceAccount, "id" | "name" | "currencyCode"> & Partial<Pick<FinanceAccount, "institution" | "accountMask">>)[];
+  accounts: readonly (Pick<FinanceAccount, "id" | "name" | "currencyCode"> &
+    Partial<Pick<FinanceAccount, "institution" | "accountMask">>)[];
 }) {
   const evidence = financeLedgerEvidence(health, accounts);
   const affectedChecks = [
@@ -39,7 +46,11 @@ export function FinanceLedgerHealthDisclosure({ health, accounts }: {
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="text-sm font-medium">Ledger health</h2>
             <ShadcnBadge variant={attentionCount > 0 ? "destructive" : "secondary"}>
-              {attentionCount > 0 ? `${attentionCount} need attention` : evidence.coverage === "incomplete" ? "Balance evidence incomplete" : `${reconciledCount} of ${comparisonCount} assessed account balances reconciled`}
+              {attentionCount > 0
+                ? `${attentionCount} need attention`
+                : evidence.coverage === "incomplete"
+                  ? "Balance evidence incomplete"
+                  : `${reconciledCount} of ${comparisonCount} assessed account balances reconciled`}
             </ShadcnBadge>
           </div>
           <ShadcnCollapsibleTrigger asChild>
@@ -54,7 +65,11 @@ export function FinanceLedgerHealthDisclosure({ health, accounts }: {
             <h3 className="text-sm font-medium">Balance reconciliation</h3>
             {evidence.balances.message ? <p>{evidence.balances.message}</p> : null}
             {evidence.balances.rows.map((row) => (
-              <article key={row.accountId} aria-label={`${row.title}: ${row.status}`} className="rounded-lg border p-3">
+              <article
+                key={row.accountId}
+                aria-label={`${row.title}: ${row.status}`}
+                className="rounded-lg border p-3"
+              >
                 <h4 className="font-medium">{row.title}</h4>
                 <p>{row.status}</p>
                 <p className="text-sm text-muted-foreground">{row.description}</p>
@@ -65,7 +80,10 @@ export function FinanceLedgerHealthDisclosure({ health, accounts }: {
             <h3 className="text-sm font-medium">Forecast accuracy</h3>
             <dl className="grid grid-cols-2 gap-3">
               {evidence.forecast.counts.map((row) => (
-                <div key={row.title}><dt>{row.title}</dt><dd>{row.value}</dd></div>
+                <div key={row.title}>
+                  <dt>{row.title}</dt>
+                  <dd>{row.value}</dd>
+                </div>
               ))}
             </dl>
             <p className="text-sm text-muted-foreground">{evidence.forecast.description}</p>
@@ -126,4 +144,3 @@ function FinanceLedgerHealthCard({ health }: { health: FinanceLedgerHealth }) {
     </ShadcnItemGroup>
   );
 }
-

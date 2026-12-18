@@ -17,10 +17,12 @@ import {
   connectorSyncTriggers,
   createDatabaseClient,
   type DatabaseClient,
+  desktopMailActivity,
   domainProfiles,
   mailboxes,
   mailCalendarCommitmentIntakes,
   mailDrafts,
+  mailIngestOutbox,
   mailMessages,
   mailRules,
   mailRuleWorkItems,
@@ -1372,6 +1374,13 @@ describe.sequential("connector service", () => {
       now: () => clock,
       log: (entry) => logs.push(entry),
     });
+    const mail = createMailService({
+      db: database.db,
+      gateway: local.mailGateway,
+      now: () => clock,
+      reviewSigningKey: encryptionKey,
+    });
+    const grant = { ...credentials, scope: googleCalendarAndMailScope };
     const previousSuccess = new Date(timestamp.getTime() - 60_000);
     const [account] = await database.db
       .insert(calendarAccounts)
@@ -1380,9 +1389,10 @@ describe.sequential("connector service", () => {
         provider: "google",
         providerAccountId: "gmail-batch-fixture",
         label: "Mail batch",
+        email: "owner@example.com",
         calendarEnabled: false,
         mailEnabled: true,
-        encryptedCredentials: encryptJson(credentials, encryptionKey),
+        encryptedCredentials: encryptJson(grant, encryptionKey),
         mailSyncToken: "previous-fence",
         lastSyncedAt: previousSuccess,
       })
@@ -1404,7 +1414,20 @@ describe.sequential("connector service", () => {
       remoteThreadId: "batch-thread",
       snippet: "Batch",
       starred: false,
-      subject: "Batch",
+      subject: "Older invoice",
+      messagesComplete: true,
+      messages: [
+        {
+          attachments: [],
+          bodyText: "Older invoice",
+          cc: [],
+          from: { address: "sender@example.com", name: null },
+          mailboxIds: ["INBOX"],
+          remoteMessageId: "older-invoice",
+          receivedAt: timestamp,
+          to: [],
+        },
+      ],
       to: [],
       unread: true,
     };
@@ -1413,11 +1436,39 @@ describe.sequential("connector service", () => {
       mailboxes: [mailbox],
       nextSyncToken: "pending-batch-cursor",
       reset: true,
-      threads: [thread],
+      threads: [{ ...thread, historical: true as const }],
       continuation: { notBefore: new Date(clock.getTime() + 65_000).toISOString() },
     };
-    vi.mocked(provider.syncMail).mockResolvedValueOnce({ credentials, value: pending });
+    vi.mocked(provider.syncMail).mockResolvedValueOnce({ credentials: grant, value: pending });
     await expect(local.syncAccount(userId, account.id)).resolves.toMatchObject({ pending: true });
+    const setup = async () =>
+      (await mail.listSetupContext(userId)).accounts.find((row) => row.accountId === account.id);
+    expect(await setup()).toMatchObject({
+      historyCoverage: "partial",
+      syncStatus: "syncing",
+      capabilities: {
+        read: "available",
+        archive: "available",
+        send: "reconnect",
+        attachments: "unavailable",
+      },
+    });
+    expect(
+      await mail.listThreads(userId, {
+        accountIds: [account.id],
+        query: "older invoice",
+        limit: 10,
+      }),
+    ).toHaveLength(1);
+    const ingest = () =>
+      database.db.select().from(mailIngestOutbox).where(eq(mailIngestOutbox.accountId, account.id));
+    expect(await ingest()).toHaveLength(0);
+    expect(
+      await database.db
+        .select()
+        .from(desktopMailActivity)
+        .where(eq(desktopMailActivity.accountId, account.id)),
+    ).toHaveLength(0);
     const read = async () =>
       (
         await database.db.select().from(calendarAccounts).where(eq(calendarAccounts.id, account.id))
@@ -1463,7 +1514,7 @@ describe.sequential("connector service", () => {
       .where(eq(mailboxes.accountId, account.id));
     expect(before).toHaveLength(1);
     vi.mocked(provider.syncMail).mockResolvedValueOnce({
-      credentials,
+      credentials: grant,
       value: {
         ...pending,
         mailboxes: [],
@@ -1484,11 +1535,11 @@ describe.sequential("connector service", () => {
     expect(stored?.lastSyncedAt).toEqual(previousSuccess);
     clock = new Date(clock.getTime() + 5 * 60_000);
     vi.mocked(provider.syncMail).mockResolvedValueOnce({
-      credentials,
+      credentials: grant,
       value: {
         deletedThreadIds: [],
         mailboxes: [mailbox],
-        threads: [thread],
+        threads: [{ ...thread, arrivals: ["older-invoice"] }],
         nextSyncToken: "completed-fence",
         reset: false,
       },
@@ -1498,6 +1549,9 @@ describe.sequential("connector service", () => {
     ).resolves.not.toHaveProperty("pending");
     stored = await read();
     expect(stored?.lastSyncedAt).toEqual(clock);
+    // The same row cached before its messagesAdded record still emits exactly one new delivery.
+    expect(await ingest()).toHaveLength(1);
+    expect(await setup()).toMatchObject({ historyCoverage: "unknown" });
     expect(stored?.syncCapabilities?.mail).toMatchObject({
       lastSyncedAt: clock.toISOString(),
       health: { state: "ready", message: null },

@@ -2,6 +2,7 @@ import {
   connectImapInputSchema,
   createMailDraftInputSchema,
   MAIL_SERVER_PRESETS,
+  mailAccountCapabilities,
   mailDraftSchema,
   mailServerPreset,
   mailSetupAccountSchema,
@@ -123,6 +124,50 @@ describe("Mail domain", () => {
 
     expect(draft).not.toHaveProperty("sendClaimId");
     expect(draft.reconciliationState).toBe("sent_mail_review_required");
+  });
+
+  it("keeps local drafts separate from per-account grants and mailbox roles", () => {
+    const access = {
+      read: "available",
+      manage: "available",
+      attachments: "available",
+      send: "reconnect",
+    } as const;
+    const folders = [{ role: "inbox" }, { role: "spam" }] as const;
+    const gmail = mailAccountCapabilities("google", folders, access);
+    expect(gmail).toEqual({
+      read: "available",
+      archive: "available",
+      labels: "available",
+      move: "available",
+      star: "available",
+      spamReversal: "available",
+      snooze: "local",
+      unsubscribe: "unavailable",
+      attachments: "available",
+      drafts: "local",
+      send: "reconnect",
+      providerFilters: "unavailable",
+    });
+    expect(mailAccountCapabilities("imap", [{ role: "inbox" }], access)).toMatchObject({
+      archive: "unavailable",
+      move: "unavailable",
+      spamReversal: "unavailable",
+      labels: "unavailable",
+      star: "available",
+    });
+    expect(
+      mailAccountCapabilities("icloud", [...folders, { role: "archive" }], {
+        ...access,
+        manage: "reconnect",
+      }),
+    ).toMatchObject({
+      archive: "reconnect",
+      move: "reconnect",
+      labels: "unavailable",
+      attachments: "available",
+      drafts: "local",
+    });
   });
 
   it("projects provider delivery capability separately from Mail health", () => {

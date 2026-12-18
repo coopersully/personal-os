@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { gmailTraversal, imapTraversal } from "@personal-os/connectors";
 import {
   attentionItems,
   auditEvents,
@@ -35,6 +36,7 @@ import type {
   MailGlanceQuery,
   MailListQuery,
   MailMessage,
+  MailProviderAccess,
   MailRecap,
   MailRecapItem,
   MailRule,
@@ -69,6 +71,7 @@ import {
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
   MAIL_SENDER_ADDRESS_PATTERN,
+  mailAccountCapabilities,
   mailGlanceReason,
   mailGlanceSchema,
   mailProfilePreferencesSchema,
@@ -2371,60 +2374,96 @@ export function createMailService({
         }
         automationByAccount.set(summary.accountId, current);
       }
-      const sendCapabilities = new Map(
+      const unavailable: MailProviderAccess = {
+        read: "unavailable",
+        manage: "unavailable",
+        attachments: "unavailable",
+        send: "unavailable",
+      };
+      const grants = new Map(
         await Promise.all(
           accounts.map(async (account) => {
             const health = connectionHealthForAccount(account, "mail");
-            let capability: "available" | "reconnect" | "unavailable";
-            if (health.state === "reconnect") capability = "reconnect";
-            else {
+            let access: MailProviderAccess;
+            if (health.state === "reconnect") {
+              access = {
+                read: "reconnect",
+                manage: "reconnect",
+                attachments: "reconnect",
+                send: "reconnect",
+              };
+            } else {
               try {
-                capability = (await gateway.sendCapability?.(userId, account.id)) ?? "unavailable";
+                access = gateway.providerAccess
+                  ? await gateway.providerAccess(userId, account.id)
+                  : {
+                      ...unavailable,
+                      send: (await gateway.sendCapability?.(userId, account.id)) ?? "unavailable",
+                    };
               } catch {
-                capability = "unavailable";
+                access = unavailable;
               }
             }
-            return [account.id, capability] as const;
+            return [account.id, access] as const;
           }),
         ),
       );
       return {
-        accounts: accounts.map((account) => ({
-          accountId: account.id,
-          automation: automationByAccount.get(account.id) ?? {
-            failedCount: 0,
-            inProgressCount: 0,
-            lastCompletedAt: null,
-            pendingCount: 0,
-            reconciliationCount: 0,
-          },
-          automaticRuleExecution: account.provider === "google",
-          email: account.email,
-          health: connectionHealthForAccount(account, "mail"),
-          label: account.label,
-          lastSyncAttemptAt:
-            account.syncCapabilities?.mail?.lastAttemptAt ??
-            account.lastSyncAttemptAt?.toISOString() ??
-            null,
-          lastSyncedAt: account.syncCapabilities?.mail
-            ? account.syncCapabilities.mail.lastSyncedAt
-            : (account.lastSyncedAt?.toISOString() ?? null),
-          mailboxes: mailboxesByAccount.get(account.id) ?? [],
-          provider: account.provider as "google" | "icloud" | "imap",
-          sendCapability: sendCapabilities.get(account.id) ?? "unavailable",
-          nextSyncAt: account.syncCapabilities?.mail
-            ? account.syncCapabilities.mail.health.nextSyncAt
-            : (account.nextSyncAt?.toISOString() ?? null),
-          syncError: connectionHealthForAccount(account, "mail").message,
-          syncStatus:
-            account.syncStatus === "syncing"
-              ? "syncing"
-              : account.syncCapabilities?.mail
-                ? account.syncCapabilities.mail.errorCode
-                  ? "error"
-                  : "idle"
-                : account.syncStatus,
-        })),
+        accounts: accounts.map((account) => {
+          const folders = mailboxesByAccount.get(account.id) ?? [];
+          const provider = account.provider as "google" | "icloud" | "imap";
+          const health = connectionHealthForAccount(account, "mail");
+          const access = grants.get(account.id) ?? unavailable;
+          const traversal =
+            provider === "google"
+              ? gmailTraversal(account.mailSyncToken)
+              : imapTraversal(account.mailSyncToken);
+          return {
+            capabilities: mailAccountCapabilities(provider, folders, access),
+            historyCoverage:
+              health.state === "syncing"
+                ? "partial"
+                : health.state !== "ready" || access.read !== "available"
+                  ? "stale"
+                  : traversal === "traversed" && !account.syncCapabilities?.mail?.lastSyncedAt
+                    ? "unknown"
+                    : traversal,
+            accountId: account.id,
+            automation: automationByAccount.get(account.id) ?? {
+              failedCount: 0,
+              inProgressCount: 0,
+              lastCompletedAt: null,
+              pendingCount: 0,
+              reconciliationCount: 0,
+            },
+            automaticRuleExecution: account.provider === "google",
+            email: account.email,
+            health,
+            label: account.label,
+            lastSyncAttemptAt:
+              account.syncCapabilities?.mail?.lastAttemptAt ??
+              account.lastSyncAttemptAt?.toISOString() ??
+              null,
+            lastSyncedAt: account.syncCapabilities?.mail
+              ? account.syncCapabilities.mail.lastSyncedAt
+              : (account.lastSyncedAt?.toISOString() ?? null),
+            mailboxes: folders,
+            provider,
+            sendCapability: access.send,
+            nextSyncAt: account.syncCapabilities?.mail
+              ? account.syncCapabilities.mail.health.nextSyncAt
+              : (account.nextSyncAt?.toISOString() ?? null),
+            syncError: connectionHealthForAccount(account, "mail").message,
+            syncStatus:
+              health.state === "syncing"
+                ? "syncing"
+                : account.syncCapabilities?.mail
+                  ? account.syncCapabilities.mail.errorCode
+                    ? "error"
+                    : "idle"
+                  : account.syncStatus,
+          };
+        }),
         automation: {
           executionLimitPerRun: MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
           failedCount,

@@ -142,9 +142,10 @@ unsupported or malformed reports fall back to a controlled full reconciliation. 
 are opaque, bounded, and committed inside the same fenced projection transaction as their changes.
 Gmail's [current quota contract](https://developers.google.com/workspace/gmail/api/reference/quota)
 charges 120 units for each full-thread read against a 6,000-unit per-user-per-project minute.
-Bootstrap still discovers the latest 100 conversations; bootstrap and incremental bursts fetch at
-most 25 full threads per pass. A bounded, versioned opaque cursor retains the captured history
-fence, remaining thread IDs, and a 65-second not-before time. The terminal batch retains that
+Bootstrap lists up to 100 conversations at a time, including spam and trash, and retains the
+next page token. Bootstrap and incremental bursts fetch at most 25 full threads per pass.
+A bounded, versioned opaque cursor retains the history fence, remaining IDs, recent page hashes
+for cycle detection, confirmed arrivals and a 65-second not-before time. The terminal batch retains that
 cooldown too, so manual or push requests cannot immediately start another expensive batch.
 Expired raw Gmail history IDs still trigger a bounded bootstrap. Malformed internal continuations
 fail closed rather than becoming provider history IDs.
@@ -159,11 +160,30 @@ Each projected batch and continuation then commit together under that same fence
 health remains `syncing`, retains its previous success timestamp, and schedules
 the next ordinary five-minute pass; it emits progress rather than completion. A cooldown-only pass
 performs no provider reads and does not reconcile mailbox membership. Partial bootstrap never
-clears previously imported conversations. The captured history fence advances only after its
-entire queue is imported; the next incremental read catches changes arriving during those batches.
+clears previously imported conversations. After draining a listing page, Gmail checks history before starting the next one. A live burst
+keeps the older page token until every queued live ID commits. A message first cached by a
+historical read can still be announced by its later messagesAdded record, subject to the durable
+outbox deduplication key. A legacy history fence triggers a one-time traversal without replaying
+the original window as fresh mail. An expired page token restarts the listing.
 Mock tests establish these bounds and recovery semantics. Other consumers of the same user's
 Google project quota can still cause a real rate-limit failure; deployed continuation and freshness
 must be checked separately before claiming production recovery.
+
+IMAP and iCloud inspect each selectable folder under its own lock. A pass fetches at most 25
+messages per folder, counting down from a fixed sequence bound. New arrivals append within a
+UIDVALIDITY epoch. Expunges can cause overlap, so projection upserts by folder, epoch and UID.
+New arrivals get a separate checkpoint while older pages remain pending. Changed UIDVALIDITY
+restarts only that folder. A missing source or short page fails the pass without advancing the
+checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
+
+Historical pages project searchable threads, messages and attachment locators in the same
+transaction as the checkpoint. They do not trigger rules, new delivery events, desktop alerts
+or Calendar intake. Mail setup distinguishes unknown, partial, stale and traversed history per
+account. Traversed means the listing was exhausted. It does not prove original bytes, deletions,
+independent counts or completeness of a live mailbox. The capability matrix reflects stored
+grants, installed adapter methods and folder roles. Local drafts and snooze need no provider
+operation. Live throttling, changes during paging and provider-specific folder behavior require
+separate non-destructive verification.
 
 Gmail and Calendar watches renew durably before expiry. iCloud IMAP IDLE sessions are bounded
 change signals only; they never replace the authoritative five-minute reconciliation.

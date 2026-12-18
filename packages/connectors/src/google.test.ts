@@ -1,6 +1,7 @@
 import { ConnectorError } from "./failures.js";
 import {
   createGoogleConnector,
+  gmailTraversal,
   googleGrantedServices,
   googleMailSendGranted,
   projectGmailAttachments,
@@ -1001,7 +1002,7 @@ describe("Google Calendar connector", () => {
     if (!syncMail) throw new Error("Google Mail connector is missing.");
 
     await expect(syncMail(fresh, "100")).resolves.toMatchObject({
-      value: { nextSyncToken: "history-reset", reset: true },
+      value: { nextSyncToken: expect.stringMatching(/^nohmi:gmail-sync:v1:/u), reset: true },
     });
   });
 
@@ -1039,7 +1040,7 @@ describe("Google Calendar connector", () => {
     await expect(syncMail(fresh, "expired-history")).resolves.toMatchObject({
       value: {
         deletedThreadIds: [],
-        nextSyncToken: "history-reset",
+        nextSyncToken: expect.stringMatching(/^nohmi:gmail-sync:v1:/u),
         reset: true,
         threads: [],
       },
@@ -1142,6 +1143,98 @@ describe("Google Calendar connector", () => {
     ).rejects.toBeDefined();
   });
 
+  it("resumes the 101st Gmail invoice after interruption without advancing the history fence", async () => {
+    let clock = now;
+    let fail = true;
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/profile")) return response({ historyId: "before" });
+      if (url.pathname.endsWith("/threads")) {
+        if (!url.searchParams.has("pageToken"))
+          return response({
+            nextPageToken: "older",
+            threads: Array.from({ length: 100 }, (_, index) => ({ id: `thread-${index}` })),
+          });
+        expect(url.searchParams.get("pageToken")).toBe("older");
+        expect(url.searchParams.get("includeSpamTrash")).toBe("true");
+        return response({ threads: [{ id: "invoice" }] });
+      }
+      if (url.pathname.endsWith("/history")) {
+        if (url.searchParams.get("startHistoryId") === "before")
+          return response({
+            historyId: "during",
+            history: [
+              { id: "arrival", messagesAdded: [{ message: { id: "m-fresh", threadId: "fresh" } }] },
+            ],
+          });
+        expect(url.searchParams.get("startHistoryId")).toBe("during");
+        return response({ historyId: "after" });
+      }
+      const id = url.pathname.split("/").at(-1);
+      if (fail && id === "invoice") return response({}, 503);
+      return response({ id, messages: [{ id: `m-${id}`, payload: { mimeType: "text/plain" } }] });
+    });
+    const sync = (token: string | null) => {
+      const syncMail = connector(fetch, true, () => clock).syncMail;
+      if (!syncMail) throw new Error("Missing Gmail connector");
+      return syncMail(fresh, token);
+    };
+    let token: string | null = null;
+    for (let pass = 0; pass < 4; pass++) {
+      const result = await sync(token);
+      expect(result.value.threads).toHaveLength(25);
+      expect(result.value.continuation).toBeDefined();
+      token = result.value.nextSyncToken;
+      clock = new Date(clock.getTime() + 65_000);
+    }
+    const incoming = await sync(token);
+    expect(incoming.value.threads).toMatchObject([
+      { remoteThreadId: "fresh", arrivals: ["m-fresh"] },
+    ]);
+    expect(incoming.value.continuation).toBeDefined();
+    expect(gmailTraversal(incoming.value.nextSyncToken)).toBe("partial");
+    token = incoming.value.nextSyncToken;
+    clock = new Date(clock.getTime() + 65_000);
+    await expect(sync(token)).rejects.toMatchObject({ disposition: "retry" });
+    fail = false;
+    const resumed = await sync(token);
+    expect(resumed.value.threads.map((t) => t.remoteThreadId)).toEqual(["invoice"]);
+    expect(resumed.value.threads[0]?.historical).toBe(true);
+    expect(gmailTraversal(resumed.value.nextSyncToken)).toBe("traversed");
+    expect(resumed.value.reset).toBe(false);
+    expect(resumed.value.continuation).toBeUndefined();
+    clock = new Date(clock.getTime() + 65_000);
+    await sync(resumed.value.nextSyncToken);
+    expect(fetch.mock.calls.filter(([input]) => String(input).endsWith("/profile"))).toHaveLength(
+      1,
+    );
+  });
+
+  it("upgrades a legacy Gmail fence without replaying provider actions on the original window", async () => {
+    let clock = now;
+    const fetch = queued(
+      response({ labels: [] }),
+      response({ historyId: "new" }),
+      response({ labels: [] }),
+      response({ threads: [{ id: "old" }] }),
+      response({
+        id: "old",
+        messages: [{ id: "old-message", payload: { mimeType: "text/plain" } }],
+      }),
+    );
+    const sync = connector(fetch, true, () => clock).syncMail;
+    if (!sync) throw new Error("Missing Gmail connector");
+    expect(gmailTraversal("legacy")).toBe("unknown");
+    expect(gmailTraversal("nohmi:gmail-sync:v1:!")).toBe("unknown");
+    const first = await sync(fresh, "legacy");
+    expect(first.value.continuation).toBeDefined();
+    clock = new Date(clock.getTime() + 65_000);
+    const upgraded = await sync(fresh, first.value.nextSyncToken);
+    expect(upgraded.value.threads).toMatchObject([{ historical: true, remoteThreadId: "old" }]);
+    expect(gmailTraversal(upgraded.value.nextSyncToken)).toBe("traversed");
+  });
+
   it("resumes all one hundred Gmail conversations in four quota-bounded batches without losing the history fence", async () => {
     const threadIds = Array.from({ length: 100 }, (_, index) => ({ id: `thread-${index}` }));
     let activeThreadRequests = 0;
@@ -1158,7 +1251,7 @@ describe("Google Calendar connector", () => {
         });
       }
       if (url.pathname.endsWith("/threads")) {
-        return response({ nextPageToken: "ignored", threads: threadIds });
+        return response({ threads: threadIds });
       }
       if (url.pathname.endsWith("/history")) {
         expect(url.searchParams.get("startHistoryId")).toBe("history-100");
@@ -1533,7 +1626,7 @@ describe("Gmail resumable quota batches", () => {
     [
       "nohmi:gmail-sync:v2:abc",
       "nohmi:gmail-sync:v1:!",
-      `nohmi:gmail-sync:v1:${"a".repeat(40_001)}`,
+      `nohmi:gmail-sync:v1:${"a".repeat(96_001)}`,
       `nohmi:gmail-sync:v1:${Buffer.from("not-json").toString("base64url")}`,
       ...[
         { version: 2 },

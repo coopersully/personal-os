@@ -46,6 +46,7 @@ import type {
   ConnectImapInput,
   ConnectorCapabilitySync,
   CreateEventInput,
+  MailProviderAccess,
   MailRuleAction,
   StartGoogleAuthorizationInput,
   UpdateEventInput,
@@ -275,6 +276,7 @@ export type ConnectedMailGateway = {
     attachment: import("@personal-os/domain").MailAttachment,
     signal?: AbortSignal,
   ) => Promise<Uint8Array>;
+  providerAccess?: (userId: string, accountId: string) => Promise<MailProviderAccess>;
   sendCapability?: (
     userId: string,
     accountId: string,
@@ -983,19 +985,45 @@ export function createConnectorService({
         "Attachment downloads are unavailable for this connection.",
       );
     },
-    async sendCapability(userId, accountId) {
+    async providerAccess(userId, accountId) {
+      const unavailable = {
+        read: "unavailable",
+        manage: "unavailable",
+        attachments: "unavailable",
+        send: "unavailable",
+      } as const;
       try {
         const account = await getAccount(userId, accountId);
-        if (!account.mailEnabled || !account.email) return "unavailable";
-        const appPassword = appPasswordMail(account);
-        if (appPassword) return appPassword.sendMail ? "available" : "unavailable";
-        if (account.provider !== "google" || !google.sendMail) return "unavailable";
-        return googleMailSendGranted(credentials<GoogleCredentials>(account))
-          ? "available"
-          : "reconnect";
+        if (!account.mailEnabled) return unavailable;
+        const adapter = appPasswordMail(account) ?? (account.provider === "google" ? google : null);
+        if (!adapter) return unavailable;
+        const grant =
+          account.provider === "google" ? credentials<GoogleCredentials>(account) : null;
+        const manage = !grant || googleGrantedServices(grant).includes("mail");
+        const read =
+          manage ||
+          grant?.scope.split(/\s+/).includes("https://www.googleapis.com/auth/gmail.readonly");
+        return {
+          read: !adapter.syncMail ? "unavailable" : read ? "available" : "reconnect",
+          manage: !adapter.updateMailThread ? "unavailable" : manage ? "available" : "reconnect",
+          attachments: !adapter.downloadMailAttachment
+            ? "unavailable"
+            : read
+              ? "available"
+              : "reconnect",
+          send:
+            !account.email || !adapter.sendMail
+              ? "unavailable"
+              : !grant || googleMailSendGranted(grant)
+                ? "available"
+                : "reconnect",
+        };
       } catch {
-        return "unavailable";
+        return unavailable;
       }
+    },
+    async sendCapability(userId, accountId) {
+      return (await mailGateway.providerAccess?.(userId, accountId))?.send ?? "unavailable";
     },
     async send(userId, accountId, input) {
       const account = await getAccount(userId, accountId);
@@ -2588,8 +2616,9 @@ export function createConnectorService({
             .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
+          if (thread.historical) continue;
           if (
-            storedMessage.inserted &&
+            (storedMessage.inserted || thread.arrivals?.includes(message.remoteMessageId)) &&
             isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
           ) {
             await enqueueMailMessageIngested(transaction, {
@@ -2618,7 +2647,7 @@ export function createConnectorService({
             thread: storedThread,
           });
         }
-        if (thread.messagesComplete === true) {
+        if (!thread.historical && thread.messagesComplete === true) {
           await reconcileMissingMailCalendarCommitmentMessages(transaction, {
             accountId: account.id,
             observedRemoteMessageIds: new Set(
@@ -2661,11 +2690,14 @@ export function createConnectorService({
         "The connector synchronization claim was superseded before Mail projection.",
       );
     }
-    const rules = await executableMailRules(account, principal, requestId);
+    const currentThreads = value.threads.filter((thread) => !thread.historical);
+    const rules = currentThreads.length
+      ? await executableMailRules(account, principal, requestId)
+      : [];
     await db.transaction(async (transaction) => {
       await requireConnectorSyncClaim(transaction, account, syncClaim, "durable Mail rule handoff");
       for (const { profileVersion, resolved, rule } of rules) {
-        const matchingRemoteThreadIds = value.threads
+        const matchingRemoteThreadIds = currentThreads
           .filter((thread) =>
             matchesMailRule(resolved.condition, {
               from: thread.from,
@@ -2724,7 +2756,7 @@ export function createConnectorService({
         }),
       );
     });
-    await recordDesktopMailSync(db, account.userId, account.id, value.threads, now());
+    await recordDesktopMailSync(db, account.userId, account.id, currentThreads, now());
     return {
       changed: value.mailboxes.length + value.threads.length,
       credentials: initialGoogleCredentials,

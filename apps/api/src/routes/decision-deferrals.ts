@@ -7,11 +7,20 @@ import {
   workspaceScheduleProposals,
 } from "@personal-os/database";
 import { deferWorkspaceDecisionSchema, localDateAt, localDateToIso } from "@personal-os/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
+
+// Legacy rows predate the first transition. A caller must always supply its revision.
+// Use the same persisted revision for listing and for the locked write check.
+const proposal = workspaceScheduleProposals.proposal;
+const scheduleRevision = sql<string | null>`case
+  when not (${proposal} ? 'decisionRevision') then '1'
+  when jsonb_typeof(${proposal}->'decisionRevision') = 'string'
+    then ${proposal}->>'decisionRevision'
+end`;
 
 export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: () => Date) {
   async function localDate(userId: string) {
@@ -32,10 +41,24 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
         revision: workspaceDecisionDeferrals.revision,
       })
       .from(workspaceDecisionDeferrals)
+      .leftJoin(
+        workspaceScheduleProposals,
+        and(
+          eq(workspaceScheduleProposals.userId, workspaceDecisionDeferrals.userId),
+          eq(workspaceScheduleProposals.id, workspaceDecisionDeferrals.id),
+          eq(workspaceScheduleProposals.workspace, workspaceDecisionDeferrals.workspace),
+          eq(workspaceScheduleProposals.status, "pending"),
+          eq(workspaceDecisionDeferrals.revision, scheduleRevision),
+        ),
+      )
       .where(
         and(
           eq(workspaceDecisionDeferrals.userId, userId),
           eq(workspaceDecisionDeferrals.planningDate, date),
+          or(
+            inArray(workspaceDecisionDeferrals.workspace, ["finances", "mail"]),
+            isNotNull(workspaceScheduleProposals.id),
+          ),
         ),
       );
     const scopes = c.get("principal").scopes;
@@ -54,7 +77,7 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
           ? (
               await tx
                 .select({
-                  id: workspaceScheduleProposals.id,
+                  revision: scheduleRevision,
                   status: workspaceScheduleProposals.status,
                 })
                 .from(workspaceScheduleProposals)
@@ -66,7 +89,10 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
                   ),
                 )
                 .for("share")
-            ).map((p) => ({ revision: "1", status: p.status === "pending" ? "open" : "closed" }))[0]
+            ).map((p) => ({
+              revision: p.revision,
+              status: p.status === "pending" ? "open" : "closed",
+            }))[0]
           : input.workspace === "mail"
             ? (
                 await tx

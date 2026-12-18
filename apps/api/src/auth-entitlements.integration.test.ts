@@ -329,6 +329,79 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     };
   }
 
+  it("rolls back account changes and keeps the verification link usable when grants are corrupt", async () => {
+    const email = "repair@example.com";
+    const { userId } = await credentials(email);
+    const token = await auth.createEmailVerificationToken(userId);
+    const state = async () =>
+      (
+        await database.pool.query(
+          `SELECT u.email_verified_at, u.display_name, u.setup_selected_workspaces, t.used_at,
+        (SELECT count(*)::int FROM sessions s WHERE s.user_id=u.id) AS session_count
+      FROM users u JOIN account_action_tokens t ON u.id=t.user_id
+      WHERE u.id=$1 AND t.purpose='email_verification'`,
+          [userId],
+        )
+      ).rows;
+    const before = await state();
+    expect(before).toMatchObject([{ email_verified_at: null, used_at: null, session_count: 1 }]);
+    await database.pool.query("UPDATE users SET workspace_grants=$1::jsonb WHERE id=$2", [
+      JSON.stringify(["private-value"]),
+      userId,
+    ]);
+    const login = () =>
+      request("", "/v1/auth/login", "POST", { email, password: account.password });
+    const verify = () => request("", "/v1/auth/email-verification/confirm", "POST", { token });
+    for (const action of [login, verify]) {
+      const failure = await action();
+      expect(failure.status).toBe(500);
+      expect(failure.headers.has("set-cookie")).toBe(false);
+      expect(await failure.json()).toMatchObject({
+        error: { code: "internal_error", message: "Account access could not be verified." },
+      });
+      expect(await state()).toEqual(before);
+    }
+    const failure = { code: "internal_error" };
+    await expect(auth.updateUser(userId, { displayName: "Changed" })).rejects.toMatchObject(
+      failure,
+    );
+    await expect(
+      auth.updateAccountSetup(userId, { action: "preferences", selectedWorkspaces: ["calendar"] }),
+    ).rejects.toMatchObject(failure);
+    expect(await state()).toEqual(before);
+    await database.db
+      .update(users)
+      .set({ workspaceGrants: ["finances"] })
+      .where(eq(users.id, userId));
+    expect((await login()).status).toBe(200);
+    const confirmed = await verify();
+    expect(confirmed.status).toBe(200);
+    expect((await confirmed.json()).user).toMatchObject({
+      emailVerified: true,
+      entitlementRevision: 3,
+    });
+    expect((await verify()).status).toBe(400);
+    expect(await state()).toMatchObject([
+      { email_verified_at: now(), used_at: now(), session_count: 2 },
+    ]);
+  });
+
+  it("claims password reset links once and revokes the prior sessions", async () => {
+    const email = "reset-once@example.com";
+    const { session } = await credentials(email);
+    const reset = await auth.createPasswordResetToken(email);
+    if (!reset) throw new Error("Missing password reset link");
+    const password = "LocalNewPassword123!";
+    await auth.resetPassword(reset.token, password);
+    await expect(auth.resetPassword(reset.token, account.password)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    expect((await request(session, "/v1/me")).status).toBe(401);
+    await expect(auth.login({ email, password }, metadata)).resolves.toMatchObject({
+      user: { email },
+    });
+  });
+
   it("redacts corrupted grants before any handler can run for either credential", async () => {
     const { userId, session, bearer } = await credentials("invalid@example.com");
     const path = "/v1/finances/authority-probe";

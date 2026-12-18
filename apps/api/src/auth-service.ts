@@ -89,6 +89,7 @@ const allScopes = new Set<AccessScope>([
 ]);
 const inactiveNewTokenScopes = new Set<AccessScope>(["automations:write"]);
 
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type AccountActionPurpose = "email_verification" | "password_reset";
 
 export type ClientMetadata = {
@@ -142,19 +143,21 @@ export function createAuthService(options: AuthServiceOptions) {
   });
 
   async function createSession(
-    userId: string,
+    transaction: Transaction,
+    row: typeof users.$inferSelect,
     metadata: ClientMetadata,
-  ): Promise<{ expiresAt: Date; token: string }> {
+  ): Promise<SessionResult> {
+    const user = serializeUserWithCapabilities(row);
     const token = generateToken("sess");
     const expiresAt = new Date(now().getTime() + sessionTtlDays * 86_400_000);
-    await db.insert(sessions).values({
+    await transaction.insert(sessions).values({
       expiresAt,
       ipAddress: metadata.ipAddress,
       tokenHash: hashToken(token),
       userAgent: metadata.userAgent,
-      userId,
+      userId: user.id,
     });
-    return { expiresAt, token };
+    return { expiresAt: expiresAt.toISOString(), token, user };
   }
 
   async function createAccountActionToken(
@@ -185,37 +188,27 @@ export function createAuthService(options: AuthServiceOptions) {
     return token;
   }
 
+  // The single-use claim and the account change must commit together.
   async function consumeAccountActionToken(
+    transaction: Transaction,
     token: string,
     purpose: AccountActionPurpose,
   ): Promise<string> {
     const currentTime = now();
-    return db.transaction(async (transaction) => {
-      const [record] = await transaction
-        .select()
-        .from(accountActionTokens)
-        .where(
-          and(
-            eq(accountActionTokens.tokenHash, hashToken(token)),
-            eq(accountActionTokens.purpose, purpose),
-            isNull(accountActionTokens.usedAt),
-            gt(accountActionTokens.expiresAt, currentTime),
-          ),
-        )
-        .limit(1);
-      if (!record) {
-        throw new AppError("invalid_request", "This link is invalid or has expired.");
-      }
-      const [used] = await transaction
-        .update(accountActionTokens)
-        .set({ usedAt: currentTime })
-        .where(and(eq(accountActionTokens.id, record.id), isNull(accountActionTokens.usedAt)))
-        .returning({ id: accountActionTokens.id });
-      if (!used) {
-        throw new AppError("invalid_request", "This link is invalid or has expired.");
-      }
-      return record.userId;
-    });
+    const [used] = await transaction
+      .update(accountActionTokens)
+      .set({ usedAt: currentTime })
+      .where(
+        and(
+          eq(accountActionTokens.tokenHash, hashToken(token)),
+          eq(accountActionTokens.purpose, purpose),
+          isNull(accountActionTokens.usedAt),
+          gt(accountActionTokens.expiresAt, currentTime),
+        ),
+      )
+      .returning({ userId: accountActionTokens.userId });
+    if (!used) throw new AppError("invalid_request", "This link is invalid or has expired.");
+    return used.userId;
   }
 
   function serializeInvitation(record: typeof invitations.$inferSelect): Invitation {
@@ -434,42 +427,49 @@ export function createAuthService(options: AuthServiceOptions) {
 
     async updateUser(userId: string, input: UpdateUserInput): Promise<User> {
       try {
-        const [current] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-        if (!current) throw new AppError("not_found", "The user was not found.");
-        const nextWorkdayStartMinute = input.workdayStartMinute ?? current.workdayStartMinute;
-        const nextWorkdayEndMinute = input.workdayEndMinute ?? current.workdayEndMinute;
-        const emailChanged = input.email !== undefined && input.email !== current.email;
-        if (nextWorkdayStartMinute >= nextWorkdayEndMinute) {
-          throw new AppError("invalid_request", "Workday end must be after the start.");
-        }
-        const user = requireDatabaseRecord(
-          (
-            await db
-              .update(users)
-              .set({
-                ...(input.accentColor === undefined ? {} : { accentColor: input.accentColor }),
-                ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
-                ...(input.email === undefined ? {} : { email: input.email }),
-                ...(input.theme === undefined ? {} : { theme: input.theme }),
-                ...(emailChanged ? { emailVerifiedAt: null } : {}),
-                ...(input.planningTimezone === undefined
-                  ? {}
-                  : { planningTimezone: input.planningTimezone }),
-                ...(input.homeLocation === undefined ? {} : { homeLocation: input.homeLocation }),
-                ...(input.workdayEndMinute === undefined
-                  ? {}
-                  : { workdayEndMinute: input.workdayEndMinute }),
-                ...(input.workdayStartMinute === undefined
-                  ? {}
-                  : { workdayStartMinute: input.workdayStartMinute }),
-                updatedAt: now(),
-              })
-              .where(eq(users.id, userId))
-              .returning()
-          )[0],
-          "The user could not be updated.",
-        );
-        return serializeUserWithCapabilities(user);
+        return await db.transaction(async (transaction) => {
+          const [current] = await transaction
+            .select()
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1)
+            .for("update");
+          if (!current) throw new AppError("not_found", "The user was not found.");
+          const nextWorkdayStartMinute = input.workdayStartMinute ?? current.workdayStartMinute;
+          const nextWorkdayEndMinute = input.workdayEndMinute ?? current.workdayEndMinute;
+          const emailChanged = input.email !== undefined && input.email !== current.email;
+          if (nextWorkdayStartMinute >= nextWorkdayEndMinute) {
+            throw new AppError("invalid_request", "Workday end must be after the start.");
+          }
+          const user = requireDatabaseRecord(
+            (
+              await transaction
+                .update(users)
+                .set({
+                  ...(input.accentColor === undefined ? {} : { accentColor: input.accentColor }),
+                  ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+                  ...(input.email === undefined ? {} : { email: input.email }),
+                  ...(input.theme === undefined ? {} : { theme: input.theme }),
+                  ...(emailChanged ? { emailVerifiedAt: null } : {}),
+                  ...(input.planningTimezone === undefined
+                    ? {}
+                    : { planningTimezone: input.planningTimezone }),
+                  ...(input.homeLocation === undefined ? {} : { homeLocation: input.homeLocation }),
+                  ...(input.workdayEndMinute === undefined
+                    ? {}
+                    : { workdayEndMinute: input.workdayEndMinute }),
+                  ...(input.workdayStartMinute === undefined
+                    ? {}
+                    : { workdayStartMinute: input.workdayStartMinute }),
+                  updatedAt: now(),
+                })
+                .where(eq(users.id, userId))
+                .returning()
+            )[0],
+            "The user could not be updated.",
+          );
+          return serializeUserWithCapabilities(user);
+        });
       } catch (error) {
         if (isUniqueViolation(error)) {
           throw new AppError("conflict", "That email address is already used by another account.");
@@ -508,11 +508,13 @@ export function createAuthService(options: AuthServiceOptions) {
                   setupStatus: "complete" as const,
                   updatedAt: currentTime,
                 };
-      const user = requireDatabaseRecord(
-        (await db.update(users).set(values).where(eq(users.id, userId)).returning())[0],
-        "The setup progress could not be saved.",
-      );
-      return serializeUserWithCapabilities(user);
+      return db.transaction(async (transaction) => {
+        const user = requireDatabaseRecord(
+          (await transaction.update(users).set(values).where(eq(users.id, userId)).returning())[0],
+          "The setup progress could not be saved.",
+        );
+        return serializeUserWithCapabilities(user);
+      });
     },
 
     async createEmailVerificationToken(userId: string): Promise<string> {
@@ -526,18 +528,20 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async verifyEmail(token: string): Promise<User> {
-      const userId = await consumeAccountActionToken(token, "email_verification");
-      const user = requireDatabaseRecord(
-        (
-          await db
-            .update(users)
-            .set({ emailVerifiedAt: now(), updatedAt: now() })
-            .where(eq(users.id, userId))
-            .returning()
-        )[0],
-        "The account could not be verified.",
-      );
-      return serializeUserWithCapabilities(user);
+      return db.transaction(async (transaction) => {
+        const userId = await consumeAccountActionToken(transaction, token, "email_verification");
+        const user = requireDatabaseRecord(
+          (
+            await transaction
+              .update(users)
+              .set({ emailVerifiedAt: now(), updatedAt: now() })
+              .where(eq(users.id, userId))
+              .returning()
+          )[0],
+          "The account could not be verified.",
+        );
+        return serializeUserWithCapabilities(user);
+      });
     },
 
     async createPasswordResetToken(
@@ -552,8 +556,8 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async resetPassword(token: string, password: string): Promise<void> {
-      const userId = await consumeAccountActionToken(token, "password_reset");
       await db.transaction(async (transaction) => {
+        const userId = await consumeAccountActionToken(transaction, token, "password_reset");
         const passwordHash = await hashPassword(password);
         const [user] = await transaction
           .update(users)
@@ -609,16 +613,27 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async login(input: LoginInput, metadata: ClientMetadata): Promise<SessionResult> {
-      const [user] = await db.select().from(users).where(eq(users.email, input.email)).limit(1);
-      if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
-        throw new AppError("unauthorized", "The email or password is incorrect.");
-      }
-      const session = await createSession(user.id, metadata);
-      return {
-        expiresAt: session.expiresAt.toISOString(),
-        token: session.token,
-        user: serializeUserWithCapabilities(user),
-      };
+      const invalid = () => new AppError("unauthorized", "The email or password is incorrect.");
+      const [credential] = await db
+        .select({ id: users.id, passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.email, input.email))
+        .limit(1);
+      if (!credential || !(await verifyPassword(input.password, credential.passwordHash)))
+        throw invalid();
+      // Password verification must not hold a connection. A reset or account edit during
+      // verification invalidates the old credentials before this short issuance lock.
+      return db.transaction(async (transaction) => {
+        const [user] = await transaction
+          .select()
+          .from(users)
+          .where(eq(users.id, credential.id))
+          .limit(1)
+          .for("share");
+        if (!user || user.email !== input.email || user.passwordHash !== credential.passwordHash)
+          throw invalid();
+        return createSession(transaction, user, metadata);
+      });
     },
 
     async invitationDetails(inviteCode: string) {
@@ -668,9 +683,8 @@ export function createAuthService(options: AuthServiceOptions) {
       verified?: { phone: string; key: string },
     ): Promise<SessionResult> {
       const passwordHash = await hashPassword(input.password);
-      let user: typeof users.$inferSelect;
       try {
-        user = await db.transaction(async (transaction) => {
+        return await db.transaction(async (transaction) => {
           let invitationId: string | null = null;
           let grants: AccountSetupWorkspace[] | undefined;
           let waitlistRedemption = false;
@@ -798,7 +812,7 @@ export function createAuthService(options: AuthServiceOptions) {
               throw new AppError("forbidden", "This invitation has already been redeemed.");
             }
           }
-          return createdUser;
+          return createSession(transaction, createdUser, metadata);
         });
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -806,12 +820,6 @@ export function createAuthService(options: AuthServiceOptions) {
         }
         throw error;
       }
-      const session = await createSession(user.id, metadata);
-      return {
-        expiresAt: session.expiresAt.toISOString(),
-        token: session.token,
-        user: serializeUserWithCapabilities(user),
-      };
     },
 
     // Old-token-only revocation intentionally remains one UPDATE. Its row write

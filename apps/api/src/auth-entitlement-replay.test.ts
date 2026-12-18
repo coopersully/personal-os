@@ -1,5 +1,6 @@
 import type { Database } from "@personal-os/database";
 import { createAuthService } from "./auth-service.js";
+import { hashPassword } from "./security.js";
 
 it("checks workspace grants again when an old session replays after a downgrade", async () => {
   const user = {
@@ -54,4 +55,30 @@ it("fails closed before either credential is marked used when a stored revision 
   await expect(auth.authenticateSession("session")).rejects.toMatchObject(failure);
   await expect(auth.authenticateAccessToken("token")).rejects.toMatchObject(failure);
   expect(update).not.toHaveBeenCalled();
+});
+
+it("rejects a changed login credential before inserting a session", async () => {
+  const input = { email: "old@example.com", password: "FixtureOnly123!" };
+  const credential = { id: crypto.randomUUID(), passwordHash: await hashPassword(input.password) };
+  const initial = {
+    from: () => initial,
+    where: () => initial,
+    limit: async () => [credential],
+  };
+  const locked = {
+    from: () => locked,
+    where: () => locked,
+    limit: () => locked,
+    for: async () => [{ ...credential, email: input.email, passwordHash: "changed" }],
+  };
+  const insert = vi.fn();
+  const db = {
+    select: () => initial,
+    transaction: (run: (tx: unknown) => Promise<unknown>) => run({ select: () => locked, insert }),
+  } as unknown as Database;
+  const auth = createAuthService({ db, now: () => new Date(), sessionTtlDays: 7 });
+  await expect(auth.login(input, { ipAddress: null, userAgent: null })).rejects.toMatchObject({
+    code: "unauthorized",
+  });
+  expect(insert).not.toHaveBeenCalled();
 });

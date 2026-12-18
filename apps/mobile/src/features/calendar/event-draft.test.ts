@@ -525,3 +525,26 @@ it.each([
     ).toBe("2026-11-01T07:30:00.000Z");
   },
 );
+
+it.each([
+  ["2026-11-01T06:15:45.000Z", "2026-11-01T06:45:00.000Z"],
+  ["2026-11-01T06:15:00.000Z", "2026-11-01T06:45:45.123Z"],
+])(
+  "keeps minute precision and omits timing after reversing an occurrence switch from %s",
+  (startsAt, endsAt) => {
+    const saved = event({ startsAt, endsAt });
+    const opened = draftFromEvent(saved, zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", zone);
+    expect(eventTimes(first, "local", zone)).toMatchObject({
+      startsAt: "2026-11-01T05:15:00.000Z",
+      endsAt: "2026-11-01T05:45:00.000Z",
+    });
+    const reversed = withOccurrence(first, "start", "2026-11-01T06:15:00.000Z", zone);
+    expect(reversed.endTime).toBe("01:45");
+    const input = updateInput(reversed, saved, zone);
+    expect(input).not.toHaveProperty("startsAt");
+    expect(input).not.toHaveProperty("endsAt");
+    expect(input).not.toHaveProperty("timezone");
+  },
+);

@@ -41,10 +41,20 @@
 
 - [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.
 
-  **Intelligence and audit** records the verified schedule on new turn and batch replies.
-  Shared chat still resolves the current schedule label. Preserving original bylines requires
-  an immutable label and Finance client support. Leave unverified history and automated deferred
-  results unattributed.
+  [PR #679 — Record the verified host on Finance channel replies](https://github.com/coopersully/personal-os/pull/679)
+  records the answering schedule on new turn and batch replies. Independent review checked
+  responder evidence. All 117 focused tests passed at published revision `a4eae6f32`, including
+  the Claude and Codex race and replay after a run changed hosts.
+
+  ```sh
+  CI=1 node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/automation-host-service.fences.integration.test.ts apps/api/src/finance/{conversation-service.integration.test.ts,channel-outbox.integration.test.ts,conversation-persistence.test.ts}
+  ```
+
+  **Intelligence and audit** will verify attribution and replay after release. No migration is
+  required. **Clients and release** can revert the writer change while retaining stored host IDs
+  and migration 0238. Shared chat uses the current schedule label. Original bylines still need
+  an immutable label and Finance client support. Unverified history and automated deferred
+  results remain unattributed. Live host checks and archive retirement remain open.
 
 - [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
 - [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.

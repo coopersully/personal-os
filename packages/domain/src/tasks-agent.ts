@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
+import { reminderPrioritySchema } from "./reminder.js";
 
 /**
  * The Tasks agent's own writes (docs/specs/workspace-agents.md, "Who owns what").
@@ -175,9 +176,15 @@ export type TasksAgentAnswerResult = z.infer<typeof tasksAgentAnswerResultSchema
 
 export const weekTaskPicksSchema = z.object({
   weekOf: z.iso.date(),
+  pickId: idSchema,
+  pickRevision: revisionSchema,
   picks: z.array(
     z.object({
       taskId: idSchema,
+      taskRevision: revisionSchema,
+      /** Null means readiness is unchecked. Do not automatically reserve this pick. */
+      readinessRevision: revisionSchema.nullable(),
+      priority: reminderPrioritySchema,
       title: z.string(),
       reason: z.string(),
       dueAt: isoDateTimeSchema.nullable(),

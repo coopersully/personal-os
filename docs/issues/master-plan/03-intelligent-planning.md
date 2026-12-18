@@ -115,6 +115,38 @@ remain open; this evidence does not establish zone comparison or series editing 
 - [ ] For an in-person event show travel mode, origin, estimate age and proposed leave time. Support a manual buffer without location access. Recompute after a move, count the interval once in P1 and retire a stale departure cue through M2.
 - [ ] Test a declined proposal, removed guest access, changed conference link, duplicate invitation and unavailable route. Never auto-send an alternative, start recording or infer attendance from opening a link.
 
+### P7 delivery evidence · Attendance handoffs
+
+**Status: partial. Owner: Calendar attendance implementation owner.** The bounded mobile slice
+adds direct Join and Directions actions to Next and detail, including both choices for a hybrid
+event. It follows the existing HTTPS/no-credentials join policy and encoded Google Maps destination
+pattern. Cancelled events and unsupported link schemes cannot offer attendance actions. A handoff
+updates one Sonner toast, reports only device acceptance and leaves the source event available on
+failure. No provider write, guest response or attendance inference is introduced.
+
+Handoffs re-read the event and source calendars, require exact event/link identity and known healthy
+source metadata (remote sources synchronized within six hours), and fail closed on unavailable
+health. This bounds cached use but does not prove a provider has no newer unsynchronized update.
+Browser handoffs reserve an empty tab during the click, detect blocked popups and close the tab
+on failed verification; feedback confirms only a navigation request. Credential-bearing and
+multiline access instructions are never map destinations.
+
+Focused verification: `nice -n 15 pnpm exec vitest run
+apps/mobile/src/features/calendar/today-view.test.tsx
+apps/mobile/src/features/calendar/screens.test.tsx --maxWorkers=1` passed **61 tests in two suites**
+in 25.00 seconds at `a3b862d261c1be9ee082593b81740e083c8c1ce4`. This includes the final P1 cache
+and reconnect guards, hybrid choices, removed links, guest-decline separation, source health,
+fresh identity verification, popup refusal, failed handoff, offline metadata and map disclosure
+filtering, including separated access codes and door/gate/entry codes. The earlier failing mounted run exposed online-state leakage between cases; explicit
+online and query-cache cleanup resolved it without changing P1's runtime guards.
+Real OS/browser handoff, native layout,
+assistive technology and route availability remain unverified. Counterproposals, private prep,
+travel estimates and the wider P7 acceptance journey remain open; the outcome lead owns integration
+and final acceptance. The event contract does not identify the current person's attendee response;
+a guest's decline cannot establish that the owner declined. Owner-declined filtering remains a
+contract dependency. Offline metadata stays readable while actions are suppressed, including while
+a paused read reconnects. All P7 outcome boxes above remain open.
+
 ## P8 · Calendar upkeep
 
 [Operating rules](../../product/workspace-stewardship.md#calendar-upkeep) · Extend P1–P4 and P6–P7 around the existing agent’s agreed-time evidence and conflict records.

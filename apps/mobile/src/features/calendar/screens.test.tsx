@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
+  replaceTab: vi.fn(),
+  closeTab: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   loading: vi.fn(),
@@ -174,9 +176,18 @@ beforeEach(() => {
     .mockResolvedValue({ workspace: "calendar", preferences: { weekStartsOn: "sunday" } });
   h.api.setCalendarSelected.mockReset();
   h.openURL.mockReset().mockResolvedValue(undefined);
+  h.replaceTab.mockReset();
+  h.closeTab.mockReset();
+  vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { replace: h.replaceTab },
+    close: h.closeTab,
+  } as unknown as Window);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -512,7 +523,9 @@ it("shows read-only event details with time zone, source, freshness, place and c
   expect(screen.queryByRole("button", { name: /edit|delete|save/i })).toBeNull();
 
   press(/Join video call/);
-  expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/standup");
+  await waitFor(() =>
+    expect(h.replaceTab).toHaveBeenCalledWith("https://meet.example.test/standup"),
+  );
   h.openURL.mockRejectedValueOnce(new Error("no handler"));
   press(/Open link/);
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open this link."));
@@ -593,4 +606,39 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(await screen.findByText("This event is no longer available.")).toBeVisible();
   expect(screen.queryByText("Retry loading")).toBeNull();
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
+});
+
+it("keeps hybrid event detail available when directions cannot open", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    conferenceUrl: "https://meet.example.test/standup",
+    location: "Room 4",
+  });
+  vi.mocked(window.open).mockReturnValueOnce(null);
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+  press(/Directions/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Allow popups to open this link.", expect.anything()),
+  );
+  expect(screen.queryByText("Couldn’t open directions.")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});
+
+it("retains location and meeting metadata offline while suppressing handoffs", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    location: "Room 4",
+    conferenceUrl: "https://meet.example.test/standup",
+  });
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  act(() => onlineManager.setOnline(false));
+  expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+  expect(screen.getByText("Room 4")).toBeVisible();
+  expect(screen.getByText("https://meet.example.test/standup")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
 });

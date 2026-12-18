@@ -15,6 +15,7 @@ const health: FinanceLedgerHealth = {
   possibleDuplicates: 0,
   staleAccounts: 0,
   unresolvedReviews: 0,
+  repairSuggestions: [],
 };
 const accounts = [{ id: "cash", name: "Checking", currencyCode: "USD" }];
 

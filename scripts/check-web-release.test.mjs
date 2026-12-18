@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -176,6 +177,38 @@ test("an output is checked file by file with its stamp", (t) => {
     "/release.json: artifactDigest does not match the web payload",
     "/_expo/leak.js: contains the value of SESSION_SECRET",
   ]);
+});
+
+test("CI rejects a self-consistent candidate from another checkout or target", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "nohmi-candidate-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "index.html"), "<html></html>");
+  const config = publicConfig("e2e", {});
+  const stamp = (target) =>
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, config, target, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+  const check = (sha) =>
+    spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "check-web-release.mjs"), root, "--ci-candidate"],
+      { encoding: "utf8", env: sha ? { GITHUB_SHA: sha } : {} },
+    );
+  stamp("e2e");
+  assert.equal(check(revision).status, 0);
+  for (const wrong of ["a".repeat(40), undefined]) {
+    const result = check(wrong);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GITHUB_SHA/);
+  }
+  stamp("production");
+  assert.deepEqual(checkWebRelease(root), []);
+  const wrongTarget = check(revision);
+  assert.equal(wrongTarget.status, 1);
+  assert.match(wrongTarget.stderr, /target e2e/);
 });
 
 test("production stamping needs a commit; only other targets may record a local identity", () => {

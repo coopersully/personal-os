@@ -1,6 +1,6 @@
 // Checks a web release output (the Expo web export) before it is served or packaged:
 //
-//   node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...
+//   node scripts/check-web-release.mjs <output-dir> [--ci-candidate] [--env-file <path>]...
 //
 // - /release.json names the revision, target and public configuration, and that
 //   configuration holds only EXPO_PUBLIC_* keys.
@@ -214,7 +214,7 @@ function outputFiles(root) {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-export function checkWebRelease(directory, envFiles = []) {
+export function checkWebRelease(directory, envFiles = [], ciRevision) {
   const root = resolve(directory);
   const secrets = envFiles.flatMap((file) =>
     privateValues(parseEnvFile(readFileSync(file, "utf8"))),
@@ -226,6 +226,14 @@ export function checkWebRelease(directory, envFiles = []) {
     // Reported by inspectStamp.
   }
   const problems = inspectStamp(stamp);
+  // A different run can have perfectly valid digests. Bind the downloaded candidate
+  // to the browser job's checkout, including the merge commit for a pull request.
+  if (ciRevision !== undefined) {
+    if (!/^[0-9a-f]{40}$/.test(ciRevision) || stamp?.revision !== ciRevision)
+      problems.push("/release.json: revision does not match the CI checkout (GITHUB_SHA)");
+    if (stamp?.target !== "e2e")
+      problems.push("/release.json: the CI browser candidate requires target e2e");
+  }
   if (stamp && stamp.artifactDigest !== webArtifactDigest(root))
     problems.push("/release.json: artifactDigest does not match the web payload");
   for (const file of outputFiles(root)) {
@@ -240,15 +248,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   const envFiles = [];
   let directory;
+  let ciRevision;
   for (let index = 0; index < args.length; index++) {
     if (args[index] === "--env-file") envFiles.push(args[++index]);
+    else if (args[index] === "--ci-candidate") ciRevision = process.env.GITHUB_SHA ?? "";
     else directory = args[index];
   }
   if (!directory) {
-    console.error("Usage: node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...");
+    console.error(
+      "Usage: node scripts/check-web-release.mjs <output-dir> [--ci-candidate] [--env-file <path>]...",
+    );
     process.exit(2);
   }
-  const problems = checkWebRelease(directory, envFiles);
+  const problems = checkWebRelease(directory, envFiles, ciRevision);
   if (problems.length) {
     console.error(`${problems.length} web release problem(s):\n${problems.join("\n")}`);
     process.exit(1);

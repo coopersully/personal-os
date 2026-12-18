@@ -347,7 +347,7 @@ try {
   assert.deepEqual((await expoTab.evaluate(storageState)).registrations, [`${origin}/expo-sw.js`]);
   await shared.close();
   console.log(
-    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, old-tab rollback with queued write, interrupted install, open Vite tab beside an Expo tab.",
+    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, old-tab rollback with simulated queued write, interrupted install, open Vite tab beside an Expo tab.",
   );
 } finally {
   await browser?.close();

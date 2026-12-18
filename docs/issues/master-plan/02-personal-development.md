@@ -39,7 +39,7 @@ reopening of current and legacy snapshots. Default agent source requirements are
 No new sources or migration are introduced. API behavior is recorded in
 [Weekly review API sources](../../mcp.md#weekly-review-api-sources).
 
-- [x] Implement Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; add focused HTTP, typed-client and OpenAPI regressions.
+- [ ] Verify Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; focused HTTP, typed-client and OpenAPI regressions are implemented but rollout-repair verification is pending.
 - [ ] Reverify the rollout repair: `pnpm exec vitest run apps/api/src/openapi.test.ts --maxWorkers=1 -t 'weekly review source selection OpenAPI contract'` and `pnpm exec vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000`. Earlier 11 passing checks predate the route/storage repair and do not establish current acceptance.
 - [ ] Add internal versioned references only after the allowlisting reader baseline is deployed and rollback safety is established. This first rollout stores legacy fields only, with null omitted sections; coverage is read-time projection. A separate Tasks-only POST path fails with 404 on older binaries; the typed client never falls back to full save.
 - [ ] Complete independent acceptance and policy-complete frozen-candidate verification before merge; release evidence remains pending.

@@ -1497,7 +1497,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
               description: "Immutable snapshot for the latest completed Sunday–Saturday period",
             },
             400: { description: "Invalid or repeated source selection" },
-            403: { description: "Source access denied or agent attempted source selection" },
+            403: { description: "Source access denied" },
           },
         },
       },

@@ -101,8 +101,8 @@ vi.mock("./workspace-picker", () => ({
   ),
 }));
 vi.mock("./page-bar-backdrop", () => ({
-  PageBarBackdrop: ({ color }: { color: string }) => (
-    <div data-testid="page-bar-backdrop" data-color={color} />
+  PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
+    <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
   ),
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
@@ -861,10 +861,12 @@ it.each([0, 4, 34])(
     const view = render(<WorkspaceDock />);
     const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
     const reserved = 52 + Math.max(8, bottom);
+    expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "0");
     expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
     expect(slot()).not.toHaveStyle({ position: "absolute" });
     h.path = "/finances/spending";
     view.rerender(<WorkspaceDock />);
+    expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "56");
     expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
   },
 );

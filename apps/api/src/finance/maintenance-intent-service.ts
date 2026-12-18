@@ -357,9 +357,9 @@ export function createFinanceMaintenanceIntentService({
             }
           : run && missingPersonFactsOf(run).length > 0
             ? {
-                tool: "get_finance_person_facts",
+                tool: "explain_finance_upkeep_blocker",
                 arguments: {},
-                reason: `The last run recorded gaps (${missingPersonFactsOf(run).join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
+                reason: `Explain this run, then read get_finance_person_facts. The last run recorded gaps (${missingPersonFactsOf(run).join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
               }
             : run?.status === "blocked"
               ? {

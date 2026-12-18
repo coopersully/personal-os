@@ -141,7 +141,7 @@ describe("Finance attention MCP authority", () => {
       expect(result.isError).not.toBe(true);
       expect(api.setFinancePersonFacts).toHaveBeenCalledWith(input);
       expect(result.structuredContent).toMatchObject({
-        result: { inferred: ["protection_policy"] },
+        result: { inferred: ["commitments", "protection_policy"] },
       });
       const read = await client.callTool({ name: "get_finance_person_facts", arguments: {} });
       expect(JSON.stringify(read.content)).toContain("protection_policy");

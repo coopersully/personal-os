@@ -317,7 +317,7 @@ export type CalendarTodayInput = {
   /** The person's planning window, in minutes after local midnight. */
   workday: { start: number; end: number };
   /** Server-owned busy spans. Hidden event details never enter the display projection. */
-  occupancy?: Pick<CalendarAvailability, "conflicts" | "coverage">;
+  occupancy?: Pick<CalendarAvailability, "conflicts" | "timedConflicts" | "coverage">;
   /** Shown (selected) calendars. */
   calendars: readonly Calendar[];
   /** Events on shown calendars from today to the end of the week, including repeating series. */
@@ -518,17 +518,22 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     timeZone,
     todayRange: { from: Date.parse(todayRange.from), to: Date.parse(todayRange.to) },
     // Timed commitments only: an all-day trip or day off is not a day without a meal or a break.
-    busy: occurrences
-      .filter(
-        (occurrence) =>
-          !occurrence.event.allDay &&
-          own.has(occurrence.event.calendarId) &&
-          occupiesTime(occurrence),
-      )
-      .map((occurrence) => ({
-        from: Date.parse(occurrence.startsAt),
-        to: Date.parse(occurrence.endsAt),
-      })),
+    busy:
+      input.occupancy?.timedConflicts.map(({ from, to }) => ({
+        from: from.getTime(),
+        to: to.getTime(),
+      })) ??
+      occurrences
+        .filter(
+          (occurrence) =>
+            !occurrence.event.allDay &&
+            own.has(occurrence.event.calendarId) &&
+            occupiesTime(occurrence),
+        )
+        .map((occurrence) => ({
+          from: Date.parse(occurrence.startsAt),
+          to: Date.parse(occurrence.endsAt),
+        })),
     tasks: input.tasks,
     freeMinutes: totalMinutes,
   });
@@ -556,6 +561,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       tasksIncluded: input.tasks !== null,
     },
     freeTime: {
+      ...(input.occupancy ? { coverage: input.occupancy.coverage } : {}),
       window: {
         startsAt: new Date(window.from).toISOString(),
         endsAt: new Date(window.to).toISOString(),

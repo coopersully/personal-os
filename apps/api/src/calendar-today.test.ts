@@ -759,12 +759,33 @@ describe("privacy", () => {
 
 describe("Calendar planning occupancy", () => {
   it("protects a hidden busy hour without showing a hidden event or its mirror", () => {
+    const conflicts = [
+      { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T17:00:00Z") },
+    ];
+    const answer = buildCalendarToday({
+      ...base,
+      events: [],
+      occupancy: {
+        conflicts,
+        timedConflicts: conflicts,
+        coverage: { complete: true, reasons: [] },
+      },
+    });
+    expect(answer.next).toBeNull();
+    expect(answer.later).toEqual([]);
+    expect(answer.freeTime.totalMinutes).toBe(360);
+    expect(answer.checks.mustDos.freeMinutes).toBe(360);
+  });
+  it("protects hidden time in free blocks, meal checks and overload without showing details", () => {
     const input = {
       ...base,
       events: [],
       occupancy: {
         conflicts: [
-          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T17:00:00Z") },
+          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
+        ],
+        timedConflicts: [
+          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
         ],
         coverage: { complete: true, reasons: [] },
       },
@@ -772,7 +793,15 @@ describe("Calendar planning occupancy", () => {
     const answer = buildCalendarToday(input);
     expect(answer.next).toBeNull();
     expect(answer.later).toEqual([]);
-    expect(answer.freeTime.totalMinutes).toBe(360);
-    expect(answer.checks.mustDos.freeMinutes).toBe(360);
+    expect(answer.freeTime.totalMinutes).toBe(240);
+    expect(answer.checks.mustDos.freeMinutes).toBe(240);
+    expect(answer.checks.meals.find((row) => row.meal === "lunch")?.hasRoom).toBe(false);
+    expect(answer.checks.overload?.minutes).toBe(180);
+    const partial = buildCalendarToday({
+      ...input,
+      occupancy: { ...input.occupancy, coverage: { complete: false, reasons: ["stale"] } },
+    });
+    expect(partial.freeTime.coverage).toEqual({ complete: false, reasons: ["stale"] });
+    expect(partial.freeTime.blocks).toEqual([]);
   });
 });

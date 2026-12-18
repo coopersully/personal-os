@@ -6,7 +6,7 @@ import {
   type Database,
   users,
 } from "@personal-os/database";
-import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
+import { type CalendarToday, localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
 import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
 import { eventOccurrences } from "./calendar-today.js";
@@ -19,20 +19,22 @@ type AvailabilityRequest = Interval & {
   /** The local event being moved. Its own busy mirrors cannot conflict with it. */
   excludeEventId?: string;
 };
-type Gap = "no_source" | "disconnected" | "stale" | "recurrence_unresolved";
+type Coverage = NonNullable<CalendarToday["freeTime"]["coverage"]>;
 export type CalendarAvailability = {
   zone: string;
   revision: string;
   conflicts: Interval[];
   windows: Interval[];
-  coverage: { complete: boolean; reasons: Gap[] };
+  coverage: Coverage;
+  /** Meals and meeting load exclude all-day time off. */
+  timedConflicts: Interval[];
 };
 
 function union(intervals: Interval[], range: Interval) {
   const merged: Interval[] = [];
   for (const interval of intervals.sort((a, b) => a.from.getTime() - b.from.getTime())) {
-    const from = interval.from < range.from ? range.from : interval.from;
-    const to = interval.to > range.to ? range.to : interval.to;
+    const from = new Date(Math.max(interval.from.getTime(), range.from.getTime()));
+    const to = new Date(Math.min(interval.to.getTime(), range.to.getTime()));
     if (to <= from) continue;
     const previous = merged.at(-1);
     if (!previous || previous.to < from) merged.push({ from, to });
@@ -81,6 +83,8 @@ export async function readCalendarAvailability(
       },
       source: {
         id: calendars.id,
+        isPrimary: calendars.isPrimary,
+        isWritable: calendars.isWritable,
         lastSyncedAt: calendars.lastSyncedAt,
       },
       event: {
@@ -101,13 +105,13 @@ export async function readCalendarAvailability(
         eq(calendars.accountId, calendarAccounts.id),
         eq(calendars.userId, users.id),
         isNull(calendars.deletedAt),
-        or(eq(calendars.isWritable, true), eq(calendars.isPrimary, true)),
       ),
     )
     .leftJoin(
       calendarEvents,
       and(
         eq(calendarAccounts.calendarEnabled, true),
+        or(eq(calendars.isWritable, true), eq(calendars.isPrimary, true)),
         eq(calendarEvents.calendarId, calendars.id),
         eq(calendarEvents.userId, users.id),
         isNull(calendarEvents.deletedAt),
@@ -142,12 +146,13 @@ export async function readCalendarAvailability(
     .where(eq(users.id, userId));
   const zone = rows[0]?.zone;
   if (!zone) throw new AppError("not_found", "Account not found.");
-  const gaps = new Set<Gap>();
+  const gaps = new Set<Coverage["reasons"][number]>();
   const sources = new Set<string>();
-  const busy: Interval[] = [];
+  const timed: Interval[] = [];
+  const allDay: Interval[] = [];
   const span = { from: from.getTime(), to: to.getTime() };
   for (const { account, source, event } of rows) {
-    if (!account) continue;
+    if (!account || (source && !source.isPrimary && !source.isWritable)) continue;
     if (!account.enabled) {
       if (source) gaps.add("disconnected");
       continue;
@@ -174,6 +179,7 @@ export async function readCalendarAvailability(
       }
     }
     if (!event) continue;
+    const busy = event.allDay ? allDay : timed;
     if (!event.recurrence.length) {
       const local = (date: Date) =>
         event.allDay && event.provider !== "local"
@@ -201,15 +207,28 @@ export async function readCalendarAvailability(
   }
   if (!sources.size) gaps.add("no_source");
   const coverage = { complete: gaps.size === 0, reasons: [...gaps].sort() };
-  const conflicts = union(busy, input);
+  const timedConflicts = union(timed, input);
+  const conflicts = union([...timedConflicts, ...allDay], input);
   // Hash occupancy, not provider sync timestamps, display settings or private details.
   const revision = createHash("sha256")
-    .update(JSON.stringify([userId, zone, from, to, [...sources].sort(), conflicts, coverage]))
+    .update(
+      JSON.stringify([
+        userId,
+        zone,
+        from,
+        to,
+        [...sources].sort(),
+        conflicts,
+        timedConflicts,
+        coverage,
+      ]),
+    )
     .digest("hex");
   return {
     revision,
     zone,
     conflicts,
+    timedConflicts,
     coverage,
     windows: coverage.complete ? complement(input, conflicts) : [],
   };

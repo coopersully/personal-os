@@ -5,6 +5,9 @@ import { createCalendarTodayService } from "./calendar-today-service.js";
 vi.mock("./calendar-availability.js", () => ({
   readCalendarAvailability: async () => ({
     conflicts: [{ from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") }],
+    timedConflicts: [
+      { from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") },
+    ],
     coverage: { complete: true, reasons: [] },
   }),
 }));

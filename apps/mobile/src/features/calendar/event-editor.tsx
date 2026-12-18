@@ -43,7 +43,9 @@ import {
   matchesDraft,
   newEventDraft,
   updateInput,
+  wallTimeChoices,
   withAllDay,
+  withOccurrence,
   withStart,
 } from "./event-draft";
 import { calendarSourceLabel, timeZoneName } from "./logic";
@@ -280,6 +282,32 @@ function EventForm({
   };
   // The time on screen, once it is a real span; the provider only shapes all-day dates.
   const span = draftSpan(draft, calendar?.provider ?? "local", timeZone);
+  const repeatedTime = (edge: "start" | "end") => {
+    if (draft.allDay) return null;
+    const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
+    if (choices.length < 2) return null;
+    return (
+      <EnumChoice
+        label={edge === "start" ? "Repeated start time" : "Repeated end time"}
+        icon="clock"
+        value={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? (draft[`${edge}Instant`] ?? null) : null
+        }
+        valueLabel={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? undefined : "Choose an occurrence"
+        }
+        disabled={locked}
+        options={choices.map((instant, index) => ({
+          value: instant,
+          label: `${index === 0 ? "First" : "Second"} · ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" }).format(new Date(instant))}`,
+        }))}
+        onChange={(instant) => {
+          setEdited(true);
+          setDraft((current) => withOccurrence(current, edge, instant, timeZone));
+        }}
+      />
+    );
+  };
   const names = calendars.map((candidate) => candidate.name);
   const footnote = [
     draft.allDay ? null : `Times are in ${timeZoneName(timeZone, `${draft.startDate}T12:00:00Z`)}.`,
@@ -340,6 +368,7 @@ function EventForm({
                   onChange={(startTime) => moveStart({ startTime })}
                 />
               )}
+              {repeatedTime("start")}
               <PlanningPicker
                 label="Ends"
                 mode="date"
@@ -358,6 +387,7 @@ function EventForm({
                   onChange={(endTime) => edit({ endTime })}
                 />
               )}
+              {repeatedTime("end")}
               {!blocked && (
                 <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
               )}

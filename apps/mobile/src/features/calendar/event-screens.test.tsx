@@ -1100,3 +1100,64 @@ it("returns a deep-linked edit to the saved occurrence's date with it selected",
     expectedBlockUpdatedAtById: {},
   });
 });
+
+it("keeps a skipped-hour draft recoverable and reports validation through Sonner", async () => {
+  await openNewEvent("2026-03-08");
+  type("Event title", "Dentist");
+  type("Start time", "02:30");
+  press("Create event");
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith(
+    "The start time does not exist in America/New_York. Choose another time.",
+  );
+  expectNoInlineResult();
+  expect(field("Start time").value).toBe("02:30");
+  type("Start time", "09:00");
+  press("Create event");
+  await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
+});
+
+it("asks which repeated hour to use and saves the chosen second occurrence", async () => {
+  await openNewEvent("2026-11-01");
+  type("Event title", "Dentist");
+  type("Start time", "01:30");
+  type("End time", "02:30");
+  press("Create event");
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith(
+    "Choose which start time to use: this hour repeats in America/New_York.",
+  );
+  expectNoInlineResult();
+  press("Repeated start time, Choose an occurrence");
+  fireEvent.click(screen.getByRole("radio", { name: "Second · 01:30 GMT-5" }));
+  press("Create event");
+  await waitFor(() =>
+    expect(h.api.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startsAt: "2026-11-01T06:30:00.000Z",
+        endsAt: "2026-11-01T08:30:00.000Z",
+      }),
+    ),
+  );
+});
+
+it("retains the existing second occurrence when only the end is edited", async () => {
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  await openStandup();
+  expect(button("Repeated start time, Second · 01:15 GMT-5")).toBeEnabled();
+  type("End time", "02:00");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "Standup",
+      expect.objectContaining({
+        startsAt: "2026-11-01T06:15:00.000Z",
+        endsAt: "2026-11-01T07:00:00.000Z",
+      }),
+    ),
+  );
+});

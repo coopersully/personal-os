@@ -10,9 +10,24 @@
 
 **Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
 
-**Group B · source heads.** [PR #662 — Resume Apple Reminders imports by account](https://github.com/coopersully/personal-os/pull/662) (`d3c5722c6`) is the intended carrier for [PR #678 — Keep suggested work days separate from deadlines in task capture](https://github.com/coopersully/personal-os/pull/678) (`ad717c59b`) and [PR #689 — Rehearse task and Reminder alert reconciliation across devices](https://github.com/coopersully/personal-os/pull/689) (`18c90c8f8`). [C7](#c7--capture-and-plan-a-day) still needs client review controls and work-day storage. [C3](#c3--recurrence-and-reminders) still needs authorized source reads, durable mappings and device verification.
+**Group B · source heads.** The original import pull request will carry these changes.
 
-The [C1 and C3 PostgreSQL probe](../../../integration/workspace-agent/task-import-occurrences.integration.test.ts) passed with `node_modules/.bin/vitest run --maxWorkers=1 integration/workspace-agent/task-import-occurrences.integration.test.ts`. Focused TypeScript and Biome checks passed. The same source key in two accounts produced distinct Task and occurrence IDs. Moving one deadline preserved both occurrence IDs and proposed replacing only its alert. The Task service checked the recipient and denied another user’s read. The fixture supplied source grants, device eligibility and pending iPhone alerts. Native delivery remains unverified.
+| Source | Head | Remaining work |
+| --- | --- | --- |
+| C1 · [PR #662 — Resume Apple Reminders imports by account](https://github.com/coopersully/personal-os/pull/662) | `d3c5722c6` | Coordinate the migration, enforce account grants and connect the iPhone bridge. |
+| C7 · [PR #678 — Keep suggested work days separate from deadlines in task capture](https://github.com/coopersully/personal-os/pull/678) | `ad717c59b` | Add client review controls, authorized List selection and work-day storage. |
+| C3 · [PR #689 — Rehearse task and Reminder alert reconciliation across devices](https://github.com/coopersully/personal-os/pull/689) | `18c90c8f8` | Authorize source reads, persist occurrence mappings and verify device delivery. |
+| C4 · [PR #690 — Track focus intervals without completing tasks](https://github.com/coopersully/personal-os/pull/690) | `587c8fe46` | Connect client controls and device storage, confirm estimate updates and verify accessibility. |
+
+**Local verification.** All 38 tests passed in one run (10 focus, 15 capture, 12 occurrence and one [C1/C3/C4 PostgreSQL probe](../../../integration/workspace-agent/task-import-occurrences.integration.test.ts)). Focused TypeScript and Biome checks passed on those four test files and their four modules.
+
+```sh
+node_modules/.bin/vitest run --maxWorkers=1 integration/workspace-agent/task-import-occurrences.integration.test.ts packages/client-features/src/tasks/focus.test.ts packages/client-features/src/tasks/capture.test.ts packages/domain/src/task-occurrences.test.ts
+```
+
+The same source key in two accounts produced distinct Task and occurrence IDs. After interruption, the focus session rejected a different Task and a switched account. The original owner resumed it. Expiry left the Task open with its revision and deadline unchanged. After a separate deadline edit, the probe reread both stored bindings, confirmed they matched the originals and passed the fresh rows to C3. Only the edited Task’s alert needed replacement.
+
+The Task service checked the recipient and denied another user’s read. The fixture supplied source grants, device eligibility and pending iPhone alerts. Focus restoration used a serialized snapshot. Device persistence and native delivery remain unverified.
 
 **Before enabling imports**, Tasks must replace the fixture with a coordinated Drizzle migration after Finance facts, F8 and F3. Connect F8/I1 access checks and I6 receipts, then wire the API and iPhone bridge with account and source versions. Disable and drain the old onboarding copier before switching. Repeat the interruption and replay checks on device.
 

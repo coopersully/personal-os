@@ -7,6 +7,10 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { createTaskImportService } from "../../apps/api/src/task-import-service.js";
 import { createTaskService } from "../../apps/api/src/task-service.js";
 import {
+  advanceTaskFocus,
+  startTaskFocus,
+} from "../../packages/client-features/src/tasks/focus.js";
+import {
   type AuthorizedOccurrence,
   type PendingDueAlert,
   rehearseTaskOccurrences,
@@ -14,7 +18,7 @@ import {
 
 type Binding = Exclude<Extract<AuthorizedOccurrence, { kind: "task" }>["binding"], "local" | null>;
 
-it("keeps account-scoped import identities when one deadline moves", async () => {
+it("keeps imported tasks distinct through focus and a deadline change", async () => {
   const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
   const database = createDatabaseClient(container.getConnectionUri());
   try {
@@ -111,6 +115,46 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
     await expect(tasks.get(home.taskId, other, true)).rejects.toMatchObject({ code: "not_found" });
 
     const serverUrl = "https://fixture.invalid";
+
+    // Focus belongs to the signed-in account and Task, not the provider account.
+    const scope = { accountId: owner, origin: serverUrl };
+    const sessionId = randomUUID();
+    const minute = 60_000;
+    async function selection(taskId: string, minutes: number) {
+      const task = await tasks.get(taskId, owner, true);
+      return {
+        currentScope: scope,
+        selection: { scope, task },
+        taskId,
+        sessionId,
+        nowMs: now().getTime() + minutes * minute,
+      };
+    }
+    const first = await selection(home.taskId, 0);
+    const started = startTaskFocus(first, { workMinutes: 5 });
+    if (!started.ok) throw new Error(started.reason);
+    const interrupted = advanceTaskFocus(
+      started.snapshot,
+      await selection(home.taskId, 2),
+      "interrupt",
+    );
+    if (!interrupted.ok) throw new Error(interrupted.reason);
+    const saved: unknown = JSON.parse(JSON.stringify(interrupted.snapshot));
+    const returning = await selection(home.taskId, 4);
+    const unavailable = { ok: false, reason: "unavailable" };
+    expect(advanceTaskFocus(saved, await selection(work.taskId, 4), "resume")).toEqual(unavailable);
+    const switched = { ...returning, currentScope: { accountId: other, origin: serverUrl } };
+    expect(advanceTaskFocus(saved, switched, "resume")).toEqual(unavailable);
+    const resumed = advanceTaskFocus(saved, returning, "resume");
+    if (!resumed.ok) throw new Error(resumed.reason);
+    expect(advanceTaskFocus(resumed.snapshot, await selection(home.taskId, 7))).toMatchObject({
+      ok: true,
+      timer: { status: "expired", workMs: 5 * minute, interruptedMs: 2 * minute },
+    });
+    const untouched = await tasks.get(home.taskId, owner, true);
+    expect(untouched).toEqual(first.selection.task);
+    expect(untouched).toMatchObject({ lifecycle: "open", revision: home.taskRevision, dueAt });
+
     async function reconcile(bindings: Binding[], pending: PendingDueAlert[]) {
       const rows = await Promise.all(
         bindings.map(async (binding) => {

@@ -126,6 +126,33 @@ remain open; this evidence does not establish zone comparison or series editing 
   missing provenance, unsupported recurrence rules or provider exceptions. Provider recurrence
   expansion and live multi-client/device behavior remain unverified; wider P6 boxes stay open.
 
+- Owner editor availability follow-through: `GET /v1/calendars/time-check` requires the account
+  owner and Calendar read scope, bounds spans to 31 days and responds `Cache-Control: no-store`.
+  It reuses P1 authorized occupancy independently of display selection and returns only
+  `busy`, `free` or `unknown`, with no event, source or hidden-calendar detail. Self exclusion is
+  admitted only after owner-scoped event lookup and rejects a mirror as the editing target;
+  P1 excludes that owned event and its owned mirrors. No writes or booking authority are added.
+- Editor UX is coarse-only: a known overlap, no busy time found in the latest check, or an
+  unconfirmed check. Title-bearing conflict navigation remains in the separate event detail
+  section. This avoids mixing the old shown-event cache with authoritative occupancy or revealing
+  a calendar the person just hid. Requests are cancellable and keyed by owner/session epoch,
+  span, edited-event revision, selected source state and zone. A result has a 30-second lifetime,
+  reevaluated every second while mounted; refresh, known offline state, failure and changed
+  inputs withhold the prior result. Native online state is not a reachability proof: an unseen
+  disconnect may leave the last successful check visible until expiry. Copy reports a latest
+  check, not a guarantee that a future booking will succeed.
+- Explicit retry first confirms sources, then checks occupancy. Failed source recovery, a changed
+  owner/span/selection or an unconfirmed response cannot announce success. Feedback uses one
+  Sonner lifecycle with a 15-second deadline and neutral completion wording. Routine/periodic
+  read failures are scoped to this UI and do not duplicate global action notices.
+- Availability evidence: four focused mobile/client suites passed **83 tests** in 25.98 seconds
+  at `9b1db9bd`, including the production query client's feedback policy, source recovery,
+  changed selection and existing editor/block screens. The two API suites passed **13 tests**
+  in 4.05 seconds in the API owner's isolated dependency view at `32ff5881`; all four API source
+  and test files remain byte-identical here. Runs used `nice -n 19`, `--maxWorkers=1`,
+  `--testTimeout=60000` and `--hookTimeout=180000`. No complete type/build/runtime verification
+  or live provider acceptance is claimed. Wider P1/P6 outcomes remain open.
+
 ## P7 · Negotiate and attend
 
 - [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.

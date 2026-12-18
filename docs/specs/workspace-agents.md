@@ -150,7 +150,8 @@ The exact grant includes Reminders read because Today combines Tasks and Reminde
 registration permits queuing specialist requests without granting claim, answer or workspace writes.
 Instruction loading includes up to eight recent messages per channel as separate, untrusted
 excerpts (500 characters each). Reading them never claims a delivery. Finance excerpts may
-be incomplete until its owner finishes the history copy.
+be incomplete until its owner finishes the history copy, and new Finance messages reach the
+channel through a durable outbox drained every 30 seconds (migration 0229).
 
 The coordinator reads `get_today_glance` and supplies `ranking` to `publish_today_dashboard`
 with its schedule ID and a reason for each visible row ID in priority order. The daily layout

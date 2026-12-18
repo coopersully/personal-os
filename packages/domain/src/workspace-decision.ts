@@ -30,3 +30,9 @@ export type ScheduleProposal = ScheduleProposalInput & {
   timezone: string;
   status: "pending" | "accepted" | "declined" | "stale";
 };
+
+/**
+ * How long an answered decision can be undone. The app offers Undo for ten seconds; the server
+ * keeps a little longer so a slow connection can still land the person's Undo.
+ */
+export const DECISION_UNDO_WINDOW_MS = 2 * 60 * 1000;

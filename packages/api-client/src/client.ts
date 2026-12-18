@@ -577,6 +577,11 @@ export function createApiClient(options: ClientOptions) {
         body: JSON.stringify({ choice }),
       });
     },
+    undoScheduleProposal(workspace: "tasks" | "calendar", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
+      });
+    },
     listDecisionDeferrals(): Promise<DecisionDeferrals> {
       return request("/v1/decisions/deferred");
     },

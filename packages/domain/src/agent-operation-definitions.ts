@@ -3443,6 +3443,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  undo_finance_review_answer: {
+    readOnly: false,
+    legacyScopes: ["finances:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_finance_snapshot: {
     readOnly: true,
     legacyScopes: ["finances:read"],

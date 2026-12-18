@@ -6,6 +6,7 @@ import {
   reminders,
 } from "@personal-os/database";
 import {
+  DECISION_UNDO_WINDOW_MS,
   idSchema,
   type ScheduleProposal,
   type ScheduleProposalInput,
@@ -261,4 +262,106 @@ export function registerScheduleProposals(
       }
     return c.json(await latest(principal.userId, w, id));
   });
+  /**
+   * The inverse of an answer, for a short window after it: a decline reopens the question; an
+   * accept moves the task or event back to its previous time and reopens the question against
+   * that restored source. Refused once the window passes or the source changed since.
+   */
+  app.post(root + "/:id/undo", requireHuman, async (c) => {
+    const principal = c.get("principal"),
+      w = workspaces.parse(c.req.param("workspace")),
+      id = idSchema.parse(c.req.param("id"));
+    if (!principal.scopes.has(`${w}:write`))
+      throw new AppError("forbidden", "Workspace write access required.");
+    const [record] = await db
+      .select()
+      .from(proposals)
+      .where(scope(principal.userId, w, id));
+    if (!record) throw new AppError("not_found", "Decision unavailable.");
+    if (record.status === "pending") return c.json(await latest(principal.userId, w, id));
+    if (record.status !== "accepted" && record.status !== "declined")
+      throw new AppError("conflict", "This decision can no longer be undone.");
+    if (
+      !record.answeredAt ||
+      now().getTime() - record.answeredAt.getTime() > DECISION_UNDO_WINDOW_MS
+    )
+      throw new AppError("conflict", "The time to undo this decision has passed.");
+    const answered = record.status;
+    const reopen = (tx: Tx | Database, expectedSourceRevision?: string) =>
+      tx
+        .update(proposals)
+        .set({
+          status: "pending",
+          answeredAt: null,
+          ...(expectedSourceRevision
+            ? { proposal: { ...record.proposal, expectedSourceRevision } }
+            : {}),
+        })
+        .where(and(scope(principal.userId, w, id), eq(proposals.status, answered)))
+        .returning({ id: proposals.id });
+    const changed = () => new AppError("conflict", "This changed since you answered.");
+    if (answered === "declined") {
+      // A decline wrote nothing else; reopen only while the question still applies.
+      const [current] = await db
+        .select({ current: sourceCurrent(w) })
+        .from(proposals)
+        .where(scope(principal.userId, w, id));
+      if (!current?.current) throw changed();
+      if (!(await reopen(db)).length) throw changed();
+      return c.json(await latest(principal.userId, w, id));
+    }
+    const context = { principal, requestId: c.get("requestId") };
+    const row = presented(record);
+    async function settle(tx: Tx) {
+      if (!(await reopen(tx)).length) throw changed();
+    }
+    let restored: string;
+    if (w === "tasks") {
+      const task = await tasks.get(row.sourceId, principal.userId);
+      if (
+        task.deletedAt ||
+        task.lifecycle !== "open" ||
+        !sameInstant(task.scheduledAt, row.scheduledAt)
+      )
+        throw changed();
+      const saved = await tasks.update(
+        row.sourceId,
+        { scheduledAt: row.previousAt, expectedRevision: task.revision },
+        context,
+        settle,
+      );
+      restored = String(saved.revision);
+    } else {
+      const event = await calendar.getEvent(row.sourceId, principal.userId);
+      if (
+        event.status === "cancelled" ||
+        !sameInstant(event.startsAt, row.scheduledAt) ||
+        (row.endsAt && !sameInstant(event.endsAt, row.endsAt)) ||
+        !row.previousAt
+      )
+        throw changed();
+      const duration = Date.parse(event.endsAt) - Date.parse(event.startsAt);
+      const saved = await calendar.updateEvent(
+        row.sourceId,
+        {
+          startsAt: row.previousAt,
+          endsAt: new Date(Date.parse(row.previousAt) + duration).toISOString(),
+          expectedUpdatedAt: event.updatedAt,
+          expectedBlockUpdatedAtById: {},
+        },
+        context,
+        settle,
+      );
+      restored = saved.updatedAt;
+    }
+    // The question is reopened against the restored source, so it can be answered again.
+    await db
+      .update(proposals)
+      .set({ proposal: { ...record.proposal, expectedSourceRevision: restored } })
+      .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")));
+    return c.json(await latest(principal.userId, w, id));
+  });
 }
+
+const sameInstant = (a: string | null, b: string | null) =>
+  a === b || (a !== null && b !== null && Date.parse(a) === Date.parse(b));

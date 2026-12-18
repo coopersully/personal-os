@@ -2,6 +2,12 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  mailChatTurn: {
+    kind: "equivalent",
+    tool: "process_mail_chat",
+    reason:
+      "The Mail-only HTTP turn is kept for existing Mail hosts; process_mail_chat and process_workspace_chat both use the shared workspace channel turn.",
+  },
   getFinanceReviewQueue: {
     kind: "equivalent",
     tool: "get_finance_review_queue",

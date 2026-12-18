@@ -90,7 +90,14 @@ describe.sequential("workspace chat channel", () => {
     expect(await run(userId, "tasks", (chat) => chat.claim(host, at))).toEqual([]);
     expect(await run(userId, "tasks", (chat) => chat.recent())).toEqual([
       { id, text: "Plan week", replyTo: null, authorKind: "person" },
-      { id: reply?.id, text: "Done", replyTo: id, authorKind: "agent" },
+      {
+        id: reply?.id,
+        text: "Done",
+        replyTo: id,
+        authorKind: "agent",
+        author: "tasks",
+        answeredBy: null,
+      },
     ]);
   });
 

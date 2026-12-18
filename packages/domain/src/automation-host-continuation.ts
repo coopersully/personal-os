@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
+import { specialistWorkspaceSchema } from "./specialist-request.js";
 import { automationHostOwner } from "./workspace-agents.js";
 
 export const automationHostSurfaceSchema = z.enum(["codex_desktop", "claude_code_routine"]);
@@ -123,6 +124,29 @@ export const loadManagedMailHostSchema = z
 export type LoadManagedMailHostInput = z.input<typeof loadManagedMailHostSchema>;
 export const loadWorkspaceAgentInstructionsSchema = loadManagedMailHostSchema;
 export type LoadWorkspaceAgentInstructionsInput = LoadManagedMailHostInput;
+
+/** One turn of a workspace agent in its channel: read pending messages, or answer one. */
+export const workspaceChatTurnSchema = z
+  .object({
+    scheduleId: idSchema,
+    expectedVersion: z.int().positive(),
+    waitSeconds: z.int().min(0).max(10).optional(),
+    reply: z
+      .object({
+        deliveryId: idSchema,
+        messageId: idSchema,
+        text: z.string().trim().min(1).max(4000),
+      })
+      .optional(),
+  })
+  .strict();
+export type WorkspaceChatTurnInput = z.input<typeof workspaceChatTurnSchema>;
+export type WorkspaceChatTurn = z.output<typeof workspaceChatTurnSchema>;
+/** `process_workspace_chat`: the same turn, naming the workspace whose channel it is. */
+export const processWorkspaceChatSchema = workspaceChatTurnSchema
+  .extend({ workspace: specialistWorkspaceSchema })
+  .strict();
+export type ProcessWorkspaceChatInput = z.input<typeof processWorkspaceChatSchema>;
 
 const automationHostScheduleCreateCommonFields = {
   registrationId: idSchema.optional(),

@@ -150,8 +150,10 @@ after acquiring the row lock. Setup status, setup plans and Finance guided setup
 recorded approval source and actor; agent self-approval is never described as signed-in approval.
 
 Mail chat uses the same subscription-only delivery rule as the other workspace channels.
-A connected listener can call `process_mail_chat` with its registered schedule and a bounded
-wait. Only a nonempty delivery needs a model turn. A scheduled-only host checks the same
+A connected listener can call `process_workspace_chat` with `workspace: "mail"`, its registered
+schedule and a bounded wait; `process_mail_chat` remains an alias for existing Mail hosts. A host
+answers only its own workspace's channel. A reply speaks as the workspace's agent (`mail`) and
+records which registered host answered, shown as a label such as "Mail agent on Codex". Only a nonempty delivery needs a model turn. A scheduled-only host checks the same
 queue at the beginning of upkeep. Replies use the returned delivery ID and source message
 ID. Concurrent hosts skip leased messages, and abandoned deliveries become available again
 after two minutes. Chat delivery never starts inbox maintenance or sends email.

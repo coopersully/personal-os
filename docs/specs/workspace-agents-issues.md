@@ -13,8 +13,9 @@ other agents now share.
 | 3 | One shared host service; Mail moves onto it with no behavior change | #528 | Merged |
 | 4a | Shared channel carries author, record links and agent posts | #529 | Merged; migration 0226 |
 | 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Merged; migration 0227 |
+| 4d | Mail on process_workspace_chat and the shared loader | #615 | Ready for review |
 | 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Merged |
-| 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Ready for review |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Merged |
 | 7 | Finance instructions as steps behind the shared loader; the person turns steps off, rewords or adds them | #607, #614 | Merged: steps split (#607); editable steps on iPhone, API and MCP (#614); loader move next |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |

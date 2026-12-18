@@ -4,6 +4,7 @@ import {
   type AccessScope,
   isCoordinatorHostScopeSet,
   loadWorkspaceAgentInstructionsSchema,
+  processWorkspaceChatSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
 } from "@personal-os/domain";
@@ -51,5 +52,15 @@ export function registerWorkspaceAgentTools(
       coordinator
         ? apiResult(() => api.loadCoordinatorInstructions(input))
         : apiResult(() => api.loadManagedMailHostInstructions(input)),
+  );
+  server.registerTool(
+    "process_workspace_chat",
+    {
+      title: "Read or answer a workspace channel",
+      description:
+        "Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (mail); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.",
+      inputSchema: processWorkspaceChatSchema,
+    },
+    async (input) => apiResult(() => api.workspaceChatTurn(input)),
   );
 }

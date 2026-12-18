@@ -2385,6 +2385,15 @@ export const agentOperationDefinitions = {
   register_workspace_agent: workspaceHostOperation,
   load_workspace_instructions: workspaceHostOperation,
   register_managed_mail_host: mailHostOperation,
+  process_workspace_chat: {
+    readOnly: false,
+    legacyScopes: ["mail:read", "mail:write"],
+    scopeMatch: "all",
+    capabilities: ["routines"],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   process_mail_chat: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],

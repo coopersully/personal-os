@@ -14,7 +14,7 @@ import {
 } from "@personal-os/database";
 import { coordinatorHostScopes, type SpecialistWorkspace } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { CoordinatorChannelAccess } from "./coordinator-channel-access.js";
 import { createCoordinatorHostService } from "./coordinator-host-service.js";
 import { createTasksAgentHostService } from "./tasks-agent-service.js";
@@ -29,6 +29,8 @@ describe.sequential("workspace chat channel", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    await database.db.execute(sql`CREATE TABLE fixture_channel_sources (
+      attempt_id uuid PRIMARY KEY, owner_id uuid, intent_id uuid, sources jsonb NOT NULL)`);
   }, 120_000);
   afterAll(async () => {
     await database?.close();
@@ -187,9 +189,14 @@ describe.sequential("workspace chat channel", () => {
       revision: 1,
       tasks: [{ id: taskId, revision: 1 }],
     };
+    const storeManifest: CoordinatorChannelAccess["storeManifest"] = async (tx, manifest) => {
+      await tx.execute(sql`INSERT INTO fixture_channel_sources VALUES (
+        ${manifest.attemptId},${manifest.userId},${manifest.intentId},${JSON.stringify(manifest.sources)}::jsonb)`);
+    };
     const recordDisclosure = vi.fn<CoordinatorChannelAccess["recordDisclosure"]>(
       async (tx, actor, receipt) => {
         await tx.insert(auditEvents).values({
+          id: receipt.attemptId,
           action: receipt.operation,
           actorId: actor.actorId,
           actorType: actor.actorType,
@@ -208,7 +215,7 @@ describe.sequential("workspace chat channel", () => {
       createCoordinatorHostService(
         db,
         now,
-        resolve ? { resolve, recordDisclosure } : undefined,
+        resolve ? { resolve, recordDisclosure, storeManifest } : undefined,
       ).load(
         principal,
         {
@@ -231,6 +238,30 @@ describe.sequential("workspace chat channel", () => {
       recordDisclosure,
       now,
     };
+  }
+
+  async function manifests(userId: string) {
+    return (
+      await database.db.execute<{ attempt_id: string; intent_id: string; sources: unknown[] }>(sql`
+      SELECT attempt_id,intent_id,sources FROM fixture_channel_sources WHERE owner_id=${userId}
+    `)
+    ).rows;
+  }
+
+  async function checkDenials(principal: Principal, count: number) {
+    const reads = (
+      await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, principal.actorId))
+    ).filter((row) => row.action !== "coordinator.host.register");
+    expect(reads).toHaveLength(count);
+    expect(new Set(reads.map((row) => row.requestId)).size).toBe(count);
+    for (const row of reads) {
+      expect(row).toMatchObject({
+        entityType: "disclosure",
+        after: { outcome: "denied", fields: [], recordIds: [], scopeRevision: "denied" },
+      });
+      expect(row.after).not.toHaveProperty("resultDigest");
+    }
+    expect(await manifests(principal.userId)).toEqual([]);
   }
 
   it("intersects Tasks access before selecting eight summaries without reading untrusted channel text", async () => {
@@ -303,17 +334,31 @@ describe.sequential("workspace chat channel", () => {
     expect(receipts).toHaveLength(2);
     expect(new Set(receipts.map((row) => row.requestId)).size).toBe(1);
     const receipt = receipts.find((row) => row.entityType === "disclosure");
+    const sources = [{ recordId: id, kind: "task", id: taskId, revision: 1, fields: ["title"] }];
+    expect(await manifests(userId)).toEqual([
+      { attempt_id: receipt?.id, intent_id: receipt?.requestId, sources },
+    ]);
     expect(receipt).toMatchObject({
       userId,
       actorId: grant.actorId,
       after: {
         outcome: "allowed",
-        recordIds: [id],
-        fields: expect.arrayContaining(["messages.text"]),
-        resultDigest: createHash("sha256").update(JSON.stringify(loaded.channels)).digest("hex"),
+        recordIds: [],
+        fields: ["title"],
+        resultDigest: createHash("sha256")
+          .update(JSON.stringify({ channels: loaded.channels, sources }))
+          .digest("hex"),
       },
     });
-    for (const hidden of [requestId, excludedId, post.body, "Renew passport", "Excluded task"])
+    for (const hidden of [
+      requestId,
+      id,
+      taskId,
+      excludedId,
+      post.body,
+      "Renew passport",
+      "Excluded task",
+    ])
       expect(JSON.stringify(receipts)).not.toContain(hidden);
     expect(
       await load(async () => ({ ...grant, tasks: [{ id: taskId, revision: 2 }] })),
@@ -323,6 +368,13 @@ describe.sequential("workspace chat channel", () => {
     expect(await load(async () => ({ ...grant, tasks: [] }))).toMatchObject({
       channels: [{ workspace: "tasks", messages: [] }],
     });
+    expect((await manifests(userId)).filter((row) => row.sources.length === 0)).toHaveLength(2);
+    await database.db.update(reminders).set({ taskRevision: 2 }).where(eq(reminders.id, taskId));
+    const revised = await load(async () => ({ ...grant, tasks: [{ id: taskId, revision: 2 }] }));
+    expect(revised.channels).toEqual(loaded.channels);
+    expect((await manifests(userId)).map((row) => row.sources)).toContainEqual([
+      { ...sources[0], revision: 2 },
+    ]);
     expect(
       (await load()).channels?.find((channel) => channel.workspace === "tasks")?.messages,
     ).toHaveLength(8);
@@ -333,6 +385,9 @@ describe.sequential("workspace chat channel", () => {
     const requestId = randomUUID();
     recordDisclosure.mockRejectedValueOnce(new Error("Recorder unavailable"));
     await expect(load(async () => grant, requestId)).rejects.toThrow("Recorder unavailable");
+    recordDisclosure.mockRejectedValueOnce(new Error("Denial recorder unavailable"));
+    await expect(load(async () => null, requestId)).rejects.toThrow("Denial recorder unavailable");
+    await checkDenials(principal, 0);
     await database.db
       .update(accessTokens)
       .set({ expiresAt: new Date("2026-12-18T12:01:00Z") })
@@ -343,17 +398,14 @@ describe.sequential("workspace chat channel", () => {
         return grant;
       }, requestId),
     ).rejects.toMatchObject({ code: "forbidden" });
-    expect(
-      (
-        await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, grant.actorId))
-      ).map((row) => row.action),
-    ).toEqual(["coordinator.host.register"]);
+    await checkDenials(principal, 1);
   });
 
   it("rolls back a revoked or changed projection and keeps coordinator registration exact", async () => {
     const { grant, load, principal, service, input, schedule } = await coordinator();
     const requestId = randomUUID();
     await expect(load(async () => null)).rejects.toMatchObject({ code: "forbidden" });
+    await checkDenials(principal, 1);
     await expect(
       load(async () => ({
         ...grant,
@@ -366,11 +418,7 @@ describe.sequential("workspace chat channel", () => {
       .mockResolvedValue(null);
     await expect(load(revoked, requestId)).rejects.toMatchObject({ code: "forbidden" });
     expect(revoked.mock.calls.map((call) => call[2])).toEqual(["read", "lock"]);
-    expect(
-      (
-        await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, grant.actorId))
-      ).map((row) => row.action),
-    ).toEqual(["coordinator.host.register"]);
+    await checkDenials(principal, 3);
     const [saved] = await database.db
       .select()
       .from(automationHostSchedules)
@@ -388,6 +436,7 @@ describe.sequential("workspace chat channel", () => {
         load(async (_tx, _principal, phase) => (phase === "read" ? grant : changed)),
       ).rejects.toMatchObject({ code: "forbidden" });
     }
+    await checkDenials(principal, 9);
     await expect(
       service.register(
         { ...principal, scopes: new Set(["tasks:read", "today:read"]) },

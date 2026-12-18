@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type Database, reminders, workspaceChatMessages } from "@personal-os/database";
 import {
@@ -20,6 +20,14 @@ type TaskChannelGrant = {
   tasks: readonly { id: string; revision: number }[];
 };
 
+type Source = {
+  recordId: string;
+  kind: "task";
+  id: string;
+  revision: number;
+  fields: readonly ["title"];
+};
+
 /**
  * Resolve the intersection for this connection. Return null on missing authority. The final
  * lookup must lock entitlement and grant revisions against changes until the load commits.
@@ -30,19 +38,25 @@ export type CoordinatorChannelAccess = {
     principal: Principal,
     phase: "read" | "lock",
   ) => Promise<TaskChannelGrant | null>;
+  /** Keep source IDs and revisions in protected storage, outside public Activity fields. */
+  storeManifest(
+    tx: Tx,
+    manifest: { userId: string; intentId: string; attemptId: string; sources: readonly Source[] },
+  ): Promise<void>;
   /** Must persist the receipt on this transaction or throw. */
   recordDisclosure(
     tx: Tx,
     principal: Principal,
     disclosure: {
       operation: string;
-      outcome: "allowed";
+      outcome: "allowed" | "denied";
+      attemptId: string;
       intentId: string;
       cutoff: Date;
       scopeRevision: string;
       recordIds: readonly string[];
       fields: readonly string[];
-      resultDigest: string;
+      resultDigest?: string;
     },
   ): Promise<void>;
 };
@@ -51,6 +65,26 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 
 function denied() {
   return new AppError("forbidden", "Coordinator channel access is no longer available.");
+}
+
+const operation = "coordinator.channel.tasks.read";
+
+export function recordChannelDenial(
+  tx: Tx,
+  principal: Principal,
+  access: CoordinatorChannelAccess,
+  context: { requestId: string; cutoff: Date },
+) {
+  return access.recordDisclosure(tx, principal, {
+    operation,
+    outcome: "denied",
+    intentId: context.requestId,
+    attemptId: randomUUID(),
+    cutoff: context.cutoff,
+    scopeRevision: "denied",
+    recordIds: [],
+    fields: [],
+  });
 }
 
 export async function readTaskChannel(
@@ -75,9 +109,13 @@ export async function readTaskChannel(
 
   // A channel body may quote a different source. Derive the summary only from authorized
   // task revisions. A post qualifies only if every link is a supported, exact task reference.
-  const { rows } = await tx.execute<{ id: string; summary: string }>(sql`
+  const { rows } = await tx.execute<{
+    id: string;
+    summary: string;
+    sources: { id: string; revision: number }[];
+  }>(sql`
     WITH eligible AS (
-      SELECT task.id, task.title
+      SELECT task.id, task.title, task.task_revision
       FROM ${reminders} task
       WHERE task.user_id = ${principal.userId} AND task.kind = 'task' AND task.deleted_at IS NULL
         AND (task.id, task.task_revision) IN (
@@ -86,7 +124,8 @@ export async function readTaskChannel(
         )
       FOR SHARE OF task
     )
-    SELECT post.id, string_agg(task.title, ', ' ORDER BY ref.position) AS summary
+    SELECT post.id, string_agg(task.title, ', ' ORDER BY ref.position) AS summary,
+      jsonb_agg(jsonb_build_object('id',task.id,'revision',task.task_revision) ORDER BY ref.position) AS sources
     FROM ${workspaceChatMessages} post
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(post.record_refs) = 'array' THEN post.record_refs ELSE '[]'::jsonb END
@@ -115,8 +154,25 @@ export async function readTaskChannel(
       })),
     },
   ];
+  const sources: Source[] = rows.flatMap((row) =>
+    row.sources.map((source) => ({
+      recordId: row.id,
+      kind: "task" as const,
+      id: source.id,
+      revision: source.revision,
+      fields: ["title"] as const,
+    })),
+  );
+  const attemptId = randomUUID();
+  await access.storeManifest(tx, {
+    userId: principal.userId,
+    intentId: requestId,
+    attemptId,
+    sources,
+  });
   await access.recordDisclosure(tx, principal, {
-    operation: "coordinator.channel.tasks.read",
+    operation,
+    attemptId,
     outcome: "allowed",
     intentId: requestId,
     cutoff,
@@ -126,17 +182,9 @@ export async function readTaskChannel(
       original.entitlements.revision,
       original.revision,
     ]),
-    recordIds: rows.map((row) => row.id),
-    fields: [
-      "workspace",
-      "messages.id",
-      "messages.authorKind",
-      "messages.author",
-      "messages.answeredBy",
-      "messages.text",
-      "messages.truncated",
-    ],
-    resultDigest: digest(channels),
+    recordIds: [],
+    fields: ["title"],
+    resultDigest: digest({ channels, sources }),
   });
   return channels;
 }

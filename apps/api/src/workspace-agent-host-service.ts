@@ -70,6 +70,12 @@ export type WorkspaceAgentHostConfig = {
     principal: Principal,
     context: { requestId: string; cutoff: Date },
   ): Promise<CoordinatorChannels>;
+  /** Commit a redacted denial after the failed observation transaction rolls back. */
+  onChannelDenied?(
+    tx: Tx,
+    principal: Principal,
+    context: { requestId: string; cutoff: Date },
+  ): Promise<void>;
   /** Called inside the transaction when the owner's chat message is first saved. */
   onChatSent?(tx: Tx, userId: string, text: string): Promise<void>;
 };
@@ -601,10 +607,9 @@ export function createWorkspaceAgentHostService(
       input: LoadWorkspaceAgentInstructionsInput,
       requestId: string,
     ) {
-      return db.transaction(async (tx) => {
-        // A client can choose x-request-id. Use one server identifier for the coordinator's
-        // instruction and channel disclosure receipts, independent of the caller's header.
-        const loadId = config.readChannels ? randomUUID() : requestId;
+      // A client can choose x-request-id. Generate a trusted correlation ID before the load.
+      const loadId = config.readChannels ? randomUUID() : requestId;
+      const loading = db.transaction(async (tx) => {
         const at = now(),
           row = await boundHost(tx, principal, input, at),
           saved = row.schedule;
@@ -658,6 +663,14 @@ export function createWorkspaceAgentHostService(
             expectedVersion: saved.version,
           }),
         };
+      });
+      // Commit only a redacted denial once the observation and any staged sources roll back.
+      return loading.catch(async (error: unknown) => {
+        if (config.onChannelDenied && error instanceof AppError && error.code === "forbidden") {
+          const record = config.onChannelDenied;
+          await db.transaction((tx) => record(tx, principal, { requestId: loadId, cutoff: now() }));
+        }
+        throw error;
       });
     },
   };

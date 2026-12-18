@@ -103,3 +103,43 @@ it("requests rich message detail only when the caller explicitly asks", async ()
     "https://example.test/v1/mail/threads/thread%2Fid/messages?format=rich",
   ]);
 });
+
+it("keeps Finder terms in the Mail request body and forwards paging and cancellation", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(async () => Response.json({ items: [] }));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  const signal = new AbortController().signal;
+  const query = {
+    q: "alice+board@example.test & private.pdf",
+    offset: 20,
+    limit: 10,
+    includeArchived: false,
+    kind: "content" as const,
+  };
+  await client.searchWorkspace("mail", query, signal);
+  const [url, init] = fetch.mock.calls[0] ?? [];
+  expect(String(url)).toBe("https://example.test/v1/workspaces/mail/search");
+  expect(init?.method).toBe("POST");
+  expect(init?.signal).toBe(signal);
+  expect(new Headers(init?.headers).get("Content-Type")).toContain("application/json");
+  expect(JSON.parse(String(init?.body))).toEqual({ ...query, includeArchived: "false" });
+
+  await client.searchWorkspace("calendar", { q: "agenda" }, signal);
+  expect(String(fetch.mock.calls[1]?.[0])).toBe(
+    "https://example.test/v1/workspaces/calendar/search?q=agenda",
+  );
+  expect(fetch.mock.calls[1]?.[1]?.method ?? "GET").toBe("GET");
+  expect(fetch.mock.calls[1]?.[1]?.signal).toBe(signal);
+});
+
+it("does not retry private Finder searches in the URL when the POST is unavailable", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({}, { status: 404 }));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  await expect(client.searchWorkspace("mail", { q: "private" })).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]?.[0]).toBe("https://example.test/v1/workspaces/mail/search");
+  expect(fetch.mock.calls[0]?.[1]?.method).toBe("POST");
+});

@@ -9,7 +9,7 @@
 // - No wrong-platform modules: nothing in the browser bundle loads a native-only module, and
 //   Tauri code appears only as the desktop bridge the shared web UI loads behind `isTauri()`.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -142,6 +142,16 @@ export const publicConfigKeys = [
   "EXPO_PUBLIC_APP_URL",
 ];
 
+/** Defaults per target. e2e matches the export test host (e2e/renderer.ts, e2e/serve.ts). */
+export const targetDefaults = {
+  e2e: {
+    // Same-origin browser API, as in the Vite suite.
+    EXPO_PUBLIC_API_BASE_URL: "",
+    EXPO_PUBLIC_API_URL: "http://127.0.0.1:5184",
+    EXPO_PUBLIC_APP_URL: "http://127.0.0.1:5184",
+  },
+};
+
 export function configDigest(config) {
   return createHash("sha256")
     .update(JSON.stringify(Object.entries(config).sort()))
@@ -156,7 +166,11 @@ export function webShell(config) {
 // assets and their paths, in an order independent of filesystem enumeration and platform.
 export function webArtifactDigest(directory) {
   const root = resolve(directory);
-  const files = outputFiles(root)
+  return payloadDigest(root, outputFiles(root));
+}
+
+function payloadDigest(root, entries) {
+  const files = entries
     .map((file) => relative(root, file).split(sep).join("/"))
     .filter((path) => path !== "release.json" && path !== "static-output.json")
     .sort();
@@ -208,10 +222,21 @@ export function inspectStamp(stamp) {
   return problems;
 }
 
+// The export host serves what stat() resolves, including symlink targets. Never let
+// an entry it could serve escape either the payload digest or the configuration scan.
 function outputFiles(root) {
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
+  if (!lstatSync(root).isDirectory()) throw new Error("unsupported release root");
+  const files = [];
+  function visit(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile()) files.push(path);
+      else throw new Error(`unsupported release entry: ${relative(root, path)}`);
+    }
+  }
+  visit(root);
+  return files;
 }
 
 export function checkWebRelease(directory, envFiles = [], ciRevision) {
@@ -219,6 +244,12 @@ export function checkWebRelease(directory, envFiles = [], ciRevision) {
   const secrets = envFiles.flatMap((file) =>
     privateValues(parseEnvFile(readFileSync(file, "utf8"))),
   );
+  let files;
+  try {
+    files = outputFiles(root);
+  } catch (error) {
+    return [error.message];
+  }
   let stamp = null;
   try {
     stamp = JSON.parse(readFileSync(join(root, "release.json"), "utf8"));
@@ -233,10 +264,14 @@ export function checkWebRelease(directory, envFiles = [], ciRevision) {
       problems.push("/release.json: revision does not match the CI checkout (GITHUB_SHA)");
     if (stamp?.target !== "e2e")
       problems.push("/release.json: the CI browser candidate requires target e2e");
+    for (const [key, expected] of Object.entries(targetDefaults.e2e)) {
+      if (stamp?.publicConfig?.[key] !== expected)
+        problems.push(`/release.json: ${key} does not match the CI browser host`);
+    }
   }
-  if (stamp && stamp.artifactDigest !== webArtifactDigest(root))
+  if (stamp && stamp.artifactDigest !== payloadDigest(root, files))
     problems.push("/release.json: artifactDigest does not match the web payload");
-  for (const file of outputFiles(root)) {
+  for (const file of files) {
     const path = `/${relative(root, file).split(sep).join("/")}`;
     if (!textFile.test(path)) continue;
     problems.push(...inspectText(path, readFileSync(file, "utf8"), secrets));

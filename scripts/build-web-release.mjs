@@ -20,23 +20,14 @@ import {
   configDigest,
   localRevision,
   publicConfigKeys,
+  targetDefaults,
   webArtifactDigest,
   webShell,
 } from "./check-web-release.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-export { publicConfigKeys };
-
-/** Defaults per target. e2e matches the export test host (e2e/renderer.ts, e2e/serve.ts). */
-export const targetDefaults = {
-  e2e: {
-    // Same-origin browser API, as in the Vite suite.
-    EXPO_PUBLIC_API_BASE_URL: "",
-    EXPO_PUBLIC_API_URL: "http://127.0.0.1:5184",
-    EXPO_PUBLIC_APP_URL: "http://127.0.0.1:5184",
-  },
-};
+export { publicConfigKeys, targetDefaults };
 
 /** Host variables the bundler needs to run; nothing else from the caller is passed on. */
 const hostKeys = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "NODE_OPTIONS", "CI", "PNPM_HOME"];

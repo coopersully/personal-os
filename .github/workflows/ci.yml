@@ -411,6 +411,7 @@ jobs:
         if: matrix.shard == 1
         env:
           PERSONAL_OS_E2E_RENDERER: expo-export
+          PERSONAL_OS_E2E_CI_CANDIDATE: "1"
           PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
         run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts --project=${{ matrix.project }}
         timeout-minutes: 15

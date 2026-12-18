@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
+import { exportUsesNativeShell } from "../e2e/release-shell.mjs";
 import {
   buildEnvironment,
   publicConfig,
@@ -209,6 +210,79 @@ test("CI rejects a self-consistent candidate from another checkout or target", (
   const wrongTarget = check(revision);
   assert.equal(wrongTarget.status, 1);
   assert.match(wrongTarget.stderr, /target e2e/);
+});
+
+for (const key of ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_APP_URL"]) {
+  test(`CI rejects a recomputed candidate pointing ${key} outside the test host`, (t) => {
+    const root = mkdtempSync(join(tmpdir(), "nohmi-origin-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const config = publicConfig("e2e", { [key]: "https://wrong.example.test" });
+    writeFileSync(join(root, "index.html"), "<html></html>");
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, target: "e2e", config, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+    assert.deepEqual(checkWebRelease(root), []);
+    assert.match(checkWebRelease(root, [], revision).join(), new RegExp(key));
+  });
+}
+
+for (const entry of ["file", "dir", "fifo"]) {
+  test(`the release checker and build reject a ${entry} ${entry === "fifo" ? "entry" : "symlink"}`, {
+    skip: process.platform === "win32",
+  }, (t) => {
+    const parent = mkdtempSync(join(tmpdir(), "nohmi-entry-"));
+    t.after(() => rmSync(parent, { recursive: true, force: true }));
+    const root = join(parent, "web");
+    mkdirSync(root);
+    const config = publicConfig("e2e", {});
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, target: "e2e", config, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+    const path = join(root, "asset");
+    if (entry === "fifo") {
+      assert.equal(spawnSync("mkfifo", [path]).status, 0);
+    } else {
+      const outside = join(parent, "outside");
+      if (entry === "dir") mkdirSync(outside);
+      else writeFileSync(outside, "outside the candidate");
+      symlinkSync(outside, path, entry);
+    }
+    assert.match(checkWebRelease(root, [], revision).join(), /unsupported.*asset/);
+    assert.throws(() => webArtifactDigest(root), /unsupported.*asset/);
+  });
+}
+
+test("a missing stamp is allowed only for local export:web reuse", () => {
+  for (const localNative of [true, false]) {
+    const local = { ciCandidate: false, localNative };
+    assert.equal(exportUsesNativeShell(404, "", local), localNative);
+    assert.throws(() => exportUsesNativeShell(404, "", { ...local, ciCandidate: true }), /404/);
+    assert.throws(() => exportUsesNativeShell(500, "", local), /500/);
+  }
+});
+
+test("a served stamp overrides the runner shell and must be valid even locally", () => {
+  const config = publicConfig("e2e", { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1" });
+  const stamp = releaseStamp({ revision, target: "e2e", config, artifactDigest });
+  for (const ciCandidate of [true, false]) {
+    const options = { ciCandidate, localNative: false };
+    assert.equal(exportUsesNativeShell(200, JSON.stringify(stamp), options), true);
+    assert.throws(() => exportUsesNativeShell(200, "<html>", options), SyntaxError);
+    assert.throws(
+      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, version: 1 }), options),
+      /version/,
+    );
+    assert.throws(
+      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, target: "dev" }), options),
+      /target/,
+    );
+  }
 });
 
 test("production stamping needs a commit; only other targets may record a local identity", () => {

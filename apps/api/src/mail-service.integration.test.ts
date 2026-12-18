@@ -1081,6 +1081,46 @@ describe.sequential("mail service", () => {
     }
   });
 
+  it("resolves Mail search filters to a unique enabled account inside the selected set", async () => {
+    const [duplicate] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        calendarEnabled: false,
+        email: "elsewhere@example.com",
+        label: "Enabled",
+        mailEnabled: true,
+        provider: "google",
+        providerAccountId: "search-duplicate",
+        userId,
+      })
+      .returning({ id: calendarAccounts.id });
+    if (!duplicate) throw new Error("Missing second enabled account");
+    try {
+      const search = (account: string, accountIds?: string[]) =>
+        service.listThreads(userId, {
+          accountIds,
+          query: `Project account:${account}`,
+          limit: 10,
+        });
+      expect(await search("enabled")).toHaveLength(0);
+      expect(await search("Enabled", [enabledAccountId])).toHaveLength(1);
+      expect(await search(enabledAccountId)).toHaveLength(1);
+      expect(await search(enabledAccountId, [duplicate.id])).toHaveLength(0);
+      // A label that looks like a UUID never overrides the actual account ID.
+      await database.db
+        .update(calendarAccounts)
+        .set({ label: duplicate.id })
+        .where(eq(calendarAccounts.id, enabledAccountId));
+      expect(await search(duplicate.id)).toHaveLength(0);
+    } finally {
+      await database.db
+        .update(calendarAccounts)
+        .set({ label: "Enabled" })
+        .where(eq(calendarAccounts.id, enabledAccountId));
+      await database.db.delete(calendarAccounts).where(eq(calendarAccounts.id, duplicate.id));
+    }
+  });
+
   it("filters conversations by account, unread state, mailbox, and search fields", async () => {
     await expect(service.listThreads(userId, { limit: 100 })).resolves.toHaveLength(2);
     await expect(

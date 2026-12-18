@@ -11,6 +11,7 @@ import {
 } from "@personal-os/database";
 import {
   calendarHostScopes,
+  createReminderInputSchema,
   createTaskInputSchema,
   createTaskListInputSchema,
   createTaskProjectInputSchema,
@@ -55,8 +56,14 @@ type Item = {
 
 describe("Tasks agent", () => {
   let f: WorkspaceFixture;
+  type HumanClient = Awaited<ReturnType<typeof connectHumanFinanceClient>>;
+  let ownerClient: HumanClient;
+  let memberClient: HumanClient;
   beforeAll(async () => {
     f = await createMcpWorkspaceFixture();
+    // One real sign-in per person. Repeated fixture logins exhaust the account limit.
+    ownerClient = await connectHumanFinanceClient(f);
+    memberClient = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
   }, 120_000);
   afterAll(async () => {
     await f?.close();
@@ -171,7 +178,7 @@ describe("Tasks agent", () => {
       ).schedule.id,
     ).toBe(schedule.id);
 
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     expect((await human.getTodaySetup()).agents.tasks).toBe(true);
     expect((await human.getTasksAgentSetup()).schedules.map((s) => s.id)).toContain(schedule.id);
 
@@ -228,7 +235,7 @@ describe("Tasks agent", () => {
 
   it("offers a to-do from Mail as a card the person answers, once per message, with Undo", async () => {
     const { agent, host } = await registered("tasks-mail");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const message = await mailMessage("Passport", "Please renew your passport by January 15.");
     const input = {
       host,
@@ -352,7 +359,7 @@ describe("Tasks agent", () => {
 
   it("closes a task on evidence with Undo, once, and never again after the person reopens it", async () => {
     const { agent, host } = await registered("tasks-close");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const task = await human.createTask({ title: "Send the lease form" } as never);
     const receipt = await mailMessage("Lease", "We received your signed lease form. Thanks!");
     const input = {
@@ -484,10 +491,9 @@ describe("Tasks agent", () => {
     expect((await human.getTask(call.id)).lifecycle).toBe("open");
 
     // Without a live registration nothing is closed.
-    const human2 = await connectHumanFinanceClient(f);
-    const { schedules } = await human2.getTasksAgentSetup();
+    const { schedules } = await human.getTasksAgentSetup();
     const live = schedules.find((s) => s.id === host.scheduleId)!;
-    await human2.cancelTasksAgent(live.id, live.version);
+    await human.cancelTasksAgent(live.id, live.version);
     const other = await human.createTask({ title: "Pay the deposit" } as never);
     await agent.refuse("close_out_task", {
       ...input,
@@ -497,11 +503,8 @@ describe("Tasks agent", () => {
     expect((await human.getTask(other.id)).lifecycle).toBe("open");
   });
 
-  async function shareTripProject(
-    human: Awaited<ReturnType<typeof connectHumanFinanceClient>>,
-    name: string,
-  ) {
-    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+  async function shareTripProject(human: HumanClient, name: string) {
+    const member = memberClient;
     const list = await human.createTaskList({
       name,
       icon: "list",
@@ -524,7 +527,7 @@ describe("Tasks agent", () => {
     "respects a manual reopen by the %s without an agent receipt, even with fresh evidence",
     async (actor) => {
       const { agent, host } = await registered(`tasks-manual-reopen-${actor}`);
-      const human = await connectHumanFinanceClient(f);
+      const human = ownerClient;
       const shared = actor === "member" ? await shareTripProject(human, "Trip forms") : null;
       const title = `Submit the ${actor} form`;
       const created = await human.createTask({
@@ -559,7 +562,7 @@ describe("Tasks agent", () => {
 
   it("refuses unassigned and reassigned shared close-outs without writing anything", async () => {
     const { agent, host } = await registered("tasks-shared-close");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const { listId, projectId } = await shareTripProject(human, "Trip tickets");
     const task = await human.createTask({ listId, projectId, title: "Book tickets" } as never);
     const receipt = await mailMessage("Tickets", "Your tickets are booked.");
@@ -602,7 +605,7 @@ describe("Tasks agent", () => {
 
   it("checks locked prerequisites before closing shared work and preserves replay and Undo", async () => {
     const { agent, host, schedule } = await registered("tasks-completion-steps");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const { listId, projectId } = await shareTripProject(human, "Travel approval");
     const create = (title: string) =>
       human.createTask(createTaskInputSchema.parse({ title, listId, projectId }));
@@ -779,9 +782,145 @@ describe("Tasks agent", () => {
     expect((await human.getTask(task.id)).lifecycle).toBe("open");
   });
 
+  it.each(["mail_message", "reminder"] as const)(
+    "locks %s evidence through the prerequisite review and rechecks a waiting invalidation",
+    async (kind) => {
+      const { agent, host, schedule } = await registered(`tasks-evidence-${kind}`);
+      const human = ownerClient;
+      const { listId, projectId } = await shareTripProject(human, `Proof ${kind}`);
+      const userId = f.owner.id;
+      const now = () => new Date(fixtureNow);
+      const create = async (title: string) => {
+        const task = await human.createTask(
+          createTaskInputSchema.parse({ title, listId, projectId }),
+        );
+        await backdate(task.id, inDays(-1));
+        return human.assignTask(task.id, {
+          assigneeUserId: userId,
+          expectedRevision: task.revision,
+        });
+      };
+      const first = await create("Submit form");
+      const second = await create("Submit another form");
+      const proof =
+        kind === "mail_message"
+          ? await mailMessage("Form proof", "The form was accepted.")
+          : await human.createReminder(createReminderInputSchema.parse({ title: "Submit form" }));
+      if (kind === "reminder") await human.completeReminder(proof.id, true);
+      const context = {
+        requestId: crypto.randomUUID(),
+        principal: {
+          authorizationConnectionId: schedule.tenantAuthorizationConnectionId,
+          userId,
+          actorType: "agent" as const,
+          actorId: agent.credential.id,
+          scopes: new Set(tasksHostScopes),
+        },
+      };
+      let reads = 0;
+      const service = createTasksAgentService({
+        db: f.db,
+        now,
+        hosts: createTasksAgentHostService(f.db, now),
+        tasks: createTaskService({ db: f.db, now, movePreviewSecret: "fixture-only" }),
+        lockCompletionDependencies: async (_tx, scope) => {
+          reads++;
+          // A second connection cannot even take the lock needed for a non-key edit.
+          const locked = { cause: { code: "55P03" } };
+          if ("threadId" in proof) {
+            await expect(
+              f.db
+                .select()
+                .from(mailMessages)
+                .where(eq(mailMessages.id, proof.id))
+                .for("no key update", { noWait: true }),
+            ).rejects.toMatchObject(locked);
+            await expect(
+              f.db
+                .select()
+                .from(mailThreads)
+                .where(eq(mailThreads.id, proof.threadId))
+                .for("no key update", { noWait: true }),
+            ).rejects.toMatchObject(locked);
+          } else {
+            await expect(
+              f.db
+                .select()
+                .from(reminders)
+                .where(eq(reminders.id, proof.id))
+                .for("no key update", { noWait: true }),
+            ).rejects.toMatchObject(locked);
+          }
+          const step: DependencyTask = {
+            ownerId: userId,
+            projectId,
+            access: "edit",
+            state: "open",
+            prerequisites: [],
+            changeRevision: 1,
+          };
+          return {
+            reviewedRevision: 1,
+            snapshot: {
+              viewerId: userId,
+              ownerId: userId,
+              projectId,
+              tasks: new Map([[scope.taskId, step]]),
+            },
+          };
+        },
+      });
+      const close = (task: typeof first) =>
+        service.closeOut(context, {
+          host,
+          taskId: task.id,
+          expectedRevision: task.revision,
+          evidence: { kind, id: proof.id, summary: "Submission confirmed." },
+        });
+      expect((await close(first)).outcome).toBe("created");
+      const before = await closeOutState(second.id);
+      // Reverse the order. The close-out must wait for the evidence change and
+      // then fail before invoking the dependency reader or writing anything.
+      const { waiting } = await f.db.transaction(async (tx) => {
+        if ("threadId" in proof) {
+          await tx
+            .update(mailThreads)
+            .set({ deletedAt: now() })
+            .where(eq(mailThreads.id, proof.threadId));
+        } else {
+          await tx
+            .update(reminders)
+            .set({ completedAt: null, status: "inbox" })
+            .where(eq(reminders.id, proof.id));
+        }
+        const waiting = Promise.allSettled([close(second)]);
+        await vi.waitFor(
+          async () => {
+            const blocked = await tx.execute(sql`
+            SELECT DISTINCT pid FROM pg_locks
+            WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          `);
+            expect(blocked.rowCount).toBe(1);
+          },
+          { timeout: 10_000 },
+        );
+        return { waiting };
+      });
+      expect(await waiting).toMatchObject([
+        {
+          status: "rejected",
+          reason: { code: kind === "mail_message" ? "not_found" : "conflict" },
+        },
+      ]);
+      expect(reads).toBe(1);
+      expect(await closeOutState(second.id)).toEqual(before);
+    },
+    30_000,
+  );
+
   it("never closes a task again after the person reopens it in Tasks, and Undo only reverses its own close-out", async () => {
     const { agent, host } = await registered("tasks-reopen");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const task = await human.createTask({ title: "Mail the rent check" } as never);
     const receipt = await mailMessage("Rent", "We received your rent check.");
     const input = {
@@ -836,7 +975,7 @@ describe("Tasks agent", () => {
 
   it("changes tasks only through its own tools on its exact grant", async () => {
     const agent = await connect();
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const task = await human.createTask({ title: "Renew the car registration" } as never);
     const forbidden = { status: 403 };
     await expect(
@@ -877,7 +1016,7 @@ describe("Tasks agent", () => {
 
   it("asks about stale tasks as yes/no: drop or move the due date, each with Undo", async () => {
     const { agent, host } = await registered("tasks-stale");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const old = await human.createTask({ title: "Clean the garage" } as never);
     const asked = await agent.call<{ outcome: string; item: Item }>("ask_about_stale_task", {
       host,
@@ -977,7 +1116,7 @@ describe("Tasks agent", () => {
 
   it("hands the Sunday picks to the Calendar agent", async () => {
     const { agent, host } = await registered("tasks-week");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const a = await human.createTask({ title: "Draft the proposal", estimateMinutes: 90 } as never);
     const b = await human.createTask({ title: "Book flights" } as never);
     const picks = [
@@ -1027,10 +1166,10 @@ describe("Tasks agent", () => {
 
   it("withdraws reserved and reassigned picks without losing the other choices", async () => {
     const { agent, host } = await registered("tasks-eligibility");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const calendar = await connect([...calendarHostScopes]);
     const weekOf = "2099-11-30";
-    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    const member = memberClient;
     const list = await human.createTaskList(createTaskListInputSchema.parse({ name: "Team" }));
     const project = await human.createTaskProject(
       createTaskProjectInputSchema.parse({ name: "Trip", listId: list.id }),
@@ -1086,8 +1225,8 @@ describe("Tasks agent", () => {
   });
 
   it("withdraws the owner's weekly pick without revealing the new assignee's private slot", async () => {
-    const owner = await connectHumanFinanceClient(f);
-    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    const owner = ownerClient;
+    const member = memberClient;
     const { agent, host } = await registered("tasks-private-handoff");
     const calendar = await connect([...calendarHostScopes]);
     const weekOf = "2099-11-16";
@@ -1152,8 +1291,8 @@ describe("Tasks agent", () => {
   });
 
   it("limits shared picks to the active assignee and uses their planning zone", async () => {
-    const owner = await connectHumanFinanceClient(f);
-    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    const owner = ownerClient;
+    const member = memberClient;
     const { agent, host } = await registered("tasks-week-member", f.otherOwner.id);
     const weekOf = "2099-11-23";
     const list = await owner.createTaskList(
@@ -1247,7 +1386,7 @@ describe("Tasks agent", () => {
 
   it("checks the selected week and each prerequisite again before a hold", async () => {
     const { agent, host } = await registered("tasks-week-check");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const weekOf = "2099-12-14";
     const a = await human.createTask(createTaskInputSchema.parse({ title: "Waiting on approval" }));
     const b = await human.createTask(createTaskInputSchema.parse({ title: "Independent" }));
@@ -1343,7 +1482,7 @@ describe("Tasks agent", () => {
 
   it("respects a decline through the end of that local week only", async () => {
     const { agent, host } = await registered("tasks-decline");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const weekOf = "2099-12-07";
     const task = await human.createTask(createTaskInputSchema.parse({ title: "Organize files" }));
     const picks = [{ taskId: task.id, reason: "Before next week" }];
@@ -1361,7 +1500,7 @@ describe("Tasks agent", () => {
 
   it("refuses what it can't stand behind and keeps Undo honest", async () => {
     const { agent, host } = await registered("tasks-edges");
-    const human = await connectHumanFinanceClient(f);
+    const human = ownerClient;
     const missing = crypto.randomUUID();
     await expect(human.undoTasksAgentItem(missing)).rejects.toMatchObject({ status: 404 });
     expect((await human.getWeekTaskPicks("2099-01-05")).plan).toBeNull();

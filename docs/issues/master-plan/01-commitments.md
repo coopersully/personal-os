@@ -89,8 +89,8 @@ failed. Both editors now retain the draft when Save fails after a confirmed move
 71 editor tests, TypeScript and Biome passed on `3d9d555bf`. All four editor and test
 files match that revision byte for byte.
 
-On the access branch (`f50b79e51`), all 35 selected PostgreSQL and MCP tests passed together. Reassignment withdrew
-the weekly pick and hid the new planner’s time. Seven membership races covered
+On the access branch (`f50b79e51`), all 35 selected PostgreSQL and MCP tests passed
+together. Reassignment withdrew the weekly pick and hid the new planner’s time. Seven membership races covered
 completion, editing, trash, restore and assignment. A removal that committed first
 prevented both the Task write and its audit entry. When assignment committed first,
 removal cleared it.
@@ -141,6 +141,13 @@ check](../../../integration/workspace-agent/tasks-agent.integration.test.ts) pas
 after correcting its Undo assertion. Blocked, reopened, stale and unavailable steps left the
 task, audit, receipt and channel unchanged. One authorized completion replayed on the original
 live host. A different host and the revoked registration could not replay it. Human Undo worked.
+
+After combining the branches at `2f319a151`, the service now holds the Mail message
+and thread or completed Reminder through prerequisite review and commit. In two-connection
+tests, a concurrent edit could not lock that evidence during review. When trashing the
+thread or reopening the Reminder won first, completion waited and then stopped before
+review, with no Task change, audit entry, receipt or channel post. All 19 Tasks agent
+integration tests, five dependency tests and seven membership races passed together.
 
 - [ ] Rehome shared Lists and dependent rows transactionally or archive independently of the departing owner. Execute real deletion on fixtures with mixed outcomes. Preserve shared IDs and history across cascades. Roll back if a successor leaves.
 - [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.

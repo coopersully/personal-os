@@ -328,7 +328,10 @@ export function createTasksAgentService({
             eq(mailThreads.userId, userId),
             isNull(mailThreads.deletedAt),
           ),
-        );
+        )
+        // Keep both the message and its live thread stable through the prerequisite
+        // review, Task write and receipt. A pending trash must be rechecked first.
+        .for("share");
       if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
       if (message.receivedAt <= taskCreatedAt) throw tooOld();
       return;
@@ -366,7 +369,8 @@ export function createTasksAgentService({
           eq(reminders.kind, "reminder"),
           isNull(reminders.deletedAt),
         ),
-      );
+      )
+      .for("share");
     if (!reminder) throw new AppError("not_found", "That reminder wasn’t found.");
     if (!reminder.completedAt)
       throw new AppError(

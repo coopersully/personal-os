@@ -4,6 +4,7 @@ import type { User } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { ExpoBrowserShell } from "./browser-shell";
 
 vi.mock("react", async () => {
@@ -213,7 +214,9 @@ afterEach(() => {
 function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
-      <p>routed screen</p>
+      <WorkspaceClearance.Consumer>
+        {(bottom) => <p data-clearance={bottom}>routed screen</p>}
+      </WorkspaceClearance.Consumer>
     </ExpoBrowserShell>,
   );
 }
@@ -477,6 +480,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   h.me = () => json(200, { user: account() });
   shell();
   const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+  expect(screen.getByText("routed screen")).toHaveAttribute("data-clearance", "0");
   const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
     link.getAttribute("aria-label"),
   );
@@ -531,6 +535,7 @@ it("uses the iPhone app bar and page dock on a narrow window", async () => {
   h.width = 390;
   const view = shell();
   expect(await screen.findByText("page dock")).toBeInTheDocument();
+  expect(screen.getByText("routed screen")).toHaveAttribute("data-clearance", "56");
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
   view.unmount();
@@ -580,6 +585,10 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(window.localStorage.getItem("agent-chat-hidden")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
   expect(await screen.findByRole("complementary", { name: "Agent chat" })).toBeVisible();
+  // Hiding keeps the conversation mounted, so the unsent draft survives.
+  expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
+  // Floating is a Mac window feature; browsers ignore a stored preference.
+  expect(screen.queryByRole("button", { name: "Float agent chat" })).toBeNull();
   // The conversation screens are the chat themselves: no second pane.
   h.path = "/agent-chat";
   view.rerender(
@@ -690,6 +699,38 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
     // Compose stays with AppKit's fallback until Mail owns it in the frame.
     expect(send("compose")).toBe(false);
     expect(send("unknown")).toBe(false);
+  } finally {
+    delete (window as { webkit?: unknown }).webkit;
+  }
+});
+
+it("floats the agent chat inside the Mac window and docks it again with the same draft", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  window.localStorage.removeItem("agent-chat-floating");
+  window.localStorage.removeItem("agent-chat-floating-layout");
+  Object.assign(window, {
+    webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => true } } },
+  });
+  try {
+    h.me = () => json(200, { user: account() });
+    shell();
+    const draft = await screen.findByRole("textbox", { name: "Message agent" });
+    fireEvent.click(screen.getByRole("button", { name: "Float agent chat" }));
+    expect(window.localStorage.getItem("agent-chat-floating")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
+    const move = screen.getByRole("button", { name: "Move agent chat" });
+    fireEvent.keyDown(move, { key: "ArrowLeft" });
+    expect(
+      JSON.parse(window.localStorage.getItem("agent-chat-floating-layout") ?? "{}"),
+    ).toMatchObject({
+      right: false,
+      bottom: true,
+    });
+    expect(screen.getByRole("button", { name: "Resize floating chat" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dock agent chat" }));
+    expect(window.localStorage.getItem("agent-chat-floating")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Move agent chat" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
   } finally {
     delete (window as { webkit?: unknown }).webkit;
   }

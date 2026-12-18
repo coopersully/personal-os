@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
 import { useContext } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { InboxControls } from "./inbox-controls";
 import { MailNavigation } from "./mail-navigation.ios";
 
@@ -10,52 +10,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-vi.mock("expo-router/native-tabs", () => ({
-  NativeTabs: Object.assign(
-    ({ children }: PropsWithChildren) => (
-      <>
-        <div role="tablist">{children}</div>
-        {useContext(InboxControls)?.heading}
-        {useContext(InboxControls)?.compose}
-        <output aria-label="Sender photos">
-          {JSON.stringify(Array.from(useContext(InboxControls)?.photos ?? []))}
-        </output>
-        <output aria-label="Swipe actions">
-          {JSON.stringify(useContext(InboxControls)?.swipe)}
-        </output>
-      </>
-    ),
-    {
-      Trigger: Object.assign(
-        ({
-          name,
-          hidden,
-          accessibilityLabel,
-          children,
-        }: {
-          name: string;
-          hidden?: boolean;
-          accessibilityLabel: string;
-          children: React.ReactNode;
-        }) => (
-          <button
-            hidden={hidden}
-            type="button"
-            role="tab"
-            aria-label={accessibilityLabel}
-            onClick={() => (nav.path = "/mail/" + name)}
-          >
-            {children}
-          </button>
-        ),
-        {
-          Icon: () => null,
-          Label: ({ children }: PropsWithChildren) => children,
-          Badge: ({ children }: PropsWithChildren) => children,
-        },
-      ),
-    },
-  ),
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("../../navigation/workspace-motion", () => ({ useWorkspaceMotion: () => null }));
+vi.mock("../../navigation/use-stable-pan", () => ({ useStablePan: () => ({}) }));
+vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => undefined }));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaInsetsContext: (await import("react")).createContext({ bottom: 0 }),
+  useSafeAreaInsets: () => ({ bottom: 34 }),
 }));
 const nav = vi.hoisted(() => ({
   path: "/mail",
@@ -64,10 +26,27 @@ const nav = vi.hoisted(() => ({
   navigate: vi.fn(),
   replace: vi.fn(),
 }));
-vi.mock("react-native", async () => import("../../../test/native"));
+vi.mock("react-native", async () => {
+  const native = await import("../../../test/native");
+  return { ...native, Platform: { OS: "ios" }, Animated: { View: native.View } };
+});
 vi.mock("expo-router", () => ({
   usePathname: () => nav.path,
   router: nav,
+  Stack: () => {
+    const controls = useContext(InboxControls);
+    return (
+      <>
+        <output aria-label="Page clearance">{useContext(WorkspaceClearance)}</output>
+        {controls?.heading}
+        {controls?.compose}
+        <output aria-label="Sender photos">
+          {JSON.stringify(Array.from(controls?.photos ?? []))}
+        </output>
+        <output aria-label="Swipe actions">{JSON.stringify(controls?.swipe)}</output>
+      </>
+    );
+  },
 }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({ ink: "black", secondary: "gray" }),
@@ -162,6 +141,8 @@ it("starts with every inbox checked, updates the dock title and composes from th
   fireEvent.click(personal);
   expect(screen.getAllByText("work@example.test")).toHaveLength(2);
   fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/compose");
+  nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
   expect(screen.getByText("Compose from b")).toBeTruthy();
   fireEvent.click(work);
@@ -213,6 +194,7 @@ it("returns to the originating conversation tab when compose closes or loses its
   nav.path = "/mail/chat";
   const view = render(<MailNavigation />);
   fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "Compose from a" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
@@ -245,10 +227,10 @@ it("binds swipe preferences and usable account photos to the inbox", () => {
     { id: "unknown", email: null, avatarUrl: null },
   ];
   render(<MailNavigation />);
-  expect(JSON.parse(screen.getByLabelText("Sender photos").textContent!)).toEqual([
+  expect(JSON.parse(screen.getByLabelText("Sender photos").textContent ?? "")).toEqual([
     ["personal@example.test", "https://account.example.org/maya"],
   ]);
-  expect(JSON.parse(screen.getByLabelText("Swipe actions").textContent!)).toEqual({
+  expect(JSON.parse(screen.getByLabelText("Swipe actions").textContent ?? "")).toEqual({
     left: "star",
     right: "archive",
   });
@@ -272,4 +254,27 @@ it("names a single inbox and counts a partial selection across three accounts", 
   expect(screen.getByText("in")).toBeVisible();
   expect(screen.getAllByText("School")).toHaveLength(2);
   expect(school).toBeChecked();
+});
+
+it("keeps one tab list and disables Compose without a sender", () => {
+  nav.empty = true;
+  render(<MailNavigation />);
+  expect(screen.getAllByRole("tablist")).toHaveLength(1);
+  const compose = screen.getByRole("tab", { name: "New message" });
+  expect(compose).toBeDisabled();
+  fireEvent.click(compose);
+  expect(nav.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+});
+
+it("clears one home indicator, dock row and fade in Inbox and keeps Chat free of the fade", () => {
+  const view = render(<MailNavigation />);
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("142");
+  fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+  nav.path = "/mail/chat";
+  view.rerender(<MailNavigation />);
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("86");
+  expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
 });

@@ -1,10 +1,11 @@
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useContext } from "react";
 import { Animated, Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
 import { PageRefreshControl } from "./page-refresh";
+import { WorkspaceClearance } from "./workspace-clearance";
 import { useWorkspaceHeaderInset } from "./workspace-header-inset";
 
 export function Screen({
@@ -27,7 +28,7 @@ export function Screen({
   backgroundColor?: string;
   bounces?: boolean;
   fadingScrollbar?: boolean;
-  /** The page sits inside native tabs, whose floating bar covers the bottom of the page. */
+  /** The page sits under the workspace dock, which floats over the bottom of the page. */
   tabBar?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
@@ -39,8 +40,12 @@ export function Screen({
   const motion = useWorkspaceMotion();
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
-  // Native tabs add no insets of their own, so a tab page clears the floating bar itself.
-  const tabBarInset = tabBar && Platform.OS === "ios" ? tabBarClearance : undefined;
+  const clearance = useContext(WorkspaceClearance);
+  const bottom = Math.max(
+    insets.bottom,
+    chrome || tabBar ? clearance : 0,
+    tabBar && Platform.OS === "ios" ? tabBarClearance : 0,
+  );
   return (
     <View
       style={{
@@ -80,7 +85,7 @@ export function Screen({
                   edgeToEdge ? styles.edgeContent : content,
                   {
                     paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
-                    paddingBottom: tabBarInset ?? Math.max(insets.bottom, 20),
+                    paddingBottom: Math.max(bottom, 20),
                   },
                 ]}
               >
@@ -94,7 +99,7 @@ export function Screen({
                     flex: 1,
                     minHeight: 0,
                     paddingTop: headerInset,
-                    paddingBottom: tabBarInset ?? insets.bottom,
+                    paddingBottom: bottom,
                   },
                 ]}
               >
@@ -107,7 +112,7 @@ export function Screen({
     </View>
   );
 }
-/** Bottom space that keeps a page's last row above the floating native tab bar; lists use the same. */
+/** Bottom space that keeps a page's last row clear of the dock and its fade. */
 export const tabBarClearance = 100;
 const styles = StyleSheet.create({
   edgeContent: { width: "100%", alignSelf: "stretch", flexGrow: 1 },

@@ -1,10 +1,12 @@
 import { router, usePathname } from "expo-router";
-import { Platform, Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
+import { captureGap, captureSize } from "./workspace-clearance";
 
-/** Contextual capture for Tasks. Calendar and Mail have no add button until they can create. */
+/** Contextual capture for Tasks. Mail owns its own Compose action. */
 export function WorkspaceAddButton({
   browserOwnsTaskCapture = false,
 }: {
@@ -18,12 +20,13 @@ export function WorkspaceAddButton({
         : "project"
       : null;
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   // The browser task workspace owns capture in its active list or directory.
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   if (owner === "tasks" && page === "views") return null;
   if (owner !== "tasks") return null;
   return (
-    <GlassSurface style={[styles.floating, Platform.OS === "ios" && { bottom: 96 }]}>
+    <GlassSurface style={[styles.floating, { bottom: insets.bottom + captureGap }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={container ? `Add ${container}` : "Add task"}
@@ -45,11 +48,12 @@ export function WorkspaceAddButton({
 const styles = StyleSheet.create({
   floating: {
     position: "absolute",
+    // Above the dock fade, below the workspace header.
+    zIndex: 1,
     right: 20,
-    bottom: 16,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: captureSize,
+    height: captureSize,
+    borderRadius: captureSize / 2,
     overflow: "hidden",
   },
   button: { flex: 1, alignItems: "center", justifyContent: "center" },

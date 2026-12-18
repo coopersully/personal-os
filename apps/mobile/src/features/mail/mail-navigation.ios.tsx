@@ -1,11 +1,10 @@
 import { router, usePathname } from "expo-router";
-import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { icons, selectedIcons } from "../../components/icons";
+import { Dock, DockInsets } from "../../components/workspace-dock";
+import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { byDisplayName } from "../../lib/display-order";
-import { workspacePages } from "../../navigation/workspace-pages";
-import { useTheme, workspaceColor } from "../../theme";
+import { useTheme } from "../../theme";
 import { useMailQueue } from "../decisions/mail-queue";
 import { useSettingsResource } from "../settings/data";
 import { MailComposer } from "./composer";
@@ -33,7 +32,6 @@ export function MailNavigation() {
 
 function MailPages() {
   const theme = useTheme();
-  const accent = workspaceColor(theme, "mail");
 
   const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
@@ -164,41 +162,23 @@ function MailPages() {
         scope,
       }}
     >
-      <NativeTabs tintColor={accent} iconColor={{ default: theme.secondary, selected: accent }}>
-        {workspacePages.mail.map((page) => (
-          <NativeTabs.Trigger
-            key={page.name}
-            name={page.name}
-            hidden={page.name === "review" && !installed}
-            disableAutomaticContentInsets
-            accessibilityLabel={
-              page.name === "review" && pending ? `Decisions, ${pending} pending` : page.label
-            }
-          >
-            <NativeTabs.Trigger.Icon
-              renderingMode="template"
-              src={{ default: icons[page.icon], selected: selectedIcons[page.icon] }}
-            />
-            <NativeTabs.Trigger.Label>{page.label}</NativeTabs.Trigger.Label>
-            {/* Only a real ask earns a badge; an unread count is not one (brand kit, No hooks). */}
-            {page.name === "review" && pending > 0 && (
-              <NativeTabs.Trigger.Badge>
-                {pending > 99 ? "99+" : String(pending)}
-              </NativeTabs.Trigger.Badge>
-            )}
-          </NativeTabs.Trigger>
-        ))}
-        <NativeTabs.Trigger
-          name="compose"
-          prominent
-          disabled={!sender}
-          accessibilityLabel="New message"
-          disableAutomaticContentInsets
-        >
-          <NativeTabs.Trigger.Icon renderingMode="template" src={icons.add} />
-          <NativeTabs.Trigger.Label>Compose</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-      </NativeTabs>
+      <DockInsets>
+        <WorkspaceTabs workspace="mail" />
+      </DockInsets>
+      {path.split("/")[1] === "mail" && (
+        <Dock
+          hideDecisions={!installed}
+          composeEnabled={!!sender}
+          // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
+          badges={{ review: mailBadge(pending, "pending") }}
+        />
+      )}
     </InboxControls.Provider>
   );
+}
+
+function mailBadge(count: number, description: string) {
+  return count > 0
+    ? { value: count > 99 ? "99+" : String(count), label: `${count} ${description}` }
+    : undefined;
 }

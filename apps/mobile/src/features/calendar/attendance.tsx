@@ -33,9 +33,18 @@ export function attendanceLinks(
         : event.conferenceUrl,
     ) ?? meetingLink(event.location);
   const location = event.location?.trim();
+  // Locations may retain private Mail access instructions. Prefer no shortcut over disclosing
+  // ambiguous code/credential text to a maps provider; normal address text stays readable.
+  const instructions = location?.replace(/([a-z])([A-Z])/g, "$1 $2");
+  const hasAccessInstructions =
+    !!instructions &&
+    /(?:\b(?:code|access|pin|password|pwd|pass[\s_-]*(?:code|word)|lock[\s_-]*box|key[\s_-]*(?:box|pad)|door|gate|entry|instructions?)(?![a-z])|(?:access|door|gate|entry|lockbox|pass)[\s_-]*(?:code|pin|word)|(?:code|pin)\d)/i.test(
+      instructions,
+    );
   // A URL, including an unsupported scheme, is never treated as a street address.
   const physical =
     location &&
+    !hasAccessInstructions &&
     !/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|\b(?:pwd|password|token|passcode|meeting\s*id|access(?:[_ -]?code)?|(?:door|gate|entry)[_ -]?(?:code|pin)|instructions?|dial|pin)\b|[\r\n])/i.test(
       location,
     );

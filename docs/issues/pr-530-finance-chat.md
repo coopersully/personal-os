@@ -126,8 +126,9 @@ Tracking policy remains with [PR #575 — Markdown tracking](https://github.com/
 
 ## Follow-up from review
 
-- [ ] Finance approval finalization now also writes the Finance channel through the copy
+- [x] Finance approval finalization now also writes the Finance channel through the copy
   trigger. If the channel table stays locked past Finance's transaction limits, the terminal
   approval state and its report roll back together, and a blocked approval is not reclaimed
   when the channel recovers. Track this with slice 4c (retire Finance's old chat tables):
   finalization must keep or recover its outcome independently of channel delivery.
+  Fixed by migration 0229's durable outbox; see [slice 4c](pr-finance-chat-retire.md).

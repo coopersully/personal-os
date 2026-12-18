@@ -1,4 +1,4 @@
-import { applyScheduleDecision } from "@personal-os/api-client/decisions";
+import { applyScheduleDecision, undoScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
   type Reminder,
@@ -365,7 +365,8 @@ export function useTodayData() {
 
   /**
    * Agent-only decision stack: one yes/no answer through the schedule-proposal API. The shared
-   * DecisionStack owns the one Sonner toast; schedule proposals have no server inverse, so no Undo.
+   * DecisionStack owns the one Sonner toast, whose Undo reopens the proposal (and moves an
+   * accepted task or event back) through the server's short undo window.
    */
   const [deciding, setDeciding] = useState(false);
   async function decide(
@@ -377,22 +378,28 @@ export function useTodayData() {
     const started = owner;
     setDeciding(true);
     try {
-      const outcome = await applyScheduleDecision(
-        api,
-        { workspace: item.workspace, id: item.recordId },
-        side,
-      );
+      const card = { workspace: item.workspace, id: item.recordId };
+      const outcome = await applyScheduleDecision(api, card, side);
       if (scope.current !== started) return { outcome: "abandoned" };
       // The answer changes the decision queue, the proposal's record and its calendar.
-      await Promise.all([
-        reread(),
-        client.invalidateQueries({ queryKey: ["decisions", started] }),
-        client.invalidateQueries({ queryKey: ["calendar", started] }),
-        client.invalidateQueries({ queryKey: ["tasks"] }),
-      ]);
-      return outcome === "applied"
-        ? { outcome, title: side === "accept" ? "Schedule updated" : "Proposal declined" }
-        : { outcome };
+      const settle = () =>
+        Promise.all([
+          reread(),
+          client.invalidateQueries({ queryKey: ["decisions", started] }),
+          client.invalidateQueries({ queryKey: ["calendar", started] }),
+          client.invalidateQueries({ queryKey: ["tasks"] }),
+        ]);
+      await settle();
+      if (outcome !== "applied") return { outcome };
+      return {
+        outcome,
+        title: side === "accept" ? "Schedule updated" : "Proposal declined",
+        undo: async () => {
+          const undone = await undoScheduleDecision(api, card);
+          if (scope.current === started) await settle();
+          return undone;
+        },
+      };
     } finally {
       setDeciding(false);
     }

@@ -209,7 +209,11 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       forecast.evidence.balances.some((row) => !row.sourceRevision)
     )
       reasons.add("payday_scope_mismatch");
-    if (forecast.protectedFloor.status !== "confirmed") reasons.add("protection_unknown");
+    if (
+      forecast.protectedFloor.status !== "confirmed" ||
+      !Number.isSafeInteger(forecast.protectedFloor.lowestIntradayMarginMinorUnits)
+    )
+      reasons.add("protection_unknown");
   }
   if (cashflow?.schedule.unavailableSources.length) reasons.add("schedule_incomplete");
   const categories = new Map<string | null, BudgetCategoryRoom>();
@@ -253,7 +257,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       row.estimatedUsableCents = Math.min(
         row.observedRemainingCents as number,
         position?.spendable.cents as number,
-        forecast.protectedFloor.lowestEndOfDayMarginMinorUnits,
+        forecast.protectedFloor.lowestIntradayMarginMinorUnits as number,
       );
   }
   return {

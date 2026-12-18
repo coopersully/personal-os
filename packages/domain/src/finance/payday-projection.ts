@@ -89,6 +89,8 @@ export interface PaydayEvent {
 }
 export interface PaydayProjectionDay {
   localDate: string;
+  /** Absent on projections saved before debit-first ordering. */
+  estimatedIntradayLowMinorUnits?: number;
   estimatedEndOfDayBalanceMinorUnits: number;
   expectedIncomingMinorUnits: number;
   expectedOutgoingMinorUnits: number;
@@ -112,6 +114,8 @@ export type PaydayProjection =
       expectedEndPaydayIncomeMinorUnits: number;
       openingBalanceMinorUnits: number;
       endingBalanceMinorUnits: number;
+      lowestIntradayBalance?: { amountMinorUnits: number; localDate: string };
+      firstOverdraftLocalDate?: string | null;
       lowestEndOfDayBalance: {
         amountMinorUnits: number;
         localDate: string;
@@ -123,6 +127,8 @@ export type PaydayProjection =
         | {
             status: "confirmed";
             amountMinorUnits: number;
+            lowestIntradayMarginMinorUnits?: number;
+            firstBelowFloorLocalDate?: string | null;
             lowestEndOfDayMarginMinorUnits: number;
             belowFloorAtEndOfDay: boolean;
             sourceRevision: string;
@@ -185,7 +191,7 @@ function signed(record: MovementIdentity, amount: number): number {
   return record.direction === "incoming" ? amount : -amount;
 }
 
-/** Bounded, end-of-day estimates only. Never returns affordability or safe-to-spend authority. */
+/** Bounded debit-first and end-of-day estimates. Never returns affordability or safe-to-spend authority. */
 export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjection {
   const reasons: { code: PaydayUnavailableReason; evidenceId: string | null }[] = [];
   const reject = (code: PaydayUnavailableReason, evidenceId: string | null = null) => {
@@ -436,13 +442,32 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
     localDate: input.asOfLocalDate,
     basis: "opening" as "opening" | "end_of_day",
   };
+  const floorAmount = floor ? BigInt(floor.amountMinorUnits as number) : null;
+  let intradayLow = { amountMinorUnits: Number(opening), localDate: input.asOfLocalDate };
+  let firstOverdraft = opening < 0n ? input.asOfLocalDate : null;
+  let firstBreach = floorAmount !== null && opening < floorAmount ? input.asOfLocalDate : null;
   const days: PaydayProjectionDay[] = [];
   const safe = (value: bigint) =>
     value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER);
   if (!safe(balance))
     return { status: "unavailable", reasons: [{ code: "overflow", evidenceId: null }] };
   for (const localDate of [...byDay.keys()].sort()) {
-    const events = (byDay.get(localDate) ?? []).sort((a, b) => a.id.localeCompare(b.id));
+    // Unknown ordering is conservative. Actual debits and scheduled debits both
+    // precede any credit, including pay. Keep the event trace in arithmetic order.
+    const events = (byDay.get(localDate) ?? []).sort(
+      (a, b) =>
+        Number(a.signedAmountMinorUnits >= 0) - Number(b.signedAmountMinorUnits >= 0) ||
+        a.id.localeCompare(b.id),
+    );
+    const low = events.reduce(
+      (sum, event) =>
+        event.signedAmountMinorUnits < 0 ? sum + BigInt(event.signedAmountMinorUnits) : sum,
+      balance,
+    );
+    if (low < BigInt(intradayLow.amountMinorUnits))
+      intradayLow = { amountMinorUnits: Number(low), localDate };
+    if (low < 0n) firstOverdraft ??= localDate;
+    if (floorAmount !== null && low < floorAmount) firstBreach ??= localDate;
     const incoming = events
       .filter((event) => event.kind === "expected" && event.signedAmountMinorUnits >= 0)
       .reduce((sum, event) => sum + BigInt(event.signedAmountMinorUnits), 0n);
@@ -453,10 +478,11 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
       .filter((event) => event.kind !== "expected")
       .reduce((sum, event) => sum + BigInt(event.signedAmountMinorUnits), 0n);
     balance += incoming - outgoing + actual;
-    if (![balance, incoming, outgoing, actual].every(safe))
+    if (![balance, low, incoming, outgoing, actual].every(safe))
       return { status: "unavailable", reasons: [{ code: "overflow", evidenceId: localDate }] };
     days.push({
       localDate,
+      estimatedIntradayLowMinorUnits: Number(low),
       estimatedEndOfDayBalanceMinorUnits: Number(balance),
       expectedIncomingMinorUnits: Number(incoming),
       expectedOutgoingMinorUnits: Number(outgoing),
@@ -469,7 +495,12 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
   const floorMargin = floor
     ? BigInt(lowest.amountMinorUnits) - BigInt(floor.amountMinorUnits as number)
     : null;
-  if (floorMargin !== null && !safe(floorMargin))
+  const intradayMargin =
+    floorAmount === null ? null : BigInt(intradayLow.amountMinorUnits) - floorAmount;
+  if (
+    (floorMargin !== null && !safe(floorMargin)) ||
+    (intradayMargin !== null && !safe(intradayMargin))
+  )
     return { status: "unavailable", reasons: [{ code: "overflow", evidenceId: null }] };
   return {
     status: "estimated",
@@ -483,6 +514,8 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
     expectedEndPaydayIncomeMinorUnits: payday?.remainingExpectedMinorUnits ?? 0,
     openingBalanceMinorUnits: Number(opening),
     endingBalanceMinorUnits: Number(balance),
+    lowestIntradayBalance: intradayLow,
+    firstOverdraftLocalDate: firstOverdraft,
     lowestEndOfDayBalance: lowest,
     days,
     protectedFloor:
@@ -490,6 +523,8 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
         ? {
             status: "confirmed",
             amountMinorUnits: floor.amountMinorUnits as number,
+            lowestIntradayMarginMinorUnits: Number(intradayMargin),
+            firstBelowFloorLocalDate: firstBreach,
             lowestEndOfDayMarginMinorUnits: Number(floorMargin),
             belowFloorAtEndOfDay: floorMargin < 0n,
             sourceRevision: floor.sourceRevision,
@@ -498,7 +533,7 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
     assumptions: [
       "Expected movements, including the selected end-payday income, are estimates rather than actual receipts.",
       "Balances aggregate supplied scoped cash-account evidence; current and available bases are never inferred.",
-      "Daily points are end-of-day aggregates. Same-day incoming/outgoing order and intraday lows are unknown.",
+      "When exact intraday lows are unknown, daily estimates apply debits before credits and show the closing balance separately.",
       "A protected-floor comparison is not affordability or safe-to-spend authority.",
     ],
     evidence: {

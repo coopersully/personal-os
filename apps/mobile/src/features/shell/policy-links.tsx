@@ -1,9 +1,12 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { publicDocumentUrl } from "../../lib/public-documents";
 import { spacing, useTheme } from "../../theme";
+import { isDesktopHost } from "./desktop-host";
 
 /**
  * The public documents every signed-out screen links to, as the web `AuthFooter` does. They are
- * static pages outside the app, so each opens as its own document rather than through the router.
+ * static pages on the public site, so each opens as its own document rather than through the
+ * router.
  */
 export const policyLinks = [
   { href: "/about/", label: "About" },
@@ -15,11 +18,17 @@ export const policyLinks = [
   { href: "/sms/", label: "SMS Policy" },
 ] as const;
 
-export function PolicyLinks({
-  open = (href: string) => window.location.assign(href),
-}: {
-  open?: (href: string) => void;
-}) {
+/**
+ * Opens a public document on the public site, since a development server or another app origin
+ * does not serve it. In the Mac app it opens in the system browser so the app document stays.
+ */
+export function openPolicyDocument(href: string) {
+  const url = publicDocumentUrl(href);
+  if (isDesktopHost()) return void Linking.openURL(url);
+  window.location.assign(url);
+}
+
+export function PolicyLinks({ open = openPolicyDocument }: { open?: (href: string) => void }) {
   const t = useTheme();
   return (
     <View role="navigation" aria-label="About nohmi and policies">

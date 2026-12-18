@@ -138,14 +138,43 @@ export function connectionOutcome(outcome: ConnectorAuthorizationOutcome): {
   }
 }
 
+/** Whether a step's account read has loaded, is loading, or failed. */
+type ReadState = "loading" | "failed" | "loaded";
+const readState = (query: { data: unknown; isError: boolean }): ReadState =>
+  query.data !== undefined ? "loaded" : query.isError ? "failed" : "loading";
+
+/**
+ * A failed account read: one Sonner error with a Retry that re-reads only that list. Each new
+ * failure shows it again, and it goes away once the read succeeds or the step is left.
+ */
+function useReadRetry(
+  query: { isError: boolean; errorUpdateCount: number; refetch: () => Promise<unknown> },
+  id: string,
+  title: string,
+) {
+  const refetch = useRef(query.refetch);
+  refetch.current = query.refetch;
+  const { isError, errorUpdateCount } = query;
+  useEffect(() => {
+    if (!isError) return;
+    actionToast(title).error({
+      id,
+      description: "Check your connection, then retry.",
+      duration: Number.POSITIVE_INFINITY,
+      action: { label: "Retry", onClick: () => void refetch.current() },
+    });
+    return () => void dismissToast(id);
+  }, [isError, errorUpdateCount, id, title]);
+}
+
 const pendingLimitMs = 30_000;
 const pollMs = 1_000;
 
 /**
  * The connector callback's return to `/setup` (D-12): one Sonner toast follows the attempt from
  * "confirming" to the outcome the server confirmed, then the address drops the callback's
- * parameters so a reload never repeats it. A pending attempt is re-read each second for up to
- * thirty seconds.
+ * parameters so a reload never repeats it. A pending attempt is re-read each second; after thirty
+ * seconds, however long a request takes, the toast settles and later answers are ignored.
  */
 function useConnectionReturn(
   search: string,
@@ -172,39 +201,59 @@ function useConnectionReturn(
       return;
     }
     let live = true;
+    let settled = false;
     const id = actionToast("Confirming your connection…").loading(
       "Checking the secure result with nohmi.",
     );
-    let settled = false;
+    /** Settles the toast once; whatever arrives afterwards (a late answer) is ignored. */
+    const settle = (show: () => void) => {
+      if (settled || !live) return false;
+      settled = true;
+      clearTimeout(deadline);
+      show();
+      return true;
+    };
+    // The limit runs on its own clock, so a request that never answers cannot hold the toast.
+    const deadline = setTimeout(
+      () =>
+        settle(() =>
+          actionToast("Restart the connection").error({
+            id,
+            description: "This is taking longer than expected. Start the connection again.",
+          }),
+        ),
+      pendingLimitMs,
+    );
     void (async () => {
-      const started = Date.now();
       try {
         let outcome = await session.api().getConnectorAuthorizationAttempt(back.id);
-        while (live && outcome.status === "pending" && Date.now() - started < pendingLimitMs) {
+        while (!settled && live && outcome.status === "pending") {
           await wait(pollMs);
+          if (settled || !live) return;
           outcome = await session.api().getConnectorAuthorizationAttempt(back.id);
         }
-        if (!live) return;
-        settled = true;
         const view = connectionOutcome(outcome);
-        if (view.connected) {
-          actionToast(view.title).success({ id, description: view.description });
-          connected.current();
-        } else actionToast(view.title).error({ id, description: view.description });
-      } catch {
-        if (!live) return;
-        settled = true;
-        actionToast("Restart the connection").error({
-          id,
-          description:
-            "nohmi couldn’t confirm that connection. Start again; your existing account was not changed.",
+        settle(() => {
+          if (view.connected) {
+            actionToast(view.title).success({ id, description: view.description });
+            connected.current();
+          } else actionToast(view.title).error({ id, description: view.description });
         });
+      } catch {
+        settle(() =>
+          actionToast("Restart the connection").error({
+            id,
+            description:
+              "nohmi couldn’t confirm that connection. Start again; your existing account was not changed.",
+          }),
+        );
       }
     })();
     return () => {
       // Leaving setup mid-check must not strand the loading toast.
       if (!settled) dismissToast(id);
       live = false;
+      clearTimeout(deadline);
     };
   }, []);
 }
@@ -251,6 +300,8 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
     enabled: selected.includes("finances") && ["finances", "ready"].includes(step),
     queryFn: async () => (await session.api().getFinanceOverview()).accounts,
   });
+  useReadRetry(connectors, "setup-connectors-read", "Couldn’t load connected accounts");
+  useReadRetry(finances, "setup-finance-read", "Couldn’t load financial institutions");
   useConnectionReturn(
     search,
     () => void client.invalidateQueries({ queryKey: ["setup", user.id, "connectors"] }),
@@ -365,7 +416,12 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
       exit={exit}
       back={back}
       forward={forward}
-      continueDisabled={step === "workspaces" && selected.length === 0}
+      continueDisabled={
+        (step === "workspaces" && selected.length === 0) ||
+        // Until a provider step's accounts load, Continue cannot claim nothing was connected.
+        ((step === "google" || step === "icloud") && connectors.data === undefined) ||
+        (step === "finances" && finances.data === undefined)
+      }
     >
       {step === "welcome" ? (
         <StepHeading
@@ -405,13 +461,13 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
       ) : null}
       {step === "verify_email" ? <VerifyEmailStep email={user.email} /> : null}
       {step === "google" ? (
-        <GoogleStep accounts={google} workspaces={selected} loading={connectors.isPending} />
+        <GoogleStep accounts={google} workspaces={selected} state={readState(connectors)} />
       ) : null}
       {step === "icloud" ? (
         <ICloudStep
           accounts={icloud}
           workspaces={selected}
-          loading={connectors.isPending}
+          state={readState(connectors)}
           refresh={() => client.invalidateQueries({ queryKey: ["setup", user.id, "connectors"] })}
         />
       ) : null}
@@ -422,7 +478,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
             label: account.name,
             detail: account.institution ?? "",
           }))}
-          loading={finances.isPending}
+          state={readState(finances)}
           refresh={() =>
             client.invalidateQueries({ queryKey: ["setup", user.id, "finance-accounts"] })
           }
@@ -616,15 +672,18 @@ function Button({
 
 function AccountList({
   accounts,
-  loading,
+  state,
   empty,
 }: {
   accounts: { id: string; label: string; detail: string }[];
-  loading: boolean;
+  state: ReadState;
   empty: string;
 }) {
   const t = useTheme();
-  if (loading) return <ActivityIndicator accessibilityLabel="Loading accounts" color={t.ink} />;
+  if (state === "loading")
+    return <ActivityIndicator accessibilityLabel="Loading accounts" color={t.ink} />;
+  // A failed read is reported by its Retry toast; it never reads as "nothing connected".
+  if (state === "failed") return null;
   if (!accounts.length) return <Text style={{ color: t.secondary }}>{empty}</Text>;
   return (
     <View style={{ gap: spacing.sm }}>
@@ -709,11 +768,11 @@ function VerifyEmailStep({ email }: { email: string }) {
 function GoogleStep({
   accounts,
   workspaces,
-  loading,
+  state,
 }: {
   accounts: CalendarAccount[];
   workspaces: AccountSetupWorkspace[];
-  loading: boolean;
+  state: ReadState;
 }) {
   const { session } = useAuth();
   const [calendar, setCalendar] = useState(workspaces.includes("calendar"));
@@ -751,7 +810,7 @@ function GoogleStep({
     >
       <AccountList
         accounts={connectorRows(accounts)}
-        loading={loading}
+        state={state}
         empty="No Google accounts connected"
       />
       <ServiceChoices calendar={calendar} mail={mail} setCalendar={setCalendar} setMail={setMail} />
@@ -767,12 +826,12 @@ function GoogleStep({
 function ICloudStep({
   accounts,
   workspaces,
-  loading,
+  state,
   refresh,
 }: {
   accounts: CalendarAccount[];
   workspaces: AccountSetupWorkspace[];
-  loading: boolean;
+  state: ReadState;
   refresh: () => Promise<unknown>;
 }) {
   const t = useTheme();
@@ -831,7 +890,7 @@ function ICloudStep({
     >
       <AccountList
         accounts={connectorRows(accounts)}
-        loading={loading}
+        state={state}
         empty="No Apple accounts connected"
       />
       <AuthField
@@ -883,11 +942,11 @@ function ICloudStep({
 
 function FinancesStep({
   accounts,
-  loading,
+  state,
   refresh,
 }: {
   accounts: { id: string; label: string; detail: string }[];
-  loading: boolean;
+  state: ReadState;
   refresh: () => Promise<unknown>;
 }) {
   return (
@@ -895,11 +954,7 @@ function FinancesStep({
       title="Connect the accounts you track"
       description="Plaid provides read-only account and transaction data."
     >
-      <AccountList
-        accounts={accounts}
-        loading={loading}
-        empty="No financial institutions connected"
-      />
+      <AccountList accounts={accounts} state={state} empty="No financial institutions connected" />
       {canLinkBank() ? (
         <ConnectBankButton refresh={refresh} />
       ) : (

@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { emailAddressSchema, passwordSchema } from "@personal-os/domain";
-import { useRef, useState } from "react";
+import { emailAddressSchema, passwordSchema, registerInputSchema } from "@personal-os/domain";
+import { useEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { AuthField } from "../auth/auth-field";
@@ -21,11 +21,23 @@ function invitationProblem(code: string, checked: Invitation | null): string | u
   return undefined;
 }
 
+const emailTaken = "An account already uses this email. Sign in instead.";
+const isEmailTaken = (error: unknown) => error instanceof ApiClientError && error.status === 409;
+
+/** The name the registration contract accepts, or why it doesn't. */
+function nameProblem(value: string): string | undefined {
+  if (!value.trim()) return "Enter your name.";
+  const contract = registerInputSchema.shape.displayName;
+  return contract.safeParse(value).success
+    ? undefined
+    : `Use ${contract.maxLength ?? 80} characters or fewer.`;
+}
+
 const failure = (error: unknown) =>
   error instanceof ApiClientError && error.status === 429
     ? "Too many attempts. Please try again later."
-    : error instanceof ApiClientError && error.status === 409
-      ? "An account already uses this email. Sign in instead."
+    : isEmailTaken(error)
+      ? emailTaken
       : error instanceof ApiClientError && error.status >= 400 && error.status < 500
         ? "Check your invitation and details, then try again."
         : "Check your connection and try again.";
@@ -47,6 +59,16 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
   // Once a submission is checked, every field error follows each correction until it clears.
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  // What the server said about a field, shown beside it until that field changes.
+  const [emailRefused, setEmailRefused] = useState<string | undefined>();
+  // Leaving the screen (for example back to sign-in) ends any submission still in flight.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const inputs = {
     inviteCode: useRef<TextInputInstance>(null),
     displayName: useRef<TextInputInstance>(null),
@@ -70,7 +92,7 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
   const code = inviteCode.trim().toUpperCase();
   const problems = (current: Invitation | null) => ({
     inviteCode: invitationProblem(code, current),
-    displayName: displayName.trim() ? undefined : "Enter your name.",
+    displayName: nameProblem(displayName),
     email: emailAddressSchema.safeParse(email.trim()).success
       ? undefined
       : "Enter an email address in the format name@example.com.",
@@ -87,7 +109,7 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
   const errors = {
     inviteCode: checked || inviteVisited ? shown.inviteCode : undefined,
     displayName: checked ? shown.displayName : undefined,
-    email: checked ? shown.email : undefined,
+    email: (checked ? shown.email : undefined) ?? emailRefused,
     password: checked ? shown.password : undefined,
     confirmation: checked ? shown.confirmation : undefined,
   };
@@ -104,6 +126,8 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
     try {
       const current =
         invitation?.code === code && invitation.result === "valid" ? invitation : await check(code);
+      // An answer that arrives after the person left registration creates nothing.
+      if (!alive.current) return void dismissToast(id);
       if (current.result !== "valid") {
         // The field now says why; the toast has nothing more to add.
         dismissToast(id);
@@ -118,9 +142,14 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
       });
       dismissToast(id);
     } catch (error) {
+      if (!alive.current) return void dismissToast(id);
+      if (isEmailTaken(error)) {
+        setEmailRefused(emailTaken);
+        inputs.email.current?.focus();
+      }
       actionToast("Couldn’t create your account").error({ id, description: failure(error) });
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   };
   return (
@@ -173,7 +202,10 @@ export function RegisterScreen({ session }: { session: BrowserSession }) {
         label="Email"
         error={errors.email}
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(value) => {
+          setEmail(value);
+          setEmailRefused(undefined);
+        }}
         editable={!busy}
         autoCapitalize="none"
         autoCorrect={false}

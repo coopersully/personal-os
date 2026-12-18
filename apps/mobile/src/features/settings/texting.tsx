@@ -13,6 +13,7 @@ import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { publicDocumentUrl } from "../../lib/public-documents";
 import { useAuth } from "../auth/context";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -107,10 +108,7 @@ function Texting() {
       },
     );
   const open = (path: string) =>
-    void action.run(
-      () => Linking.openURL(`https://nohmi.coopersully.me/${path}/`),
-      "Opened in browser",
-    );
+    void action.run(() => Linking.openURL(publicDocumentUrl(path)), "Opened in browser");
   if (connection.data && !connection.data.providerReady)
     return (
       <FormBody>

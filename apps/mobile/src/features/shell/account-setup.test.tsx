@@ -357,3 +357,70 @@ it("explains in the browser that banks connect after setup", async () => {
   expect(screen.getByText("Connect a bank later")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Connect with Plaid" })).toBeNull();
 });
+
+it("settles the confirming toast after thirty seconds even if a request never answers", async () => {
+  vi.useFakeTimers();
+  try {
+    let answer: (value: unknown) => void = () => {};
+    h.api.getConnectorAuthorizationAttempt.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(
+      <Harness
+        initial={person({ currentStep: "google", selectedWorkspaces: ["mail"] })}
+        search="?connection_attempt=slow"
+      />,
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(29_999);
+    });
+    expect(h.toast.error).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(h.toast.error).toHaveBeenCalledWith("Restart the connection", {
+      id: "toast-id",
+      description: "This is taking longer than expected. Start the connection again.",
+    });
+    // A late answer after the limit changes nothing.
+    await act(async () =>
+      answer({ accountId: null, provider: "google", retryable: false, status: "connected" }),
+    );
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.toast.error).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("offers a retry for a failed account read and never treats it as nothing connected", async () => {
+  h.api.listConnectors.mockRejectedValueOnce(new Error("down"));
+  saving(() => person({ currentStep: "icloud", selectedWorkspaces: ["mail"] }));
+  render(<Harness initial={person({ currentStep: "google", selectedWorkspaces: ["mail"] })} />);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t load connected accounts",
+      expect.objectContaining({
+        id: "setup-connectors-read",
+        action: expect.objectContaining({ label: "Retry" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText("No Google accounts connected")).toBeNull();
+  expect(screen.queryByText("Couldn’t load connected accounts")).toBeNull();
+  expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(h.confirm).not.toHaveBeenCalled();
+  // Retry re-reads only the connected accounts.
+  const retry = (
+    h.toast.error.mock.calls.at(-1) as unknown as [string, { action: { onClick(): void } }]
+  )[1].action;
+  await act(async () => retry.onClick());
+  expect(await screen.findByText("No Google accounts connected")).toBeVisible();
+  expect(h.api.listConnectors).toHaveBeenCalledTimes(2);
+  expect(h.api.getFinanceOverview).not.toHaveBeenCalled();
+  expect(h.toast.dismiss).toHaveBeenCalledWith("setup-connectors-read");
+  expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled();
+});

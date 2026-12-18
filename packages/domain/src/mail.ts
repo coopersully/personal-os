@@ -38,7 +38,57 @@ export const mailboxSchema = z.object({
 });
 export type Mailbox = z.infer<typeof mailboxSchema>;
 
+const providerAction = z.enum(["available", "reconnect", "unavailable"]);
+export const mailAccountCapabilitiesSchema = z.object({
+  read: providerAction,
+  archive: providerAction,
+  labels: providerAction,
+  move: providerAction,
+  star: providerAction,
+  spamReversal: providerAction,
+  snooze: z.literal("local"),
+  unsubscribe: z.literal("unavailable"),
+  attachments: providerAction,
+  drafts: z.literal("local"),
+  send: providerAction,
+  providerFilters: z.literal("unavailable"),
+});
+export type MailAccountCapabilities = z.infer<typeof mailAccountCapabilitiesSchema>;
+export type MailProviderAccess = {
+  read: MailAccountCapabilities["read"];
+  manage: MailAccountCapabilities["archive"];
+  attachments: MailAccountCapabilities["attachments"];
+  send: MailAccountCapabilities["send"];
+};
+
+/** Connector support and current grants only. Mutations recheck the caller's authority. */
+export function mailAccountCapabilities(
+  provider: MailProvider,
+  folders: readonly Pick<Mailbox, "role">[],
+  access: MailProviderAccess,
+): MailAccountCapabilities {
+  const gmail = provider === "google";
+  const has = (role: MailboxRole) => folders.some((folder) => folder.role === role);
+  return {
+    read: access.read,
+    archive: gmail || has("archive") ? access.manage : "unavailable",
+    labels: gmail ? access.manage : "unavailable",
+    move: folders.length > 1 ? access.manage : "unavailable",
+    star: access.manage,
+    spamReversal: has("spam") && has("inbox") ? access.manage : "unavailable",
+    snooze: "local",
+    unsubscribe: "unavailable",
+    attachments: access.attachments,
+    drafts: "local",
+    send: access.send,
+    providerFilters: "unavailable",
+  };
+}
+
 export const mailSetupAccountSchema = z.object({
+  // Optional for clients holding pre-backfill snapshots. Absence proves no coverage.
+  historyCoverage: z.enum(["unknown", "partial", "traversed", "stale"]).optional(),
+  capabilities: mailAccountCapabilitiesSchema.optional(),
   accountId: idSchema,
   automation: z.object({
     failedCount: z.int().nonnegative(),

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
@@ -493,4 +493,54 @@ it("keeps visible events but withholds legacy free windows that lack coverage", 
   expect(screen.getByText("Free time hasn’t been checked.")).toBeVisible();
   expect(screen.queryByText("5 hr free")).toBeNull();
   expect(screen.queryByText(/^Free ·/)).toBeNull();
+});
+
+it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", async (state) => {
+  const { checks } = occupiedDay({ complete: true, reasons: [] });
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({ checks: { ...checks, mustDos: { ...checks.mustDos, freeMinutes: 300 } } }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Free · 2 hr")).toBeVisible();
+  expect(screen.getByText("45 min of must-dos · 5 hr free")).toBeVisible();
+  expect(screen.getByText(/No room for lunch/)).toBeVisible();
+
+  if (state === "failed") h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));
+  else onlineManager.setOnline(false);
+  try {
+    press("Pull to refresh");
+    expect(await screen.findByText(/Free time is unconfirmed/)).toBeVisible();
+    expect(screen.getByText("Weekly 1:1")).toBeVisible();
+    expect(screen.getByText("Design review")).toBeVisible();
+    expect(screen.getByText("45 min of must-dos")).toBeVisible();
+    expect(screen.queryByText(/Free ·|5 hr free|No room for lunch/)).toBeNull();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  if (state === "failed") press("Pull to refresh");
+  expect(await screen.findByText("Free · 2 hr")).toBeVisible();
+});
+
+it("retires yesterday's answer at midnight in the planning zone and retries for today", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: new Date("2026-12-10T04:59:59.000Z") });
+  mount(<CalendarRoute />);
+  await act(() => vi.advanceTimersByTimeAsync(999));
+  // UTC is already December 10. In New York it's still December 9.
+  expect(screen.getByText("Weekly 1:1")).toBeVisible();
+  expect(screen.getByText("5 hr free")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(screen.queryByText("Weekly 1:1")).toBeNull();
+  expect(screen.queryByText(/Free ·|5 hr free/)).toBeNull();
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      ...occupiedDay({ complete: true, reasons: [] }),
+      date: "2026-12-10",
+      generatedAt: new Date().toISOString(),
+      checks: answer().checks,
+    }),
+  );
+  press(/Retry loading/);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText("No upcoming commitments on shown calendars.")).toBeVisible();
 });

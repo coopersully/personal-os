@@ -1,5 +1,5 @@
 import type { CalendarAheadItem, CalendarToday } from "@personal-os/domain";
-import { parseLocalDate } from "@personal-os/domain";
+import { localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -47,7 +47,8 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
         style={{ padding: 24 }}
       />
     );
-  if (!read.data)
+  const today = read.data;
+  if (!today || today.date !== localDateToIso(localDateAt(now, today.timeZone)))
     return (
       <RecordRow
         title="Retry loading"
@@ -55,7 +56,16 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
         onPress={() => void read.refetch()}
       />
     );
-  return <TodayAnswer today={read.data} now={now} calendars={calendars} />;
+  // Query staleness alone only means a refetch is due. A failed or paused read leaves
+  // the previous answer in the cache, useful for event details but not for availability.
+  const answer: CalendarToday =
+    read.isRefetchError || read.isPaused || read.failureCount > 0
+      ? {
+          ...today,
+          freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },
+        }
+      : today;
+  return <TodayAnswer today={answer} now={now} calendars={calendars} />;
 }
 
 export function TodayAnswer({

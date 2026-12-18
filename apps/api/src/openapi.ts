@@ -1490,10 +1490,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
         post: {
           security,
+          description:
+            "Save a full weekly review using all existing source scopes. The sources query parameter is rejected; use the human-only /v1/today/weekly-review/tasks path for Tasks-only saves.",
           responses: {
             200: {
               description: "Immutable snapshot for the latest completed Sunday–Saturday period",
             },
+            400: { description: "Invalid or repeated source selection" },
+            403: { description: "Source access denied" },
+          },
+        },
+      },
+      "/v1/today/weekly-review/tasks": {
+        post: {
+          security,
+          description:
+            "Human-only Tasks save requiring today:read, today:publish and tasks:read. Agents cannot save here. Narrows an existing saved week's response without replacing it. Rejects the sources query parameter; old servers return 404 without saving.",
+          responses: {
+            200: { description: "Tasks-only weekly snapshot with projected source coverage" },
+            400: { description: "Source query selection is unsupported" },
+            403: { description: "Human session and Tasks source access required" },
           },
         },
       },

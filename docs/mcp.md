@@ -17,6 +17,37 @@ versioned `nohmi-setup` skill for optional setup guidance. Tool results include 
 metadata. The Mac production target is `https://nohmi-mcp.coopersully.me/mcp`. Reconnect
 clients after an origin change so discovery and audience-bound authorization use the new deployment.
 
+## Weekly review API sources
+
+`POST /v1/today/weekly-review` saves the latest completed Sunday–Saturday period in the
+account planning timezone using the existing complete-source scope requirement. A signed-in
+person may explicitly call `POST /v1/today/weekly-review/tasks` to save Tasks only; it requires
+`today:read`, `today:publish` and `tasks:read`. Agents cannot use this path (403). Both POST
+paths reject a supplied `sources` query parameter (400). The typed client exposes
+`saveWeeklyReview("tasks")`, calling the separate path without fallback. Old servers return
+404 for that path, so mixed-version clients cannot accidentally save all sources. The MCP
+save tool continues to use the default full save and gains no Tasks-only authority.
+
+Only legacy weekly snapshot fields are stored; omitted source sections are null. Coverage is
+projected on each read. New internal versioned references remain deferred until the allowlisting
+reader baseline is deployed and rollback no longer returns new metadata. No evidence IDs,
+revisions, or coverage metadata are added to persisted JSON in this increment.
+
+Saving a week again returns its original snapshot. The Tasks-only path narrows the response
+when the original week was saved with all sources without replacing that week. Reopening uses
+an explicit field allowlist through current source grants, including legacy snapshots. Coverage
+distinguishes `included`, `withheld`, `not_recorded` and `unavailable`. Current goal availability is checked in batches after scope filtering. Paused/completed goals retain their saved historical values; hard-deleted Goals or removed Finance goals withhold the affected source summary as `unavailable`. A withheld, unrecorded or unavailable source is null,
+never an invented zero. The week and observation time remain available when every source is
+withheld. Calendar and sensitive tracker integration remain pending their source adapters.
+
+Erasure protection here suppresses disclosure through patched weekly review readers; it does
+not purge stored snapshot JSON or other historical stores. A previous baseline binary can still
+replay erased goal values from that JSON. During a rolling deployment or rollback, an erasure
+request therefore cannot be considered protected while historical reads may reach older
+binaries. Recovery requires routing those reads away from old binaries and restoring the patched
+reader before resuming them. No compatibility alias or metadata write fixes that old-reader
+behavior. Storage erasure and account-wide retention/export reconciliation remain separate work.
+
 ## Transports
 
 - `apps/mcp/dist/stdio.js` for local MCP hosts. Configure `PERSONAL_OS_API_URL`,

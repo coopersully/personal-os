@@ -45,6 +45,7 @@ import {
   updateInput,
   wallTimeChoices,
   withAllDay,
+  withEnd,
   withOccurrence,
   withStart,
 } from "./event-draft";
@@ -219,6 +220,10 @@ function EventForm({
     setEdited(true);
     setDraft((current) => ({ ...current, ...change }));
   };
+  const editEnd = (change: { endDate?: string; endTime?: string }) => {
+    setEdited(true);
+    setDraft((current) => withEnd(current, change));
+  };
   const moveStart = (change: { startDate?: string; startTime?: string }) => {
     setEdited(true);
     setDraft((current) => withStart(current, change, timeZone));
@@ -309,8 +314,11 @@ function EventForm({
     );
   };
   const names = calendars.map((candidate) => candidate.name);
+  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  const zoneLabel =
+    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
-    draft.allDay ? null : `Times are in ${timeZoneName(timeZone, `${draft.startDate}T12:00:00Z`)}.`,
+    draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,
   ]
     .filter(Boolean)
@@ -375,7 +383,7 @@ function EventForm({
                 value={draft.endDate}
                 timeZone={timeZone}
                 disabled={locked}
-                onChange={(endDate) => edit({ endDate })}
+                onChange={(endDate) => editEnd({ endDate })}
               />
               {!draft.allDay && (
                 <PlanningPicker
@@ -384,7 +392,7 @@ function EventForm({
                   value={draft.endTime}
                   timeZone={timeZone}
                   disabled={locked}
-                  onChange={(endTime) => edit({ endTime })}
+                  onChange={(endTime) => editEnd({ endTime })}
                 />
               )}
               {repeatedTime("end")}

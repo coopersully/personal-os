@@ -36,6 +36,8 @@ export type EventDraft = {
   /** Chosen instant only when a wall minute repeats; stale choices never resolve another time. */
   startInstant?: string;
   endInstant?: string;
+  /** Retained across unresolved start edits; an explicit end edit clears it. */
+  automaticDurationMinutes?: number;
 };
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -169,6 +171,7 @@ export function newEventDraft(
     endTime: to.time,
     location: "",
     notes: "",
+    automaticDurationMinutes: durationMinutes,
     ...(occurrenceChoice(new Date(start.getTime() + durationMinutes * 60_000), timeZone) && {
       endInstant: occurrenceChoice(new Date(start.getTime() + durationMinutes * 60_000), timeZone),
     }),
@@ -225,22 +228,31 @@ export function withStart(
       endDate: localDateToIso(addLocalDays(parseLocalDate(next.startDate), days)),
     };
   }
+  let length = draft.automaticDurationMinutes;
+  if (length === undefined) {
+    try {
+      length =
+        (draftInstant(draft, "end", timeZone).getTime() -
+          draftInstant(draft, "start", timeZone).getTime()) /
+        60_000;
+    } catch {
+      return next;
+    }
+  }
+  if (length <= 0) return next;
+  const automatic = { ...next, automaticDurationMinutes: length };
   try {
-    const length =
-      draftInstant(draft, "end", timeZone).getTime() -
-      draftInstant(draft, "start", timeZone).getTime();
-    if (length <= 0) return next;
-    const instant = new Date(draftInstant(next, "start", timeZone).getTime() + length);
+    const instant = new Date(draftInstant(next, "start", timeZone).getTime() + length * 60_000);
     const end = wallClock(instant, timeZone);
     return {
-      ...next,
+      ...automatic,
       endDate: end.date,
       endTime: end.time,
       endInstant: occurrenceChoice(instant, timeZone),
     };
   } catch {
-    // Keep the entered wall time visible for correction or an explicit repeated-hour choice.
-    return next;
+    // Incomplete typing, a gap or an overlap must not turn the old end into a new duration.
+    return automatic;
   }
 }
 
@@ -253,9 +265,17 @@ export function withOccurrence(
 ): EventDraft {
   const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
   if (!choices.includes(instant)) return draft;
-  if (edge === "end") return { ...draft, endInstant: instant };
-  const before = choices.includes(draft.startInstant ?? "") ? draft.startInstant : choices[0];
-  return withStart({ ...draft, startInstant: before }, { startInstant: instant }, timeZone);
+  if (edge === "end") return withEnd(draft, { endInstant: instant });
+  if (draft.automaticDurationMinutes === undefined) return { ...draft, startInstant: instant };
+  return withStart(draft, { startInstant: instant }, timeZone);
+}
+
+/** An explicit end takes precedence over the end that followed start edits. */
+export function withEnd(
+  draft: EventDraft,
+  change: { endDate?: string; endTime?: string; endInstant?: string },
+): EventDraft {
+  return { ...draft, ...change, automaticDurationMinutes: undefined };
 }
 
 /** Turning All day on for an event shorter than a day makes it that one day, not two. */
@@ -263,7 +283,12 @@ export function withAllDay(draft: EventDraft, allDay: boolean, timeZone: string)
   const span = draftSpan(draft, "local", timeZone);
   const length = span ? Date.parse(span.endsAt) - Date.parse(span.startsAt) : 0;
   const short = allDay && !draft.allDay && length > 0 && length < 86_400_000;
-  return { ...draft, allDay, endDate: short ? draft.startDate : draft.endDate };
+  return {
+    ...draft,
+    allDay,
+    endDate: short ? draft.startDate : draft.endDate,
+    automaticDurationMinutes: undefined,
+  };
 }
 
 /** Whether an event on the calendar is the one this draft describes: same calendar, title and span. */

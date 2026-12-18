@@ -14,6 +14,7 @@ import {
   newEventDraft,
   updateInput,
   wallTimeChoices,
+  withEnd,
   withOccurrence,
   withStart,
 } from "./event-draft";
@@ -451,5 +452,42 @@ it("does not mistake a different repeated occurrence for a retried create", () =
   expect(matchesDraft(first, opened, zone)).toBe(false);
   expect(draftProblem({ ...opened, endInstant: undefined }, zone)).toContain(
     "Choose which end time",
+  );
+});
+
+it("preserves the original hour through partial and ambiguous start edits", () => {
+  let moved = withStart(draft(), { startDate: "2026-11-01" }, zone);
+  for (const startTime of ["0", "01:", "01:30"]) moved = withStart(moved, { startTime }, zone);
+  const second = withOccurrence(moved, "start", "2026-11-01T06:30:00.000Z", zone);
+  expect(eventTimes(second, "local", zone)).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:30:00.000Z",
+  });
+  const first = withOccurrence(second, "start", "2026-11-01T05:30:00.000Z", zone);
+  expect(eventTimes(first, "local", zone).endsAt).toBe("2026-11-01T06:30:00.000Z");
+});
+
+it("keeps an explicitly edited end when choosing a repeated start", () => {
+  const moved = withStart(
+    draft({ startDate: "2026-11-01", endDate: "2026-11-01" }),
+    { startTime: "01:30" },
+    zone,
+  );
+  const explicit = withEnd(moved, { endTime: "02:30" });
+  expect(
+    eventTimes(withOccurrence(explicit, "start", "2026-11-01T06:30:00.000Z", zone), "local", zone),
+  ).toMatchObject({ startsAt: "2026-11-01T06:30:00.000Z", endsAt: "2026-11-01T07:30:00.000Z" });
+});
+
+it("retains automatic duration through a skipped hour and its correction", () => {
+  const initial = draft({ startDate: "2026-03-08", endDate: "2026-03-08" });
+  const skipped = withStart(initial, { startTime: "02:30" }, zone);
+  expect(draftSpan(skipped, "local", zone)).toBeNull();
+  expect(eventTimes(withStart(skipped, { startTime: "03:30" }, zone), "local", zone)).toMatchObject(
+    { startsAt: "2026-03-08T07:30:00.000Z", endsAt: "2026-03-08T08:30:00.000Z" },
+  );
+  const explicit = withEnd(skipped, { endTime: "05:00" });
+  expect(eventTimes(withStart(explicit, { startTime: "03:30" }, zone), "local", zone).endsAt).toBe(
+    "2026-03-08T09:00:00.000Z",
   );
 });

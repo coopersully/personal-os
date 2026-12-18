@@ -1128,14 +1128,16 @@ it("asks which repeated hour to use and saves the chosen second occurrence", asy
     "Choose which start time to use: this hour repeats in America/New_York.",
   );
   expectNoInlineResult();
+  expect(screen.getByText("Times are in America/New_York.")).toBeVisible();
   press("Repeated start time, Choose an occurrence");
+  expect(screen.getByRole("radio", { name: "First · 01:30 GMT-4" })).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "Second · 01:30 GMT-5" }));
   press("Create event");
   await waitFor(() =>
     expect(h.api.createEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         startsAt: "2026-11-01T06:30:00.000Z",
-        endsAt: "2026-11-01T08:30:00.000Z",
+        endsAt: "2026-11-01T07:30:00.000Z",
       }),
     ),
   );
@@ -1160,4 +1162,49 @@ it("retains the existing second occurrence when only the end is edited", async (
       }),
     ),
   );
+});
+
+it("keeps the automatic duration through partial time input before choosing an occurrence", async () => {
+  await openNewEvent("2026-11-01");
+  type("Event title", "Dentist");
+  for (const value of ["0", "01:", "01:30"]) type("Start time", value);
+  press("Repeated start time, Choose an occurrence");
+  fireEvent.click(screen.getByRole("radio", { name: "Second · 01:30 GMT-5" }));
+  expect(field("End time").value).toBe("02:00");
+  expect(screen.getByText("Times are in Eastern Standard Time.")).toBeVisible();
+  press("Create event");
+  await waitFor(() =>
+    expect(h.api.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startsAt: "2026-11-01T06:30:00.000Z",
+        endsAt: "2026-11-01T07:00:00.000Z",
+      }),
+    ),
+  );
+});
+
+it.each([
+  [
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+    "First · 01:15 GMT-4",
+    "Eastern Daylight Time",
+  ],
+  [
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+    "Second · 01:15 GMT-5",
+    "Eastern Standard Time",
+  ],
+  [
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+    "First · 01:15 GMT-4",
+    "America/New_York",
+  ],
+])("labels the resolved occurrence zone honestly for %s", async (startsAt, endsAt, label, name) => {
+  h.api.getEvent.mockResolvedValue({ ...standup, startsAt, endsAt });
+  await openStandup();
+  expect(button(`Repeated start time, ${label}`)).toBeEnabled();
+  expect(screen.getByText(`Times are in ${name}.`)).toBeVisible();
 });

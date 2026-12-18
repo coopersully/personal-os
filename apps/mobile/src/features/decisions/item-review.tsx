@@ -123,36 +123,60 @@ export function ItemReview({
 }) {
   const query = useWorkItems(workspace);
   const found = query.data?.items.find((entry) => entry.id === item);
-  // Set once the review closes, so the refresh after an answer never reads as a gone item.
+  // Set once the review closes, so it navigates at most once: the refresh after an answer never
+  // reads as a gone item, and an answer that lands after Later never moves the person again.
   const settled = useRef(false);
-  const leave = () => {
-    settled.current = true;
-    router.replace(reviewExit(workspace, returnTo) as Href);
-  };
-  // Only a successful read made on this screen can say the item is gone; a failed one keeps the
-  // review open with its Retry.
-  const missing = freshlyRead(query) && !found;
-  const unchecked = missing && query.data?.unavailable;
+  // False once this screen is gone; a request it started cannot navigate from another screen.
+  const alive = useRef(false);
   useEffect(() => {
-    if (!missing || settled.current) return;
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  // True once this screen answered a Mail turn's question, which can end the turn's listing.
+  const answered = useRef(false);
+  const close = useRef((_: "done" | "gone" | "unchecked") => {});
+  close.current = (reason) => {
+    if (settled.current || !alive.current) return;
     settled.current = true;
-    if (unchecked)
+    if (reason === "unchecked")
       actionToast("Couldn’t check this review").error({
         id: `work-items-${workspace}-${item}`,
         description: "Some review sources couldn’t be read. Try again shortly.",
       });
-    else actionToast(unavailableTitle).info(unavailableDetail);
+    else if (reason === "gone") actionToast(unavailableTitle).info(unavailableDetail);
     router.replace(reviewExit(workspace, returnTo) as Href);
-  }, [missing, unchecked, workspace, item, returnTo]);
+  };
+  const leave = () => close.current("done");
+  // Only a successful read made on this screen can say the item is gone; a failed one keeps the
+  // review open with its Retry.
+  const missing = freshlyRead(query) && !found;
+  const unchecked = missing && !!query.data?.unavailable;
+  useEffect(() => {
+    if (!missing) return;
+    // A turn whose last question this screen answered is done, not gone.
+    close.current(answered.current ? "done" : unchecked ? "unchecked" : "gone");
+  }, [missing, unchecked]);
   if (!found || item.startsWith("mail-rule:")) return null;
   return (
     <ReviewCard item={found} workspace={workspace} onLater={leave}>
       {item.startsWith("attention:") ? (
-        <AttentionAnswer item={found} workspace={workspace} onDone={leave} />
+        <AttentionAnswer
+          item={found}
+          workspace={workspace}
+          onDone={leave}
+          onGone={() => close.current("gone")}
+        />
       ) : item.startsWith("mail-question:") ? (
         <QuestionAnswer id={item.slice("mail-question:".length)} onDone={leave} />
       ) : item.startsWith("mail-run:") ? (
-        <MailQuestions onAnswered={() => void query.refetch()} />
+        <MailQuestions
+          onAnswered={() => {
+            answered.current = true;
+            void query.refetch();
+          }}
+        />
       ) : (
         <ItemAction item={found} workspace={workspace} />
       )}
@@ -171,13 +195,28 @@ export function MailQuestionsReview() {
     !!query.data &&
     !query.data.unavailable &&
     !query.data.items.some((entry) => entry.id.startsWith("mail-question:"));
+  // A Mail source that could not be read is reported with Retry, never shown as an empty list.
+  const unchecked =
+    freshlyRead(query) &&
+    !!query.data?.unavailable &&
+    !query.data.items.some((entry) => entry.id.startsWith("mail-question:"));
   const said = useRef(false);
+  const { refetch } = query;
   useEffect(() => {
     if (!empty || said.current) return;
     said.current = true;
     actionToast("No Mail questions").info("Nothing is waiting for your answer.");
     router.replace("/mail/decisions" as Href);
   }, [empty]);
+  useEffect(() => {
+    if (!unchecked) return;
+    actionToast("Couldn’t check Mail questions").error({
+      id: "mail-questions-unchecked",
+      description: "Mail couldn’t be read. Try again shortly.",
+      action: { label: "Retry", onClick: () => void refetch() },
+    });
+    return () => void dismissToast("mail-questions-unchecked");
+  }, [unchecked, refetch]);
   return <MailQuestions onAnswered={() => void query.refetch()} />;
 }
 
@@ -283,10 +322,13 @@ function AttentionAnswer({
   item,
   workspace,
   onDone,
+  onGone,
 }: {
   item: AgentAccessWorkItem;
   workspace: ReviewWorkspace;
   onDone: () => void;
+  /** The item's own fresh read found it no longer open. */
+  onGone: () => void;
 }) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
@@ -302,6 +344,13 @@ function AttentionAnswer({
   });
   useReadFailure(current, `attention-${owner}-${id}`, "Couldn’t load this item");
   const entry = current.data?.find((candidate) => candidate.id === id);
+  // Resolved or dismissed elsewhere since the workspace read: the review closes as gone.
+  const gone = freshlyRead(current) && !entry;
+  const reportGone = useRef(onGone);
+  reportGone.current = onGone;
+  useEffect(() => {
+    if (gone) reportGone.current();
+  }, [gone]);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const refresh = () =>

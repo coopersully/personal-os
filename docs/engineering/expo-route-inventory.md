@@ -350,7 +350,10 @@ card the Mail deck focuses first; `mail-run:<id>` shows the turn with every open
 (Settings stays web, package 20). The work items are read afresh when the
 review opens; only a successful read made on that screen can close it as gone, with one Sonner
 notice (when a source could not be read it says so instead), and a failed read keeps it open with a
-Sonner Retry, as do failed reads of an item's own details. A requested Mail rule shows even after
+Sonner Retry, as do failed reads of an item's own details. An attention item whose own read finds it no
+longer open closes the same way; a Mail turn whose last question was answered on that screen closes
+without the notice. A review navigates at most once, and never after its screen is gone. When the
+Mail source cannot be read, the questions view says so with Retry. A requested Mail rule shows even after
 "Remind me tomorrow". On iPhone, **Open conversation** goes through the link opener. A repeated or
 empty `review`, `return` or `view` route parameter reads as absent. **Later** closes without
 answering.

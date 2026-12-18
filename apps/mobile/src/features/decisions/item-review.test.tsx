@@ -597,3 +597,87 @@ it("keeps the answer off until the reread after an unknown outcome settles", asy
   await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
   expect(h.answerMailQuestion).toHaveBeenCalledTimes(1);
 });
+
+it("navigates once: an answer that lands after Later or after the screen left stays put", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention, question]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  let finish: (value: unknown) => void = () => {};
+  h.updateAttentionItem.mockReturnValueOnce(new Promise((done) => (finish = done)));
+  const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  await waitFor(() => expect(resolve).toBeEnabled());
+  fireEvent.click(resolve);
+  fireEvent.click(screen.getByRole("button", { name: "Later" }));
+  expect(h.replace).toHaveBeenCalledTimes(1);
+  finish({ id, version: 3 });
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+  expect(h.replace).toHaveBeenCalledTimes(1);
+  view.unmount();
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  let answered: (value: unknown) => void = () => {};
+  h.answerMailQuestion.mockReturnValueOnce(new Promise((done) => (answered = done)));
+  const mail = show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  const yes = await screen.findByRole("button", { name: "Yes" });
+  await waitFor(() => expect(yes).toBeEnabled());
+  fireEvent.click(yes);
+  mail.unmount();
+  answered({});
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Answer sent", { id: "toast" }));
+  expect(h.replace).toHaveBeenCalledTimes(1);
+});
+
+it("closes as gone when the item's own read finds it no longer open", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention]));
+  h.listAttentionItems.mockResolvedValue([]);
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} returnTo="/tasks?view=today" />);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks?view=today"));
+  expect(h.replace).toHaveBeenCalledTimes(1);
+  expect(h.toast.info).toHaveBeenCalledWith("Review unavailable", {
+    description: "This review is no longer available. It may already be resolved.",
+  });
+});
+
+it("closes a Mail turn quietly when this screen answered its last question", async () => {
+  const run = {
+    ...question,
+    id: `mail-run:${id}`,
+    title: "Mail needs your input",
+    action: { label: "Review Mail", to: "/mail/review" },
+  };
+  h.listAgentAccessWorkItems.mockResolvedValue(page([run, question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.answerMailQuestion.mockImplementationOnce(async () => {
+    h.listAgentAccessWorkItems.mockResolvedValue(page([]));
+    return {};
+  });
+  show(<ItemReview workspace="mail" item={`mail-run:${id}`} />);
+  const yes = await screen.findByRole("button", { name: "Yes" });
+  await waitFor(() => expect(yes).toBeEnabled());
+  fireEvent.click(yes);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.toast.success).toHaveBeenCalledWith("Answer sent", { id: "toast" });
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("reports an unreadable Mail source with Retry instead of an empty question list", async () => {
+  h.listAgentAccessWorkItems
+    .mockResolvedValueOnce(page([], { unavailableDomains: ["mail"] }))
+    .mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  show(<MailQuestionsReview />);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check Mail questions", {
+      id: "mail-questions-unchecked",
+      description: "Mail couldn’t be read. Try again shortly.",
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
+  );
+  expect(h.replace).not.toHaveBeenCalled();
+  expect(h.toast.info).not.toHaveBeenCalled();
+  const [, options] = h.toast.error.mock.calls.find(
+    ([title]) => title === "Couldn’t check Mail questions",
+  ) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("mail-questions-unchecked"));
+});

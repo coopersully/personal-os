@@ -64,6 +64,12 @@ Activity rechecks the live session or token on each read. [PostgreSQL tests](../
 
 **Intelligence and audit · local evidence.** Activity and volume reads commit [disclosure receipts](../../../apps/api/src/scoped-read.ts) before returning data. Tests cover empty results, authenticated HTTP denials and a dropped receipt. A late commit that changes the eligible history requires a fresh traversal. Offline journals, tamper evidence and coverage across all operations remain open.
 
+**Activity clients · `84b28954`.** Expo and Web distinguish allowed, denied, failed and unknown outcomes in lists, accessible labels, details and search. Web groups attempts by outcome. Both clients hide private receipt data. Focused tests passed locally (25/25).
+
+```sh
+CI=1 GOMAXPROCS=1 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=45000 apps/mobile/src/features/settings/activity-mounted.test.tsx apps/mobile/src/features/settings/account.test.tsx apps/web/src/features/activity/page.test.tsx
+```
+
 - [ ] Record each app-controlled offline read, widget refresh, handoff and action before disclosure or effect. Journal the exact permitted OS payload by version and digest. OS redisplays without callbacks are unobservable. Never claim impressions. On journal failure withhold protected data and effects. Test revocation, account switch, expiry and interrupted upload.
 - [ ] Inventory every user and agent operation across app, API, MCP, native shortcuts, widgets, notifications, texting and background work. Include authentication, permissions, settings, reads, searches, file access, exports, suggestions, decisions, mutations, maintenance and recovery. Cover local and cached access. Require a coverage test for every registered operation, including newly added ones.
 - [ ] Give each intent, attempt and effect stable linked IDs. Record owner, initiator, delegated agent and host, actual executor, channel, time, target revisions, policy and grant versions, approval or rule, evidence references, reason and outcome. Preserve provider and system changes separately. A retry is another attempt on the same intent.

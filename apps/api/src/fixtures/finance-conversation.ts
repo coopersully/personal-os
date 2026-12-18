@@ -1,4 +1,4 @@
-import type { financeConversationMessages } from "@personal-os/database";
+import type { FinanceChatMessageInsert } from "../finance/chat-messages.js";
 
 /** Illustrative history only: seeding never dispatches agent work or changes a transaction. */
 export function fixtureFinanceConversation(
@@ -7,7 +7,7 @@ export function fixtureFinanceConversation(
   references: {
     transactionId: string;
     messageId: (record: number) => string;
-    previewRefs?: NonNullable<(typeof financeConversationMessages.$inferInsert)["recordRefs"]>;
+    previewRefs?: NonNullable<FinanceChatMessageInsert["recordRefs"]>;
   },
 ) {
   const messages = [
@@ -63,6 +63,6 @@ export function fixtureFinanceConversation(
           : message.authorKind === "agent"
             ? (references.previewRefs ?? [])
             : [],
-    })) satisfies (typeof financeConversationMessages.$inferInsert)[],
+    })) satisfies FinanceChatMessageInsert[],
   };
 }

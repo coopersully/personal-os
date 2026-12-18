@@ -121,6 +121,18 @@ describe("canonical Tasks OpenAPI surface", () => {
       "/v1/tasks/{id}/reopen": ["post"],
       "/v1/tasks/{id}/restore": ["post"],
       "/v1/tasks/{id}/trash": ["post"],
+      "/v1/tasks/agent/chat": ["get"],
+      "/v1/tasks/agent/chat/messages": ["post"],
+      "/v1/tasks/agent/close-outs": ["post"],
+      "/v1/tasks/agent/hosts": ["get", "post"],
+      "/v1/tasks/agent/hosts/instructions": ["post"],
+      "/v1/tasks/agent/hosts/{id}/cancel": ["post"],
+      "/v1/tasks/agent/items": ["get"],
+      "/v1/tasks/agent/items/{id}/answer": ["post"],
+      "/v1/tasks/agent/items/{id}/undo": ["post"],
+      "/v1/tasks/agent/stale": ["post"],
+      "/v1/tasks/agent/suggestions": ["post"],
+      "/v1/tasks/agent/week": ["get", "post"],
     });
   });
 

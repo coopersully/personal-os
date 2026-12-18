@@ -1,8 +1,8 @@
 import {
   auditEvents,
   type Database,
+  financeChatMessages,
   financeConversationEvidence,
-  financeConversationMessages,
   financeMutationRecords,
 } from "@personal-os/database";
 import type { FinanceActivityQuery } from "@personal-os/domain";
@@ -42,11 +42,11 @@ export async function loadFinanceActivityEffectSource(
   const messages = receipt.sourceMessageIds.length
     ? await db
         .select()
-        .from(financeConversationMessages)
+        .from(financeChatMessages)
         .where(
           and(
-            eq(financeConversationMessages.userId, owner),
-            inArray(financeConversationMessages.id, receipt.sourceMessageIds),
+            eq(financeChatMessages.userId, owner),
+            inArray(financeChatMessages.id, receipt.sourceMessageIds),
           ),
         )
     : [];

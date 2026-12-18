@@ -5,12 +5,12 @@ import {
   type Database,
   executionPolicySettings,
   financeAccounts,
+  financeChatMessages,
   financeContextRevisions,
   financeContextualQuestions,
   financeConversationBatches,
   financeConversationBatchMessages,
   financeConversationCapabilities,
-  financeConversationMessages,
   financeConversationReadCursors,
   financeConversations,
   financeConversationTurnMessages,
@@ -26,6 +26,28 @@ import { FINANCE_CONVERSATION_PROTOCOL_VERSION } from "@personal-os/domain";
 import { AppError } from "../errors.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
 import { conversationNonceDigest, encodeConversationBatchCursor } from "./conversation-service.js";
+
+// These unit fixtures fake one Finance message table; route the channel store through it.
+vi.mock("./chat-messages.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./chat-messages.js")>();
+  const { financeChatMessages: messages } = await import("@personal-os/database");
+  return {
+    ...actual,
+    insertFinanceChatMessages: async (
+      tx: {
+        insert: (table: unknown) => {
+          values: (value: unknown) => { returning: () => Promise<unknown[]> };
+        };
+      },
+      values: unknown[],
+    ) => {
+      const rows = [];
+      for (const value of values)
+        rows.push(...(await tx.insert(messages).values(value).returning()));
+      return rows;
+    },
+  };
+});
 
 const owner = randomUUID(),
   actor = randomUUID(),
@@ -131,7 +153,7 @@ function fixture(active = false) {
         },
       ],
     ],
-    [financeConversationMessages, []],
+    [financeChatMessages, []],
     [financeConversations, [{ nextSequence: 5n }]],
   ]);
   const queues = new Map<unknown, unknown[][]>();
@@ -211,7 +233,7 @@ describe("Finance conversation persisted boundaries", () => {
   it("serializes bigint sequences and original deleted case refs across paginated history", async () => {
     const f = fixture();
     const caseId = randomUUID();
-    f.rows.set(financeConversationMessages, [
+    f.rows.set(financeChatMessages, [
       message(9007199254740993n, { recordRefs: [{ kind: "review_case", id: caseId }] }),
       message(9007199254740994n),
     ]);
@@ -222,7 +244,7 @@ describe("Finance conversation persisted boundaries", () => {
       sequence: "9007199254740993",
       createdAt: now.toISOString(),
     });
-    f.rows.set(financeConversationMessages, []);
+    f.rows.set(financeChatMessages, []);
     expect(await f.service.history(owner)).toEqual({ messages: [], nextCursor: null });
   });
   it("returns source context in order and fails closed when the owner-scoped target is absent", async () => {
@@ -231,7 +253,7 @@ describe("Finance conversation persisted boundaries", () => {
       before = message(11n),
       first = message(10n),
       after = message(13n);
-    f.queues.set(financeConversationMessages, [[target], [before, first], [after]]);
+    f.queues.set(financeChatMessages, [[target], [before, first], [after]]);
     expect(
       (await f.service.messageContext(owner, target.id)).messages.map((row) => row.sequence),
     ).toEqual(["10", "11", "12", "13"]);
@@ -263,7 +285,7 @@ describe("Finance conversation persisted boundaries", () => {
   });
   it.each(["text", "case", "refs"])("rejects changed user replay %s", async (field) => {
     const f = fixture();
-    f.rows.set(financeConversationMessages, [
+    f.rows.set(financeChatMessages, [
       message(
         1n,
         field === "text"
@@ -278,10 +300,10 @@ describe("Finance conversation persisted boundaries", () => {
   it("replays immutable owner content even when sending is locked", async () => {
     const f = fixture();
     const saved = message();
-    f.rows.set(financeConversationMessages, [saved]);
+    f.rows.set(financeChatMessages, [saved]);
     expect(await f.service.send(human, input)).toMatchObject({ id: saved.id, sequence: "1" });
     expect(f.inserted.size).toBe(0);
-    f.rows.set(financeConversationMessages, []);
+    f.rows.set(financeChatMessages, []);
     await expect(f.service.send(human, input)).rejects.toMatchObject({ code: "conflict" });
   });
   it.each(["active", "paused", "setup_pending", "revoked"])(
@@ -378,7 +400,7 @@ describe("Finance conversation persisted boundaries", () => {
     f.omitInsert.add(financeConversations);
     await expect(f.service.send(human, input)).rejects.toMatchObject({ code: "internal_error" });
     f.omitInsert.delete(financeConversations);
-    f.omitInsert.add(financeConversationMessages);
+    f.omitInsert.add(financeChatMessages);
     await expect(f.service.send(human, input)).rejects.toMatchObject({ code: "internal_error" });
   });
   it("rejects bounded delivery / reply misuse and inaccessible run or challenge", async () => {
@@ -501,7 +523,7 @@ describe("Finance conversation persisted boundaries", () => {
         createdAt: now,
       },
     ]);
-    f.omitInsert.add(financeConversationMessages);
+    f.omitInsert.add(financeChatMessages);
     await expect(f.service.reply(agent, { ...reply, caseId: null })).rejects.toMatchObject({
       code: "internal_error",
     });
@@ -524,7 +546,7 @@ describe("Finance conversation persisted boundaries", () => {
       if (variant === "text") saved.text = "Different";
       if (variant === "case") saved.caseId = randomUUID();
       if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
-      f.rows.set(financeConversationMessages, [saved]);
+      f.rows.set(financeChatMessages, [saved]);
       const replying = f.service.reply(agent, {
         runId: f.runId,
         text,
@@ -837,7 +859,7 @@ describe("Finance conversation turn and presentation boundaries", () => {
       sourceId: persisted.id,
       kind: "reply",
     });
-    f.omitInsert.add(financeConversationMessages);
+    f.omitInsert.add(financeChatMessages);
     await expect(f.service.replyToTurn(agent, turnId, reply)).rejects.toMatchObject({
       code: "internal_error",
     });
@@ -873,7 +895,7 @@ describe("Finance conversation turn and presentation boundaries", () => {
           message: source,
         },
       ]);
-      f.rows.set(financeConversationMessages, [saved]);
+      f.rows.set(financeChatMessages, [saved]);
       const replying = f.service.replyToTurn(agent, turnId, {
         ...turnReply,
         sourceMessageIds: [source.id],
@@ -899,7 +921,7 @@ describe("Finance conversation turn and presentation boundaries", () => {
       sourceOperationId: randomUUID(),
       idempotencyKey: "sms-context:other",
     });
-    f.rows.set(financeConversationMessages, [
+    f.rows.set(financeChatMessages, [
       message(1n, { recordRefs: [{ kind: "account", id: accountId }] }),
       sms,
       changed,
@@ -928,7 +950,7 @@ describe("Finance conversation turn and presentation boundaries", () => {
     });
     expect(page.messages[2]).not.toHaveProperty("smsProvenance");
     f.rows.set(financeAccounts, [{ id: accountId, name: "Cash", mask: null }]);
-    f.rows.set(financeConversationMessages, [
+    f.rows.set(financeChatMessages, [
       message(1n, { recordRefs: [{ kind: "account", id: accountId }] }),
     ]);
     expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([

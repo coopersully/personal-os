@@ -6,7 +6,6 @@ import {
   financeAccounts,
   financeConversationBatches,
   financeConversationBatchMessages,
-  financeConversationMessages,
   financeConversationReadCursors,
   financeReviewCases,
   financeTransactions,
@@ -16,6 +15,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { createFinanceConversationUnreadService } from "./conversation-unread-service.js";
 
 /** Authored only: execution requires Lead's exclusive PostgreSQL slot. */
@@ -74,19 +74,18 @@ describe.sequential("human conversation unread snapshot", () => {
       .returning();
     if (!review) throw new Error("review");
     const high = 9007199254740994n;
-    const [userMessage] = await database.db
-      .insert(financeConversationMessages)
-      .values({
+    const [userMessage] = await insertFinanceChatMessages(database.db, [
+      {
         userId: owner,
         sequence: high + 1n,
         authorKind: "user",
         text: "Owner note",
         idempotencyKey: randomUUID(),
         createdAt: new Date(),
-      })
-      .returning();
+      },
+    ]);
     if (!userMessage) throw new Error("message");
-    await database.db.insert(financeConversationMessages).values([
+    await insertFinanceChatMessages(database.db, [
       {
         userId: owner,
         sequence: 2n,

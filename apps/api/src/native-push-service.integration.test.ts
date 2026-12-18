@@ -5,7 +5,6 @@ import {
   type DatabaseClient,
   financeAccounts,
   financeAgentActionReviews,
-  financeConversationMessages,
   financeConversations,
   financeMaintenanceCandidates,
   financeReviewCases,
@@ -25,6 +24,7 @@ import {
 import { defaultNotificationPreferences } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
+import { insertFinanceChatMessages } from "./finance/chat-messages.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
@@ -612,15 +612,17 @@ describe.sequential("private native Finance delivery", () => {
       .insert(financeConversations)
       .values({ userId: principal.userId, nextSequence: 2n });
     const sourceId = randomUUID();
-    await database.db.insert(financeConversationMessages).values({
-      id: sourceId,
-      userId: principal.userId,
-      authorKind: "agent",
-      text: "Private reply",
-      sequence: 1n,
-      idempotencyKey: randomUUID(),
-      createdAt: clock,
-    });
+    await insertFinanceChatMessages(database.db, [
+      {
+        id: sourceId,
+        userId: principal.userId,
+        authorKind: "agent",
+        text: "Private reply",
+        sequence: 1n,
+        idempotencyKey: randomUUID(),
+        createdAt: clock,
+      },
+    ]);
     await database.db.transaction((tx) =>
       enqueueNativePushEvent(tx, {
         userId: principal.userId,

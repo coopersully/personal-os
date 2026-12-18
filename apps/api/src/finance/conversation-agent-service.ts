@@ -5,7 +5,7 @@ import {
   auditEvents,
   type Database,
   financeBudgetStartPreviews,
-  financeConversationMessages,
+  financeChatMessages,
   financeReviewBatchCorrections,
   financeReviewBatchRuns,
 } from "@personal-os/database";
@@ -21,10 +21,11 @@ import { AppError } from "../errors.js";
 import { recordApplied, verifyCardUsageRetry } from "../knowledge/usage.js";
 import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type MessageRow = typeof financeConversationMessages.$inferSelect;
+type MessageRow = typeof financeChatMessages.$inferSelect;
 type Context = { principal: Principal; requestId: string };
 /** Shared chat annotations are not host replies, financial effects, or approval receipts. */
 export function createFinanceAgentConversationService({
@@ -83,21 +84,19 @@ export function createFinanceAgentConversationService({
         const backward = query.latest || query.before !== undefined;
         const rows = await tx
           .select()
-          .from(financeConversationMessages)
+          .from(financeChatMessages)
           .where(
             and(
-              eq(financeConversationMessages.userId, context.principal.userId),
+              eq(financeChatMessages.userId, context.principal.userId),
               backward
                 ? query.before === undefined
                   ? undefined
-                  : lt(financeConversationMessages.sequence, BigInt(query.before))
-                : gt(financeConversationMessages.sequence, BigInt(query.after ?? "0")),
+                  : lt(financeChatMessages.sequence, BigInt(query.before))
+                : gt(financeChatMessages.sequence, BigInt(query.after ?? "0")),
             ),
           )
           .orderBy(
-            backward
-              ? desc(financeConversationMessages.sequence)
-              : asc(financeConversationMessages.sequence),
+            backward ? desc(financeChatMessages.sequence) : asc(financeChatMessages.sequence),
           )
           .limit(query.limit + 1);
         const messages = await presentMany(
@@ -128,13 +127,16 @@ export function createFinanceAgentConversationService({
       return db.transaction(async (tx) => {
         await authorize(tx, principal, true);
         await lockOwner(tx, principal.userId);
-        const existing = await tx.query.financeConversationMessages.findFirst({
-          where: and(
-            eq(financeConversationMessages.userId, principal.userId),
-            eq(financeConversationMessages.authorKind, "agent"),
-            eq(financeConversationMessages.idempotencyKey, key),
-          ),
-        });
+        const [existing] = await tx
+          .select()
+          .from(financeChatMessages)
+          .where(
+            and(
+              eq(financeChatMessages.userId, principal.userId),
+              eq(financeChatMessages.authorKind, "agent"),
+              eq(financeChatMessages.idempotencyKey, key),
+            ),
+          );
         if (existing) {
           if (
             existing.text !== input.text ||
@@ -177,9 +179,8 @@ export function createFinanceAgentConversationService({
             );
         }
         await validateContext(tx, principal.userId, { ...input, caseId: null });
-        const [message] = await tx
-          .insert(financeConversationMessages)
-          .values({
+        const [message] = await insertFinanceChatMessages(tx, [
+          {
             userId: principal.userId,
             authorKind: "agent",
             text: input.text,
@@ -189,8 +190,8 @@ export function createFinanceAgentConversationService({
             runId: null,
             sequence: await nextSequence(tx, principal.userId),
             createdAt: now(),
-          })
-          .returning();
+          },
+        ]);
         if (!message) throw new AppError("internal_error", "The Finance card was not saved.");
         if (input.usedMemories)
           await recordApplied(

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type Database,
   financeAgentActionReviews,
+  financeChatMessages,
   financeContextualQuestions,
-  financeConversationMessages,
   financeReviewCases,
   mailWorkspaceSettings,
   nativePushDeliveries,
@@ -313,13 +313,13 @@ export function createNativePushService(options: {
     }
     if (event.kind === "reply" && event.sourceType === "conversation_message") {
       const [message] = await tx
-        .select({ id: financeConversationMessages.id })
-        .from(financeConversationMessages)
+        .select({ id: financeChatMessages.id })
+        .from(financeChatMessages)
         .where(
           and(
-            eq(financeConversationMessages.id, event.sourceId),
-            eq(financeConversationMessages.userId, event.userId),
-            eq(financeConversationMessages.authorKind, "agent"),
+            eq(financeChatMessages.id, event.sourceId),
+            eq(financeChatMessages.userId, event.userId),
+            eq(financeChatMessages.authorKind, "agent"),
           ),
         );
       return !!message;

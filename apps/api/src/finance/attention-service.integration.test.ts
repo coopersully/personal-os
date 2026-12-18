@@ -3,7 +3,6 @@ import {
   createDatabaseClient,
   financeAccounts,
   financeBudgetStartPreviews,
-  financeConversationMessages,
   financeEconomicEvents,
   financeOpeningStatements,
   financeReviewBatchRuns,
@@ -17,6 +16,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createFinanceAttentionService } from "./attention-service.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Missing test fixture");
@@ -216,15 +216,17 @@ describe.sequential("Finance budget starting policy", () => {
         })
         .returning();
       if (!batch) throw new Error("Missing batch");
-      await database.db.insert(financeConversationMessages).values({
-        userId: owner.principal.userId,
-        sequence: 1n,
-        authorKind: "agent",
-        text: "Review purchases",
-        recordRefs: [{ kind: "review_batch", id: batch.id }],
-        idempotencyKey: crypto.randomUUID(),
-        createdAt: new Date("2026-11-12T12:00:00Z"),
-      });
+      await insertFinanceChatMessages(database.db, [
+        {
+          userId: owner.principal.userId,
+          sequence: 1n,
+          authorKind: "agent",
+          text: "Review purchases",
+          recordRefs: [{ kind: "review_batch", id: batch.id }],
+          idempotencyKey: crypto.randomUUID(),
+          createdAt: new Date("2026-11-12T12:00:00Z"),
+        },
+      ]);
       expect(await service().getAttentionSnapshot(owner.principal.userId)).toMatchObject({
         activeDecisionCount: mixed ? 1 : 0,
         historicalRecordCount: 2,
@@ -481,15 +483,17 @@ describe.sequential("Finance budget starting policy", () => {
       },
     };
     const prepared = await service().previewBudgetStart(agent, input());
-    await database.db.insert(financeConversationMessages).values({
-      userId: owner.principal.userId,
-      sequence: 1n,
-      authorKind: "agent",
-      text: "Start in November?",
-      recordRefs: [{ kind: "budget_start_preview", id: prepared.id }],
-      idempotencyKey: crypto.randomUUID(),
-      createdAt: new Date("2026-11-12T12:00:00Z"),
-    });
+    await insertFinanceChatMessages(database.db, [
+      {
+        userId: owner.principal.userId,
+        sequence: 1n,
+        authorKind: "agent",
+        text: "Start in November?",
+        recordRefs: [{ kind: "budget_start_preview", id: prepared.id }],
+        idempotencyKey: crypto.randomUUID(),
+        createdAt: new Date("2026-11-12T12:00:00Z"),
+      },
+    ]);
     const snapshot = () => service().getAttentionSnapshot(owner.principal.userId);
     expect(await snapshot()).toMatchObject({ activeDecisionCount: 1, rawCounts: { approvals: 1 } });
     await expect(service().declineBudgetStartPreview(agent, prepared.id)).rejects.toMatchObject({

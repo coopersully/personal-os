@@ -7,7 +7,7 @@ import {
   type DatabaseClient,
   executionPolicySettings,
   financeAccounts,
-  financeConversationMessages,
+  financeChatMessages,
   financeLedgerChallenges,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
@@ -230,8 +230,8 @@ describe.sequential("Finance bound causal settlement", () => {
     expect(accepted.state).toBe("accepted");
     const messages = await database.db
       .select()
-      .from(financeConversationMessages)
-      .where(eq(financeConversationMessages.userId, f.userId));
+      .from(financeChatMessages)
+      .where(eq(financeChatMessages.userId, f.userId));
     const question = messages.find(
       (m) =>
         m.authorKind === "agent" &&
@@ -460,11 +460,11 @@ describe.sequential("Finance bound causal settlement", () => {
     await expect(f.submit([f.question.id, f.forgedAnswer.id])).rejects.toThrow("canonical");
     const unrelated = await database.db
       .select()
-      .from(financeConversationMessages)
+      .from(financeChatMessages)
       .where(
         and(
-          eq(financeConversationMessages.userId, foreign.userId),
-          eq(financeConversationMessages.authorKind, "user"),
+          eq(financeChatMessages.userId, foreign.userId),
+          eq(financeChatMessages.authorKind, "user"),
         ),
       );
     await expect(f.submit([f.question.id, foreignMessage.id])).rejects.toThrow();
@@ -567,8 +567,8 @@ describe.sequential("Finance bound causal settlement", () => {
     const messages = () =>
       database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.userId));
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.userId));
     const questions = (await messages()).filter((m) => m.authorKind === "agent");
     expect(questions).toHaveLength(1);
     expect(questions[0]?.text).toBe("Was this an actual shared meal?");

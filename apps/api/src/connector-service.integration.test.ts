@@ -1539,7 +1539,24 @@ describe.sequential("connector service", () => {
       value: {
         deletedThreadIds: [],
         mailboxes: [mailbox],
-        threads: [{ ...thread, arrivals: ["older-invoice"] }],
+        threads: [
+          {
+            ...thread,
+            arrivals: ["older-invoice"],
+            mailboxIds: ["SPAM", "TRASH", "INBOX"],
+            messages: [
+              ...["SPAM", "TRASH"].flatMap((id) =>
+                thread.messages.map((message) => ({
+                  ...message,
+                  mailboxIds: [id, "UNREAD"],
+                  remoteMessageId: `discarded-${id}`,
+                })),
+              ),
+              ...thread.messages,
+            ],
+            messageCount: 3,
+          },
+        ],
         nextSyncToken: "completed-fence",
         reset: false,
       },

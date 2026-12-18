@@ -988,22 +988,149 @@ describe("Google Calendar connector", () => {
     expect(String(historyCalls[1]?.[0])).toContain("pageToken=next");
   });
 
-  it("falls back safely when one Gmail history record contains an oversized change array", async () => {
-    const messagesAdded = Array.from({ length: 1_001 }, (_, index) => ({
-      message: { id: `message-${index}`, threadId: `thread-${index}` },
+  it("drains 101 Gmail arrivals across restarts and pages without losing the live fence", async () => {
+    let clock = now;
+    let fail = true;
+    const added = Array.from({ length: 101 }, (_, i) => ({
+      message: { id: `m-${i}`, threadId: `t-${i}` },
     }));
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/history")) {
+        expect(url.searchParams.get("startHistoryId")).toBe("before");
+        if (url.searchParams.get("pageToken") === "tail")
+          return response({
+            history: [{ id: "102", labelsAdded: [added[100]] }],
+            historyId: "after",
+          });
+        return response({
+          history: [{ id: "101", messagesAdded: added }],
+          nextPageToken: "tail",
+          historyId: "after",
+        });
+      }
+      expect(url.pathname).toContain("/threads/t-");
+      const id = url.pathname.split("/").at(-1) ?? "";
+      if (fail && id === "t-100") return response({}, 503);
+      return response({
+        id,
+        messages: [
+          { id: id.replace("t-", "m-"), labelIds: ["INBOX"], payload: { mimeType: "text/plain" } },
+        ],
+      });
+    });
+    const sync = (token: string) => {
+      const run = connector(fetch, true, () => clock).syncMail;
+      if (!run) throw new Error("Missing Gmail connector");
+      return run(fresh, token);
+    };
+    let token = "before";
+    const delivered: string[] = [];
+    for (let pass = 0; pass < 5; pass++) {
+      if (pass === 4) {
+        await expect(sync(token)).rejects.toMatchObject({ disposition: "retry" });
+        fail = false;
+      }
+      const { value } = await sync(token);
+      expect(value.threads.length).toBeLessThanOrEqual(25);
+      delivered.push(...value.threads.flatMap((thread) => thread.arrivals ?? []));
+      token = value.nextSyncToken ?? "";
+      if (pass < 4) {
+        expect(gmailCursor(token).historyId).toBe("before");
+        expect(gmailTraversal(token)).toBe("partial");
+        expect(value.continuation).toBeDefined();
+      }
+      clock = new Date(clock.getTime() + 65_000);
+    }
+    expect(delivered).toEqual(added.map(({ message }) => message.id));
+    expect(gmailCursor(token).historyId).toBe("after");
+  });
+
+  it("checkpoints oversized Gmail change arrays without replacing the live fence", async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/history"))
+        return response({
+          historyId: "after",
+          history: [
+            {
+              id: "101",
+              messagesAdded: Array.from({ length: 1001 }, (_, i) => ({
+                message: { id: `m-${i}`, threadId: `t-${i}` },
+              })),
+            },
+          ],
+        });
+      const id = url.pathname.split("/").at(-1);
+      return response({ id, messages: [{ id: "m", payload: { mimeType: "text/plain" } }] });
+    });
+    const run = connector(fetch).syncMail;
+    if (!run) throw new Error("Missing Gmail connector");
+    const { value } = await run(fresh, "before");
+    expect(value.threads).toHaveLength(25);
+    expect(value.reset).toBe(false);
+    expect(gmailCursor(value.nextSyncToken)).toMatchObject({
+      historyId: "before",
+      delta: { offset: 100 },
+    });
+  });
+
+  it("resumes bounded history pages and recovers an expired page from the same fence", async () => {
+    let clock = now;
+    let expired = false;
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      expect(url.pathname).toMatch(/\/history$/u);
+      expect(url.searchParams.get("startHistoryId")).toBe("before");
+      const page = Number(url.searchParams.get("pageToken") ?? 0);
+      if (page === 10) {
+        expired = true;
+        return response({}, 404);
+      }
+      if (expired) return response({ historyId: "after" });
+      return response({ historyId: "intermediate", nextPageToken: String(page + 1) });
+    });
+    const run = connector(fetch, true, () => clock).syncMail;
+    if (!run) throw new Error("Missing Gmail connector");
+    let token = "before";
+    for (const expected of ["before", "before", "after"]) {
+      const { value } = await run(fresh, token);
+      token = value.nextSyncToken ?? "";
+      expect(gmailCursor(token).historyId).toBe(expected);
+      clock = new Date(clock.getTime() + 65_000);
+    }
+    expect(expired).toBe(true);
+  });
+
+  it("keeps a Gmail inbox reply live when older messages are in spam or trash", async () => {
     const fetch = queued(
       response({ labels: [] }),
-      response({ history: [{ id: "101", messagesAdded }], historyId: "101" }),
-      response({ historyId: "history-reset" }),
-      response({ threads: [] }),
+      response({
+        historyId: "after",
+        history: [
+          {
+            id: "1",
+            messagesAdded: ["SPAM", "TRASH", "INBOX"].map((id) => ({
+              message: { id, threadId: "thread" },
+            })),
+          },
+        ],
+      }),
+      response({
+        id: "thread",
+        messages: ["SPAM", "TRASH", "INBOX"].map((id) => ({
+          id,
+          labelIds: [id],
+          payload: { mimeType: "text/plain" },
+        })),
+      }),
     );
-    const syncMail = connector(fetch).syncMail;
-    if (!syncMail) throw new Error("Google Mail connector is missing.");
-
-    await expect(syncMail(fresh, "100")).resolves.toMatchObject({
-      value: { nextSyncToken: expect.stringMatching(/^nohmi:gmail-sync:v1:/u), reset: true },
-    });
+    const result = await connector(fetch).syncMail?.(fresh, "before");
+    expect(result?.value.threads[0]).toMatchObject({ arrivals: ["INBOX"], messageCount: 3 });
+    expect(result?.value.threads[0]?.historical).toBeUndefined();
   });
 
   it("rejects repeated full-sync page tokens instead of polling Gmail indefinitely", async () => {

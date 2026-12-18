@@ -2008,6 +2008,35 @@ describe("iCloud incremental Mail sync", () => {
     expect(reset.continuation).toBeDefined();
   });
 
+  it("preserves the v1 IMAP delivery boundary while backfilling the original window", async () => {
+    const base = changingImap();
+    base.state.uidNext = 28;
+    const imap = {
+      ...base.imap,
+      mailbox: { exists: 27, path: "INBOX", uidValidity: 100n },
+      fetch: vi.fn(async function* (range: string) {
+        const [start, end] = range.split(":");
+        for (let uid = Number(start); uid <= Number(end); uid++)
+          yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const token = JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } });
+    expect(imapTraversal(token)).toBe("partial");
+    const first = await sync(token);
+    expect(first.threads.map((thread) => thread.remoteThreadId)).toEqual(["INBOX:100:27"]);
+    expect(first.threads[0]?.historical).toBeUndefined();
+    const second = await sync(first.nextSyncToken);
+    const third = await sync(second.nextSyncToken);
+    const history = [...second.threads, ...third.threads];
+    expect(history).toHaveLength(26);
+    expect(history.every((thread) => thread.historical)).toBe(true);
+    expect(imapTraversal(third.nextSyncToken)).toBe("traversed");
+    imap.mailbox.uidValidity = 101n;
+    expect((await sync(token)).threads.every((thread) => thread.historical)).toBe(true);
+  });
+
   it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {
     const { imap } = changingImap();
     const { value } = connector(davClient(), imap);

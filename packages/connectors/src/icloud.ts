@@ -1639,8 +1639,46 @@ export function mailboxFingerprint(
 export function parseMailboxCursor(token: string | null): Map<string, MailboxProgress> | null {
   if (!token) return null;
   try {
-    const cursor = mailboxCursor.safeParse(JSON.parse(token));
-    return cursor.success ? new Map(cursor.data.mailboxes) : null;
+    const input: unknown = JSON.parse(token);
+    const cursor = mailboxCursor.safeParse(input);
+    if (cursor.success) return new Map(cursor.data.mailboxes);
+    const legacy = z
+      .object({
+        version: z.literal(1),
+        mailboxes: z.record(z.string(), z.string()),
+      })
+      .safeParse(input);
+    if (!legacy.success) return null;
+    const upgraded = new Map<string, MailboxProgress>();
+    for (const [path, value] of Object.entries(legacy.data.mailboxes)) {
+      // UIDVALIDITY and UIDNEXT identify the live boundary even though a v1
+      // fingerprint attests only to a recent window. Never trust its coverage.
+      const match = /^([1-9]\d{0,9}):([1-9]\d{0,9}):(\d{1,10}):(\d{1,10}):[1-9]\d{0,19}$/u.exec(
+        value,
+      );
+      if (!match?.[1]) continue;
+      const uidNext = Number(match[2]);
+      const count = Number(match[3]);
+      if (
+        Number(match[1]) > 0xffffffff ||
+        uidNext > 0xffffffff ||
+        count >= uidNext ||
+        Number(match[4]) > count
+      )
+        continue;
+      upgraded.set(path, {
+        epoch: match[1],
+        uidNext,
+        through: uidNext - 1,
+        high: uidNext - 1,
+        // Force one head read, even when SELECT did not report UIDNEXT.
+        total: 0,
+        fingerprint: null,
+        nextEnd: null,
+        backfillEnd: count || null,
+      });
+    }
+    return upgraded.size ? upgraded : null;
   } catch {
     return null;
   }

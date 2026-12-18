@@ -2616,7 +2616,14 @@ export function createConnectorService({
             .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
-          if (thread.historical) continue;
+          // A Gmail thread can contain both discarded and delivered messages.
+          // Cache both, but neither ingest nor Calendar should act on discarded mail.
+          if (
+            thread.historical ||
+            (provider === "google" &&
+              message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH"))
+          )
+            continue;
           if (
             (storedMessage.inserted || thread.arrivals?.includes(message.remoteMessageId)) &&
             isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
@@ -2690,7 +2697,15 @@ export function createConnectorService({
         "The connector synchronization claim was superseded before Mail projection.",
       );
     }
-    const currentThreads = value.threads.filter((thread) => !thread.historical);
+    // Rules and desktop previews use the latest message, not the union of labels.
+    const currentThreads = value.threads.filter(
+      (thread) =>
+        !thread.historical &&
+        !(
+          provider === "google" &&
+          thread.messages?.at(-1)?.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH")
+        ),
+    );
     const rules = currentThreads.length
       ? await executableMailRules(account, principal, requestId)
       : [];

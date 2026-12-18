@@ -80,6 +80,8 @@ the planner has a private time zone. Older pending cards for these cases expire.
 | C5 editors `3d9d555bf` carried as `b5289a0be` | Confirm a move that releases another person’s assignment separately from saving the draft. | [Mobile editor](../../../apps/mobile/src/features/tasks/editors.test.tsx) and [web dialog](../../../apps/web/src/features/tasks/task-dialog.lifecycle.test.tsx) |
 | C5 and C9 `cb918e164` | Recheck the original owner’s pick and both planners’ Task reads after reassignment. | [Weekly pick test](../../../integration/workspace-agent/tasks-agent.integration.test.ts) from `ae6a66a41` with MCP response checks from `1c3abe055` |
 | [C6](#c6--evidence-and-collaboration) `d9c301747` | [Project invitations](../../../apps/api/src/sharing-service.ts) recheck access and capacity during joins. | [Concurrent invitations](../../../apps/api/src/sharing-service.edges.integration.test.ts) |
+| [C6](#c6--evidence-and-collaboration) `9e20c045b` | [Completion checks](../../../apps/api/src/tasks-agent-service.ts) reject elapsed events, manual reopens and ineligible assignments. | [Close-outs and Undo](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
+| [C8](#c8--reuse-a-project) `4b1efb322` | [Prerequisite evaluation](../../../apps/api/src/task-dependencies.ts) uses a viewer’s Project snapshot. | [Dependency fixtures](../../../apps/api/src/task-dependencies.test.ts) |
 | [C2](#c2--complete-the-task-editor-and-views) `26a1f4722` | [Web batch recovery](../../../apps/web/src/features/tasks/workspace-actions.ts) drops inaccessible rows after access loss. | [Workspace tests](../../../apps/web/src/features/tasks/workspace-page.test.tsx) |
 
 The original move could release an assignment and reservation before a separate update
@@ -87,11 +89,16 @@ failed. Both editors now retain the draft when Save fails after a confirmed move
 71 editor tests, TypeScript and Biome passed on `3d9d555bf`. All four editor and test
 files match that revision byte for byte.
 
-All 35 selected PostgreSQL and MCP tests passed together. Reassignment withdrew
+On the access branch (`f50b79e51`), all 35 selected PostgreSQL and MCP tests passed together. Reassignment withdrew
 the weekly pick and hid the new planner’s time. Seven membership races covered
 completion, editing, trash, restore and assignment. A removal that committed first
 prevented both the Task write and its audit entry. When assignment committed first,
 removal cleared it.
+
+The completion branch (`975b6ae7a`) includes `8c5616dfa`, which checks prerequisites
+under the Task lock when a reader is configured and binds replay to the original live
+host. Weekly planning and completion have separate checks. Neither has a live
+prerequisite reader.
 
 Audit older detached assignments before recovery. [C8](#c8--reuse-a-project) still needs
 to supply live prerequisite revisions. Only [Calendar P2](03-intelligent-planning.md#p2--protect-time)
@@ -101,10 +108,10 @@ can confirm a hold.
 [`receivesDueAlert(viewerId)`](../../../apps/api/src/task-sharing-access.ts), `kind = 'task'`
 and `deletedAt IS NULL`. Pending decisions require an open task at the expected revision.
 For Undo of an accepted decision, recheck the current audience and the revision produced
-by acceptance. Calendar’s assignee and Undo checks passed with C5 at `785e90df7`.
-Today still filters by owner in `decision-deferrals.ts:52` at `c6cfb1325`. Keep live
-decisions disabled until [M3](04-communication.md#m3--one-decision-inbox) checks the
-same audience and revisions.
+by acceptance. Today `5b9e7f288` uses
+`receivesDueAlert` and `sharedProjectOwner(..., "share")`. Calendar `15c00a341` and
+`f650b2f87` align with these checks. Keep live decisions disabled until Calendar and
+Today verify this path together through [M3](04-communication.md#m3--one-decision-inbox).
 
 - [ ] Filter private slots before queries, sorting, pagination, counts and serialization. Compare detail, filtered lists and MCP as planner, assignee and third member before and after reassignment. Only the planner can infer the time. Require P2 confirmation before treating a timestamp as a hold.
 - [ ] **Tasks** expose a revisioned reservation request with source, duration, deadline, flexibility and privacy. **Calendar** owns the block and destination in [P2](03-intelligent-planning.md#p2--protect-time). Share a stable operation ID and a link in each direction.
@@ -112,6 +119,28 @@ same audience and revisions.
 - [ ] Move or resize with drag and keyboard. Explain the destination, busy visibility and effect on linked time. Test deletion, recurrence exceptions, disconnect after write and Undo after the provider changed.
 
 ## C6 · Evidence and collaboration
+
+**Close-outs · Tasks and commitments · December 18.** On `6455c5361` the agent closed a task
+when its event ended and closed unassigned shared work. On `efb2e463d` fresh Mail evidence
+still closed tasks reopened manually by the owner or a member without an agent receipt.
+All 20 focused checks passed on `8d4b60d73`. [MCP and PostgreSQL tests](../../../integration/workspace-agent/tasks-agent.integration.test.ts)
+showed refusals left the task, completion audit, receipts and channel unchanged, including
+after reassignment. A manual reopen without an agent receipt depends on the retained audit
+event. Historical Calendar receipts still replay and support Undo. Matching Mail and Reminder
+evidence to the exact action and occurrence, checking unresolved steps and verifying imported
+work after I3 remain open.
+
+**Local dependency handoff · Tasks.** `4e887f02d` combines C6 `9e20c045b` with C8
+`4b1efb322`. For a Project task, a configured reader must lock the current steps and supply
+the reviewed revision for this task, viewer and evidence. The agent checks the live host,
+owner, assignment and evidence under the task lock before reading any steps. Personal tasks
+outside a Project keep the existing checks. The app has no dependency reader yet.
+
+On `8c5616dfa`, five existing close-out checks passed. The new [locked prerequisite
+check](../../../integration/workspace-agent/tasks-agent.integration.test.ts) passed on rerun
+after correcting its Undo assertion. Blocked, reopened, stale and unavailable steps left the
+task, audit, receipt and channel unchanged. One authorized completion replayed on the original
+live host. A different host and the revoked registration could not replay it. Human Undo worked.
 
 - [ ] Rehome shared Lists and dependent rows transactionally or archive independently of the departing owner. Execute real deletion on fixtures with mixed outcomes. Preserve shared IDs and history across cascades. Roll back if a successor leaves.
 - [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.
@@ -134,6 +163,17 @@ same audience and revisions.
 - [ ] Prototype an opt-in arrival or departure cue on supported devices. Show the place before granting access, keep detection on device and offer a time cue when denied. Verify a noisy boundary, permission loss and completion elsewhere cannot create repeat alerts or expose a location to collaborators.
 
 ## C8 · Reuse a project
+
+**Tasks · December 18.** Five [dependency tests](../../../apps/api/src/task-dependencies.test.ts)
+passed locally on fixtures based on `6455c5361`, including opposite completion orders,
+reopening and lost access. Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/task-dependencies.test.ts`.
+The C9 read fixture assumes a Project-wide sequence for changes to links, state and access.
+It returns no reservation candidates until Tasks persists and locks those revisions.
+
+**Local completion integration · Tasks.** [C6](#c6--evidence-and-collaboration) reuses
+`evaluateTaskDependencies` from `4b1efb322` for completion. The fixture locks task rows but simulates prerequisite
+links, permissions and the Project change sequence. Persistent links, access checks, revision
+tracking, review storage and production wiring remain open.
 
 - [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
 - [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.

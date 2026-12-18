@@ -44,8 +44,8 @@ export type SuggestTaskFromMailInput = z.input<typeof suggestTaskFromMailSchema>
 export type ParsedSuggestTaskFromMail = z.output<typeof suggestTaskFromMailSchema>;
 
 /**
- * What shows a task is done: a Mail message (a confirmation or receipt), a Calendar event that
- * has ended, or a reminder the person completed.
+ * Keep calendar_event readable for historical receipts and retries. The service refuses
+ * new close-outs based on an elapsed event.
  */
 export const tasksAgentEvidenceKindSchema = z.enum(["mail_message", "calendar_event", "reminder"]);
 export type TasksAgentEvidenceKind = z.infer<typeof tasksAgentEvidenceKindSchema>;

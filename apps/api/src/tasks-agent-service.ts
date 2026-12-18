@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   automationHostSchedules,
   calendarEvents,
   type Database,
@@ -25,11 +26,13 @@ import {
   tasksHostScopes,
   type WeekTaskPicks,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { taskTimezoneForViewer } from "./serialization.js";
+import { type DependencySnapshot, evaluateTaskDependencies } from "./task-dependencies.js";
 import { eligibleWeekTasks, type PickPreview, type TaskReadiness } from "./task-eligibility.js";
 import type { createTaskService } from "./task-service.js";
+import { receivesDueAlert } from "./task-sharing-access.js";
 import {
   TASKS_AGENT_INSTRUCTION_VERSION,
   tasksAgentBootstrap,
@@ -116,10 +119,7 @@ function requiresDirectDeadline(
 
 const changed = () => new AppError("conflict", "This changed since you answered.");
 const reopenedByPerson = () =>
-  new AppError(
-    "conflict",
-    "The person reopened this task after you closed it. Ask in the Tasks channel instead.",
-  );
+  new AppError("conflict", "Someone reopened this task. Ask in the Tasks channel instead.");
 
 /**
  * The Tasks agent's own writes: cards for to-dos found in Mail, close-outs on evidence with Undo,
@@ -132,10 +132,23 @@ export function createTasksAgentService({
   hosts,
   now,
   readiness,
+  lockCompletionDependencies,
 }: {
   db: Database;
   tasks: Tasks;
   readiness?: TaskReadiness;
+  /** Trusted reader only. Lock the current closure and fetch the independent revision reviewed
+   * for this evidence and task revision. Missing review or links cannot authorize completion. */
+  lockCompletionDependencies?: (
+    tx: Tx,
+    scope: {
+      userId: string;
+      projectId: string;
+      taskId: string;
+      taskRevision: number;
+      evidence: TasksAgentEvidence;
+    },
+  ) => Promise<{ snapshot: DependencySnapshot; reviewedRevision: number } | null>;
   hosts: ReturnType<typeof createTasksAgentHostService>;
   now: () => Date;
 }) {
@@ -292,11 +305,7 @@ export function createTasksAgentService({
     return { ...task, timezone: taskTimezoneForViewer(task, userId) };
   }
 
-  /**
-   * Evidence must be the person's own record, must actually show something finished, and must
-   * come after the task was added: a message received, an event ended or a reminder completed
-   * before the task existed shows nothing about it.
-   */
+  /** Check record ownership, age and completion state. The agent must match the action. */
   async function requireEvidence(
     tx: Tx,
     userId: string,
@@ -326,7 +335,7 @@ export function createTasksAgentService({
     }
     if (evidence.kind === "calendar_event") {
       const [event] = await tx
-        .select({ id: calendarEvents.id, endsAt: calendarEvents.endsAt })
+        .select({ endsAt: calendarEvents.endsAt })
         .from(calendarEvents)
         .where(
           and(
@@ -336,17 +345,16 @@ export function createTasksAgentService({
           ),
         );
       if (!event) throw new AppError("not_found", "That Calendar event wasn’t found.");
-      const [ended] = await tx
-        .select({ id: calendarEvents.id })
-        .from(calendarEvents)
-        .where(and(eq(calendarEvents.id, evidence.id), lte(calendarEvents.endsAt, now())));
-      if (!ended)
+      if (event.endsAt > now())
         throw new AppError(
           "conflict",
           "That event hasn’t ended, so it doesn’t show the task done.",
         );
       if (event.endsAt <= taskCreatedAt) throw tooOld();
-      return;
+      throw new AppError(
+        "conflict",
+        "An ended Calendar event doesn’t prove completion. Ask the person if the task is done.",
+      );
     }
     const [reminder] = await tx
       .select({ completedAt: reminders.completedAt })
@@ -546,7 +554,7 @@ export function createTasksAgentService({
     /**
      * Complete a task by itself because evidence shows it is done (decided December 8), record
      * the evidence, post it in the Tasks channel and keep Undo. The same task and evidence is
-     * recorded once; a task the person reopened after a close-out is never closed again.
+     * recorded once. A prior close-out or a recorded manual reopen keeps the task open.
      */
     async closeOut(
       context: MutationContext,
@@ -555,56 +563,53 @@ export function createTasksAgentService({
       const { principal } = context;
       const userId = principal.userId;
       const dedupeKey = `close:${input.taskId}:${input.evidence.kind}:${input.evidence.id}`;
-      const earlier = await byKey(db, userId, dedupeKey);
-      if (earlier) {
-        // A replay only while the task is still done from that close-out; once the person
-        // reopened it (with Undo or in Tasks), the agent never closes it again.
-        const [task] = await db
-          .select({ lifecycle: reminders.taskLifecycle, revision: reminders.taskRevision })
-          .from(reminders)
+      // Read a receipt and its current task together under the live registration. Never
+      // lock a task here: new writes take hierarchy locks first, then bind the host again.
+      const earlier = await hosts.asHost(principal, input.host, async (tx, host) => {
+        const [prior] = await tx
+          .select({
+            item: tasksAgentItems,
+            lifecycle: reminders.taskLifecycle,
+            revision: reminders.taskRevision,
+          })
+          .from(tasksAgentItems)
+          .innerJoin(reminders, eq(reminders.id, tasksAgentItems.taskId))
           .where(
             and(
+              eq(tasksAgentItems.userId, userId),
+              eq(tasksAgentItems.kind, "close_out"),
+              eq(tasksAgentItems.dedupeKey, dedupeKey),
               eq(reminders.id, input.taskId),
               eq(reminders.userId, userId),
+              receivesDueAlert(userId),
               isNull(reminders.deletedAt),
             ),
           );
+        if (!prior) return null;
+        if (prior.item.hostScheduleId !== host.id)
+          throw new AppError("forbidden", "Use the original Tasks agent for this close-out.");
         if (
-          task?.lifecycle === "completed" &&
-          earlier.status === "closed" &&
-          task.revision === earlier.resultRevision
+          prior.lifecycle === "completed" &&
+          prior.item.status === "closed" &&
+          prior.revision === prior.item.resultRevision
         )
-          return { outcome: "replayed", item: await presentOne(earlier) };
-        if (task?.lifecycle === "open") throw reopenedByPerson();
+          return prior.item;
+        if (prior.lifecycle === "open") throw reopenedByPerson();
         throw new AppError("conflict", "That task isn’t open.");
-      }
+      });
+      if (earlier) return { outcome: "replayed", item: await presentOne(earlier) };
+      let authorized: { tx: Tx; hostId: string } | undefined;
       let saved: Row | undefined;
       await tasks.complete(
         input.taskId,
         { expectedRevision: input.expectedRevision },
         context,
         async (tx, after) => {
-          const host = await hosts.bind(tx, principal, input.host);
-          const [own] = await tx
-            .select({ id: reminders.id, createdAt: reminders.createdAt })
-            .from(reminders)
-            .where(and(eq(reminders.id, input.taskId), eq(reminders.userId, userId)));
-          if (!own) throw new AppError("forbidden", "The Tasks agent closes only your own tasks.");
-          // The task was open until this change, so any earlier close-out of it was reversed:
-          // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
-          const [closedBefore] = await tx
-            .select({ id: tasksAgentItems.id })
-            .from(tasksAgentItems)
-            .where(
-              and(
-                eq(tasksAgentItems.userId, userId),
-                eq(tasksAgentItems.kind, "close_out"),
-                eq(tasksAgentItems.taskId, input.taskId),
-              ),
-            )
-            .limit(1);
-          if (closedBefore) throw reopenedByPerson();
-          await requireEvidence(tx, userId, input.evidence, own.createdAt);
+          if (authorized?.tx !== tx)
+            throw new AppError(
+              "conflict",
+              "Task completion was not authorized in this transaction.",
+            );
           saved = await insertOnce(tx, {
             userId,
             kind: "close_out",
@@ -613,7 +618,7 @@ export function createTasksAgentService({
             taskId: input.taskId,
             taskRevision: input.expectedRevision,
             resultRevision: after.revision,
-            hostScheduleId: host.id,
+            hostScheduleId: authorized.hostId,
             title: after.title,
             evidenceKind: input.evidence.kind,
             evidenceId: input.evidence.id,
@@ -631,9 +636,87 @@ export function createTasksAgentService({
             ],
           });
         },
+        async (tx) => {
+          const host = await hosts.bind(tx, principal, input.host);
+          // The Project and task are locked by complete. Keep the owner-only grant and
+          // apply the same assignment rule as due alerts before committing the transition.
+          // Shared reopens are audited under the acting member. Check only the existence
+          // of a manual reopen for this exact owner-authorized task, never audit payloads.
+          const [own] = await tx
+            .select({
+              createdAt: reminders.createdAt,
+              projectId: reminders.taskProjectId,
+              manuallyReopened: exists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(auditEvents)
+                  .where(
+                    and(
+                      eq(auditEvents.entityType, "task"),
+                      eq(auditEvents.entityId, reminders.id),
+                      eq(auditEvents.action, "task.reopened"),
+                      eq(auditEvents.actorType, "user"),
+                    ),
+                  ),
+              ),
+            })
+            .from(reminders)
+            .where(
+              and(
+                eq(reminders.id, input.taskId),
+                eq(reminders.userId, userId),
+                receivesDueAlert(userId),
+              ),
+            );
+          if (!own)
+            throw new AppError(
+              "forbidden",
+              "The Tasks agent can only close tasks you own. Shared tasks must also be assigned to you.",
+            );
+          if (own.manuallyReopened) throw reopenedByPerson();
+          // The task was open until this change, so any earlier close-out of it was reversed:
+          // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
+          const [closedBefore] = await tx
+            .select({ id: tasksAgentItems.id })
+            .from(tasksAgentItems)
+            .where(
+              and(
+                eq(tasksAgentItems.userId, userId),
+                eq(tasksAgentItems.kind, "close_out"),
+                eq(tasksAgentItems.taskId, input.taskId),
+              ),
+            )
+            .limit(1);
+          if (closedBefore) throw reopenedByPerson();
+          await requireEvidence(tx, userId, input.evidence, own.createdAt);
+          // Only Project tasks can have C8 links. No reader is installed in the app yet.
+          if (own.projectId && lockCompletionDependencies) {
+            const review = await lockCompletionDependencies(tx, {
+              userId,
+              projectId: own.projectId,
+              taskId: input.taskId,
+              taskRevision: input.expectedRevision,
+              evidence: input.evidence,
+            });
+            const snapshot = review?.snapshot;
+            const check =
+              snapshot &&
+              snapshot.viewerId === userId &&
+              snapshot.ownerId === userId &&
+              snapshot.projectId === own.projectId &&
+              snapshot.tasks.get(input.taskId)?.access === "edit" &&
+              evaluateTaskDependencies(snapshot, input.taskId);
+            if (!check || check.state !== "ready" || check.revision !== review?.reviewedRevision)
+              throw new AppError(
+                "conflict",
+                "Confirm the task’s remaining steps before closing it.",
+              );
+          }
+          authorized = { tx, hostId: host.id };
+        },
       );
-      // `confirm` ran inside the committed transaction, so the record exists.
-      return { outcome: "created", item: await presentOne(saved as unknown as Row) };
+      if (!saved) throw new AppError("internal_error", "Task completion was not recorded.");
+      return { outcome: "created", item: await presentOne(saved) };
     },
 
     /** Ask once per task revision whether to drop a stale task or move its due date. */

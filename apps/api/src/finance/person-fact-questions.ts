@@ -232,7 +232,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
     /** The open question for each fact, if any. */
     async openQuestionIds(userId: string, transaction?: Transaction): Promise<Partial<Record<FinancePersonFactId, string>>> {
       const rows = await (transaction ?? db)
-        .select({ id: attentionItems.id, source: attentionItems.source })
+        .select({ id: attentionItems.id, source: attentionItems.source, expiresAt: attentionItems.expiresAt, createdAt: attentionItems.createdAt })
         .from(attentionItems)
         .where(
           and(
@@ -245,7 +245,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
         .orderBy(attentionItems.createdAt, attentionItems.id);
       const result: Partial<Record<FinancePersonFactId, string>> = {};
       for (const fact of financePersonFactIds) {
-        const row = rows.find((item) => item.source?.remoteId === sourceFor(fact).remoteId);
+        const row = rows.find((item) => item.source?.remoteId === sourceFor(fact).remoteId && (item.expiresAt?.getTime() ?? item.createdAt.getTime() + 14 * 86400000) > now().getTime());
         if (row) result[fact] = row.id;
       }
       return result;

@@ -16,7 +16,7 @@ import {
   localDateToIso,
   type WeeklyReview,
 } from "@personal-os/domain";
-import { and, asc, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
@@ -35,7 +35,11 @@ type Source = keyof typeof weeklySources;
 
 // Project every field explicitly, including nested records. Stored snapshots may predate
 // the current contract or contain fields from sources the reader can no longer access.
-function authorizedSnapshot(snapshot: WeeklyReview, principal: Principal): WeeklyReview {
+function authorizedSnapshot(
+  snapshot: WeeklyReview,
+  principal: Principal,
+  unavailable: ReadonlySet<Source> = new Set(),
+): WeeklyReview {
   const commitments = (source: "tasks" | "reminders") => {
     const value = snapshot[source];
     return principal.scopes.has(weeklySources[source]) && value
@@ -49,9 +53,11 @@ function authorizedSnapshot(snapshot: WeeklyReview, principal: Principal): Weekl
   const coverage = (source: Source) =>
     !principal.scopes.has(weeklySources[source])
       ? ("withheld" as const)
-      : snapshot[source] === null || snapshot[source] === undefined
-        ? ("not_recorded" as const)
-        : ("included" as const);
+      : unavailable.has(source)
+        ? ("unavailable" as const)
+        : snapshot[source] === null || snapshot[source] === undefined
+          ? ("not_recorded" as const)
+          : ("included" as const);
   return {
     saved: snapshot.saved,
     periodStart: snapshot.periodStart,
@@ -133,7 +139,51 @@ export function registerWeeklyReview(
             eq(todayWeeklyReviews.periodStart, history ?? periodStart),
           ),
         );
-      if (saved) return authorizedSnapshot({ ...saved.snapshot, saved: true }, principal);
+      if (saved) {
+        const snapshot = { ...saved.snapshot, saved: true };
+        const unavailable = new Set<Source>();
+        // Current source existence is a disclosure condition. Paused/completed records
+        // retain historical meaning; hard deletion and Finance removal do not.
+        // Batch by source, after scope checks, and withhold an incomplete summary.
+        if (scopes.has("goals:read") && snapshot.goals?.length) {
+          const rows = await tx
+            .select({ id: goals.id })
+            .from(goals)
+            .where(
+              and(
+                eq(goals.userId, userId),
+                inArray(
+                  goals.id,
+                  snapshot.goals.map((goal) => goal.id),
+                ),
+              ),
+            );
+          if (rows.length !== snapshot.goals.length) {
+            snapshot.goals = null;
+            unavailable.add("goals");
+          }
+        }
+        if (scopes.has("finances:read") && snapshot.financeGoals?.length) {
+          const rows = await tx
+            .select({ id: financeGoals.id })
+            .from(financeGoals)
+            .where(
+              and(
+                eq(financeGoals.userId, userId),
+                ne(financeGoals.status, "removed"),
+                inArray(
+                  financeGoals.id,
+                  snapshot.financeGoals.map((goal) => goal.id),
+                ),
+              ),
+            );
+          if (rows.length !== snapshot.financeGoals.length) {
+            snapshot.financeGoals = null;
+            unavailable.add("financeGoals");
+          }
+        }
+        return authorizedSnapshot(snapshot, principal, unavailable);
+      }
       if (history && history !== periodStart)
         throw new AppError("not_found", "No saved check-in for this week.");
       if (

@@ -11,9 +11,11 @@ import {
 } from "@personal-os/database";
 import { createTaskInputSchema, type TodayDashboard } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { errorResponse } from "../errors.js";
+import { createGoalsService } from "../goals-service.js";
 import { createTaskService } from "../task-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerSpecialistRequests } from "./specialist-requests.js";
@@ -573,4 +575,90 @@ it("rejects premature, duplicate and unavailable dashboard publications while al
   expect((await request("PATCH", { ...pref, revision: 4, action: "show" })).status).toBe(409);
   expect((await request("PATCH", { ...pref, revision: 4, action: "auto" })).status).toBe(200);
   expect((await session(crypto.randomUUID())()).status).toBe(404);
+});
+
+it("withholds erased goal sources on reopen while retaining paused and completed history", async () => {
+  const [goal] = await database.db
+    .insert(goals)
+    .values({ userId: other, title: "erase-private-answer", progress: 18 })
+    .returning();
+  const [finance] = await database.db
+    .insert(financeGoals)
+    .values({ userId: other, name: "erase-finance-answer", targetAmount: 100, currentAmount: 15 })
+    .returning();
+  if (!goal || !finance) throw new Error("Missing fixtures");
+  const periodStart = "2028-01-02";
+  await database.db.insert(todayWeeklyReviews).values({
+    userId: other,
+    periodStart,
+    snapshot: {
+      saved: true,
+      periodStart,
+      periodEnd: "2028-01-08",
+      timezone: "America/Chicago",
+      observedAt: "2028-01-09T15:00:00Z",
+      tasks: null,
+      reminders: null,
+      goals: [{ id: goal.id, title: goal.title, progress: 18 }],
+      financeGoals: [{ id: finance.id, name: finance.name, targetAmount: 100, currentAmount: 15 }],
+    },
+  });
+  const app = new Hono<AppEnv>();
+  const principal: Principal = {
+    userId: other,
+    actorId: other,
+    actorType: "user",
+    scopes: new Set(["today:read", "goals:read", "finances:read"]),
+  };
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    await next();
+  });
+  app.onError(errorResponse);
+  registerWeeklyReview(
+    app,
+    database.db,
+    () => clock,
+    createTaskService({ db: database.db, now: () => clock, movePreviewSecret: "test-secret" }),
+  );
+  const path = "/v1/today/weekly-review?periodStart=" + periodStart;
+  const historical = await (await app.request(path)).json();
+  for (const status of ["paused", "completed"] as const) {
+    await database.db.update(goals).set({ status, progress: 99 }).where(eq(goals.id, goal.id));
+    await database.db
+      .update(financeGoals)
+      .set({ status, currentAmount: 99 })
+      .where(eq(financeGoals.id, finance.id));
+    expect(await (await app.request(path)).json()).toEqual(historical);
+  }
+  await createGoalsService({ db: database.db, now: () => clock }).deleteGoal(goal.id, {
+    principal,
+    requestId: crypto.randomUUID(),
+  });
+  await database.db
+    .update(financeGoals)
+    .set({ status: "removed" })
+    .where(eq(financeGoals.id, finance.id));
+  const erased = await (await app.request(path)).json();
+  expect(erased).toMatchObject({
+    goals: null,
+    financeGoals: null,
+    coverage: { goals: "unavailable", financeGoals: "unavailable" },
+  });
+  expect(JSON.stringify(erased)).not.toContain("erase-private-answer");
+  expect(JSON.stringify(erased)).not.toContain("erase-finance-answer");
+  // This change suppresses disclosure, rather than claiming storage erasure.
+  const retained = await database.db.select().from(todayWeeklyReviews);
+  const raw = retained.find((row) => row.userId === other && row.periodStart === periodStart);
+  expect(raw?.snapshot.goals?.[0]?.title).toBe("erase-private-answer");
+  expect(raw?.snapshot.financeGoals?.[0]?.name).toBe("erase-finance-answer");
+  principal.scopes = new Set(["today:read"]);
+  const revoked = await (await app.request(path)).json();
+  expect(revoked).toMatchObject({
+    goals: null,
+    financeGoals: null,
+    coverage: { goals: "withheld", financeGoals: "withheld" },
+  });
+  expect(JSON.stringify(revoked)).not.toContain(goal.id);
+  expect(JSON.stringify(revoked)).not.toContain(finance.id);
 });

@@ -145,7 +145,7 @@ export type WeeklyReview = {
   /** Absent on legacy snapshots; recomputed from current access on every API read. */
   coverage?: Record<
     "tasks" | "reminders" | "goals" | "financeGoals",
-    "included" | "withheld" | "not_recorded"
+    "included" | "withheld" | "not_recorded" | "unavailable"
   >;
   saved: boolean;
   periodStart: string;

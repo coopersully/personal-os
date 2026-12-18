@@ -36,9 +36,17 @@ revisions, or coverage metadata are added to persisted JSON in this increment.
 Saving a week again returns its original snapshot. The Tasks-only path narrows the response
 when the original week was saved with all sources without replacing that week. Reopening uses
 an explicit field allowlist through current source grants, including legacy snapshots. Coverage
-distinguishes `included`, `withheld` and `not_recorded`; a withheld or unrecorded source is null,
+distinguishes `included`, `withheld`, `not_recorded` and `unavailable`. Current goal availability is checked in batches after scope filtering. Paused/completed goals retain their saved historical values; hard-deleted Goals or removed Finance goals withhold the affected source summary as `unavailable`. A withheld, unrecorded or unavailable source is null,
 never an invented zero. The week and observation time remain available when every source is
 withheld. Calendar and sensitive tracker integration remain pending their source adapters.
+
+Erasure protection here suppresses disclosure through patched weekly review readers; it does
+not purge stored snapshot JSON or other historical stores. A previous baseline binary can still
+replay erased goal values from that JSON. During a rolling deployment or rollback, an erasure
+request therefore cannot be considered protected while historical reads may reach older
+binaries. Recovery requires routing those reads away from old binaries and restoring the patched
+reader before resuming them. No compatibility alias or metadata write fixes that old-reader
+behavior. Storage erasure and account-wide retention/export reconciliation remain separate work.
 
 ## Transports
 

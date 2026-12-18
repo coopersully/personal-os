@@ -23,6 +23,27 @@ person can still find and correct every result.
 - Apply the answer to the exact record under current permissions. A one-time answer never becomes
   an ongoing rule without the required preview and approval.
 
+### Periodic audits
+
+The person can run an audit now or choose a recurring review with an authorized agent. Start
+with all retained history or a selected period, source or rule. Offer a comparison with the last
+run and a full recheck. Keep the report accessible even when nothing needs a decision.
+
+1. **Did we miss anything?** Compare independent source inventories, statement totals or sync
+   checkpoints with stored records and action history. Identify gaps, duplicate imports, skipped
+   pages, stale feeds and unresolved effects. If the source cannot establish completeness,
+   explain what remains unknown and offer a repair.
+2. **Did we handle it correctly?** Review the original evidence against classifications, rules,
+   exceptions and prior human decisions. Inspect work marked handled as well as open queues.
+   Distinguish verified errors, possible mistakes and deliberate exceptions.
+3. **What should change now?** Show the pattern, the affected records and counterexamples.
+   Replay a proposed change against earlier periods, including a period outside the examples
+   that suggested it. Show what would improve, regress or remain uncertain.
+4. **Did the fix work?** Keep correcting history separate from changing future behavior. Apply
+   only the approved scope under current policy, record each outcome and rerun the check. A
+   dismissal stays quiet until the evidence changes. Keep one actionable decision in the inbox
+   and the full findings, coverage and comparison in the [audit report](../issues/master-plan/05-personal-intelligence.md#i8--run-a-periodic-audit).
+
 ### Workspace responsibility
 
 A workspace steward is nohmi's persistent expert behavior for one product workspace. It maintains

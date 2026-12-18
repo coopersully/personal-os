@@ -15,6 +15,7 @@
 
 ## P2 · Protect time
 
+- [ ] Verify [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across original calendar files, series exceptions, changed invitations, cancellations and local holds. Seed a missing occurrence and a duplicated busy mirror. Confirm an audit finds both and that the owner can trace the original zone, invitation revision, actor and provider response without leaking private event details through shared exports.
 - [ ] **Calendar** consume C5 requests using one source link for each reservation. Offer local time by default. Show destination and privacy before publishing a busy block. Hide private details on other calendars unless deliberately shared.
 - [ ] Extend event editing across supported providers for attendees, time zone, visibility, focus or out-of-office type, recurrence exceptions, attachments, conferencing, travel and reminders. Disable unsupported combinations with a reason.
 - [ ] Exercise search, saved calendar sets, agenda and day/week/month navigation, keyboard move/resize, pointer drag and copy across writable calendars. Preview destination effects and keep selection on error.

@@ -17,6 +17,27 @@ Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goa
 
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
 
+## Auditability and access to your data
+
+**100% of user and agent actions in nohmi must be auditable.** This is a release requirement for
+every workspace, shared service and client. It applies with upkeep on or off. The person can start
+from any record and answer “what did we receive, who saw or changed it, under what authority,
+what did it look like then, and what happened next?” They can also start with an agent, rule or
+time range and find every affected record. These are target requirements. Existing Activity and
+CSV exports cover only part of the work.
+
+| Required outcome | What proves it |
+| --- | --- |
+| [I6 · Trace every action](../issues/master-plan/05-personal-intelligence.md#i6--trace-every-action) | Compare an independent list of attempted operations, disclosures and effects with durable history. Every one is attributable, including reads, denied requests, retries, partial results and Undo. One unexplained gap fails acceptance. |
+| [I7 · Inspect and export all data](../issues/master-plan/05-personal-intelligence.md#i7--inspect-and-export-all-data) | Browse or export every transaction or email across accounts at any time. Compare original data with current labels and past revisions. For the same scope and snapshot, the app, API, agent and export agree down to the last ID and file. Explain missing source coverage separately. |
+| [I8 · Run a periodic audit](../issues/master-plan/05-personal-intelligence.md#i8--run-a-periodic-audit) | On demand or at a chosen cadence, reconcile source coverage, find omissions and misclassifications and test proposed changes against prior corrections. Show supporting and contrary examples. A finding alone changes nothing. |
+
+For example, an audit finds eight payments to one merchant filed as groceries. The original
+descriptions and two prior corrections suggest that six were pharmacy purchases. Show the six
+candidates, explain the two exceptions and let the person correct selected entries. Separately
+preview what a narrower rule would do next time. A later audit must be able to reproduce the
+original classifications, the evidence used, the answer and the result of any reversal.
+
 ## Standalone workspace tests
 
 The [comparison of 19 products](../issues/master-plan/standalone.md) adds the following proposed requirements to the original plan. Use the [December 18 updates](../issues/master-plan/standalone.md#what-counts-as-underway) when interpreting the earlier PR snapshot. Test each job with upkeep off first. A person should be able to finish and correct it without opening another organizer. A bank or merchant may still need to execute an action.
@@ -57,6 +78,7 @@ The linked plan records the desktop foundation dependency, six implementation un
    domain policy, evidence, review, and immediate revoke or recovery path.
 6. A unified view is built with typed links and projections over native domain records, never by collapsing provider events, mail threads, finance transactions, and local commitments into one generic mutable row.
 7. The repository coverage floor (95% statements/functions/lines and 94% branches) is a required signal, not a substitute for release evidence. High-risk work also requires contract, deterministic connector-simulator, migration/recovery, accessibility, visual, offline, and adversarial-policy tests.
+8. Apply the [audit and data access requirements](#auditability-and-access-to-your-data) to every increment. Test the complete population of actions and records for the declared scope. Sampling may inform review quality but cannot establish completeness.
 
 ## 2. Cross-cutting workstreams
 
@@ -129,12 +151,14 @@ flowchart TD
 - Make Streamable HTTP MCP a standards-compliant OAuth protected resource with resource metadata, audience binding, short-lived credentials, incremental step-up scopes, and server-side scope/policy enforcement. Keep local stdio credentials short-lived and independently revocable.
 - Add source selection filters to scopes: provider, account, mailbox, calendar, financial account, and date bounds where appropriate.
 - Extend immutable redacted audit records with policy decision, rule/run/token/connector revision, before/after references, undo/recovery result, and correlation IDs.
+- Implement [source inspection and export](workspaces.md#source-data-and-history) and [periodic audits](workspace-stewardship.md#periodic-audits) over the same authorized records. Keep sensitive originals behind their own access checks.
 - Add privacy center: agent context selection, notification preview policy, export, deletion, retention, sensitive-domain warnings, and consent records.
 
 **Done when**
 
 - A token cannot access unselected material even if a client requests it directly.
 - A policy decision is reproducible from its recorded inputs.
+- Every enabled operation passes I6. Every workspace passes I7 and I8 with a complete source, an interrupted source and a revoked agent.
 - Revocation stops new calls/runs immediately and pending work resolves to blocked/cancelled, never allowed.
 
 ### Epic 2 — Connector capability, synchronization, and reconciliation platform

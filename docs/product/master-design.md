@@ -129,6 +129,14 @@ social actions kept human-only ([friends and shared projects](../specs/friends-a
 21. **Verified success remains true.** A cross-workspace request preserves each verified successful
     child operation and reports failed, blocked, or uncertain siblings exactly. nohmi does not call
     partial completion a success or automatically undo useful work merely to manufacture atomicity.
+22. **Every action is auditable.** The person can reconstruct every action they or an agent took in
+    nohmi, including who saw which data, what was attempted, what changed, why and what happened
+    next. Automation, retries and recovery preserve the chain. No path may silently skip history.
+23. **The person can always inspect and take their data with them.** Every workspace offers its
+    complete retained source records, current interpretation and history on demand. Authorized
+    agents can inspect and export the same workspace data within their grants. The person can
+    [audit past decisions](workspace-stewardship.md#periodic-audits) before changing how future
+    records are handled.
 
 ## 4. Information architecture
 

@@ -55,6 +55,8 @@
 
 ## F7 · Security and recovery
 
+- [ ] Continuously reconcile request, disclosure and effect counts with I6 receipts by operation and client after release. Alert on any unmatched attempt, unexplained gap or stalled reconciliation. Preserve the affected interval, investigate and verify repair before declaring coverage complete. Never sample the audit trail.
+- [ ] Rehearse recovery of I6 history, protected revisions and I7 export jobs after backup restore. Detect a removed event and a changed file, reconcile outstanding effects, and confirm deleted content and revoked downloads stay unavailable. Exercise both owner and least-privileged agent access.
 - [ ] **Operations** test malicious messages, attachments and webhook replay against source-to-action boundaries. Verify credential rotation, redacted logs, rate limits, emergency stop, retention and deletion. Confirm no agent can choose a recipient from untrusted instructions.
 - [ ] Rehearse backup restore and migration against prior and current ledgers. Verify journal order, constraints and reference counts. Test interruption between schema and client rollout, then restore or repair without duplicating provider effects.
 - [ ] Instrument sync age, queue depth, blocked runs, policy denials, webhook failures and notification outcomes. Exercise alert routing, outage and recovery runbooks with a trace from symptom to receipt. Distinguish host availability from completed work.
@@ -73,6 +75,7 @@
 
 [Finances comparisons](standalone.md#finances) · Extend F1’s ledger checks and F3’s close.
 
+- [ ] Exercise [I6–I8](05-personal-intelligence.md#i6--trace-every-action) with more than 5,000 transactions across bank, card and manual accounts. Verify the oldest raw description, amounts and currencies, splits, pending replacements, closed months and correction history. Match the full export to independent statement totals per account. Detect a missing posting, a duplicate transfer and mixed merchant categories without counting legitimate exceptions as errors.
 - [ ] Open a statement comparison from an account. Select closing date, currency and cleared balance. Explain opening balance plus signed postings, pending exclusions and remaining difference. Handle liabilities explicitly. Never plug a mismatch with a fabricated adjustment.
 - [ ] Jump from the difference to unmatched, duplicated, reversed or late rows. Save progress by statement and account. Require exact evidence for a reconciled checkpoint and reopen it when an underlying posting changes. Keep an unavailable statement distinct from a balanced one.
 - [ ] Review exceptions in sequence on phone or keyboard. Show original description, normalized merchant, category, split and the reason for review. Confirm, edit, skip or Undo in place. Restore the next unread row and keep a one-off fix separate from the I5 rule preview.

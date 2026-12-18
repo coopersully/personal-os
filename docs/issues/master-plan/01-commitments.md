@@ -44,6 +44,7 @@
 
 ## C6 · Evidence and collaboration
 
+- [ ] Apply [I6–I8](05-personal-intelligence.md#i6--trace-every-action) to a repeated task imported from a list, moved into a shared project, completed by an agent and reopened by the owner. Compare original rows, exceptions, assignments, prompts and completion history in the app and export. Seed a skipped import and an unsupported close-out. Find both without exposing another member’s private work.
 - [ ] After I3 reconciles onboarding, verify the existing Tasks close-out policy on imported and shared records with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
 - [ ] Write one “handled for you” entry with Undo. Recheck access and version at execution and reversal. Test a forwarded message claiming completion, duplicate reports, a reopened task and a revoked host.
 - [ ] Connect the two outstanding [shared-project notifications](https://github.com/coopersully/personal-os/issues/542) to M2. Notify the current assignee or project owner on assignment or join only. Recheck membership at delivery and suppress ordinary edits and completions.

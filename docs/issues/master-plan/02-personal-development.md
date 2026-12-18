@@ -29,6 +29,7 @@
 
 ## D4 · Reviews with evidence
 
+- [ ] Reconcile goals, habit targets and observation history with original entries using [I7–I8](05-personal-intelligence.md#i7--inspect-and-export-all-data). Export a corrected observation, a skipped cue and an unknown day. Detect a duplicate log and a retroactively applied target. A later target must leave the earlier review explainable.
 - [ ] **Tasks** extend the [weekly snapshot](../../../apps/api/src/routes/weekly-review.ts) with permission-checked time allocation, commitments, open correspondence, Finance questions and goals. Save source coverage and time range. Recheck disclosure when reopening saved results.
 - [ ] Offer daily reflection, a weekly comparison and a monthly trend. Lead with the largest meaningful deviation and one proposed change. Link evidence, uncertainty and relevant context through I2. Suppress unsupported correlations and clinical conclusions.
 - [ ] “keep the same target?” defaults to preservation. Changing a goal, making a follow-up task or reserving time requires a separate preview of the affected record. Send accepted planning work to P4. A dismissed suggestion stays dismissed for the same evidence.

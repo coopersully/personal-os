@@ -103,6 +103,41 @@ per-workspace settings. The complete contracts are
 [`texting and SMS`](texting-operations.md) and
 [`per-workspace settings`](workspace-settings.md).
 
+## Source data and history
+
+**Target across all four workspaces.** From an item, open **Original** to see the source as
+received and **History** to compare versions and follow actions in either direction. Show
+source fields alongside nohmi’s labels, interpretations and user corrections. Preserve original
+values and attachments separately from normalized fields. Identify reconstructed formats and
+unavailable originals explicitly. For local records, start with the first saved version.
+
+From each workspace, **All records** opens the full collection independently of the current
+inbox, dashboard, search index or review queue. Offer **Export all** and **Export this selection**
+with explicit account, date, status, field and file coverage. Include archived, completed,
+unclassified and otherwise hidden records. Let the owner inspect recoverable Trash separately.
+Provide one account-wide export as well as workspace exports, including shared surfaces such
+as decisions, conversations, knowledge, rules, settings and Activity. Respect ownership and
+retention for each record. Keep secrets and other people’s private data out of the archive.
+
+| Workspace | What must survive a full export |
+| --- | --- |
+| Mail | Individual messages across folders, headers, bodies, original message files and attachments where supplied, drafts, thread links, labels, dispositions and delivery history. |
+| Tasks | Lists, projects, tasks, reminders, recurrence and exceptions, checklists, completion and reopening history, source links, goals, habits and observations. |
+| Calendar | Source calendars, events, series and exceptions, zones, attendees and responses, cancellations, linked holds and private overlays kept distinct from provider events. |
+| Finances | All accounts and transactions, original descriptions, exact amounts, currency, posting and pending history, imported rows, balances, splits, transfer links, categories, rules, budgets and supporting evidence. |
+
+These controls remain available without setup, a scheduled review, an agent or a fresh provider
+connection. A disconnected source leaves retained records accessible with their last sync time.
+Show what was never fetched, removed or expired and how to repair incomplete coverage. Never
+present a provider limit, unavailable file or interrupted export as an empty or complete dataset.
+
+Offer the same full traversal, original reads and bulk export via API and MCP for authorized
+workspace data. Let the owner grant standing access and revoke it. Distinguish reading, exporting,
+sharing externally and editing. Recheck scope at every page, file and download. A blocked item
+must not leak through counts, history or linked evidence. Existing [owner-only knowledge
+controls](user-knowledge.md) still apply. An agent cannot obtain an owner archive through a
+workspace grant. See [I7](../issues/master-plan/05-personal-intelligence.md#i7--inspect-and-export-all-data).
+
 ## Agent parity verification
 
 Every supported workspace capability must have a documented typed agent path or a named

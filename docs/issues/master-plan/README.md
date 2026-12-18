@@ -11,6 +11,10 @@ The [December 18 workspace comparison](standalone.md) reconciles newer main and 
 1. **Prove the workspace.** Run the [everyday jobs](../../product/workspaces.md#what-makes-a-workspace-worth-switching-to) without an agent. Start with multi-account Mail in M1, Tasks capture and organization in C1–C2, Calendar editing and invitations in P2–P3, and the account-to-budget journey in F1–F3. Record where people need another app, redo work or cannot correct a result.
 2. **Prove the benefit of upkeep.** Repeat each job on the same data with authorized automation. Compare time, app switches, decisions and corrections. The [decision inbox](../../product/workspace-stewardship.md#what-belongs-in-the-decision-inbox) should remove routine steps while surfacing every unresolved choice. A lower count caused by missing data or hidden work fails the test.
 
+### Required for every workspace
+
+[Auditability and access to your data](../../product/master-plan.md#auditability-and-access-to-your-data) apply from the first increment. Start [I6 action history](05-personal-intelligence.md#i6--trace-every-action) and [I7 source access and export](05-personal-intelligence.md#i7--inspect-and-export-all-data) alongside I1. Each domain owns its record coverage. Run [I8 periodic audits](05-personal-intelligence.md#i8--run-a-periodic-audit) against the same snapshots. C6, D4, P2, M1 and F9 carry the domain tests. F7 covers recovery.
+
 ### Where the new work fits
 
 | Start from | Build the direct path | Then extend it |
@@ -56,7 +60,7 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | D1–D5 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
 | P1–P7 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
 | M1–M7 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
-| I1–I5 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
+| I1–I8 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
 | F1–F11 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
 
 ## Reconcile the original plan
@@ -64,12 +68,12 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | Original epic | Remaining work and evidence owner |
 | --- | --- |
 | 0 · Contracts, migration and design system | F5 inventory and F6 platform consistency |
-| 1 · Identity, access, privacy and audit | I1–I2, F7 recovery |
+| 1 · Identity, access, privacy and audit | I1–I2, I6–I8, F7 recovery |
 | 2 · Connectors and reconciliation | F2 common recovery, C1 imports, P2–P3 Calendar, M1 Mail |
 | 3 · Commitment graph | C1–C8, D2–D3 for observations |
 | 4 · Calendar | P1–P4, P6–P7 |
 | 5 · Mail | M1, M5–M7, C6 and P4 for source handoffs |
-| 6 · Agent policy and reviews | I1–I5, M2–M4 and F4 |
+| 6 · Agent policy and reviews | I1–I5, I8, M2–M4 and F4 |
 | 7 · Capacity and Today | P1, P4–P5, C4 focus |
 | 8 · Knowledge, goals and habits | D1–D5 and I2 |
 | 9 · Finance | F1–F4, F9–F11, P5 payday |
@@ -102,4 +106,5 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 - [ ] **Planning lead** replays the booking journey above with a duplicate message, stale calendar and concurrent task edit. Verify one linked event and no silent overwrite.
 - [ ] **Knowledge lead** repeats a weekly review after excluding a workspace and revoking a host. No private fact leaks through a count, explanation, widget, notification or retry.
 - [ ] **Messaging lead** interrupts a multi-workspace request after one success, restores service and resumes only unresolved work. One receipt per effect and one coherent reply.
+- [ ] **Release lead** verifies 100% action attribution against independent evidence and complete exports against each workspace inventory. Run each audit with seeded mistakes and missing evidence. Block acceptance for an unexplained omission, unauthorized disclosure or incorrect all-clear.
 - [ ] **Release lead** reconciles every row above to evidence, including the non-agent path, or records a named deferral and its user-visible limitation. Run F8 before any claim of master product completion.

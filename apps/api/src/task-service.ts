@@ -329,10 +329,23 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
 
   async function lockTask(
     transaction: DbTransaction,
-    userId: string,
-    id: string,
+    observed: TaskRow,
+    viewerId: string,
     deleted: boolean,
   ): Promise<TaskRow> {
+    const { userId, id, taskProjectId } = observed;
+    // Removing a guest need not change the Task revision. After the hierarchy
+    // waits, lock membership before the Task, in the same order as removal.
+    if (
+      userId !== viewerId &&
+      (!taskProjectId ||
+        (await sharedProjectOwner(transaction, taskProjectId, viewerId, "share")) !== userId)
+    ) {
+      throw new AppError(
+        "not_found",
+        deleted ? "The trashed Task was not found." : "The Task was not found.",
+      );
+    }
     const row = (
       await transaction
         .select()
@@ -341,6 +354,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           and(
             eq(reminders.id, id),
             eq(reminders.userId, userId),
+            userId !== viewerId && taskProjectId
+              ? eq(reminders.taskProjectId, taskProjectId)
+              : undefined,
             eq(reminders.kind, "task"),
             deleted ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ),
@@ -361,6 +377,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     transaction: DbTransaction,
     observed: TaskRow,
     options: {
+      viewerId: string;
       deleted: boolean;
       destinationListId?: string;
       destinationProjectId?: string | null;
@@ -378,7 +395,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         (value): value is string => typeof value === "string",
       ),
     );
-    const task = await lockTask(transaction, observed.userId, observed.id, options.deleted);
+    const task = await lockTask(transaction, observed, options.viewerId, options.deleted);
     if (
       task.taskRevision !== observed.taskRevision ||
       task.taskListId !== observed.taskListId ||
@@ -553,7 +570,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     const observed = await findTask(context.principal.userId, id, false);
     assertExpectedRevision(observed, input.expectedRevision);
     const row = await db.transaction(async (transaction) => {
-      const { task: before } = await lockHierarchy(transaction, observed, { deleted: false });
+      const { task: before } = await lockHierarchy(transaction, observed, {
+        viewerId: context.principal.userId,
+        deleted: false,
+      });
       assertExpectedRevision(before, input.expectedRevision);
       if (target === "open" ? before.taskLifecycle === "open" : before.taskLifecycle !== "open") {
         throw new AppError(
@@ -1160,6 +1180,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       assertExpectedRevision(observed, input.expectedRevision);
       const row = await db.transaction(async (transaction) => {
         const locked = await lockHierarchy(transaction, observed, {
+          viewerId: context.principal.userId,
           deleted: false,
           destinationListId: input.destinationListId,
           destinationProjectId: input.destinationProjectId ?? null,
@@ -1253,6 +1274,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       assertExpectedRevision(observed, input.expectedRevision);
       return db.transaction(async (transaction): Promise<TaskMovePreview> => {
         const locked = await lockHierarchy(transaction, observed, {
+          viewerId: context.principal.userId,
           deleted: false,
           destinationListId: input.destinationListId,
           destinationProjectId: input.destinationProjectId ?? null,
@@ -1335,7 +1357,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           observed.userId,
           observed.taskProjectId ? [observed.taskProjectId] : [],
         );
-        const task = await lockTask(transaction, observed.userId, observed.id, true);
+        const task = await lockTask(transaction, observed, context.principal.userId, true);
         if (
           task.taskRevision !== observed.taskRevision ||
           task.taskListId !== observed.taskListId ||
@@ -1413,7 +1435,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
       const row = await db.transaction(async (transaction) => {
-        const { task: before } = await lockHierarchy(transaction, observed, { deleted: false });
+        const { task: before } = await lockHierarchy(transaction, observed, {
+          viewerId: context.principal.userId,
+          deleted: false,
+        });
         assertExpectedRevision(before, input.expectedRevision);
         const changedAt = now();
         const after = requireDatabaseRecord(
@@ -1477,7 +1502,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         });
       }
       const row = await db.transaction(async (transaction) => {
-        const { task: before } = await lockHierarchy(transaction, observed, { deleted: false });
+        const { task: before } = await lockHierarchy(transaction, observed, {
+          viewerId: context.principal.userId,
+          deleted: false,
+        });
         assertExpectedRevision(before, input.expectedRevision);
         if (confirmDecision && before.taskLifecycle !== "open")
           throw new AppError("conflict", "This task is no longer open.");

@@ -699,21 +699,57 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
     ): Promise<Task> {
       const userId = context.principal.userId;
       return db.transaction(async (tx) => {
+        // Observe the Task without locking it. Hold its Project, then the active
+        // roster (at most seven guests) in stable order before the Task. Removal
+        // also locks membership before releasing a person's assignments.
+        const [project] = await tx
+          .select({ id: taskProjects.id, ownerId: taskProjects.userId })
+          .from(reminders)
+          .innerJoin(
+            taskProjects,
+            and(
+              eq(taskProjects.id, reminders.taskProjectId),
+              eq(taskProjects.userId, reminders.userId),
+              isNull(taskProjects.deletedAt),
+            ),
+          )
+          .where(
+            and(eq(reminders.id, taskId), eq(reminders.kind, "task"), isNull(reminders.deletedAt)),
+          )
+          .for("share", { of: taskProjects });
+        if (!project) throw new AppError("not_found", "The Task was not found.");
+        const members = await tx
+          .select({ memberUserId: projectMembers.memberUserId })
+          .from(projectMembers)
+          .where(
+            and(
+              eq(projectMembers.projectId, project.id),
+              eq(projectMembers.ownerUserId, project.ownerId),
+              eq(projectMembers.state, "active"),
+            ),
+          )
+          .orderBy(asc(projectMembers.memberUserId))
+          .for("share");
+        if (
+          project.ownerId !== userId &&
+          !members.some((member) => member.memberUserId === userId)
+        ) {
+          throw new AppError("not_found", "The Task was not found.");
+        }
         const [task] = await tx
           .select()
           .from(reminders)
           .where(
-            and(eq(reminders.id, taskId), eq(reminders.kind, "task"), isNull(reminders.deletedAt)),
+            and(
+              eq(reminders.id, taskId),
+              eq(reminders.kind, "task"),
+              eq(reminders.userId, project.ownerId),
+              eq(reminders.taskProjectId, project.id),
+              isNull(reminders.deletedAt),
+            ),
           )
           .for("update");
-        if (!task?.taskProjectId || task.taskRevision === null) {
-          throw new AppError("not_found", "The Task was not found.");
-        }
-        const isOwner = task.userId === userId;
-        if (
-          !isOwner &&
-          (await sharedProjectOwner(tx, task.taskProjectId, userId)) !== task.userId
-        ) {
+        if (!task || task.taskRevision === null) {
           throw new AppError("not_found", "The Task was not found.");
         }
         if (input.expectedRevision !== undefined && input.expectedRevision !== task.taskRevision) {
@@ -722,7 +758,6 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
             currentRevision: task.taskRevision,
           });
         }
-        const members = await activeMembers(tx, [task.taskProjectId]);
         if (members.length === 0) {
           throw new AppError("conflict", "Only a Task in a shared Project can be assigned.", {
             code: "project_not_shared",

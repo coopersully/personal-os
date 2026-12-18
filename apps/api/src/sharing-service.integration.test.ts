@@ -131,6 +131,18 @@ describe.sequential("friends and shared Projects", () => {
     return sharing.acceptInvite({ token: link.token }, as(who));
   };
 
+  const waitForBlocked = (tx: Pick<DatabaseClient["db"], "execute">, count = 1) =>
+    vi.waitFor(
+      async () => {
+        const locks = await tx.execute(sql`
+        SELECT DISTINCT pid FROM pg_locks
+        WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+      `);
+        expect(locks.rowCount).toBe(count);
+      },
+      { timeout: 10_000 },
+    );
+
   it("keeps an unshared Project private", async () => {
     const task = await createTask("avery", {
       projectId,
@@ -725,16 +737,7 @@ describe.sequential("friends and shared Projects", () => {
         createTask("sam", { projectId: id, title: "No longer allowed" }),
         createTask("sam", { ...request, listId }),
       ]);
-      await vi.waitFor(
-        async () => {
-          const locks = await tx.execute(sql`
-          SELECT DISTINCT pid FROM pg_locks
-          WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
-        `);
-          expect(locks.rowCount).toBe(2);
-        },
-        { timeout: 10_000 },
-      );
+      await waitForBlocked(tx, 2);
       await sharing.leave(id, as("sam"));
       return { waiting };
     });
@@ -880,4 +883,97 @@ describe.sequential("friends and shared Projects", () => {
       code: "not_found",
     });
   });
+
+  async function raceFixture(name: string) {
+    const projects = createTaskProjectService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "secret",
+    });
+    const { id } = await projects.create(
+      createTaskProjectInputSchema.parse({ listId, name, idempotencyKey: crypto.randomUUID() }),
+      as("avery"),
+    );
+    for (const who of ["sam", "priya"] as const) {
+      const link = await sharing.createInviteLink(id, as("avery"));
+      await sharing.acceptInvite({ token: link.token }, as(who));
+    }
+    const task = await createTask("avery", { projectId: id, title: "Still unassigned" });
+    const state = async () => ({
+      task: await database.db.select().from(reminders).where(eq(reminders.id, task.id)),
+      audit: await database.db
+        .select({ id: auditEvents.id })
+        .from(auditEvents)
+        .where(eq(auditEvents.entityId, task.id))
+        .orderBy(auditEvents.id),
+    });
+    return { projectId: id, task, state };
+  }
+
+  it.each(["complete", "update", "trash", "restore"] as const)(
+    "rejects a guest %s when removal wins during the hierarchy wait",
+    async (operation) => {
+      const { projectId, task, state } = await raceFixture(`Queued ${operation}`);
+      if (operation === "restore") await tasks.trash(task.id, {}, as("avery"));
+      const before = await state();
+      const { waiting } = await database.db.transaction(async (tx) => {
+        await tx.select().from(taskProjects).where(eq(taskProjects.id, projectId)).for("update");
+        const waiting = Promise.allSettled([
+          operation === "update"
+            ? tasks.update(task.id, { title: "Unauthorized edit" }, as("sam"))
+            : tasks[operation](task.id, {}, as("sam")),
+        ]);
+        await waitForBlocked(tx);
+        const holding = createSharingService({ db: tx, now: () => clock });
+        await holding.removeMember(projectId, ids.sam, as("avery"));
+        return { waiting };
+      });
+      expect(await waiting).toMatchObject([{ status: "rejected", reason: { code: "not_found" } }]);
+      expect(await state()).toEqual(before);
+    },
+    30_000,
+  );
+
+  it.each(["actor", "target"] as const)(
+    "refuses assignment when removal of the %s commits first",
+    async (role) => {
+      const { projectId, task, state } = await raceFixture(`Removed ${role}`);
+      const before = await state();
+      const { waiting } = await database.db.transaction(async (tx) => {
+        const holding = createSharingService({ db: tx, now: () => clock });
+        await holding.removeMember(projectId, role === "actor" ? ids.sam : ids.priya, as("avery"));
+        const waiting = Promise.allSettled([
+          sharing.assignTask(task.id, { assigneeUserId: ids.priya }, as("sam")),
+        ]);
+        await waitForBlocked(tx);
+        return { waiting };
+      });
+      expect(await waiting).toMatchObject([
+        {
+          status: "rejected",
+          reason:
+            role === "actor" ? { code: "not_found" } : { details: { code: "assignee_not_member" } },
+        },
+      ]);
+      expect(await state()).toEqual(before);
+    },
+    30_000,
+  );
+
+  it("releases the new assignment when removal commits second", async () => {
+    const { projectId, task } = await raceFixture("Assigned first");
+    const { waiting } = await database.db.transaction(async (tx) => {
+      const holding = createSharingService({ db: tx, now: () => clock });
+      await holding.assignTask(task.id, { assigneeUserId: ids.priya }, as("sam"));
+      const waiting = Promise.allSettled([sharing.removeMember(projectId, ids.priya, as("avery"))]);
+      await waitForBlocked(tx);
+      return { waiting };
+    });
+    expect(await waiting).toMatchObject([{ status: "fulfilled" }]);
+    expect(await tasks.get(task.id, ids.avery)).toMatchObject({
+      assigneeUserId: null,
+      scheduledAt: null,
+      revision: task.revision + 2,
+    });
+  }, 30_000);
 });

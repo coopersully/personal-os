@@ -76,12 +76,23 @@ the planner has a private time zone. Older pending cards for these cases expire.
 | Source | Behavior | Verification |
 | --- | --- | --- |
 | [C9](#c9--tasks-upkeep) `b1b035f0c` | [Weekly eligibility](../../../apps/api/src/task-eligibility.ts) withdraws reassigned picks. | [Tasks agent and MCP](../../../integration/workspace-agent/tasks-agent.integration.test.ts) |
-| C5 `2961f57ed` | [Task reads and edits](../../../apps/api/src/task-service.ts) protect the planner’s private time. | [Shared Task tests](../../../apps/api/src/sharing-service.integration.test.ts) |
+| C5 `72e279937` through `2961f57ed` | [Task reads and edits](../../../apps/api/src/task-service.ts) protect the planner’s private time. | [Shared Task tests](../../../apps/api/src/sharing-service.integration.test.ts) |
+| C5 editors `3d9d555bf` carried as `b5289a0be` | Confirm a move that releases another person’s assignment separately from saving the draft. | [Mobile editor](../../../apps/mobile/src/features/tasks/editors.test.tsx) and [web dialog](../../../apps/web/src/features/tasks/task-dialog.lifecycle.test.tsx) |
+| C5 and C9 `cb918e164` | Recheck the original owner’s pick and both planners’ Task reads after reassignment. | [Weekly pick test](../../../integration/workspace-agent/tasks-agent.integration.test.ts) from `ae6a66a41` with MCP response checks from `1c3abe055` |
 | [C6](#c6--evidence-and-collaboration) `d9c301747` | [Project invitations](../../../apps/api/src/sharing-service.ts) recheck access and capacity during joins. | [Concurrent invitations](../../../apps/api/src/sharing-service.edges.integration.test.ts) |
 | [C2](#c2--complete-the-task-editor-and-views) `26a1f4722` | [Web batch recovery](../../../apps/web/src/features/tasks/workspace-actions.ts) drops inaccessible rows after access loss. | [Workspace tests](../../../apps/web/src/features/tasks/workspace-page.test.tsx) |
 
-The earlier C5 and C9 integration test (`ae6a66a41`, with MCP response checks from
-`1c3abe055`) confirmed that reassignment withdrew the pick and hid the new planner’s time.
+The original move could release an assignment and reservation before a separate update
+failed. Both editors now retain the draft when Save fails after a confirmed move. The
+71 editor tests, TypeScript and Biome passed on `3d9d555bf`. All four editor and test
+files match that revision byte for byte.
+
+All 35 selected PostgreSQL and MCP tests passed together. Reassignment withdrew
+the weekly pick and hid the new planner’s time. Seven membership races covered
+completion, editing, trash, restore and assignment. A removal that committed first
+prevented both the Task write and its audit entry. When assignment committed first,
+removal cleared it.
+
 Audit older detached assignments before recovery. [C8](#c8--reuse-a-project) still needs
 to supply live prerequisite revisions. Only [Calendar P2](03-intelligent-planning.md#p2--protect-time)
 can confirm a hold.

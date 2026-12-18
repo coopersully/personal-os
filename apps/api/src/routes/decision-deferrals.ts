@@ -7,20 +7,19 @@ import {
   workspaceScheduleProposals,
 } from "@personal-os/database";
 import { deferWorkspaceDecisionSchema, localDateAt, localDateToIso } from "@personal-os/domain";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
+import { listPendingScheduleProposals } from "./schedule-proposals.js";
 import { parseBody, requireHuman } from "./support.js";
 
-// Legacy rows predate the first transition. A caller must always supply its revision.
-// Use the same persisted revision for listing and for the locked write check.
-const proposal = workspaceScheduleProposals.proposal;
-const scheduleRevision = sql<string | null>`case
-  when not (${proposal} ? 'decisionRevision') then '1'
-  when jsonb_typeof(${proposal}->'decisionRevision') = 'string'
-    then ${proposal}->>'decisionRevision'
-end`;
+// Only the owner can tell whether a pending proposal still applies to its source.
+// Reuse the owner's queue once per readable workspace with a deferral.
+async function pendingRevisions(db: Database, userId: string, workspace: "calendar" | "tasks") {
+  const pending = await listPendingScheduleProposals(db, userId, workspace);
+  return new Map(pending.map((item) => [item.id, item.decisionRevision ?? "1"]));
+}
 
 export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: () => Date) {
   async function localDate(userId: string) {
@@ -41,28 +40,22 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
         revision: workspaceDecisionDeferrals.revision,
       })
       .from(workspaceDecisionDeferrals)
-      .leftJoin(
-        workspaceScheduleProposals,
-        and(
-          eq(workspaceScheduleProposals.userId, workspaceDecisionDeferrals.userId),
-          eq(workspaceScheduleProposals.id, workspaceDecisionDeferrals.id),
-          eq(workspaceScheduleProposals.workspace, workspaceDecisionDeferrals.workspace),
-          eq(workspaceScheduleProposals.status, "pending"),
-          eq(workspaceDecisionDeferrals.revision, scheduleRevision),
-        ),
-      )
       .where(
         and(
           eq(workspaceDecisionDeferrals.userId, userId),
           eq(workspaceDecisionDeferrals.planningDate, date),
-          or(
-            inArray(workspaceDecisionDeferrals.workspace, ["finances", "mail"]),
-            isNotNull(workspaceScheduleProposals.id),
-          ),
         ),
       );
     const scopes = c.get("principal").scopes;
-    return c.json({ date, deferred: deferred.filter((d) => scopes.has(`${d.workspace}:read`)) });
+    let visible = deferred.filter((d) => scopes.has(`${d.workspace}:read`));
+    for (const workspace of ["calendar", "tasks"] as const) {
+      if (!visible.some((d) => d.workspace === workspace)) continue;
+      const pending = await pendingRevisions(db, userId, workspace);
+      visible = visible.filter(
+        (d) => d.workspace !== workspace || pending.get(d.id) === d.revision,
+      );
+    }
+    return c.json({ date, deferred: visible });
   });
   app.put("/v1/decisions/deferred", requireHuman, async (c) => {
     const userId = c.get("principal").userId;
@@ -72,28 +65,27 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
     const date = await localDate(userId);
     if (date !== input.date) throw new AppError("conflict", "Your planning day changed.");
     await db.transaction(async (tx) => {
-      const row =
-        input.workspace === "tasks" || input.workspace === "calendar"
-          ? (
-              await tx
-                .select({
-                  revision: scheduleRevision,
-                  status: workspaceScheduleProposals.status,
-                })
-                .from(workspaceScheduleProposals)
-                .where(
-                  and(
-                    eq(workspaceScheduleProposals.id, input.id),
-                    eq(workspaceScheduleProposals.userId, userId),
-                    eq(workspaceScheduleProposals.workspace, input.workspace),
-                  ),
-                )
-                .for("share")
-            ).map((p) => ({
-              revision: p.revision,
-              status: p.status === "pending" ? "open" : "closed",
-            }))[0]
-          : input.workspace === "mail"
+      if (input.workspace === "tasks" || input.workspace === "calendar") {
+        const [row] = await tx
+          .select({ status: workspaceScheduleProposals.status })
+          .from(workspaceScheduleProposals)
+          .where(
+            and(
+              eq(workspaceScheduleProposals.id, input.id),
+              eq(workspaceScheduleProposals.userId, userId),
+              eq(workspaceScheduleProposals.workspace, input.workspace),
+            ),
+          )
+          .for("share");
+        if (!row) throw new AppError("not_found", "Decision unavailable.");
+        if (
+          row.status !== "pending" ||
+          (await pendingRevisions(tx, userId, input.workspace)).get(input.id) !== input.revision
+        )
+          throw new AppError("conflict", "The decision changed.");
+      } else {
+        const row =
+          input.workspace === "mail"
             ? (
                 await tx
                   .select({
@@ -117,12 +109,13 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
                   )
                   .for("share")
               )[0];
-      if (!row) throw new AppError("not_found", "Decision unavailable.");
-      if (
-        String(row.revision) !== input.revision ||
-        ("enabled" in row ? row.enabled || row.declined === row.revision : row.status !== "open")
-      )
-        throw new AppError("conflict", "The decision changed.");
+        if (!row) throw new AppError("not_found", "Decision unavailable.");
+        if (
+          String(row.revision) !== input.revision ||
+          ("enabled" in row ? row.enabled || row.declined === row.revision : row.status !== "open")
+        )
+          throw new AppError("conflict", "The decision changed.");
+      }
       await tx
         .insert(workspaceDecisionDeferrals)
         .values({

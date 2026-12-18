@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import {
+  calendarEvents,
   createDatabaseClient,
   migrateDatabase,
+  reminders,
   workspaceScheduleProposals,
 } from "@personal-os/database";
 import type { AccessScope, DecisionDeferrals } from "@personal-os/domain";
@@ -75,6 +77,21 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
       scopes.delete(`${workspace}:read`);
       expect((await read()).deferred.some((d) => d.id === id)).toBe(false);
       expect((await defer("3")).status).toBe(403);
+      scopes.add(`${workspace}:read`);
+      // A source can change without any write to the still-pending proposal.
+      if (workspace === "calendar") {
+        await db
+          .update(calendarEvents)
+          .set({ status: "cancelled" })
+          .where(eq(calendarEvents.id, row.sourceId));
+      } else {
+        await db
+          .update(reminders)
+          .set({ taskRevision: Number(proposal.expectedSourceRevision) + 1 })
+          .where(eq(reminders.id, row.sourceId));
+      }
+      expect((await read()).deferred.some((d) => d.id === id)).toBe(false);
+      expect((await defer("3")).status).toBe(409);
     }
   } finally {
     await database.close();

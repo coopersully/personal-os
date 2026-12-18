@@ -21,6 +21,15 @@ import { enqueueNativePushEvent } from "./native-push-service.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const replies = alias(messages, "replies");
+/** Records a Calendar channel post may point at. */
+const calendarChannelRecordKinds = new Set([
+  "calendar_agent_event",
+  "calendar_event",
+  "mail_message",
+  "reminder",
+  "schedule_proposal",
+  "task",
+]);
 
 /** Which registered automation answered, in the words the person sees, such as "Mail agent on Codex". */
 export function answeredByLabel(schedule: Pick<AutomationHostSchedule, "label" | "hostSurface">) {
@@ -263,9 +272,14 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
       const existing = await replay();
       if (existing) return existing;
       if (post.recordRefs.length) {
-        if (workspace !== "finances")
+        if (workspace === "finances")
+          await validateFinanceChannelLinks(tx, userId, post.recordRefs);
+        // Only the Calendar agent service posts here, after checking each record is the owner's.
+        else if (
+          workspace !== "calendar" ||
+          post.recordRefs.some((ref) => !calendarChannelRecordKinds.has(ref.kind))
+        )
           throw new AppError("invalid_request", "This channel does not support record links.");
-        await validateFinanceChannelLinks(tx, userId, post.recordRefs);
       }
       const inserted = await tx
         .insert(messages)

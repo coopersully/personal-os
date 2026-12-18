@@ -55,6 +55,7 @@ import { createAgentAccountApi } from "./features/agent-accounts.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
+import { createCalendarAgentApiClient } from "./features/calendar-agent.js";
 import { createCoordinatorApiClient } from "./features/coordinator.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
@@ -252,6 +253,7 @@ export function createApiClient(options: ClientOptions) {
     ...createAgentAccountApi(request),
     ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
+    ...createCalendarAgentApiClient(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),

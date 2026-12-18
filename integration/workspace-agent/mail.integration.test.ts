@@ -635,10 +635,14 @@ describe("Mail on the shared workspace channel turn", () => {
       arguments: { workspace: "finances", ...binding },
     });
     expect(refused.isError).toBe(true);
-    for (const workspace of ["finances", "tasks", "calendar"] as const)
+    for (const workspace of ["finances", "tasks"] as const)
       await expect(agent.api.workspaceChatTurn({ workspace, ...binding })).rejects.toMatchObject({
         status: 404,
       });
+    // Calendar's channel is served, but only to the Calendar agent's own grant.
+    await expect(
+      agent.api.workspaceChatTurn({ workspace: "calendar", ...binding }),
+    ).rejects.toMatchObject({ status: 403 });
     // Other grants never reach the Mail channel, even with the right schedule.
     const coordinator = await f.connectAgent([...coordinatorHostScopes]);
     const tools = (await coordinator.client.listTools()).tools.map((tool) => tool.name);

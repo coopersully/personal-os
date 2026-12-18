@@ -175,6 +175,26 @@ export async function projectBudgetHistory(
   if (!live.length && chainMonths.some((month) => recorded.has(month))) {
     evidence = { coverage: "complete", freshness: null };
   }
+  // The current budget may still receive carry when every prior month is frozen.
+  // Check its obligation links independently of the historical ledger scan.
+  const linesByMonth = new Map(
+    [...byMonth]
+      .filter(([month]) => !recorded.has(month))
+      .map(([month, version]) => [month, linesFor(version.id).filter((row) => row.setAside)]),
+  );
+  const hasSetAsides = [...linesByMonth.values()].some((lines) => lines.length > 0);
+  const bills = hasSetAsides
+    ? await tx
+        .select()
+        .from(financeRecurringObligations)
+        .where(eq(financeRecurringObligations.userId, userId))
+    : [];
+  const byId = new Map(bills.map((bill) => [bill.id, bill]));
+  for (const [month, lines] of linesByMonth)
+    if (
+      lines.some((line) => !line.obligationId || byId.get(line.obligationId)?.status !== "active")
+    )
+      uncertain.add(month);
   const start = live[0];
   const last = live.at(-1);
   if (start && last) {
@@ -224,27 +244,9 @@ export async function projectBudgetHistory(
       if (!fresh || bin.coverage !== "complete" || bin.provisional)
         uncertain.add(bin.date.slice(0, 7));
     }
-    const setAsides = allocations.filter((row) => row.setAside);
-    const bills = setAsides.length
-      ? await tx
-          .select()
-          .from(financeRecurringObligations)
-          .where(eq(financeRecurringObligations.userId, userId))
-      : [];
-    const byId = new Map(bills.map((bill) => [bill.id, bill]));
-    const linesByMonth = new Map(
-      [...byMonth]
-        .filter(([month]) => !recorded.has(month))
-        .map(([month, version]) => [month, linesFor(version.id).filter((row) => row.setAside)]),
-    );
-    for (const [month, lines] of linesByMonth)
-      if (
-        lines.some((line) => !line.obligationId || byId.get(line.obligationId)?.status !== "active")
-      )
-        uncertain.add(month);
     // A recorded match (including a subsequently reversed one) outranks an inferred
     // charge. Never resurrect a rejected payment by matching its merchant again.
-    const occurrences = setAsides.length
+    const occurrences = live.some((month) => linesByMonth.get(month)?.length)
       ? await createFinanceRecurringOccurrenceService({
           db,
           now: () => asOf,

@@ -3,6 +3,7 @@ import { type AccountSetupWorkspace, financeMonthSchema } from "@personal-os/dom
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError, isUniqueViolation } from "../errors.js";
+import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { type CloseSnapshot, closeSnapshotSchema, replayClose } from "./budget-close-snapshot.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import {
@@ -23,7 +24,7 @@ const selection = z.object({
     .array(z.uuid())
     .nonempty()
     .transform((ids) => [...new Set(ids)].sort()),
-  entitlementRevision: z.number().int().nonnegative(),
+  entitlementRevision: z.number().int().positive(),
 });
 const command = selection
   .extend({
@@ -48,7 +49,7 @@ export type BudgetCloseAccess = (
   allowed: boolean;
 } | null>;
 
-async function authorizedScope(
+async function authorizedSelection(
   tx: FinanceTransaction,
   context: FinanceMutationContext,
   input: Selection,
@@ -66,15 +67,9 @@ async function authorizedScope(
     !input.accountIds.every((id) => grant.allowedAccountIds.includes(id))
   )
     throw new AppError("forbidden", "Reauthorize Finances and the selected accounts.");
-  const [owner] = await tx
-    .select({ timezone: users.planningTimezone })
-    .from(users)
-    .where(eq(users.id, context.userId));
-  const accounts = await tx
-    .select({
-      currencyCode: financeAccounts.currencyCode,
-      includeInPlanning: financeAccounts.includeInPlanning,
-    })
+  // An account can leave planning without losing read access to its history.
+  const owned = await tx
+    .select({ id: financeAccounts.id })
     .from(financeAccounts)
     .where(
       and(
@@ -82,26 +77,69 @@ async function authorizedScope(
         inArray(financeAccounts.id, input.accountIds),
       ),
     );
-  if (
-    !owner?.timezone ||
-    accounts.length !== input.accountIds.length ||
-    accounts.some((row) => row.currencyCode !== "USD" || !row.includeInPlanning)
-  )
-    throw new AppError("conflict", "Check the selected accounts, currency and planning timezone.");
-  return { userId: context.userId, timezone: owner.timezone, accountIds: input.accountIds };
+  if (owned.length !== input.accountIds.length)
+    throw new AppError("conflict", "Check the selected accounts.");
+  return { userId: context.userId, accountIds: input.accountIds };
 }
-type Scope = Awaited<ReturnType<typeof authorizedScope>>;
+
+type AuthorizedSelection = Awaited<ReturnType<typeof authorizedSelection>>;
+
+/** A close covers the whole approved scope. The caller only confirms the expected selection. */
+async function planningScope(
+  db: Database,
+  tx: FinanceTransaction,
+  selected: AuthorizedSelection,
+  asOf: Date,
+  period?: string,
+) {
+  const { userId, accountIds } = selected;
+  const [owner] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!owner?.timezone) throw new AppError("conflict", "Check the planning timezone.");
+  const current = budgetPlanningDate(asOf, owner.timezone).slice(0, 7);
+  const qualification = await createFinanceBudgetBaselineQualificationService({
+    db,
+    now: () => asOf,
+  }).getQualification(userId, period ?? current, tx);
+  if (qualification.state === "unavailable" && qualification.reason === "scope_unavailable")
+    throw new AppError("conflict", "Review the unavailable budget accounts.");
+  const qualified = qualification.state === "qualified" ? qualification.qualification : null;
+  const accounts = await tx
+    .select({
+      id: financeAccounts.id,
+      currency: financeAccounts.currencyCode,
+      planning: financeAccounts.includeInPlanning,
+    })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.userId, userId),
+        qualified
+          ? inArray(financeAccounts.id, qualified.accountIds)
+          : eq(financeAccounts.includeInPlanning, true),
+      ),
+    );
+  if (
+    (qualified && (qualified.currency !== "USD" || qualified.period.timezone !== owner.timezone)) ||
+    accounts.length !== accountIds.length ||
+    accounts.some((row) => !row.planning || row.currency !== "USD" || !accountIds.includes(row.id))
+  )
+    throw new AppError("conflict", "Refresh the budget and select every account in its scope.");
+  return { ...selected, timezone: owner.timezone, current };
+}
+type Scope = Awaited<ReturnType<typeof planningScope>>;
 
 function fromStorage(
   row: { snapshot: unknown; period_month: string; revision: number },
-  scope: Scope,
+  scope: AuthorizedSelection,
 ) {
   const snapshot = closeSnapshotSchema.parse(row.snapshot);
   if (
     snapshot.userId !== scope.userId ||
     snapshot.result.month !== row.period_month ||
     snapshot.result.revision !== row.revision ||
-    snapshot.basis.timezone !== scope.timezone ||
     JSON.stringify(snapshot.basis.accountIds) !== JSON.stringify(scope.accountIds)
   )
     throw new AppError("conflict", "The close belongs to a different selection.");
@@ -115,7 +153,17 @@ async function latest(tx: FinanceTransaction, scope: Scope, from: string, throug
     WHERE user_id = ${scope.userId} AND period_month BETWEEN ${from} AND ${through}
     ORDER BY period_month, revision DESC
   `);
-  return new Map(rows.rows.map((row) => [row.period_month, fromStorage(row, scope)]));
+  return new Map(
+    rows.rows.map((row) => {
+      const snapshot = fromStorage(row, scope);
+      if (snapshot.basis.timezone !== scope.timezone)
+        throw new AppError(
+          "conflict",
+          "Review the change in planning timezone before carrying this close forward.",
+        );
+      return [row.period_month, snapshot] as const;
+    }),
+  );
 }
 
 function conflict() {
@@ -131,10 +179,9 @@ async function appendCloseChain(
   context: FinanceMutationContext,
   input: z.output<typeof command>,
   asOf: Date,
-  current: string,
 ) {
   const priorMonth = shiftFinanceMonth(input.month, -1);
-  const closes = await latest(tx, scope, priorMonth, shiftFinanceMonth(current, -1));
+  const closes = await latest(tx, scope, priorMonth, shiftFinanceMonth(scope.current, -1));
   const existing = closes.get(input.month);
   if ((existing?.result.revision ?? 0) !== input.expectedRevision) throw conflict();
   const prior = closes.get(priorMonth);
@@ -205,7 +252,7 @@ export function createFinanceBudgetCloseService(options: {
       const input = selection.extend({ month: financeMonthSchema }).parse(raw);
       return db.transaction(
         async (tx) => {
-          const scope = await authorizedScope(tx, context, input, access, "read");
+          const scope = await authorizedSelection(tx, context, input, access, "read");
           const result = await tx.execute<{
             snapshot: unknown;
             period_month: string;
@@ -224,9 +271,10 @@ export function createFinanceBudgetCloseService(options: {
       const input = selection.parse(raw);
       return db.transaction(
         async (tx) => {
-          const scope = await authorizedScope(tx, context, input, access, "read");
+          const selected = await authorizedSelection(tx, context, input, access, "read");
           const asOf = now();
-          const month = budgetPlanningDate(asOf, scope.timezone).slice(0, 7);
+          const scope = await planningScope(db, tx, selected, asOf);
+          const month = scope.current;
           const closes = await latest(
             tx,
             scope,
@@ -253,11 +301,11 @@ export function createFinanceBudgetCloseService(options: {
       try {
         return await db.transaction(
           async (tx) => {
-            const scope = await authorizedScope(tx, context, input, access, input.operation);
+            const selected = await authorizedSelection(tx, context, input, access, input.operation);
             const asOf = now();
             await requireFinanceExecution(tx, context, asOf);
-            const current = budgetPlanningDate(asOf, scope.timezone).slice(0, 7);
-            if (input.month >= current)
+            const scope = await planningScope(db, tx, selected, asOf, input.month);
+            if (input.month >= scope.current)
               throw new AppError("invalid_request", "Choose a finished month.");
             const result = await executeFinanceIdempotently(
               db,
@@ -271,7 +319,7 @@ export function createFinanceBudgetCloseService(options: {
                 requireUserAdmission: true,
                 lockIdentities: [`finance-budget-close:${context.userId}`],
               },
-              () => appendCloseChain(db, tx, scope, context, input, asOf, current),
+              () => appendCloseChain(db, tx, scope, context, input, asOf),
               tx,
             );
             // Completed idempotent receipts skip the mutator. An expired grant

@@ -11,6 +11,7 @@ import {
   financeCategories,
   financeEconomicEvents,
   financeGoals,
+  financeMutationRecords,
   financeRecurringObligations,
   financesWorkspaceSettings,
   financeTransactionCoverage,
@@ -182,21 +183,29 @@ describe.sequential("budget rollover and monthly work reads", () => {
     return { user, category, account, budget, spend, settings };
   }
 
-  const read = (userId: string, accountIds: string[] | null = null) =>
-    database.db.transaction((tx) =>
-      readFinanceBudgetRollover({ db: database.db, tx, userId, asOf: now, accountIds }),
-    );
-
-  it("closes each month since the first approved budget, through gaps and replaced approvals", async () => {
-    const f = await owner();
-    const goal = required(
+  async function secondWallet(userId: string) {
+    return required(
       (
         await database.db
-          .insert(financeGoals)
-          .values({ userId: f.user.id, name: "Emergency fund", targetAmount: 500000 })
+          .insert(financeAccounts)
+          .values({
+            userId,
+            provider: "manual",
+            name: "Second wallet",
+            institution: "Synthetic",
+            kind: "cash",
+            balance: 1200,
+            currencyCode: "USD",
+            ownershipType: "individual",
+            ownershipShareBps: 10000,
+            syncState: "current",
+          })
           .returning()
       )[0],
     );
+  }
+
+  async function insuranceBill(f: Awaited<ReturnType<typeof owner>>) {
     const [insurance] = await database.db
       .insert(financeRecurringObligations)
       .values({
@@ -215,11 +224,30 @@ describe.sequential("budget rollover and monthly work reads", () => {
         status: "active",
       })
       .returning();
+    return required(insurance);
+  }
+
+  const read = (userId: string, accountIds: string[] | null = null) =>
+    database.db.transaction((tx) =>
+      readFinanceBudgetRollover({ db: database.db, tx, userId, asOf: now, accountIds }),
+    );
+
+  it("closes each month since the first approved budget, through gaps and replaced approvals", async () => {
+    const f = await owner();
+    const goal = required(
+      (
+        await database.db
+          .insert(financeGoals)
+          .values({ userId: f.user.id, name: "Emergency fund", targetAmount: 500000 })
+          .returning()
+      )[0],
+    );
+    const insurance = await insuranceBill(f);
     const august = await f.budget("2026-08", "retired", "2026-08-01T12:00:00Z", [
       { allocationKey: "food", lineGroup: "flexible", categoryId: f.category.id, amount: 6000 },
       {
         allocationKey: "Car insurance set-aside",
-        obligationId: required(insurance).id,
+        obligationId: insurance.id,
         lineGroup: "fixed",
         setAside: true,
         amount: 3000,
@@ -235,7 +263,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
       { allocationKey: "food", lineGroup: "flexible", categoryId: f.category.id, amount: 6000 },
       {
         allocationKey: "Car insurance set-aside",
-        obligationId: required(insurance).id,
+        obligationId: insurance.id,
         lineGroup: "fixed",
         setAside: true,
         amount: 3000,
@@ -337,10 +365,10 @@ describe.sequential("budget rollover and monthly work reads", () => {
       now: () => new Date("2027-02-02T16:00:00Z"),
       access: async () => grant,
     });
-    const certify = () =>
+    const certify = (accountId = f.account.id) =>
       database.db.insert(financeTransactionCoverage).values({
         userId: f.user.id,
-        accountId: f.account.id,
+        accountId,
         fromDate: "2026-12-01",
         throughDate: "2027-01-31",
         timezone: "America/New_York",
@@ -357,6 +385,127 @@ describe.sequential("budget rollover and monthly work reads", () => {
     });
     return { service, context, grant, input, certify, close };
   }
+
+  it("rejects a partial close without a receipt and includes all planning accounts on retry", async () => {
+    const f = await owner();
+    const wallet = await secondWallet(f.user.id);
+    const { service, context, grant, close, certify } = await closeFixture(f);
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
+      { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
+    ]);
+    await f.spend({
+      accountId: wallet.id,
+      categoryId: f.category.id,
+      amount: 6500,
+      transactionDate: "2027-01-09",
+    });
+    await certify();
+    await certify(wallet.id);
+    const partial = close("2027-01");
+    const full = { ...partial, accountIds: [wallet.id, f.account.id] };
+    await expect(service.record(full, context)).rejects.toMatchObject({ code: "forbidden" });
+    grant.allowedAccountIds = full.accountIds;
+    await expect(service.record(partial, context)).rejects.toMatchObject({ code: "conflict" });
+    expect(
+      await database.db
+        .select()
+        .from(financeMutationRecords)
+        .where(eq(financeMutationRecords.userId, f.user.id)),
+    ).toEqual([]);
+    expect(await service.history(full, context)).toEqual([]);
+    const result = await service.record(full, context);
+    expect(result.affected[0]?.close.lines[0]?.spentCents).toBe(6500);
+    await expect(service.history(partial, context)).rejects.toMatchObject({ code: "conflict" });
+  }, 30_000);
+
+  it("uses the approved month's exact account qualification even when other wallets are in planning", async () => {
+    const f = await qualified();
+    const wallet = await secondWallet(f.user.id);
+    const { service, context, grant, close } = await closeFixture(f);
+    const november = close("2026-11");
+    const accountIds = [wallet.id, f.account.id];
+    grant.allowedAccountIds = accountIds;
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.user.id,
+      accountId: f.account.id,
+      fromDate: "2026-11-01",
+      throughDate: "2026-11-30",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      evidenceRef: "verified-november",
+      recordedAt: new Date("2026-12-01T16:00:00Z"),
+    });
+    await expect(service.record({ ...november, accountIds }, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const result = await service.record(november, context);
+    expect(result.affected[0]?.month).toBe("2026-11");
+    expect((await service.history(november, context))[0]?.basis.accountIds).toEqual([f.account.id]);
+  }, 30_000);
+
+  it("keeps history readable after timezone and planning changes but blocks incompatible carry", async () => {
+    const f = await owner();
+    const { service, context, grant, input, close, certify } = await closeFixture(f);
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
+      { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
+    ]);
+    await certify();
+    const january = close("2027-01");
+    await service.record(january, context);
+    const history = () => service.history(january, context);
+    const saved = await history();
+    expect(saved[0]?.basis.timezone).toBe("America/New_York");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/Chicago" })
+      .where(eq(users.id, f.user.id));
+    expect(await history()).toEqual(saved);
+    await expect(service.rollover(input, context)).rejects.toMatchObject({ code: "conflict" });
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, f.user.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, f.account.id));
+    expect(await history()).toEqual(saved);
+    await expect(service.rollover(input, context)).rejects.toMatchObject({ code: "conflict" });
+    grant.allowedAccountIds = [];
+    await expect(history()).rejects.toMatchObject({ code: "forbidden" });
+  }, 30_000);
+
+  it("withholds current set-aside carry when its bill is cancelled after the only close", async () => {
+    const f = await owner();
+    const { service, context, input, close, certify } = await closeFixture(f);
+    const insurance = await insuranceBill(f);
+    const lines = [
+      {
+        allocationKey: "Car insurance",
+        obligationId: insurance.id,
+        lineGroup: "fixed" as const,
+        setAside: true,
+        amount: 3000,
+      },
+    ];
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", lines);
+    await f.budget("2027-02", "active", "2027-02-01T12:00:00Z", lines);
+    await certify();
+    const january = close("2027-01");
+    await service.record(january, context);
+    const saved = await service.history(january, context);
+    const before = await service.rollover(input, context);
+    expect(before.carriedIntoCurrent.lines[0]?.cents).toBe(3000);
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ status: "cancelled" })
+      .where(eq(financeRecurringObligations.id, insurance.id));
+    const after = await service.rollover(input, context);
+    expect(after.carriedIntoCurrent.lines).toEqual([]);
+    expect(after.provisionalCarry).toEqual(before.carriedIntoCurrent);
+    expect(after.evidence.provisionalMonths).toEqual(["2027-02"]);
+    expect(await service.history(january, context)).toEqual(saved);
+  }, 30_000);
 
   it("freezes goal priority and rebases January from its own approved inputs only on explicit reopen", async () => {
     const f = await owner();
@@ -443,25 +592,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await expect(
       service.history({ ...input, month: december.month, entitlementRevision: 2 }, context),
     ).rejects.toMatchObject({ code: "forbidden" });
-    const alternate = required(
-      (
-        await database.db
-          .insert(financeAccounts)
-          .values({
-            userId: f.user.id,
-            provider: "manual",
-            name: "Second wallet",
-            institution: "Synthetic",
-            kind: "cash",
-            balance: 1200,
-            currencyCode: "USD",
-            ownershipType: "individual",
-            ownershipShareBps: 10000,
-            syncState: "current",
-          })
-          .returning()
-      )[0],
-    );
+    const alternate = await secondWallet(f.user.id);
     grant.allowedAccountIds = [alternate.id];
     await expect(
       service.rollover({ ...input, accountIds: [alternate.id] }, context),

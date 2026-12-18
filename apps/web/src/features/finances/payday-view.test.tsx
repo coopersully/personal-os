@@ -231,7 +231,10 @@ it("distinguishes a selected but unloaded cycle and supplies honest fallback for
 it("separates a same-day floor breach from the closing balance and overdraft", () => {
   const view = estimate();
   if (view.projection.status !== "estimated") throw new Error("Expected estimate fixture");
+  view.schedule.to = "2026-10-01";
   Object.assign(view.projection, {
+    endLocalDate: "2026-10-01",
+    expectedEndPaydayIncomeMinorUnits: 20000,
     openingBalanceMinorUnits: 50000,
     endingBalanceMinorUnits: 25000,
     lowestIntradayBalance: { amountMinorUnits: 5000, localDate: "2026-10-01" },

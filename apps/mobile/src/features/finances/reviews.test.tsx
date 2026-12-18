@@ -987,6 +987,7 @@ it("hides cached account names and currency evidence after account access is den
       { id: "feedback" },
     ),
   );
+  expect(h.error).toHaveBeenCalledTimes(1);
   expectNoInlineResult();
 });
 

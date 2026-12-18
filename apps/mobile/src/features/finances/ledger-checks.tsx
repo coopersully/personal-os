@@ -23,6 +23,7 @@ export function LedgerChecks() {
   const [running, setRunning] = useState(false);
   const [deciding, setDeciding] = useState<string | null>(null);
   const busy = useRef(false);
+  const runErrors = useRef<unknown[]>([]);
   const active = useRef(true);
   const currentOwner = useRef(owner);
   currentOwner.current = owner;
@@ -42,6 +43,7 @@ export function LedgerChecks() {
     try {
       const results = await Promise.all([health.refetch(), alerts.refetch(), accounts.refetch()]);
       if (!current()) return void dismissToast(id);
+      runErrors.current = results.filter((result) => result.isError).map((result) => result.error);
       if (results.some((result) => result.isError))
         actionToast("Couldn’t run the ledger checks. The figures shown may be out of date.").error({
           id,
@@ -96,8 +98,14 @@ export function LedgerChecks() {
     <FinanceScreen title="Ledger checks">
       <Stack.Screen options={{ title: "ledger checks" }} />
       <SettingsAccentProvider workspace="finances">
-        <ReadState query={health}>
-          <ReadState query={accounts}>
+        <ReadState
+          query={health}
+          notifyErrors={!running && !runErrors.current.includes(health.error)}
+        >
+          <ReadState
+            query={accounts}
+            notifyErrors={!running && !runErrors.current.includes(accounts.error)}
+          >
             {checks ? (
               <>
                 <Card rows>
@@ -190,7 +198,10 @@ export function LedgerChecks() {
           <Action label="Run checks again" disabled={locked} onPress={() => void run()} />
         </Actions>
         <Section title="Alerts">
-          <ReadState query={alerts}>
+          <ReadState
+            query={alerts}
+            notifyErrors={!running && !runErrors.current.includes(alerts.error)}
+          >
             <View style={{ gap: 12 }}>
               {alerts.data?.length ? (
                 alerts.data.map((alert) => (

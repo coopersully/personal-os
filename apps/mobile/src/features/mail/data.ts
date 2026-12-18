@@ -112,7 +112,7 @@ export function useMailThreads(
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
         ...(rules ? { rules } : {}),
-        ...(query ? { query } : {}),
+        ...(query ? { query, ...(accountIds.length ? { accountIds } : {}) } : {}),
         ...pageParam,
       };
       if (scope.kind === "scheduled") {

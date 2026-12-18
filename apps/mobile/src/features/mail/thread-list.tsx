@@ -56,6 +56,7 @@ import {
   useMailSenderScreening,
   useScreenSender,
 } from "./rules";
+import { incompleteSearch, MailSearchFilters, searchAccounts } from "./search-filters";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -76,6 +77,7 @@ export function MailThreadList({
   onBack?: () => void;
   browser?: {
     query: string;
+    search?: (next: string) => void;
     accountIds: string[];
     thread: MailThreadSummary | null;
     open: (id: string | null) => void;
@@ -152,6 +154,12 @@ export function MailThreadList({
   const screenSender = useScreenSender();
   const [recapOpen, setRecapOpen] = useState(false);
   const accounts = useMailAccounts();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const inScope = emptyFilter
+    ? []
+    : searchAccounts(accounts.data ?? [], scope, browser?.accountIds ?? inboxFilter);
+  const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
+  const searchText = browser?.query ?? mailSearch;
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
   const triage = useMailTriage();
@@ -261,7 +269,7 @@ export function MailThreadList({
   const [selectMode, setSelectMode] = useState(false);
   const selecting = selectMode || picked.length > 0;
   useMailKeyboard(!!browser, (command) => {
-    if (!browser || writing || snoozing || selecting) return false;
+    if (!browser || writing || snoozing || selecting || filtersOpen) return false;
     if (command === "close") {
       if (!open) return false;
       setOpen(null);
@@ -474,6 +482,20 @@ export function MailThreadList({
   );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
+      {filtersOpen && (
+        <MailSearchFilters
+          key={searchText}
+          query={searchText}
+          timeZone={timeZone}
+          accounts={inScope}
+          close={() => setFiltersOpen(false)}
+          apply={(next) => {
+            setFiltersOpen(false);
+            if (browser) browser.search?.(next);
+            else router.setParams({ mailSearch: next });
+          }}
+        />
+      )}
       <View
         style={
           split
@@ -600,9 +622,27 @@ export function MailThreadList({
                   {scope.account}
                 </Text>
               )}
-              {!!query && (
-                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
-                  Results for “{query}”
+              {!selecting && scope.kind !== "drafts" && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  {!!query && (
+                    <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
+                      Results for “{query}”
+                    </Text>
+                  )}
+                  <SettingsAccentProvider workspace="mail">
+                    <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
+                  </SettingsAccentProvider>
+                </View>
+              )}
+              {partial && rows.length > 0 && !searching && (
+                <Text style={{ color: t.secondary, fontSize: 13 }}>
+                  Results cover synced mail only.
                 </Text>
               )}
               {selecting && !showLists && (
@@ -736,7 +776,9 @@ export function MailThreadList({
                   <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
                   <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
                     {query
-                      ? "No matching messages"
+                      ? partial
+                        ? "No matches in synced mail"
+                        : "No matching messages"
                       : list
                         ? `No conversations in ${list.title}`
                         : unconnected
@@ -749,7 +791,9 @@ export function MailThreadList({
                   </Text>
                   <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
                     {query
-                      ? "Try another search."
+                      ? partial
+                        ? "Some mail may still be missing. Refresh after sync finishes."
+                        : "Try another search."
                       : list
                         ? "Choose another list or inbox."
                         : unconnected

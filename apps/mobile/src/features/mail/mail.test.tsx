@@ -448,6 +448,9 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
 });
 
 it("searches on the server after a pause and keeps results apart from the inbox", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row) => ({ ...row, historyCoverage: "traversed" })),
+  });
   const view = render(wrap(<InboxRoute />));
   await screen.findByRole("button", { name: /Unread. Maya Chen/ });
   h.summaries.mockResolvedValue([summary("match", { subject: "Venue contract" })]);
@@ -486,6 +489,84 @@ it("searches on the server after a pause and keeps results apart from the inbox"
   view.rerender(wrap(<InboxRoute />));
   expect(await screen.findByText("Board packet · 2")).toBeTruthy();
   expect(screen.queryByText(/Results for/)).toBeNull();
+});
+
+it("edits typed Mail search filters and previews the matching message without reading bodies", async () => {
+  h.params = {
+    mailSearch:
+      'invoice from:ada filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
+  };
+  h.summaries.mockResolvedValue([
+    summary("one", {
+      match: {
+        from: { name: "Ada Smith", address: "ada@example.test" },
+        receivedAt: "2026-04-05T10:00:00.000Z",
+        filename: "April bill.pdf",
+      },
+    }),
+  ]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText(/Ada Smith.*April bill.pdf/)).toBeTruthy();
+  expect(h.messages).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("From")).toHaveValue("ada");
+  expect(screen.getByLabelText("Filename")).toHaveValue("April bill.pdf");
+  expect(screen.getByLabelText("On or after")).toHaveValue("2026-04-01");
+  expect(screen.getByLabelText("Before")).toHaveValue("2026-05-01");
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "Ada Smith" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(h.setParams).toHaveBeenCalledWith({
+    mailSearch:
+      'invoice from:"Ada Smith" filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
+  });
+});
+
+it("distinguishes partial Mail history from a completed search", async () => {
+  h.params = { mailSearch: "invoice" };
+  h.summaries.mockResolvedValue([]);
+  h.accounts.mockResolvedValue({ accounts: [{ ...accounts[0], historyCoverage: "partial" }] });
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("No matches in synced mail")).toBeTruthy();
+  expect(screen.queryByText("No matching messages")).toBeNull();
+});
+
+it("requires a stable choice for a shared label in Mail search filters", async () => {
+  h.params = { mailSearch: "account:Shared" };
+  h.accounts.mockResolvedValue({ accounts: accounts.map((row) => ({ ...row, label: "Shared" })) });
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(await screen.findByText("Choose an account from the list.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: "account:work" });
+});
+
+it("limits Mail search filters and coverage to the selected inbox", async () => {
+  h.params = { mailSearch: "invoice" };
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((account) => ({
+      ...account,
+      historyCoverage: account.accountId === "work" ? "traversed" : "partial",
+    })),
+  });
+  h.summaries.mockResolvedValue([]);
+  render(
+    wrap(
+      <InboxControls.Provider value={{ accountIds: ["work"], title: "Work", heading: "Work" }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByText("No matching messages")).toBeTruthy();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: "invoice", accountIds: ["work"] }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.queryByRole("button", { name: "me@example.test" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(h.setParams).toHaveBeenCalledWith({ mailSearch: "invoice account:work" });
 });
 
 it("opens a conversation, reads its messages on demand and discards them on close", async () => {

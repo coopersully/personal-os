@@ -332,6 +332,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
             scope={listScope}
             browser={{
               query: destination.q ?? "",
+              search: (q) => go({ q, thread: null, ...replyEnds }),
               accountIds: [...accountIds],
               thread: selected.data ?? null,
               open,

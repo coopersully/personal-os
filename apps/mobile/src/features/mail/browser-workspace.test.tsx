@@ -20,6 +20,7 @@ const next = "f1000000-0000-4000-8000-0000000000c2";
 
 type BrowserProps = {
   query: string;
+  search: (next: string) => void;
   accountIds: string[];
   thread: { id: string } | null;
   open: (id: string | null) => void;
@@ -204,6 +205,14 @@ describe("addresses", () => {
       filter: "snoozed",
     });
     expect(list().browser).toMatchObject({ query: "invoice", accountIds: [work], split: false });
+    list().browser.search("invoice from:ada");
+    const url = new URL(String(h.navigate.mock.calls.at(-1)?.[0]), "https://example.test");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      account: work,
+      mailbox: receipts,
+      view: "snoozed",
+      q: "invoice from:ada",
+    });
   });
 
   it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {

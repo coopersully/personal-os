@@ -11,6 +11,13 @@ import { idSchema, isoDateTimeSchema } from "./common.js";
 import { connectedAccountHealthSchema, connectorSyncStatusSchema } from "./connection.js";
 import type { AgentMutationPolicy } from "./feature-contracts.js";
 
+export {
+  formatMailSearch,
+  type MailSearch,
+  mailSearchDateError,
+  parseMailSearch,
+} from "./mail-search.js";
+
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;
 
 export const mailProviderSchema = z.enum(["google", "icloud", "imap"]);
@@ -166,6 +173,14 @@ export const mailRecipientInputSchema = z.object({
 export type MailRecipientInput = z.infer<typeof mailRecipientInputSchema>;
 
 export const mailThreadSchema = z.object({
+  /** Metadata from the newest message satisfying the search. Never include MIME data or recipients. */
+  match: z
+    .object({
+      from: mailAddressSchema,
+      receivedAt: isoDateTimeSchema,
+      filename: z.string().nullable(),
+    })
+    .optional(),
   agentDiscussedAt: isoDateTimeSchema.optional(),
   accountId: idSchema,
   bodyText: z.string(),

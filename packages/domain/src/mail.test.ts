@@ -1,14 +1,17 @@
 import {
   connectImapInputSchema,
   createMailDraftInputSchema,
+  formatMailSearch,
   MAIL_SERVER_PRESETS,
   mailAccountCapabilities,
   mailDraftSchema,
+  mailSearchDateError,
   mailServerPreset,
   mailSetupAccountSchema,
   mailSummaryQuerySchema,
   mailThreadSchema,
   mailThreadSummarySchema,
+  parseMailSearch,
   sendMailDraftInputSchema,
 } from "./mail.js";
 
@@ -54,6 +57,42 @@ describe("Mail thread summaries", () => {
       unread: true,
       updatedAt: now,
     });
+  });
+
+  it("round-trips quoted Mail search filters and preserves unknown operators", () => {
+    const input =
+      'Berlin from:"Ada Smith" filename:"April 100%.pdf" after:2026-04-01 before:2026-05-01 account:Work has:attachment';
+    const search = parseMailSearch(input);
+    expect(search).toEqual({
+      text: "Berlin",
+      from: "Ada Smith",
+      filename: "April 100%.pdf",
+      after: "2026-04-01",
+      before: "2026-05-01",
+      account: "Work",
+      attachment: true,
+    });
+    expect(formatMailSearch(search)).toBe(input);
+    const duplicates = parseMailSearch("account:work from:ada account:home from:bob");
+    expect(parseMailSearch(formatMailSearch(duplicates))).toEqual(duplicates);
+    expect(parseMailSearch("FROM:ada from:bob has:unknown before:2026-02-30")).toMatchObject({
+      from: "ada",
+      text: "from:bob has:unknown before:2026-02-30",
+    });
+    expect(parseMailSearch('from:"unfinished')).toMatchObject({
+      from: "",
+      text: 'from:"unfinished',
+    });
+    expect(mailSearchDateError(search)).toBeNull();
+    expect(mailSearchDateError({ after: "2026-02-30", before: "" })).toBeTruthy();
+    expect(mailSearchDateError({ after: "2026-05-01", before: "2026-05-01" })).toBeTruthy();
+    const match = { from: thread.from, receivedAt: now, filename: "April.pdf" };
+    expect(
+      mailThreadSummarySchema.parse({
+        ...thread,
+        match: { ...match, bodyText: "private", to: thread.to },
+      }).match,
+    ).toEqual(match);
   });
 
   it("leaves the full thread contract used by the web client unchanged", () => {

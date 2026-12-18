@@ -63,6 +63,7 @@ import type {
 import {
   AUTOMATED_LOCAL_PART_PATTERN,
   FILED_PROVIDER_CATEGORIES,
+  idSchema,
   MAIL_GLANCE_ROW_LIMIT,
   MAIL_GLANCE_VERSION,
   MAIL_RECAP_ITEM_LIMIT,
@@ -78,6 +79,7 @@ import {
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
   matchesMailRule,
+  parseMailSearch,
   resolveStoredMailRule,
 } from "@personal-os/domain";
 import {
@@ -133,6 +135,84 @@ const MAIL_DRAFT_SEND_CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
  * and iCloud SMTP phases), so a resend inside it could race the original call.
  */
 const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
+
+/**
+ * Search the authenticated owner's projection. A filename on one reply and a
+ * sender on another cannot satisfy the same search. Reuse that predicate for
+ * the preview so the newest matching message wins without multiplying rows.
+ */
+function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
+  const { text, from, filename, after, before, account, attachment } = parseMailSearch(query);
+  // UUIDs always identify one account. A typed label or email is usable only
+  // when it resolves to one enabled account in the selected set.
+  const selected = accountIds?.length
+    ? sql`and ${inArray(calendarAccounts.id, accountIds)}`
+    : sql``;
+  const identity = !account
+    ? sql``
+    : idSchema.safeParse(account).success
+      ? sql`and a.id=${account}::uuid`
+      : sql`and a.id=(
+      select (array_agg(id))[1] from calendar_accounts
+      where user_id=${userId} and mail_enabled ${selected}
+        and (lower(email)=lower(${account}) or lower(label)=lower(${account}))
+      having count(*)=1
+    )`;
+  const accountScope = sql`exists (
+    select 1 from calendar_accounts a where a.id=mail_threads.account_id
+      and a.user_id=${userId} and a.mail_enabled
+      ${identity}
+  )`;
+  const contains = (field: SQL, value: string) => sql`strpos(lower(${field}),lower(${value}))>0`;
+  const sender = (address: SQL, term: string) =>
+    sql`(${contains(sql`${address}->>'address'`, term)} or ${contains(sql`${address}->>'name'`, term)})`;
+  const filters = (address: SQL, received: SQL) => {
+    const result: SQL[] = [];
+    if (from) result.push(sender(address, from));
+    if (after || before) {
+      const localDate = sql`(${received} at time zone (select u.planning_timezone from users u where u.id=${userId}))::date`;
+      if (after) result.push(sql`${localDate} >= ${after}::date`);
+      if (before) result.push(sql`${localDate} < ${before}::date`);
+    }
+    return result;
+  };
+  const subject = contains(sql`mail_threads.subject`, text);
+  const metadata = filters(sql`mail_threads.from_address`, sql`mail_threads.received_at`);
+  const messages = filters(sql`m.from_address`, sql`m.received_at`);
+  if (text) {
+    metadata.push(
+      sql`(${subject} or ${contains(sql`mail_threads.snippet`, text)} or ${sender(sql`mail_threads.from_address`, text)})`,
+    );
+    messages.push(
+      sql`(${subject} or ${contains(sql`m.body_text`, text)} or ${sender(sql`m.from_address`, text)})`,
+    );
+  }
+  const file = sql`select part->>'filename' from jsonb_array_elements(m.attachments) as part
+    where part->>'projectionIssue' is null and coalesce(part->>'filename','')<>''
+    ${filename ? sql`and ${contains(sql`part->>'filename'`, filename)}` : sql``} limit 1`;
+  if (filename || attachment) messages.push(sql`exists (${file})`);
+  const source = sql`from mail_messages m where m.thread_id=mail_threads.id and ${and(...messages) ?? sql`true`}`;
+  const match = sql<NonNullable<MailThread["match"]> | null>`(
+    select jsonb_build_object('from',m.from_address,
+      'receivedAt',to_char(m.received_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'filename',${filename || attachment ? sql`(${file})` : sql`null::text`})
+    ${source} order by m.received_at desc,m.id desc limit 1
+  )`;
+  // Keep plain subject/snippet searches working on old thread-only projections.
+  // A message-specific filter requires one actual matching message when any exist.
+  const matching = sql`exists (select 1 ${source})`;
+  const fallback =
+    attachment || filename
+      ? undefined
+      : and(
+          ...metadata,
+          from || after || before
+            ? sql`not exists(select 1 from mail_messages m where m.thread_id=mail_threads.id)`
+            : undefined,
+        );
+  const condition = messages.length ? and(accountScope, or(matching, fallback)) : accountScope;
+  return { condition, match };
+}
 
 export function createMailService({
   db,
@@ -724,16 +804,6 @@ export function createMailService({
     if (query.accountIds?.length) conditions.push(inArray(mailThreads.accountId, query.accountIds));
     if (query.starred !== undefined) conditions.push(eq(mailThreads.starred, query.starred));
     if (query.unread !== undefined) conditions.push(eq(mailThreads.unread, query.unread));
-    if (query.query) {
-      const pattern = `%${query.query}%`;
-      const search = or(
-        ilike(mailThreads.subject, pattern),
-        ilike(mailThreads.snippet, pattern),
-        sql`${mailThreads.from}->>'address' ilike ${pattern}`,
-        sql`${mailThreads.from}->>'name' ilike ${pattern}`,
-      );
-      if (search) conditions.push(search);
-    }
     if (query.mailboxId) {
       const [mailbox] = await db
         .select()
@@ -3228,6 +3298,8 @@ export function createMailService({
       cursor?: MailSummaryCursor,
     ): Promise<MailThread[]> {
       const conditions = await threadConditions(userId, query);
+      const search = query.query ? mailSearchSql(userId, query.query, query.accountIds) : undefined;
+      if (search?.condition) conditions.push(search.condition);
       if (cursor?.beforeReceivedAt && cursor.beforeId) {
         // Row comparison mirrors the (receivedAt, id) ordering, so equal timestamps never skip.
         // The cursor is an ISO string with millisecond precision. That is exact because every
@@ -3242,6 +3314,7 @@ export function createMailService({
       const records = await db
         .select({
           thread: mailThreads,
+          match: search?.match ?? sql<null>`null`,
           returned: sorted ? sql<boolean>`${ruleReturnedSql(now())}` : sql<boolean>`false`,
         })
         .from(mailThreads)
@@ -3249,8 +3322,8 @@ export function createMailService({
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(query.limit);
       const ids = await mailboxMap(userId);
-      const threads = records.map(({ thread, returned }) => {
-        const serialized = serializeMailThread(thread, ids);
+      const threads = records.map(({ thread, returned, match }) => {
+        const serialized = { ...serializeMailThread(thread, ids), ...(match ? { match } : {}) };
         return returned ? { ...serialized, ruleReturned: true as const } : serialized;
       });
       if (!query.snoozed || !threads.length) return threads;

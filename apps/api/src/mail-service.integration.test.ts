@@ -1013,6 +1013,74 @@ describe.sequential("mail service", () => {
     }
   });
 
+  it("matches Mail search filters on one earlier message and intersects the selected account", async () => {
+    const inserted = await database.db
+      .insert(mailMessages)
+      .values([
+        {
+          threadId,
+          remoteMessageId: "older-invoice",
+          bodyText: "Receipt for the Berlin trip",
+          from: { name: "Billing office", address: "billing@example.test" },
+          receivedAt: new Date("2026-04-01T00:00:00Z"),
+          attachments: [
+            {
+              filename: "April 100%.pdf",
+              id: "older-file",
+              size: 123,
+              contentType: "application/pdf",
+            },
+          ],
+        },
+        {
+          threadId,
+          remoteMessageId: "boundary",
+          bodyText: "Receipt for the Berlin trip",
+          from: { name: "Another sender", address: "other@example.test" },
+          receivedAt: new Date("2026-05-01T00:00:00Z"),
+          attachments: [
+            {
+              filename: "unrelated.pdf",
+              id: "other-file",
+              size: 123,
+              contentType: "application/pdf",
+            },
+          ],
+        },
+      ])
+      .returning({ id: mailMessages.id });
+    try {
+      const search = (query: string, accountIds = [enabledAccountId]) =>
+        service.listThreads(userId, { accountIds, query, limit: 10 });
+      const query =
+        'Berlin from:"Billing office" filename:"April 100%.pdf" after:2026-04-01 before:2026-05-01 account:enabled@example.com has:attachment';
+      const found = await search(query);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({
+        id: threadId,
+        match: {
+          from: { address: "billing@example.test" },
+          filename: "April 100%.pdf",
+          receivedAt: "2026-04-01T00:00:00.000Z",
+        },
+      });
+      expect(found[0]?.match).not.toHaveProperty("bodyText");
+      expect(await search(query, [disabledAccountId])).toHaveLength(0);
+      expect(await search("account:disabled@example.com")).toHaveLength(0);
+      expect(await search("from:billing filename:unrelated")).toHaveLength(0);
+      expect(await search("from:other before:2026-05-01")).toHaveLength(0);
+      expect(await search("filename:100_.pdf")).toHaveLength(0);
+      expect(await service.listThreads(crypto.randomUUID(), { query, limit: 10 })).toHaveLength(0);
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          inserted.map((row) => row.id),
+        ),
+      );
+    }
+  });
+
   it("filters conversations by account, unread state, mailbox, and search fields", async () => {
     await expect(service.listThreads(userId, { limit: 100 })).resolves.toHaveLength(2);
     await expect(

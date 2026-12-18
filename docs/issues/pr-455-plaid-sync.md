@@ -74,3 +74,20 @@ evidence. No live financial actions or deployment are authorized.
   edge routing, iPhone foreground behavior and the following sync after authorized rollout.
   A busy scheduler or delayed institution can exceed the 90-second reread. Remove the
   configured URL to disable intake if needed. Preserve polling and record final acceptance here.
+
+## Main browser acceptance regression after #628
+
+Main `413e73ee` [failed Browser acceptance](https://github.com/coopersully/personal-os/actions/runs/50227181861)
+on 8 of 12 shards. Opening Finances marked the QA fixture Items due even though the browser
+server configures no Plaid provider. The scheduler then failed those syncs, moved the accounts
+to `retrying`, and the "Check your connections" sheet covered every later page for the demo
+account.
+
+- [x] An app-open or webhook sync request reports every Item as `unavailable` and leaves its
+  schedule untouched when no provider is configured. Integration test added.
+- [x] The Activity spec no longer counts the scheduling-only `POST /v1/finances/sync-requests`
+  as a financial mutation.
+- [x] Local `desktop-chromium --shard=6/6` failed from its fifth test before the fix and passed
+  24/24 after it. The named mobile failures (Finance, Manage Mail, product and Mac sidebar specs)
+  pass locally.
+- [ ] Hosted Browser acceptance on the PR (`ci:full`) and on main after merge.

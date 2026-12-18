@@ -155,6 +155,7 @@ function useReadRetry(
   const refetch = useRef(query.refetch);
   refetch.current = query.refetch;
   const { isError, errorUpdateCount } = query;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new failure shows the toast again.
   useEffect(() => {
     if (!isError) return;
     actionToast(title).error({

@@ -872,8 +872,14 @@ and counts them as awaiting input instead of dropping them. `get_finance_status`
 three interview `questions`, pending action questions first, while `work.awaitingInput` counts
 every one; `list_finance_questions` pages all pending questions oldest first. `get_finance_inbox`
 highlights up to three cases, one per merchant ranked by combined impact, in the slots pending
-questions leave; `remainingWork.count` is every open case and `get_finance_review_queue` pages them. `list_activity` pages to the oldest
-event with `nextCursor`. `read_text_conversation` pages older history with `beforeCursor`.
+questions leave. `remainingWork.count` covers every open case and `get_finance_review_queue` pages them.
+`read_text_conversation` pages older history with `beforeCursor`.
+
+`list_activity` pages back to the oldest event at a fixed cutoff. Pass the opaque `nextCursor`
+unchanged as `cursor`. If access changes or a late write changes the eligible history, confirm
+access and restart without a cursor. `get_activity_volume` counts all eligible groups in the
+requested period and displays up to 50. Both tools recheck the live credential and `audit:read`
+on each request and withhold results if authorization or receipt recording fails.
 
 Mail lists its items behind every count. `get_mail_status` shows the first 100 open questions and
 `details.openQuestionsNextCursor`; `list_mail_questions` continues from it and lists answered or

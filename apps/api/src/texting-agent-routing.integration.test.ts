@@ -119,7 +119,11 @@ describe.sequential("general SMS and Finance reply admission", () => {
         Body: body,
       });
     };
-    async function questions(modes: ("choices" | "free_text")[], submitted = true) {
+    async function questions(
+      modes: ("choices" | "free_text")[],
+      submitted = true,
+      lifetimes: number[] = [],
+    ) {
       const [outbound] = await database.db
         .insert(textMessages)
         .values({
@@ -149,7 +153,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
           actionRevision: "1",
           answerMode,
           answerVocabulary: answerMode === "choices" ? ["yes", "no"] : null,
-          expiresAt: new Date(current.getTime() + 60_000),
+          expiresAt: new Date(current.getTime() + (lifetimes[index] ?? 60_000)),
           operationId: crypto.randomUUID(),
           createdAt: now(),
           updatedAt: now(),
@@ -165,13 +169,14 @@ describe.sequential("general SMS and Finance reply admission", () => {
       if (!claim) throw new Error("Missing claim");
       return bindInboundReply(database.db, userId, claim.messageId, () => true, now());
     }
-    async function historical(body: string) {
+    async function historical(body: string, replyToMessageIds: string[] = []) {
       const [message] = await database.db
         .insert(textMessages)
         .values({
           userId,
           connectionId,
           body,
+          replyToMessageIds,
           direction: "inbound",
           status: "delivered",
           occurredAt: new Date(current.getTime() + 1000),
@@ -180,15 +185,13 @@ describe.sequential("general SMS and Finance reply admission", () => {
         })
         .returning();
       if (!message) throw new Error("Missing historical SMS");
-      await database.db
-        .insert(textInboundClaims)
-        .values({
-          userId,
-          connectionId,
-          consentEpoch: 1,
-          messageId: message.id,
-          createdAt: message.occurredAt,
-        });
+      await database.db.insert(textInboundClaims).values({
+        userId,
+        connectionId,
+        consentEpoch: 1,
+        messageId: message.id,
+        createdAt: message.occurredAt,
+      });
     }
     const completions = () =>
       database.db
@@ -228,6 +231,9 @@ describe.sequential("general SMS and Finance reply admission", () => {
       twilio,
       historical,
       now,
+      advance: (milliseconds: number) => {
+        current = new Date(current.getTime() + milliseconds);
+      },
     };
   }
 
@@ -273,17 +279,13 @@ describe.sequential("general SMS and Finance reply admission", () => {
     "clarifies once even if a sibling expires before recovery (enrolled %s)",
     async (enabled) => {
       const f = await fixture(enabled);
-      await f.questions(["choices", "choices"]);
+      await f.questions(["choices", "choices"], true, [3000]);
       const sid = `SM${crypto.randomUUID()}`;
       await Promise.all([f.inbound("yes", sid), f.inbound("yes", sid)]);
       expect(await f.queue()).toHaveLength(0);
       expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
-      const [first] = await f.bindings();
-      if (!first) throw new Error("Missing binding");
-      await database.db
-        .update(textReplyBindings)
-        .set({ state: "expired" })
-        .where(eq(textReplyBindings.id, first.id));
+      f.advance(2000);
+      expect((await f.bindings()).filter((row) => row.expiresAt > f.now())).toHaveLength(1);
       await f.recovery.runPage(f.userId, { limit: 10 });
       expect(f.finance.executeAnswer).not.toHaveBeenCalled();
       expect((await f.bindings()).every((row) => !row.inboundClaimId)).toBe(true);
@@ -296,6 +298,47 @@ describe.sequential("general SMS and Finance reply admission", () => {
     },
   );
 
+  it.each([1, 2])(
+    "requires the surviving item's number when item %i expires before receipt",
+    async (expired) => {
+      const f = await fixture();
+      await f.questions(["choices", "choices"], true, expired === 1 ? [500] : [60_000, 500]);
+      await f.inbound("yes");
+      expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+      expect((await f.bindings()).every((row) => !row.inboundClaimId)).toBe(true);
+      await f.inbound(`${3 - expired}: yes`);
+      expect((await f.bindings()).find((row) => row.itemNumber !== expired)).toMatchObject({
+        state: "pending",
+        canonicalAnswer: "yes",
+      });
+    },
+  );
+  it("blocks a historical numbered answer with a different saved outbound reference", async () => {
+    const f = await fixture(false);
+    await f.questions(["choices"]);
+    await f.historical("1: yes", [crypto.randomUUID()]);
+    expect(await f.legacyReply()).toMatchObject({ state: "unavailable", reason: "ambiguous" });
+    expect(await f.bindings()).toMatchObject([{ state: "open", inboundClaimId: null }]);
+  });
+  it("does not reassign the same selector after an overlapping batch expires", async () => {
+    const f = await fixture(false);
+    await f.questions(["choices"], true, [500]);
+    await f.questions(["choices"]);
+    await f.inbound("1: yes");
+    expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+    expect((await f.bindings()).every((row) => !row.inboundClaimId)).toBe(true);
+  });
+  it("allows explicitly numbered answers in a later disjoint batch", async () => {
+    const f = await fixture();
+    await f.questions(["choices"], true, [500]);
+    f.advance(2000);
+    await f.questions(["choices"]);
+    await f.inbound("1: yes");
+    expect(await f.completions()).toHaveLength(0);
+    expect((await f.bindings()).filter((row) => row.inboundClaimId)).toMatchObject([
+      { canonicalAnswer: "yes", state: "pending" },
+    ]);
+  });
   it("does not route an answer to an unconfirmed outbound to a general agent", async () => {
     const f = await fixture();
     await f.questions(["choices"], false);

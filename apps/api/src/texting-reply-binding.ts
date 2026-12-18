@@ -13,7 +13,7 @@ import {
   type TextReplyBindingInput,
   textReplyBindingInputSchema,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import {
   readTextingEnabled,
@@ -219,14 +219,12 @@ export async function recordClarification(
   tx: TextingTransaction,
   claim: typeof textInboundClaims.$inferSelect,
 ) {
-  await tx
-    .insert(financeSmsCompletions)
-    .values({
-      userId: claim.userId,
-      connectionId: claim.connectionId,
-      claimId: claim.id,
-      disposition: "clarification_required",
-    });
+  await tx.insert(financeSmsCompletions).values({
+    userId: claim.userId,
+    connectionId: claim.connectionId,
+    claimId: claim.id,
+    disposition: "clarification_required",
+  });
 }
 
 /** Share provider-time, item revision and consent checks between signed intake and
@@ -279,13 +277,64 @@ export async function matchInboundReply(
   if (!outbound.providerSubmittedAt) return { state: "waiting", reason: "delivery_unconfirmed" };
   if (outbound.providerSubmittedAt >= message.occurredAt)
     return { state: "unavailable", reason: "unsupported" };
-  // A historical unassigned claim has no trustworthy snapshot of the original
-  // batch. Never infer a target just because one sibling is still open.
-  if (origin === "historical" && !/^\s*\d(?:\s|:)/u.test(message.body))
+  if (classification.state !== "matched") return classification;
+  if (message.replyToMessageIds.some((id) => id !== outbound.id))
     return { state: "unavailable", reason: "ambiguous" };
-  const parsed = classification;
-  if (parsed.state !== "matched") return parsed;
-  const ids = parsed.choices.map((choice) => choice.bindingId).sort();
+
+  // A literal choice such as "2 pm" can look numbered. Check the parsed
+  // answer rather than treating any leading digit as a selector.
+  const literal =
+    classification.choices.length === 1 &&
+    classification.choices[0]?.answer.toLowerCase() === message.body.trim().toLowerCase();
+  if (literal) {
+    // A historical claim cannot establish the original open set. For fresh
+    // messages count the original batch, including closed and expired rows.
+    if (origin === "historical" || candidate.itemNumber !== 1)
+      return { state: "unavailable", reason: "ambiguous" };
+    const [sibling] = await tx
+      .select({ id: textReplyBindings.id })
+      .from(textReplyBindings)
+      .where(
+        and(
+          eq(textReplyBindings.userId, userId),
+          eq(textReplyBindings.outboundMessageId, outbound.id),
+          ne(textReplyBindings.id, candidate.id),
+        ),
+      )
+      .limit(1);
+    if (sibling) return { state: "unavailable", reason: "ambiguous" };
+  }
+  const ids = classification.choices.map((choice) => choice.bindingId).sort();
+  const selected = candidates.filter((row) => ids.includes(row.id));
+  // Old webhooks can arrive after an overlapping batch has closed. A reused
+  // number is insufficient evidence when two messages could have owned it.
+  const [overlap] = await tx
+    .select({ id: textReplyBindings.id })
+    .from(textReplyBindings)
+    .where(
+      and(
+        eq(textReplyBindings.userId, userId),
+        eq(textReplyBindings.connectionId, connection.id),
+        eq(textReplyBindings.consentEpoch, connection.consentEpoch),
+        ne(textReplyBindings.outboundMessageId, outbound.id),
+        lt(textReplyBindings.createdAt, claim.createdAt),
+        or(
+          ...selected.map((row) =>
+            and(
+              eq(textReplyBindings.itemNumber, row.itemNumber),
+              gt(textReplyBindings.expiresAt, row.createdAt),
+              lt(textReplyBindings.createdAt, row.expiresAt),
+              or(
+                eq(textReplyBindings.state, "open"),
+                gte(textReplyBindings.updatedAt, row.createdAt),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  if (overlap) return { state: "unavailable", reason: "ambiguous" };
   const locked = await tx
     .select()
     .from(textReplyBindings)
@@ -309,7 +358,7 @@ export async function matchInboundReply(
   if (!readTextingEnabled(enabled)) return { state: "waiting", reason: "texting_disabled" };
   const children = [];
   for (const row of locked) {
-    const choice = parsed.choices.find((item) => item.bindingId === row.id);
+    const choice = classification.choices.find((item) => item.bindingId === row.id);
     if (!choice) throw retry();
     const [changed] = await tx
       .update(textReplyBindings)

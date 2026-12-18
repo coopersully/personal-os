@@ -449,8 +449,8 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         message: personFactMessages[fact],
         count: 1,
         nextStep: step(
-          "Ask the person and answer the open Finance question; upkeep keeps running meanwhile.",
-          "list_attention_items",
+          "Ask the person, then record it with set_finance_person_facts (their words in statedByPerson); that resolves the open Finance question. Upkeep keeps running meanwhile.",
+          "set_finance_person_facts",
         ),
       });
     const open = reviewRows.reduce((sum, row) => sum + row.count, 0);

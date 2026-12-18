@@ -359,7 +359,7 @@ export function createFinanceMaintenanceIntentService({
             ? {
                 tool: "explain_finance_upkeep_blocker",
                 arguments: {},
-                reason: `Upkeep finished everything else. Ask the person for every missing fact (${missingPersonFactsOf(run).join(", ")}) and answer its open Finance question.`,
+                reason: `Upkeep finished everything else. Ask the person for every missing fact (${missingPersonFactsOf(run).join(", ")}) and record each with set_finance_person_facts, which resolves its open Finance question.`,
               }
             : run?.status === "blocked"
               ? {

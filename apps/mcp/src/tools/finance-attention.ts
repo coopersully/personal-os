@@ -8,6 +8,7 @@ import {
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   recordFinanceStatedDecisionsInputSchema,
+  setFinancePersonFactsInputSchema,
   undoFinanceStatedDecisionInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -47,6 +48,26 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     },
     async ({ decisionId, expectedTransactionUpdatedAt }) =>
       apiResult(() => api.undoFinanceStatedDecision(decisionId, { expectedTransactionUpdatedAt })),
+  );
+  server.registerTool(
+    "get_finance_person_facts",
+    {
+      title: "Read commitments and protection floor",
+      description:
+        "Read both owner-only Finance position inputs: commitments (bills and other committed outflows before the next payday) and the protection floor (cash to keep untouched). Each lists its state (set, inferred or missing), amountCents, source (person, agent or inferred), basis, evidence, updatedAt and its open questionId; missing and inferred list every fact still needing the person. Finance upkeep fills a fact nobody has set with nohmi's estimate and keeps a question open until it is confirmed. Requires finances:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinancePersonFacts()),
+  );
+  server.registerTool(
+    "set_finance_person_facts",
+    {
+      title: "Set commitments or protection floor",
+      description:
+        "Set or confirm one or both owner-only Finance position inputs in whole cents: commitments (what to hold for bills before the next payday) and protection_policy (the cash floor to keep untouched). To confirm nohmi's estimate, pass its amountCents. When the person told you the amount or confirmed it, pass statedByPerson with their words and when they said it: the fact is recorded as source person, with you as recorder. Otherwise give basis; it is recorded as source agent. Setting a fact resolves its open Finance question; set it again to change it. Returns both facts and every fact still missing or inferred. Requires finances:read and finances:write.",
+      inputSchema: setFinancePersonFactsInputSchema,
+    },
+    async (input) => apiResult(() => api.setFinancePersonFacts(input)),
   );
   server.registerTool(
     "get_finance_attention",

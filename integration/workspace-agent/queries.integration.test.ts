@@ -58,6 +58,7 @@ describe("discovered workspace query execution", () => {
         institution: "Cash",
         provider: "manual",
         balance: 1000,
+        currencyCode: "USD",
       },
     });
     expect(account.isError, JSON.stringify(account)).not.toBe(true);
@@ -81,8 +82,8 @@ describe("discovered workspace query execution", () => {
     });
     expect(progressed.isError, JSON.stringify(progressed)).not.toBe(true);
     // Commitments and the protection policy are person-supplied facts this fixture never
-    // provides. Preflight skips the position work that needs them, so the run keeps going to
-    // the agent challenge instead of blocking on finance_position_evidence_unavailable.
+    // provides. Preflight fills them with nohmi's estimates, so the position is read on them and
+    // the run keeps going to the agent challenge instead of blocking or asking first.
     expect(progressed.structuredContent).toMatchObject({
       result: { run: { status: "awaiting_agent_challenge", settledResult: null } },
     });

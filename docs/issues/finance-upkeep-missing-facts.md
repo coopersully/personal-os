@@ -46,9 +46,38 @@ protection policy, and the blocked-run sweep then closed it with the misleading 
 - [x] Integration: upkeep explanation lists every missing fact (`account-repair.integration.test.ts`).
 - [x] Unit: `classifyFinancePositionGaps` (`workflow-contracts.test.ts`).
 
+## Person facts input (follow-up PR)
+
+Agents must be able to finish upkeep without Cooper, so the facts are now stored, inferred and
+settable.
+
+- [x] Storage: `finance_person_facts` (migration 0239), one row per owner and fact with `source`
+      (`person`, `agent`, `inferred`), basis, evidence, recorder, `statedAt`, revision and
+      `updatedAt`. No existing table fit: `finance_profiles.reserve_target_months` is a target, not
+      a floor; `finance_cash_balance_bases.protected_floor_cents` is a per-account, time-bounded
+      forecasting basis; recurring obligations list items, not completeness.
+- [x] Inference (`inferFinancePersonFacts`): commitments = active recurring items due before the
+      next steady payday (else month end, max 45 days); protection floor = lower of one month of
+      fixed bills/subscriptions and the 10th-percentile spending balance over 90 days.
+- [x] Preflight infers before deciding: upkeep completes on inferred facts (qualified
+      `inferred_person_fact`), records `inferredPersonFacts`, and keeps one open
+      "confirm or correct" question per inferred fact, refreshed in place.
+- [x] Spendable is computed (qualified) when every input has a value, so a qualification such as
+      pending transactions no longer reads as missing evidence that blocks upkeep. Budget room and
+      budget policy still require verified.
+- [x] Write paths: `GET`/`PUT /v1/finances/person-facts`, MCP `get_finance_person_facts` and
+      `set_finance_person_facts` (`statedByPerson` records `person`, otherwise `agent` with basis).
+      Setting a fact resolves its question. Blocker next steps point to `set_finance_person_facts`.
+- [x] Evidence: domain unit tests (`person-facts.test.ts`), service integration
+      (`person-facts-service.integration.test.ts`), upkeep completes on inferred facts without
+      duplicating questions (`finance-maintenance-service.integration.test.ts`), MCP tool test
+      (`finance-attention.test.ts`), API client and OpenAPI tests, workspace-agent query
+      integration now reaches the challenge on inferred facts.
+
 ## Remaining
 
-- [ ] No product surface yet stores commitments or a protection floor as position inputs; the
-      questions resolve automatically once `personFactInputs` is wired to a confirmed source.
-- [ ] Production confirmation: next scheduled upkeep after deploy settles
-      `completed_with_questions` with `needs_person_facts`.
+- [ ] In-app UI to confirm or correct the estimates (the attention item is listed, but has no
+      inline amount form yet; agents and the API can answer it).
+- [ ] Production confirmation: next scheduled upkeep after deploy settles `completed` (or
+      `completed_with_questions` only for review questions) with `inferredPersonFacts`, and the two
+      confirm questions appear.

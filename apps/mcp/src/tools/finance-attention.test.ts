@@ -8,6 +8,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const readTools = [
   "get_finance_attention",
   "get_finance_glance",
+  "get_finance_person_facts",
   "get_finance_budget_start",
   "get_finance_budget_start_preview",
   "get_finance_opening_position",
@@ -23,6 +24,7 @@ describe("Finance attention MCP authority", () => {
       "prepare_finance_evidence_refresh",
       "preview_finance_review_batch_undo",
       "execute_finance_review_batch_undo",
+      "set_finance_person_facts",
     ])
       expect(names).not.toContain(tool);
     expect(names).not.toContain("apply_finance_budget_start");
@@ -88,6 +90,69 @@ describe("Finance attention MCP authority", () => {
       expect(result.isError).not.toBe(true);
       expect(JSON.stringify(result.content)).toContain("Chase needs you to sign in again");
       expect(api.getFinanceGlance).toHaveBeenCalledWith();
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+  it("sets owner-only facts with write authority and returns every missing or inferred fact", async () => {
+    expect(
+      availableToolNames(new Set<AccessScope>(["finances:read", "finances:write"]), false),
+    ).toContain("set_finance_person_facts");
+    const facts = {
+      facts: [
+        { fact: "commitments", state: "set", amountCents: 120_000, source: "person" },
+        { fact: "protection_policy", state: "inferred", amountCents: 50_000, source: "inferred" },
+      ],
+      missing: [],
+      inferred: ["protection_policy"],
+    };
+    const api = {
+      getFinancePersonFacts: vi.fn(async () => facts),
+      setFinancePersonFacts: vi.fn(async () => facts),
+    };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write"]),
+      readOnly: false,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "person-facts-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const input = {
+        facts: [
+          {
+            fact: "commitments",
+            amountCents: 120_000,
+            statedByPerson: {
+              statement: "Hold $1,200 for rent.",
+              statedAt: "2026-12-18T09:00:00Z",
+            },
+          },
+        ],
+      };
+      const result = await client.callTool({ name: "set_finance_person_facts", arguments: input });
+      expect(result.isError).not.toBe(true);
+      expect(api.setFinancePersonFacts).toHaveBeenCalledWith(input);
+      expect(result.structuredContent).toMatchObject({
+        result: { inferred: ["protection_policy"] },
+      });
+      const read = await client.callTool({ name: "get_finance_person_facts", arguments: {} });
+      expect(JSON.stringify(read.content)).toContain("protection_policy");
+      expect(api.getFinancePersonFacts).toHaveBeenCalledWith();
+      const duplicate = await client.callTool({
+        name: "set_finance_person_facts",
+        arguments: {
+          facts: [
+            { fact: "commitments", amountCents: 1, basis: "a" },
+            { fact: "commitments", amountCents: 2, basis: "b" },
+          ],
+        },
+      });
+      expect(duplicate.isError).toBe(true);
+      expect(api.setFinancePersonFacts).toHaveBeenCalledTimes(1);
     } finally {
       await client.close();
       await server.close();

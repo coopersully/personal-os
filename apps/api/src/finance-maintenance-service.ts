@@ -263,12 +263,27 @@ type Options = {
     /** Cheap preflight check of owner-only facts; absent means "check at projection only". */
     readMissingPersonFacts?: (userId: string) => Promise<FinancePersonFactId[]>;
   };
-  /** Keeps one open question per missing owner-only fact; reused across runs. */
+  /** Keeps one open question per missing or inferred owner-only fact; reused across runs. */
   personFactQuestions?: {
     raise: (
       userId: string,
       missing: readonly FinancePersonFactId[],
-    ) => Promise<{ questionIds: string[]; created: number; reused: number; resolved: number }>;
+    ) => Promise<{
+      questionIds: string[];
+      inferredQuestionIds?: string[];
+      created: number;
+      reused: number;
+      resolved: number;
+    }>;
+  };
+  /**
+   * Fills owner-only facts nobody has set with nohmi's estimate before preflight decides whether
+   * the run must end with questions. Optional so older composition still asks.
+   */
+  personFacts?: {
+    inferMissing: (
+      userId: string,
+    ) => Promise<{ missing: FinancePersonFactId[]; inferred: FinancePersonFactId[] }>;
   };
   status: FinanceStatusReader;
   /** Records today's forecast and scores ended ones; optional so older composition still runs. */
@@ -477,7 +492,13 @@ function missingPersonFactsOf(position: FinancePositionEvidenceCheckpoint): Fina
 /** Recovery naming the next step when only owner-only facts are missing. */
 export const financeNeedsPersonFactsCode = "needs_person_facts";
 
-type PersonFactsRecord = { missing: FinancePersonFactId[]; questionIds?: string[] };
+type PersonFactsRecord = {
+  missing: FinancePersonFactId[];
+  questionIds?: string[];
+  /** Facts upkeep is using as nohmi's estimate, each with an open confirm-or-correct question. */
+  inferred?: FinancePersonFactId[];
+  inferredQuestionIds?: string[];
+};
 
 function personFactsFromRecords(
   records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
@@ -574,6 +595,7 @@ export function createFinanceMaintenanceService({
   now,
   periodReviews,
   personFactQuestions,
+  personFacts,
   position,
   status,
   forecasts,
@@ -581,9 +603,16 @@ export function createFinanceMaintenanceService({
   async function settlePersonFactQuestions(
     userId: string,
     missing: FinancePersonFactId[],
+    inferred: FinancePersonFactId[] = [],
   ): Promise<PersonFactsRecord> {
     const raised = await personFactQuestions?.raise(userId, missing);
-    return { missing, questionIds: raised?.questionIds ?? [] };
+    return {
+      missing,
+      questionIds: raised?.questionIds ?? [],
+      ...(inferred.length
+        ? { inferred, inferredQuestionIds: raised?.inferredQuestionIds ?? [] }
+        : {}),
+    };
   }
 
   async function currentStatus(userId: string, scope: MaintenanceScope) {
@@ -966,9 +995,14 @@ export function createFinanceMaintenanceService({
             runId,
             status: "completed_with_questions",
           });
+        // Upkeep completed on nohmi's estimate of these facts; their questions stay open.
+        const inferredPersonFacts = (
+          records.find((record) => record.step === "preflight" && record.status === "completed")
+            ?.result as { inferredPersonFacts?: unknown } | null | undefined
+        )?.inferredPersonFacts;
         return maintenance.settle({
           claimId,
-          result,
+          result: inferredPersonFacts ? { ...result, inferredPersonFacts } : result,
           runId,
           status: result.questions.total > 0 ? "completed_with_questions" : "completed",
         });
@@ -992,13 +1026,22 @@ export function createFinanceMaintenanceService({
           const observed = await assertCurrentRulebook(run);
           // Owner-only facts are known before any expensive work. Ask for them now so the
           // position step can be skipped instead of discovered missing at the end.
+          // Facts nobody has set get nohmi's estimate first, so upkeep completes on it and only
+          // keeps a confirm-or-correct question open instead of ending with questions.
+          const inferredPersonFacts = personFacts
+            ? (await personFacts.inferMissing(run.userId)).inferred
+            : [];
           const missingPersonFacts = position.readMissingPersonFacts
             ? await position.readMissingPersonFacts(run.userId)
             : null;
           const preflightPersonFacts =
             missingPersonFacts === null
               ? null
-              : await settlePersonFactQuestions(run.userId, missingPersonFacts);
+              : await settlePersonFactQuestions(
+                  run.userId,
+                  missingPersonFacts,
+                  inferredPersonFacts.filter((fact) => !missingPersonFacts.includes(fact)),
+                );
           runPersonFacts = preflightPersonFacts?.missing.length ? preflightPersonFacts : null;
           await maintenance.completeStep({
             claimId,
@@ -1008,6 +1051,14 @@ export function createFinanceMaintenanceService({
               asOf: observed.asOf,
               freshness: observed.freshness.state,
               ...(runPersonFacts ? { personFacts: runPersonFacts } : {}),
+              ...(!runPersonFacts && preflightPersonFacts?.inferred?.length
+                ? {
+                    inferredPersonFacts: {
+                      facts: preflightPersonFacts.inferred,
+                      questionIds: preflightPersonFacts.inferredQuestionIds ?? [],
+                    },
+                  }
+                : {}),
             },
             runId,
             step,

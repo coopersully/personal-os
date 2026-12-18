@@ -99,6 +99,17 @@ and still synchronizes, reconciles, prepares, challenges and refreshes health. T
 publish a period review from a partial position. Genuinely unavailable provider evidence still
 blocks.
 
+Upkeep never needs the person to keep running, so a fact nobody has set gets nohmi's estimate
+first. Before deciding a run must end with questions, preflight infers commitments (active bills,
+subscriptions and savings transfers due before the next steady payday, or through month end) and
+a protection floor (the lower of one month of fixed bills and subscriptions and the
+10th-percentile end-of-day spending balance over the last 90 days). The estimate is stored with
+source `inferred`, its basis and evidence, refreshed on every run, and the run completes on it.
+Its Finance question stays open, worded as "confirm or correct", until the person or an agent sets
+the fact. Each stored value records its source: `person` (the owner said it, in nohmi or to an
+agent that recorded their words), `agent` (an agent's own judgment, with its basis) or
+`inferred`. A value a person or agent set is never overwritten by inference.
+
 A `blocked` run is not a resting state. The scheduled maintenance tick re-checks parked Finance and
 Mail runs that have been unchanged for 15 minutes, at most every five minutes per API process, and
 each sweep continues after the last run it checked. Once their blockers clear, a Finance run resumes

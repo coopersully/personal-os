@@ -8,11 +8,13 @@ import type {
   FinanceEvidenceRefresh,
   FinanceOpeningPosition,
   FinanceOpeningStatement,
+  FinancePersonFacts,
   FinanceStatedDecisionsResult,
   FinanceStatedDecisionUndo,
   PrepareFinanceEvidenceRefreshInput,
   PreviewFinanceBudgetStartInput,
   RecordFinanceStatedDecisionsInput,
+  SetFinancePersonFactsInput,
   UndoFinanceStatedDecisionInput,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
@@ -37,6 +39,14 @@ export function createFinanceAttentionApi(request: FinanceRequest) {
         method: "POST",
         body: JSON.stringify(input),
       });
+    },
+    /** Commitments and protection floor, with source, basis and any open question. */
+    getFinancePersonFacts(): Promise<FinancePersonFacts> {
+      return request(`${path}/person-facts`);
+    },
+    /** Set or confirm owner-only facts; resolves their open Finance questions. */
+    setFinancePersonFacts(input: SetFinancePersonFactsInput): Promise<FinancePersonFacts> {
+      return request(`${path}/person-facts`, { method: "PUT", body: JSON.stringify(input) });
     },
     getFinanceAttention(): Promise<FinanceAttentionSnapshot> {
       return request(`${path}/attention`);

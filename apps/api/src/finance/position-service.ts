@@ -16,7 +16,6 @@ import {
   type FinancePersonFactId,
   type FinancePositionEvidence,
   type FinancePositionReadScope,
-  financePersonFactIds,
   financePositionEvidenceSchema,
   financeProvenanceSchema,
   isFinanceExportProvider,
@@ -26,6 +25,11 @@ import { AppError } from "../errors.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
+import {
+  financePersonFactMoneyFacts,
+  missingFinancePersonFacts,
+  readFinancePersonFactRows,
+} from "./person-facts-service.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
 import type { RecognitionInput } from "./recognition.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
@@ -329,7 +333,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
         return buildFinancePosition(
           {
             ...activityInput,
-            ...(await personFactInputs(userId)),
+            ...(await personFactInputs(userId, tx)),
             accounts,
             asOf,
             scope,
@@ -344,21 +348,19 @@ export function createFinancePositionService(input: { db: Database; now: () => D
     );
   }
   /**
-   * Owner-supplied reservation facts. No persisted source establishes commitment or protection
-   * completeness yet (see finance-position-evidence.md), so both stay absent and the producer
-   * reports them missing. This is the single seam that later wires them in.
+   * Owner-only reservation facts from `finance_person_facts`: values the person or an agent set
+   * are verified, nohmi's inferred defaults are qualified (`inferred_person_fact`). A fact with no
+   * stored value stays absent and the producer reports it missing.
    */
   async function personFactInputs(
-    _userId: string,
+    userId: string,
+    reader: Pick<Database, "select"> = input.db,
   ): Promise<{ committed?: FinanceMoneyFact; protected?: FinanceMoneyFact }> {
-    return {};
+    return financePersonFactMoneyFacts(await readFinancePersonFactRows(reader, userId));
   }
   /** Cheap preflight read: which owner-only facts the position would report missing. */
   async function readMissingPersonFacts(userId: string): Promise<FinancePersonFactId[]> {
-    const inputs = await personFactInputs(userId);
-    return financePersonFactIds.filter((id) =>
-      id === "commitments" ? !inputs.committed : !inputs.protected,
-    );
+    return missingFinancePersonFacts(await readFinancePersonFactRows(input.db, userId));
   }
   async function readPosition(
     userId: string,

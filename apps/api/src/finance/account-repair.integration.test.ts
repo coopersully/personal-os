@@ -804,8 +804,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
         .filter((blocker) => blocker.code.startsWith("needs_person_facts"))
         .map((blocker) => [blocker.code, blocker.nextStep.tool]),
     ).toEqual([
-      ["needs_person_facts:commitments", "list_attention_items"],
-      ["needs_person_facts:protection_policy", "list_attention_items"],
+      ["needs_person_facts:commitments", "set_finance_person_facts"],
+      ["needs_person_facts:protection_policy", "set_finance_person_facts"],
     ]);
 
     await database.db.insert(auditEvents).values(

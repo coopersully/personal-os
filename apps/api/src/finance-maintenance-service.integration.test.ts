@@ -44,6 +44,8 @@ import { createAutomationHostService } from "./automation-host-service.js";
 import { AppError } from "./errors.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
+import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
+import { createFinancePositionService } from "./finance/position-service.js";
 import {
   createFinanceMaintenanceService,
   type FinanceMaintenanceOperations,
@@ -2378,6 +2380,128 @@ describe.sequential("Finance maintenance service", () => {
     expect(await openPersonFactQuestions(ownerId)).toEqual([]);
     expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
     expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes upkeep on inferred owner-only facts and keeps one confirm question per fact", async () => {
+    const ownerId = await createUser("Inferred owner facts");
+    await database.db.insert(financeRecurringObligations).values([
+      {
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 9000,
+        displayName: "Rent",
+        expectedAmount: 120_000,
+        kind: "bill",
+        merchant: "Landlord",
+        nextExpectedDate: "2026-08-20",
+        source: "user",
+        status: "active",
+        userId: ownerId,
+      },
+      {
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 9000,
+        displayName: "Streaming",
+        expectedAmount: 1_500,
+        kind: "subscription",
+        merchant: "Stream Co",
+        nextExpectedDate: "2026-09-05",
+        source: "user",
+        status: "active",
+        userId: ownerId,
+      },
+    ]);
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+    const personFacts = createFinancePersonFactsService({
+      db: database.db,
+      now: () => now,
+      questions,
+    });
+    const position = createFinancePositionService({ db: database.db, now: () => now });
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+      }),
+      maintenance: workspace,
+      now: () => now,
+      personFactQuestions: questions,
+      personFacts,
+      position: { ...deps.position, readMissingPersonFacts: position.readMissingPersonFacts },
+      status: { getFinanceStatus: async () => status() },
+    });
+
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled?.status).toBe("completed");
+    expect(settled?.settledResult).not.toHaveProperty("code");
+    expect(settled?.settledResult).toMatchObject({
+      inferredPersonFacts: { facts: ["commitments", "protection_policy"] },
+    });
+    // The position, budget evaluation and period review all ran on nohmi's estimates.
+    expect(deps.position.readPosition).toHaveBeenCalled();
+    expect(deps.budget.evaluateMaintenance).toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).toHaveBeenCalledTimes(1);
+    const facts = await personFacts.read(ownerId);
+    expect(facts).toMatchObject({ missing: [], inferred: ["commitments", "protection_policy"] });
+    // Rent on the 20th is due before the end of August; streaming is not.
+    expect(facts.facts[0]).toMatchObject({
+      amountCents: 120_000,
+      source: "inferred",
+      state: "inferred",
+      evidence: ["2026-08-20 Rent $1,200.00"],
+    });
+    // No balance history yet: the floor is one month of fixed outflows.
+    expect(facts.facts[1]).toMatchObject({ amountCents: 121_500, source: "inferred" });
+    const asked = await openPersonFactQuestions(ownerId);
+    expect(asked).toHaveLength(2);
+    expect(asked.map((item) => item.title)).toEqual([
+      "Confirm how much cash nohmi keeps protected",
+      "Confirm what nohmi holds for upcoming bills",
+    ]);
+    expect(asked.find((item) => item.title.includes("bills"))?.summary).toContain("$1,200.00");
+    expect(facts.facts.map((fact) => fact.questionId).sort()).toEqual(
+      asked.map((item) => item.id).sort(),
+    );
+
+    // A second pass refreshes the estimate in place and reuses the same questions.
+    const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await completeQuestionRun(service, workspace, second.id);
+    const reasked = await openPersonFactQuestions(ownerId);
+    expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
+
+    // The person confirms one through an agent and the agent sets the other: both resolve, and
+    // later inference never overwrites them.
+    const agent = {
+      actorId: "agent-1",
+      actorType: "agent" as const,
+      scopes: new Set<never>(),
+      userId: ownerId,
+    };
+    const answered = await personFacts.set(agent, {
+      facts: [
+        {
+          amountCents: 100_000,
+          fact: "commitments",
+          statedByPerson: { statedAt: now.toISOString(), statement: "Hold a thousand for rent." },
+        },
+        { amountCents: 50_000, basis: "Half a month of rent.", fact: "protection_policy" },
+      ],
+    });
+    expect(answered).toMatchObject({ inferred: [], missing: [] });
+    expect(answered.facts).toMatchObject([
+      { recordedBy: "agent", source: "person", state: "set", questionId: null },
+      { recordedBy: "agent", source: "agent", basis: "Half a month of rent.", questionId: null },
+    ]);
+    expect(await openPersonFactQuestions(ownerId)).toEqual([]);
+    await expect(personFacts.inferMissing(ownerId)).resolves.toEqual({
+      inferred: [],
+      missing: [],
+    });
+    expect((await personFacts.read(ownerId)).facts[0]).toMatchObject({ amountCents: 100_000 });
   });
 
   it("degrades to questions when the projection finds only owner-only facts missing", async () => {

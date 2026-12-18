@@ -360,7 +360,14 @@ export function ShellFrame({ children }: PropsWithChildren) {
           </View>
         ) : null}
       </View>
-      {docked ? <ManagerPane /> : null}
+      {docked ? (
+        <ManagerPane
+          leading={
+            (controls.railOpen ? styles.rail.width : 0) +
+            (controls.sidebarOpen && paged ? styles.sidebar.width : 0)
+          }
+        />
+      ) : null}
     </View>
   );
 }

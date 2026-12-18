@@ -1,4 +1,8 @@
-import { normalizedPath, resolveNavigation } from "@personal-os/client-features/navigation";
+import {
+  isToken,
+  normalizedPath,
+  resolveNavigation,
+} from "@personal-os/client-features/navigation";
 import { isExpoCalendarRoute } from "../features/calendar/web-route";
 import { expoFinanceAlias, isExpoFinanceRoute } from "../features/finances/web-route";
 import { isExpoMailRoute } from "../features/mail/web-route";
@@ -61,20 +65,63 @@ export const expoPaths: ReadonlySet<string> = new Set([
 const decisionWorkspaces: ReadonlySet<string> = new Set(["/calendar", "/mail", "/tasks"]);
 
 /**
+ * A workspace review link (inventory A-T7, A-C5, A-M5, W-25) opens that workspace's decisions.
+ * The open queue (`review=open`) opens them as they are; the web overlay it replaced drew over the
+ * page, which the decision stack does not, so other keys beside it are dropped. One review item
+ * (`review=<item>`, for example `attention:<id>` or `mail-question:<id>`) is focused there, and the
+ * page it was opened over is kept as `return`, the address the review closes to.
+ */
+function reviewAlias(path: string, params: URLSearchParams): string | undefined {
+  const reviews = params.getAll("review");
+  const review = reviews[0];
+  if (reviews.length !== 1 || review === undefined || !isToken(review)) return undefined;
+  if (review === "open") return `${path}/decisions`;
+  const rest = new URLSearchParams(params);
+  rest.delete("review");
+  const target = new URLSearchParams({ review });
+  if (rest.size) target.set("return", `${path}?${rest}`);
+  return `${path}/decisions?${target}`;
+}
+
+/**
+ * The managed Mail pages (inventory A-M5): the shared destination's `view=lists|setup|decisions|
+ * questions` and the web reader's own `managed=lists|setup|decisions` (with `list=<id>` beside
+ * `managed=lists`). Lists and setup open `/mail/managed`, decisions open `/mail/decisions`, and
+ * questions open the open Mail questions on `/mail/decisions`. Any other key stays on the web.
+ */
+function managedMailAlias(params: URLSearchParams): string | undefined {
+  const keys = [...params.keys()];
+  const only = (...allowed: string[]) =>
+    keys.every((key) => allowed.includes(key) && params.getAll(key).length === 1);
+  const page = only("view") ? params.get("view") : params.get("managed");
+  if (only("view") || only("managed")) {
+    if (page === "lists") return "/mail/managed";
+    if (page === "setup") return "/mail/managed?view=setup";
+    if (page === "decisions") return "/mail/decisions";
+    if (page === "questions" && params.has("view")) return "/mail/decisions?view=questions";
+  }
+  const list = params.get("list");
+  if (only("managed", "list") && page === "lists" && list && isToken(list))
+    return `/mail/managed?${new URLSearchParams({ list })}`;
+  return undefined;
+}
+
+/**
  * The Expo screen that replaces a legacy or web-only address (NOH-163), or undefined. Each alias
  * names the iPhone screen for the same content, so the browser opens it instead of the web
- * fallback: the open review queue of a workspace (`?review=open` and nothing else) opens that
- * workspace's decisions, which the web host already treats as the same page (inventory B-4,
- * W-14), Finance review and notification links open their Finance screens, and an Expo Settings
- * screen address with a canonical form (`/settings/profile`) becomes `/settings?page=…` (NOH-158).
+ * fallback: a workspace review link opens that workspace's decisions (`reviewAlias`), the managed
+ * Mail pages open their Mail screens, Finance review and notification links open their Finance
+ * screens, and an Expo Settings screen address with a canonical form (`/settings/profile`) becomes
+ * `/settings?page=…` (NOH-158).
  */
 export function expoAlias(path: string, search: string | URLSearchParams = ""): string | undefined {
   const query = String(search);
   if (decisionWorkspaces.has(path)) {
     const params = new URLSearchParams(query);
-    return params.size === 1 && params.getAll("review").join() === "open"
-      ? `${path}/decisions`
-      : undefined;
+    return (
+      (params.has("review") ? reviewAlias(path, params) : undefined) ??
+      (path === "/mail" ? managedMailAlias(params) : undefined)
+    );
   }
   return expoFinanceAlias(path, query) ?? expoSettingsAlias(path, query);
 }

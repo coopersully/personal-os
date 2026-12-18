@@ -6,8 +6,9 @@ import { parseCalendarDestination } from "@personal-os/client-features/navigatio
  * keeps it. Built on the shared destination contract, so key order does not matter and `follow`
  * and `weekends` round-trip unchanged. Expo renders every view (day, agenda, the week and month
  * grids), the default layout of bare `/calendar` (the account's view preference, else the
- * viewport) and a linked event. The review overlay (`review`) and unmodeled or invalid keys stay
- * with the compatibility renderer.
+ * viewport) and a linked event. A review link (`review`) is not read here: the central dispatch
+ * aliases it to `/calendar/decisions` (package 19). Unmodeled or invalid keys stay with the
+ * compatibility renderer.
  */
 export function expoCalendarDestination(
   pathname: string,

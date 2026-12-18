@@ -131,7 +131,7 @@ export function Dock({
         { height: dockRowHeight + bottom + overlap },
       ]}
     >
-      <PageBarBackdrop color={theme.canvas} dark={theme.dark} />
+      <PageBarBackdrop color={theme.canvas} dark={theme.dark} overlap={overlap} />
       <Animated.View
         ref={row}
         {...pan.panHandlers}

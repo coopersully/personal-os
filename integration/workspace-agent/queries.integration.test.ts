@@ -43,7 +43,7 @@ describe("discovered workspace query execution", () => {
     expect(new Set(ids).size).toBe(3);
     expect(cursor).toBeNull();
   });
-  it("starts durable Finance maintenance and reads back its accepted run", async () => {
+  it("starts durable Finance maintenance with genuinely missing owner facts", async () => {
     await f.setBypass(true);
     const { client } = await f.connectAgent([
       "finances:read",
@@ -58,6 +58,7 @@ describe("discovered workspace query execution", () => {
         institution: "Cash",
         provider: "manual",
         balance: 1000,
+        currencyCode: "USD",
       },
     });
     expect(account.isError, JSON.stringify(account)).not.toBe(true);
@@ -80,9 +81,15 @@ describe("discovered workspace query execution", () => {
       arguments: { runId: data.run.id },
     });
     expect(progressed.isError, JSON.stringify(progressed)).not.toBe(true);
-    // Commitments and the protection policy are person-supplied facts this fixture never
-    // provides. Preflight skips the position work that needs them, so the run keeps going to
-    // the agent challenge instead of blocking on finance_position_evidence_unavailable.
+    const facts = await client.callTool({ name: "get_finance_person_facts", arguments: {} });
+    expect(facts.isError, JSON.stringify(facts)).not.toBe(true);
+    expect(facts.structuredContent).toMatchObject({
+      result: {
+        missing: ["commitments", "protection_policy"],
+        facts: [{ amountCents: null }, { amountCents: null }],
+      },
+    });
+    // Missing inputs still reach challenge for unaffected work, without manufacturing zero.
     expect(progressed.structuredContent).toMatchObject({
       result: { run: { status: "awaiting_agent_challenge", settledResult: null } },
     });

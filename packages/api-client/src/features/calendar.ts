@@ -33,7 +33,10 @@ export function createCalendarApiClient(request: ApiRequest) {
       signal?: AbortSignal,
     ): Promise<{ state: "busy" | "free" | "unknown" }> {
       const query = new URLSearchParams(input);
-      return request(`/v1/calendars/time-check?${query}`, { signal });
+      const response = await request<unknown>(`/v1/calendars/time-check?${query}`, { signal });
+      const state =
+        response && typeof response === "object" && "state" in response ? response.state : null;
+      return { state: state === "free" || state === "busy" ? state : "unknown" };
     },
     async createCalendar(input: CreateLocalCalendarInput): Promise<Calendar> {
       const response = await request<{ calendar: Calendar }>("/v1/calendars", {

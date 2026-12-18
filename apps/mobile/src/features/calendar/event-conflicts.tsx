@@ -2,6 +2,7 @@ import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { onlineManager, useQuery } from "@tanstack/react-query";
 import { useContext, useSyncExternalStore } from "react";
 import { View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
@@ -82,7 +83,7 @@ export function useEditorTimeCheck(
 ) {
   const { api, owner, epoch } = useCalendarScope();
   const calendars = useCalendars();
-  const now = useNow();
+  const now = useNow(1000);
   const online = useSyncExternalStore(
     subscribeOnline,
     () => onlineManager.isOnline(),
@@ -129,7 +130,19 @@ export function useEditorTimeCheck(
     read.fetchStatus === "idle" &&
     !read.isPlaceholderData &&
     now.getTime() - read.dataUpdatedAt < 30_000;
-  return { ...read, state: current ? (read.data?.state ?? "unknown") : "unknown" };
+  const state =
+    current && (read.data?.state === "busy" || read.data?.state === "free")
+      ? read.data.state
+      : "unknown";
+  return {
+    ...read,
+    state,
+    canShowDetails: online && !calendars.isError && !calendars.isFetching,
+    selectedIds: new Set(
+      calendars.data?.filter((calendar) => calendar.isSelected).map((calendar) => calendar.id) ??
+        [],
+    ),
+  };
 }
 
 /**
@@ -152,8 +165,19 @@ export function TimeCheck({
   const occupancy = useEditorTimeCheck(allDay ? null : span, self, timeZone);
   if (allDay) return <SectionNote>All-day events aren’t compared with other events.</SectionNote>;
   if (!span) return null;
-  const detailCurrent = !read.isError && !read.isFetching && !read.isPlaceholderData && !!read.data;
-  const [first, ...rest] = detailCurrent ? overlapping(span, read.data ?? [], self) : [];
+  const detailCurrent =
+    occupancy.canShowDetails &&
+    !read.isError &&
+    !read.isFetching &&
+    !read.isPlaceholderData &&
+    !!read.data;
+  const [first, ...rest] = detailCurrent
+    ? overlapping(
+        span,
+        (read.data ?? []).filter((event) => occupancy.selectedIds.has(event.calendarId)),
+        self,
+      )
+    : [];
   return (
     <>
       <SectionNote warning={occupancy.state === "busy"}>
@@ -167,8 +191,26 @@ export function TimeCheck({
         <Action
           label="Check this time again"
           onPress={() => {
-            void read.refetch();
-            void occupancy.refetch();
+            const id = actionToast("Checking time…").loading();
+            void Promise.all([read.refetch(), occupancy.refetch()])
+              .then(([details, checked]) => {
+                if (
+                  details.isError ||
+                  checked.isError ||
+                  !checked.data ||
+                  (checked.data.state !== "free" && checked.data.state !== "busy")
+                )
+                  actionToast("Availability is unconfirmed.").error({ id });
+                else
+                  actionToast("Time checked").success({
+                    id,
+                    description:
+                      checked.data.state === "busy"
+                        ? "A commitment overlaps this time."
+                        : "No busy time was found in this check.",
+                  });
+              })
+              .catch(() => actionToast("Couldn’t check this time.").error({ id }));
           }}
         />
       )}

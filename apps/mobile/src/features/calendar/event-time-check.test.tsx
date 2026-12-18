@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useEditorTimeCheck } from "./event-conflicts";
+import { TimeCheck, useEditorTimeCheck } from "./event-conflicts";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -13,7 +21,15 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
-const h = vi.hoisted(() => ({ check: vi.fn(), owner: "owner-a", selected: true }));
+const h = vi.hoisted(() => ({
+  check: vi.fn(),
+  owner: "owner-a",
+  selected: true,
+  rows: [] as Record<string, unknown>[],
+  error: vi.fn(),
+  success: vi.fn(),
+  loading: vi.fn(() => "check-toast"),
+}));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({ api: { checkCalendarTime: h.check }, owner: h.owner, epoch: 1 }),
   useCalendars: () => ({
@@ -21,22 +37,41 @@ vi.mock("./data", () => ({
     isError: false,
     isFetching: false,
   }),
-  useEventsDuring: vi.fn(),
+  useEventsDuring: () => ({
+    data: h.rows,
+    isError: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    refetch: vi.fn(async () => ({ isError: false })),
+  }),
   useNow: () => new Date(),
 }));
 vi.mock("./ui", () => ({}));
-vi.mock("../../components/forms/form-rows", () => ({}));
-vi.mock("../../components/forms/section-content", () => ({}));
+vi.mock("../../components/forms/form-rows", () => ({
+  Action: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../../components/forms/section-content", () => ({
+  SectionNote: ({ children }: PropsWithChildren) => <span>{children}</span>,
+}));
 vi.mock("../../components/record-row", () => ({}));
 vi.mock("../../components/icons", () => ({}));
 vi.mock("react-native", () => ({}));
 vi.mock("../../theme", () => ({}));
+vi.mock("../../components/action-toast", () => ({
+  actionToast: () => ({ error: h.error, success: h.success, loading: h.loading }),
+}));
 afterEach(() => {
   cleanup();
   onlineManager.setOnline(true);
   h.check.mockReset();
   h.owner = "owner-a";
   h.selected = true;
+  h.rows = [];
+  h.error.mockClear();
 });
 it("withholds old free results for a new zone, selection, owner, offline state and failed refresh", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -67,5 +102,71 @@ it("withholds old free results for a new zone, selection, owner, offline state a
   read.rerender({ zone: "Europe/London" });
   expect(read.result.current.state).toBe("unknown");
   read.unmount();
+  client.clear();
+});
+
+it("removes cached shown-event detail immediately when its source is hidden or offline", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const props = {
+    span: { startsAt: "2026-12-09T17:00:00Z", endsAt: "2026-12-09T18:00:00Z" },
+    allDay: false,
+    timeZone: "UTC",
+  };
+  h.rows = [
+    {
+      id: "event",
+      calendarId: "work",
+      title: "Private title",
+      startsAt: props.span.startsAt,
+      endsAt: props.span.endsAt,
+      allDay: false,
+      recurrence: [],
+      status: "confirmed",
+    },
+  ];
+  h.check.mockResolvedValue({ state: "busy" });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <TimeCheck {...props} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByText(/Private title/)).toBeVisible());
+  h.selected = false;
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <TimeCheck {...props} />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText(/Private title/)).toBeNull();
+  h.selected = true;
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <TimeCheck {...props} />
+    </QueryClientProvider>,
+  );
+  act(() => onlineManager.setOnline(false));
+  expect(screen.queryByText(/Private title/)).toBeNull();
+  view.unmount();
+  client.clear();
+});
+
+it("reports an explicit failed retry with Sonner rather than inline action-result copy", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  h.check.mockRejectedValue(new Error("offline"));
+  render(
+    <QueryClientProvider client={client}>
+      <TimeCheck
+        span={{ startsAt: "2026-12-09T17:00:00Z", endsAt: "2026-12-09T18:00:00Z" }}
+        allDay={false}
+        timeZone="UTC"
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Check this time again" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Availability is unconfirmed.", { id: "check-toast" }),
+  );
+  expect(screen.queryByText("Availability is unconfirmed.")).toBeNull();
+  cleanup();
   client.clear();
 });

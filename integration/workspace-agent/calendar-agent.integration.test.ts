@@ -15,6 +15,7 @@ import {
   coordinatorHostScopes,
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
+import { encryptJson } from "../../apps/api/src/security.js";
 import * as chat from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
@@ -31,8 +32,25 @@ const hourly = {
 
 describe("Calendar agent", () => {
   let f: WorkspaceFixture;
+  const credentials = {
+    accessToken: "fixture",
+    refreshToken: "fixture",
+    expiresAt: "2099-01-01T00:00:00Z",
+    scope: "https://www.googleapis.com/auth/calendar",
+    tokenType: "Bearer",
+  };
+  const google = {
+    authorizationUrl: () => "",
+    exchangeCode: async () => credentials,
+    getProfile: vi.fn(),
+    listCalendars: vi.fn(),
+    syncCalendar: vi.fn(),
+    createEvent: vi.fn(),
+    updateEvent: vi.fn(),
+    deleteEvent: vi.fn(),
+  };
   beforeAll(async () => {
-    f = await createMcpWorkspaceFixture();
+    f = await createMcpWorkspaceFixture({ google });
   }, 120_000);
   afterAll(async () => {
     await f?.close();
@@ -489,18 +507,19 @@ describe("Calendar agent", () => {
       evidence: { kind: "booking", summary: booking },
       event: { ...input.event, title: "Show" },
     };
+    const forwardedShow = {
+      ...show,
+      host: { scheduleId: second.id, expectedVersion: second.version },
+      mailMessageId: forwarded.id,
+      event: {
+        ...show.event,
+        startsAt: "2026-10-13T15:00:00-04:00",
+        endsAt: "2026-10-13T17:00:00-04:00",
+      },
+    };
     const race = await Promise.all([
       agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", show),
-      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", {
-        ...show,
-        host: { scheduleId: second.id, expectedVersion: second.version },
-        mailMessageId: forwarded.id,
-        event: {
-          ...show.event,
-          startsAt: "2026-10-13T15:00:00-04:00",
-          endsAt: "2026-10-13T17:00:00-04:00",
-        },
-      }),
+      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", forwardedShow),
     ]);
     expect(race.map((result) => result.outcome).sort()).toEqual(["added", "already_on_calendar"]);
     expect(race[0].eventId).toBe(race[1].eventId);
@@ -513,6 +532,98 @@ describe("Calendar agent", () => {
     expect(race.flatMap((result) => result.record?.id ?? [])).toEqual([receipt.id]);
     expect((await human.undoCalendarAgentEvent(receipt.id)).event.status).toBe("undone");
     await expect(human.getEvent(race[0].eventId)).rejects.toMatchObject({ status: 404 });
+
+    // Either host could lose the result. Retrying the losing message must honor Undo too.
+    const [winner, loser] =
+      race[0].outcome === "added" ? [show, forwardedShow] : [forwardedShow, show];
+    expect(await agent.call("add_calendar_event_from_mail", winner)).toMatchObject({
+      outcome: "replayed",
+      eventId: race[0].eventId,
+      record: { id: receipt.id, status: "undone" },
+    });
+    const conflict = await agent.refuse("add_calendar_event_from_mail", loser);
+    expect(conflict).toContain("matching addition was undone");
+    expect(conflict).not.toContain(winner.mailMessageId);
+    expect(conflict).not.toContain(receipt.id);
+    expect(await additions()).toHaveLength(before + 2);
+    expect(
+      await f.db
+        .select({ deletedAt: calendarEvents.deletedAt })
+        .from(calendarEvents)
+        .where(and(eq(calendarEvents.calendarId, calendar.id), eq(calendarEvents.title, "Show"))),
+    ).toEqual([{ deletedAt: expect.any(Date) }]);
+
+    const addPrivate = async (title: string) => {
+      const source = await mailMessage(title, booking);
+      const added = await agent.call<AddCalendarEventFromMailResult>(
+        "add_calendar_event_from_mail",
+        {
+          ...show,
+          mailMessageId: source.id,
+          event: { ...show.event, title },
+        },
+      );
+      if (!added.record) throw Error("Missing private event receipt");
+      return { id: added.record.id, eventId: added.eventId };
+    };
+    const edited = await addPrivate("Edited show");
+    await human.updateEvent(edited.eventId, { notes: "Keep my edit" });
+    await expect(human.undoCalendarAgentEvent(edited.id)).rejects.toMatchObject({ status: 409 });
+    expect((await human.getEvent(edited.eventId)).notes).toBe("Keep my edit");
+
+    const legacy = await addPrivate("Older booking");
+    await f.db
+      .update(calendarAgentEvents)
+      .set({ createdAt: new Date("2025-10-01T00:00:00Z") })
+      .where(eq(calendarAgentEvents.id, legacy.id));
+    await expect(human.undoCalendarAgentEvent(legacy.id)).rejects.toMatchObject({ status: 409 });
+    expect((await human.getEvent(legacy.eventId)).title).toBe("Older booking");
+
+    // Even the agent's Undo tool must leave a newly published busy block and source intact.
+    const linked = await addPrivate("Published show");
+    await f.db
+      .update(calendarAccounts)
+      .set({
+        encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
+        calendarEnabled: true,
+      })
+      .where(eq(calendarAccounts.id, thread.accountId));
+    const [remote] = await f.db
+      .insert(calendars)
+      .values({
+        accountId: thread.accountId,
+        userId: f.owner.id,
+        provider: "google",
+        remoteCalendarId: "google-calendar",
+        name: "Shared",
+        timezone: "UTC",
+      })
+      .returning();
+    if (!remote) throw Error("Missing provider fixture");
+    const [block] = await f.db
+      .insert(calendarEvents)
+      .values({
+        userId: f.owner.id,
+        calendarId: remote.id,
+        provider: "google",
+        remoteEventId: "published-busy",
+        blockSourceEventId: linked.eventId,
+        blockMode: "busy",
+        title: "Busy",
+        startsAt: new Date(show.event.startsAt),
+        endsAt: new Date(show.event.endsAt),
+        timezone: "UTC",
+      })
+      .returning();
+    if (!block) throw Error("Missing busy block");
+    expect(await agent.refuse("undo_calendar_agent_event", { id: linked.id })).toContain(
+      "Review the event in Calendar",
+    );
+    expect((await human.getEvent(linked.eventId)).title).toBe("Published show");
+    expect((await human.getEvent(block.id)).title).toBe("Busy");
+    expect(google.createEvent).not.toHaveBeenCalled();
+    expect(google.updateEvent).not.toHaveBeenCalled();
+    expect(google.deleteEvent).not.toHaveBeenCalled();
 
     // Another owner's message is not evidence.
     const otherMessage = await mailMessage("Flight", "Your flight departs 9am.");

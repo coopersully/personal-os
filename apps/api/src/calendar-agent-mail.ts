@@ -1,5 +1,8 @@
 import {
+  auditEvents,
   calendarAccounts,
+  calendarAgentEvents,
+  calendarEvents,
   calendars,
   type Database,
   domainProfiles,
@@ -9,9 +12,10 @@ import {
 import {
   calendarProfilePreferencesSchema,
   domainSourceContextSchema,
+  idSchema,
   type ParsedAddCalendarEventFromMail,
 } from "@personal-os/domain";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, notExists, sql } from "drizzle-orm";
 import { createCalendarService } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
@@ -26,7 +30,7 @@ export async function requireCalendarMailSetup(
 ) {
   // Different registrations can process the same message concurrently.
   await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`mail-calendar:${userId}:${input.mailMessageId}`}, 0))`,
+    sql`select pg_advisory_xact_lock(hashtextextended(${`mail-calendar:${userId}:${input.mailMessageId.toLowerCase()}`}, 0))`,
   );
   const [message] = await tx
     .select({ id: mailMessages.id, threadId: mailMessages.threadId })
@@ -48,25 +52,7 @@ export async function requireCalendarMailSetup(
   if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
 
   // Calendar source removal locks the destination before invalidating the profile.
-  const [destination] = await tx
-    .select({ id: calendars.id })
-    .from(calendars)
-    .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendars.accountId))
-    .where(
-      and(
-        eq(calendars.userId, userId),
-        eq(calendars.id, input.event.calendarId),
-        eq(calendars.provider, "local"),
-        isNull(calendars.remoteCalendarId),
-        eq(calendars.isWritable, true),
-        isNull(calendars.deletedAt),
-        eq(calendarAccounts.userId, userId),
-        eq(calendarAccounts.provider, "local"),
-        eq(calendarAccounts.calendarEnabled, true),
-        ne(calendarAccounts.syncStatus, "error"),
-      ),
-    )
-    .for("share");
+  const destination = await privateDestination(tx, userId, input.event.calendarId);
   if (!destination)
     throw new AppError("forbidden", "Choose a writable local calendar for private Mail additions.");
   const [profile] = await tx
@@ -107,8 +93,39 @@ export async function requireCalendarMailSetup(
   return message;
 }
 
+async function privateDestination(tx: Tx, userId: string, calendarId: string) {
+  const [destination] = await tx
+    .select({ id: calendars.id })
+    .from(calendars)
+    .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendars.accountId))
+    .where(
+      and(
+        eq(calendars.userId, userId),
+        eq(calendars.id, calendarId),
+        eq(calendars.provider, "local"),
+        isNull(calendars.remoteCalendarId),
+        eq(calendars.isWritable, true),
+        isNull(calendars.deletedAt),
+        eq(calendarAccounts.userId, userId),
+        eq(calendarAccounts.provider, "local"),
+        eq(calendarAccounts.calendarEnabled, true),
+        ne(calendarAccounts.syncStatus, "error"),
+      ),
+    )
+    .for("share");
+  return destination;
+}
+
 async function refuseProvider(): Promise<never> {
   throw new AppError("forbidden", "Automatic Mail additions require a private local calendar.");
+}
+
+function privateCalendar(tx: Tx, now: () => Date) {
+  return createCalendarService({
+    db: tx,
+    now,
+    connectedEvents: { create: refuseProvider, update: refuseProvider, delete: refuseProvider },
+  });
 }
 
 /** Calendar writes its usual event and audit through a savepoint in the host transaction. */
@@ -118,12 +135,7 @@ export function createPrivateMailEvent(
   context: { principal: Principal; requestId: string },
   input: ParsedAddCalendarEventFromMail,
 ) {
-  const local = createCalendarService({
-    db: tx,
-    now,
-    connectedEvents: { create: refuseProvider, update: refuseProvider, delete: refuseProvider },
-  });
-  return local.createEvent(
+  return privateCalendar(tx, now).createEvent(
     {
       ...input.event,
       visibility: "private",
@@ -133,4 +145,87 @@ export function createPrivateMailEvent(
     },
     context,
   );
+}
+
+export async function undoPrivateMailEvent(
+  tx: Tx,
+  now: () => Date,
+  context: { principal: Principal; requestId: string },
+  receipt: typeof calendarAgentEvents.$inferSelect,
+) {
+  const userId = context.principal.userId;
+  const changed = () =>
+    new AppError(
+      "conflict",
+      "Undo is only available for an unchanged private event without linked blocks. Review the event in Calendar before removing it.",
+    );
+  if (!receipt.eventId) throw changed();
+  const [created] = await tx
+    .select({ snapshot: auditEvents.after })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.userId, userId),
+        eq(auditEvents.entityType, "calendar_event"),
+        eq(auditEvents.entityId, receipt.eventId),
+        eq(auditEvents.action, "calendar_event.created"),
+        eq(auditEvents.actorType, "agent"),
+      ),
+    );
+  const calendarId = created?.snapshot?.calendarId;
+  if (
+    typeof calendarId !== "string" ||
+    !idSchema.safeParse(calendarId).success ||
+    !(await privateDestination(tx, userId, calendarId))
+  )
+    throw changed();
+
+  // PostgreSQL now() stamps both inserts with the same transaction time. Compare in
+  // SQL at full precision. Older, separately committed receipts cannot prove a revision.
+  const [original] = await tx
+    .select({ id: calendarEvents.id })
+    .from(calendarEvents)
+    .innerJoin(calendarAgentEvents, eq(calendarAgentEvents.eventId, calendarEvents.id))
+    .where(
+      and(
+        eq(calendarAgentEvents.id, receipt.id),
+        eq(calendarEvents.userId, userId),
+        eq(calendarEvents.calendarId, calendarId),
+        eq(calendarEvents.provider, "local"),
+        eq(calendarEvents.visibility, "private"),
+        isNull(calendarEvents.remoteEventId),
+        isNull(calendarEvents.blockSourceEventId),
+        isNull(calendarEvents.deletedAt),
+        eq(calendarEvents.title, calendarAgentEvents.title),
+        eq(calendarEvents.startsAt, calendarAgentEvents.startsAt),
+        eq(calendarEvents.endsAt, calendarAgentEvents.endsAt),
+        eq(calendarEvents.timezone, calendarAgentEvents.timezone),
+        eq(calendarEvents.createdAt, calendarAgentEvents.createdAt),
+        eq(calendarEvents.updatedAt, calendarAgentEvents.createdAt),
+        notExists(
+          tx
+            .select({ id: auditEvents.id })
+            .from(auditEvents)
+            .where(
+              and(
+                eq(auditEvents.userId, userId),
+                eq(auditEvents.entityType, "calendar_event"),
+                eq(auditEvents.entityId, receipt.eventId),
+                ne(auditEvents.action, "calendar_event.created"),
+              ),
+            ),
+        ),
+      ),
+    )
+    .for("update");
+  if (!original) throw changed();
+  try {
+    await privateCalendar(tx, now).deleteEvent(original.id, context, {
+      expectedUpdatedAt: receipt.createdAt.toISOString(),
+      expectedBlockUpdatedAtById: {},
+    });
+  } catch (error) {
+    if (error instanceof AppError && error.code === "conflict") throw changed();
+    throw error;
+  }
 }

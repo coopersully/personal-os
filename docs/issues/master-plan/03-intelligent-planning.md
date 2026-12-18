@@ -113,11 +113,15 @@ remain open; this evidence does not establish zone comparison or series editing 
   without integration changes. Timed edits now preserve the source IANA zone, repeated-hour choice
   and skipped-hour validation independently of account/display zone; metadata-only saves omit
   timing fields. One focused `nice -n 15 pnpm exec vitest run` with `--maxWorkers=1` passed
-  **136 tests across event-draft, event-screens, today-view and screens** in 83.17 seconds at
-  `34b3abe6` (only comments and this evidence changed afterward). Cross-client New York/Tokyo
+  **138 tests across event-draft, event-screens, today-view, screens and calendar-time-picker**
+  in 106.21 seconds at `8cd187f1` (only comments and this evidence changed afterward). Cross-client New York/Tokyo
   accounts editing London series on different US/UK transition weeks, source-zone overlap/gap
   checks and mounted metadata-only edits pass. Return navigation still uses the account zone;
-  existing all-day metadata edits still omit timing. The editor cannot move existing events to
+  existing all-day metadata edits still omit timing. Local timed-to-all-day conversion uses account
+  boundaries for serialization/preview/readback while retaining the source zone on toggle back.
+  Calendar-owned clock-only controls use UTC to avoid today's native DST normalization; selected
+  event date/source-zone validation remains authoritative. The actual iOS picker implementation
+  is covered under a transition-day clock in the focused harness. The editor cannot move existing events to
   another calendar or switch display zones. It uses the stored provider zone and does not repair
   missing provenance, unsupported recurrence rules or provider exceptions. Provider recurrence
   expansion and live multi-client/device behavior remain unverified; wider P6 boxes stay open.

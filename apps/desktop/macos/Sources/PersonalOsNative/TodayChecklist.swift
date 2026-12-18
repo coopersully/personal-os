@@ -47,7 +47,10 @@ struct TodayChecklistSnapshot: Codable, Equatable {
 
   func rows(now: Date, calendar: Calendar = .current) -> [TodayChecklistRow] {
     let start = calendar.startOfDay(for: now)
-    guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+    // Normalize to the day's real start: where a clock change skips midnight, adding a day to
+    // a 01:00 start would otherwise land an hour into the next day.
+    guard let nextDay = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+    let end = calendar.startOfDay(for: nextDay)
     var seen = Set<String>()
     let rows = items.compactMap { item -> (TodayChecklistRow, Date)? in
       let due = parseDate(item.dueAt)
@@ -73,9 +76,11 @@ struct TodayChecklistSnapshot: Codable, Equatable {
   /// that says something is coming up. Reminders are not deadlines.
   func comingUp(now: Date, calendar: Calendar = .current) -> TodayChecklistItem? {
     let start = calendar.startOfDay(for: now)
-    guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: start),
-      let limit = calendar.date(byAdding: .day, value: Self.lookaheadDays + 1, to: start)
+    guard let nextDay = calendar.date(byAdding: .day, value: 1, to: start),
+      let limitDay = calendar.date(byAdding: .day, value: Self.lookaheadDays + 1, to: start)
     else { return nil }
+    let tomorrow = calendar.startOfDay(for: nextDay)
+    let limit = calendar.startOfDay(for: limitDay)
     return items.compactMap { item -> (TodayChecklistItem, Date)? in
       guard item.kind == .task, let due = parseDate(item.dueAt), due >= tomorrow, due < limit
       else { return nil }
@@ -96,9 +101,12 @@ enum TodayChecklistText {
   /// "3 left", or nil when the list is clear.
   static func left(_ count: Int) -> String? { count > 0 ? "\(count) left" : nil }
   /// "9:30 am", lowercase, in the device's time format.
-  static func time(_ raw: String?, timeZone: TimeZone = .current) -> String? {
+  static func time(_ raw: String?, timeZone: TimeZone = .current, locale: Locale = .current)
+    -> String?
+  {
     guard let at = parseDate(raw) else { return nil }
     let f = DateFormatter()
+    f.locale = locale
     f.timeZone = timeZone
     f.dateStyle = .none
     f.timeStyle = .short

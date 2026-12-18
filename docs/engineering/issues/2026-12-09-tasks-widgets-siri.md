@@ -88,6 +88,27 @@ The corrected tests reject the switch and yield +15 minutes on both dates.
 - No full `pnpm verify`, production access or live account tests. Outstanding device and
   verification checks above remain release blockers.
 
+## Review follow-ups, December 17
+
+Fixed in this change after review: the timeline always includes the next midnight, day boundaries
+are normalized to the real start of day across clock changes, and the time-format test fixes its
+locale.
+
+Accepted for now and tracked here. None loses data, and check-off stays guarded by the server's
+permission and revision checks; each can leave the list stale or incomplete until the next refresh.
+
+- [ ] Add a collection version to the task-workspace response and cursor, and fail a paged read
+      when it changes, so a task that moves across the cursor during a read cannot be missed.
+- [ ] Read due and reserved work as one consistent query, so an edit that swaps a reservation for a
+      deadline between the two reads cannot produce a false "clear for today".
+- [ ] Record a session refusal against the session generation even when no snapshot is cached, so a
+      slower refresh cannot publish after a 401.
+- [ ] Order overlapping refreshes, so a later read is not replaced by an older one that wrote first.
+- [ ] Bind the checklist cache and buttons to the app's handoff generation, as the Today widget
+      does, instead of the repeatable origin-and-token marker.
+- [ ] After a timed-out check-off on a task assigned from a shared project, point the person to that
+      project, since personal History does not list it.
+
 ## Follow-ups not built
 
 In the plan's build order, each as its own stacked draft:

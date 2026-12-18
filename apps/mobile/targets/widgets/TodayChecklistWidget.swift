@@ -54,11 +54,10 @@ struct TodayChecklistProvider: TimelineProvider {
     Task {
       let first = await entry()
       // Rows are computed from the snapshot at each entry's date, so the list rolls over at
-      // midnight even before WidgetKit grants the next read.
+      // midnight even when WidgetKit defers the read requested for 30 minutes from now.
       var entries = [first]
       if case .ready = first.state,
-        let midnight = TodayChecklistSnapshot.nextMidnight(after: first.date),
-        midnight.timeIntervalSince(first.date) <= 30 * 60
+        let midnight = TodayChecklistSnapshot.nextMidnight(after: first.date)
       {
         entries.append(TodayChecklistEntry(date: midnight, state: first.state))
       }

@@ -88,7 +88,9 @@ final class TodayChecklistTests: XCTestCase {
       "next: renew passport · thu")
     XCTAssertNil(TodayChecklistText.time(nil))
     XCTAssertEqual(
-      TodayChecklistText.time("2026-09-08T09:30:00Z", timeZone: utcZone)?.contains("9:30"), true)
+      TodayChecklistText.time(
+        "2026-09-08T09:30:00Z", timeZone: utcZone, locale: Locale(identifier: "en_US")
+      )?.contains("9:30"), true)
   }
 
   func testRoutes() {

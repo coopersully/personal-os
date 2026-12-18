@@ -130,6 +130,7 @@ export function applyObservation(
     ownerId: string;
     actorId: string;
     writableTrackerIds: readonly string[];
+    trackerDefinitions: readonly ObservationDefinition[];
     sensitiveTrackerIds: readonly string[];
   },
 ): ObservationState {
@@ -159,7 +160,8 @@ export function applyObservation(
     throw new Error("Linked observation unavailable");
   if (record && linked && record.id !== linked.id) throw new Error("Source already bound");
   const target = record ?? linked;
-  const definition = command.kind === "record" ? command.definition : target?.definition;
+  const trackerId = command.kind === "record" ? command.definition.id : target?.definition.id;
+  const definition = context.trackerDefinitions.find((tracker) => tracker.id === trackerId);
   if (!definition || !context.writableTrackerIds.includes(definition.id))
     throw new Error("Tracker write denied");
   if (
@@ -168,6 +170,13 @@ export function applyObservation(
     !context.sensitiveTrackerIds.includes(definition.id)
   )
     throw new Error("Sensitive tracker write denied");
+  if (
+    command.kind === "record" &&
+    (command.definition.kind !== definition.kind ||
+      command.definition.unit !== definition.unit ||
+      command.definition.sensitive !== definition.sensitive)
+  )
+    throw new Error("Authoritative tracker definition mismatch");
   if (command.kind === "erase") {
     if (!target) throw new Error("Observation unavailable");
     if (target.erased) return state;
@@ -194,6 +203,24 @@ export function applyObservation(
       target.definition.sensitive !== definition.sensitive)
   )
     throw new Error("Tracker type, unit or privacy changed; migrate explicitly");
+  const previousRequest = state.records
+    .filter((entry) => entry.ownerId === context.ownerId)
+    .flatMap((entry) => entry.history.map((revision) => ({ entry, revision })))
+    .find(({ revision }) => revision.requestId === command.requestId);
+  if (previousRequest) {
+    const prior = previousRequest.revision;
+    if (
+      previousRequest.entry.id !== target?.id ||
+      prior.value !== command.value ||
+      prior.observedAt !== command.observedAt ||
+      prior.timeZone !== command.timeZone ||
+      prior.actorId !== command.actorId ||
+      prior.source.kind !== command.source.kind ||
+      prior.source.id !== command.source.id
+    )
+      throw new Error("Observation retry payload changed");
+    return state;
+  }
   const fingerprint = JSON.stringify([
     command.value,
     command.observedAt,

@@ -8,6 +8,9 @@ import {
 } from "./observations.js";
 
 const context = {
+  trackerDefinitions: [
+    { id: "walk", kind: "duration" as const, unit: "minutes", sensitive: false },
+  ],
   ownerId: "owner",
   actorId: "owner",
   writableTrackerIds: ["walk"],
@@ -93,7 +96,10 @@ describe("revisioned observations", () => {
       recordedAt: "2026-12-18T10:01:00Z",
     };
     const command = chartObservation({ ...yesNo, sourceRevision: 1, response });
-    const state = applyObservation({ records: [] }, command, context);
+    const state = applyObservation({ records: [] }, command, {
+      ...context,
+      trackerDefinitions: [yesNo.definition],
+    });
     expect(
       readObservationHistory(state, { ...read, trackerDefinitions: [yesNo.definition] }).entries[0]
         ?.value,
@@ -121,7 +127,7 @@ describe("revisioned observations", () => {
         } as ObservationCommand,
         context,
       ),
-    ).toThrow("unit");
+    ).toThrow("definition");
     expect(() => chart("not minutes", true, 1)).toThrow("number");
   });
 
@@ -157,7 +163,7 @@ describe("revisioned observations", () => {
         ...chart("18", true, 1),
         definition: { ...definition, sensitive: true },
       } as ObservationCommand,
-      context,
+      { ...context, trackerDefinitions: [{ ...definition, sensitive: true }] },
     );
     expect(
       readObservationHistory(sensitive, {
@@ -180,8 +186,15 @@ describe("revisioned observations", () => {
       ...chart("18", true, 1),
       definition: { ...definition, sensitive: true },
     } as ObservationCommand;
-    const state = applyObservation({ records: [] }, command, context);
-    const agent = { ...context, actorId: "agent" };
+    const state = applyObservation({ records: [] }, command, {
+      ...context,
+      trackerDefinitions: [{ ...definition, sensitive: true }],
+    });
+    const agent = {
+      ...context,
+      actorId: "agent",
+      trackerDefinitions: [{ ...definition, sensitive: true }],
+    };
     expect(() =>
       applyObservation(
         state,
@@ -236,7 +249,7 @@ describe("revisioned observations", () => {
         ...chart("18", true, 1),
         definition: { ...definition, sensitive: true },
       } as ObservationCommand,
-      context,
+      { ...context, trackerDefinitions: [{ ...definition, sensitive: true }] },
     );
     expect(readObservationHistory(populated, scope)).toEqual(
       readObservationHistory({ records: [] }, scope),
@@ -267,5 +280,36 @@ describe("revisioned observations", () => {
     expect(total(state)).toBe(15);
     expect(state.records[0]?.history[1]?.source.kind).toBe("timer");
     expect(readObservationHistory(state, read).entries[0]?.history).toHaveLength(2);
+  });
+  it("checks authoritative definitions for fresh writes and upgraded erasure", () => {
+    const secure = {
+      ...context,
+      actorId: "agent",
+      trackerDefinitions: [{ ...definition, sensitive: true }],
+    };
+    const command = chart("18", true, 1);
+    expect(() => applyObservation({ records: [] }, command, secure)).toThrow("Sensitive");
+    const state = applyObservation({ records: [] }, command, context);
+    expect(() =>
+      applyObservation(
+        state,
+        {
+          kind: "erase",
+          id: state.records[0]?.id ?? "missing",
+          requestId: "erase",
+          expectedRevision: 1,
+        },
+        secure,
+      ),
+    ).toThrow("Sensitive");
+  });
+
+  it("does not replay an old request over a later correction using a newer source revision", () => {
+    let state = applyObservation({ records: [] }, chart("18", true, 1, "A"), context);
+    state = applyObservation(state, chart("15", true, 2, "B"), context);
+    const replayed = applyObservation(state, chart("18", true, 3, "A"), context);
+    expect(total(replayed)).toBe(15);
+    expect(replayed.records[0]?.history).toHaveLength(2);
+    expect(() => applyObservation(state, chart("19", true, 3, "A"), context)).toThrow("retry");
   });
 });

@@ -2331,6 +2331,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "inferred" as const,
@@ -2339,6 +2340,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "inferred" as const,
@@ -2347,6 +2349,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "user" as const,
@@ -2355,6 +2358,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "user" as const,
@@ -2363,6 +2367,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "inferred" as const,
@@ -2371,6 +2376,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: true,
       subscription: false,
       merged: false,
+      intact: false,
     },
     {
       source: "inferred" as const,
@@ -2379,6 +2385,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: true,
       merged: false,
+      intact: false,
     },
     {
       source: "inferred" as const,
@@ -2387,10 +2394,20 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       sole: false,
       subscription: true,
       merged: true,
+      intact: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+      merged: false,
+      intact: true,
     },
   ])(
-    "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole, subscription=$subscription, merged=$merged)",
-    async ({ source, status, anchored, sole, subscription, merged }) => {
+    "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole, subscription=$subscription, merged=$merged, intact=$intact)",
+    async ({ source, status, anchored, sole, subscription, merged, intact }) => {
       const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
       const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
       let gym: Awaited<ReturnType<typeof create>> | undefined;
@@ -2543,7 +2560,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           );
         }
       }
-      if (sole || (aliasRetained && !anchored))
+      if (!intact && (sole || (aliasRetained && !anchored)))
         await database.db
           .update(financeTransactions)
           .set({ merchantId: null })
@@ -2577,7 +2594,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           reimbursementRelationshipState: [],
           id: crypto.randomUUID(),
           providerTransactionId: null,
-          merchantId: null,
+          merchantId: intact ? gymRow?.merchantId : null,
           amount: 5_500,
           transactionDate: "2026-07-05",
         });
@@ -2599,7 +2616,24 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           );
         }
       }
-      if (aliasRetained && !sole && !anchored) {
+      if (intact) {
+        const priceAlerts = await database.db
+          .select({
+            type: financeAlerts.type,
+            recurringObligationId: financeAlerts.recurringObligationId,
+          })
+          .from(financeAlerts)
+          .where(
+            and(
+              eq(financeAlerts.userId, ownerId),
+              eq(financeAlerts.type, "subscription_price_changed"),
+            ),
+          );
+        expect(priceAlerts).toEqual([
+          { type: "subscription_price_changed", recurringObligationId: alias.id },
+        ]);
+      }
+      if (!intact && aliasRetained && !sole && !anchored) {
         await database.db.insert(financeRecurringObligations).values({
           ...inferred("another gym label", otherMerchant.merchantId),
           displayName: "Gym Club",

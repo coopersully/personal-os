@@ -798,8 +798,8 @@ describe.sequential("durable Finance review batches", () => {
       f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.vaultDecision] }, f.context),
     ).rejects.toThrow(/unique/);
   });
-  async function duplicatePairFixture(outs: number, ins: number) {
-    const f = await vaultPairFixture();
+  async function duplicatePairFixture(outs: number, ins: number, sharedConnection = true) {
+    const f = await vaultPairFixture(sharedConnection);
     await database.db
       .update(financeTransactions)
       .set({ merchant: "To Fuck It Fund Vault", reconciliationStatus: "candidate" })
@@ -911,9 +911,19 @@ describe.sequential("durable Finance review batches", () => {
       ).rejects.toThrow(/unique/);
     expect(await transaction(required(out1).id)).toMatchObject({ transferGroupId: null });
   });
-  it("keeps rejecting duplicate counterparts that differ by posting day or account", async () => {
+  it("keeps rejecting cross-day pairs and duplicate counterparts that differ by account", async () => {
     const dated = await duplicatePairFixture(2, 1);
-    await dated.copy(required(dated.inLegs[0]), { transactionDate: "2026-10-25" });
+    const later = await dated.copy(required(dated.inLegs[0]), { transactionDate: "2026-10-25" });
+    await expect(
+      dated.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await dated.pair(required(dated.outLegs[0]), later)],
+        },
+        dated.context,
+      ),
+    ).rejects.toThrow(/unique/);
+    // The same-day legs remain the bank's own pairing; the later leg waits for its own.
     await expect(
       dated.service.preview(
         {
@@ -922,7 +932,7 @@ describe.sequential("durable Finance review batches", () => {
         },
         dated.context,
       ),
-    ).rejects.toThrow(/unique/);
+    ).resolves.toMatchObject({ pendingCount: 1 });
     const moved = await duplicatePairFixture(2, 1);
     const income = required(moved.inLegs[0]);
     const savings = required(
@@ -943,6 +953,175 @@ describe.sequential("durable Finance review batches", () => {
           decisions: [await moved.pair(required(moved.outLegs[0]), income)],
         },
         moved.context,
+      ),
+    ).rejects.toThrow(/unique/);
+  });
+  async function categorized(
+    f: Awaited<ReturnType<typeof duplicatePairFixture>>,
+    row: { id: string },
+    values: Partial<typeof f.left>,
+  ) {
+    await database.db
+      .update(financeTransactions)
+      .set(values)
+      .where(eq(financeTransactions.id, row.id));
+    return required(await transaction(row.id));
+  }
+  async function roundUpFixture(outDetail: string, inDetail: string, sharedConnection = true) {
+    const f = await duplicatePairFixture(1, 1, sharedConnection);
+    // A round-up names the purchase on the checking leg; neither leg names a transfer
+    // account, and neither detail is an account transfer.
+    const out = await categorized(f, required(f.outLegs[0]), {
+      merchant: "Shake Shack",
+      providerCategory: "TRANSFER_OUT",
+      providerCategoryDetailed: outDetail,
+    });
+    const income = await categorized(f, required(f.inLegs[0]), {
+      merchant: "Round Up",
+      providerCategory: "TRANSFER_IN",
+      providerCategoryDetailed: inDetail,
+    });
+    return { ...f, out, income };
+  }
+  it("pairs a round-up whose savings or other-transfer details share one connection", async () => {
+    for (const inDetail of ["TRANSFER_IN_OTHER_TRANSFER_IN", "TRANSFER_IN_SAVINGS"]) {
+      const f = await roundUpFixture("TRANSFER_OUT_SAVINGS", inDetail);
+      const preview = await f.service.preview(
+        { idempotencyKey: randomUUID(), decisions: [await f.pair(f.out, f.income)] },
+        f.context,
+      );
+      await expect(
+        f.service.execute(
+          preview.id,
+          { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+          f.context,
+        ),
+      ).resolves.toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+      const left = required(await transaction(f.out.id));
+      expect(left.transferGroupId).not.toBeNull();
+      expect(await transaction(f.income.id)).toMatchObject({
+        transferGroupId: left.transferGroupId,
+      });
+    }
+    const other = await roundUpFixture(
+      "TRANSFER_OUT_OTHER_TRANSFER_OUT",
+      "TRANSFER_IN_ACCOUNT_TRANSFER",
+    );
+    await expect(
+      other.service.preview(
+        { idempotencyKey: randomUUID(), decisions: [await other.pair(other.out, other.income)] },
+        other.context,
+      ),
+    ).resolves.toMatchObject({ pendingCount: 1 });
+  });
+  it("does not trust savings or other-transfer details across separate connections", async () => {
+    const f = await roundUpFixture("TRANSFER_OUT_SAVINGS", "TRANSFER_IN_OTHER_TRANSFER_IN", false);
+    await expect(
+      f.service.preview(
+        { idempotencyKey: randomUUID(), decisions: [await f.pair(f.out, f.income)] },
+        f.context,
+      ),
+    ).rejects.toThrow(/unique/);
+  });
+  it("does not treat app, deposit, wire, withdrawal or investment details as transfer hints", async () => {
+    for (const [outDetail, inDetail] of [
+      ["TRANSFER_OUT_SAVINGS", "TRANSFER_IN_FROM_APPS"],
+      ["TRANSFER_OUT_SAVINGS", "TRANSFER_IN_DEPOSIT"],
+      ["TRANSFER_OUT_SAVINGS", "TRANSFER_IN_WIRE"],
+      ["TRANSFER_OUT_WITHDRAWAL", "TRANSFER_IN_SAVINGS"],
+      ["TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS", "TRANSFER_IN_SAVINGS"],
+    ] as const) {
+      const f = await roundUpFixture(outDetail, inDetail);
+      await expect(
+        f.service.preview(
+          { idempotencyKey: randomUUID(), decisions: [await f.pair(f.out, f.income)] },
+          f.context,
+        ),
+      ).rejects.toThrow(/unique/);
+    }
+  });
+  it("pairs repeated equal moves on consecutive days with their same-day partners only", async () => {
+    const f = await duplicatePairFixture(1, 1);
+    const days = ["2026-10-22", "2026-10-23", "2026-10-24"] as const;
+    const firstOut = await categorized(f, required(f.outLegs[0]), {
+      merchant: "To Account - 0902",
+      providerCategory: "TRANSFER_OUT",
+      providerCategoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER",
+      transactionDate: days[0],
+    });
+    const firstIn = await categorized(f, required(f.inLegs[0]), {
+      merchant: "From Account - 3206",
+      providerCategory: "TRANSFER_IN",
+      providerCategoryDetailed: null,
+      transactionDate: days[0],
+    });
+    const outs = [firstOut];
+    const ins = [firstIn];
+    for (const day of days.slice(1)) {
+      outs.push(await f.copy(firstOut, { transactionDate: day }));
+      ins.push(await f.copy(firstIn, { transactionDate: day }));
+    }
+    // Every leg sees all three opposite legs inside the 3-day window.
+    for (const [out, income] of [
+      [outs[0], ins[1]],
+      [outs[1], ins[2]],
+      [outs[2], ins[0]],
+    ] as const)
+      await expect(
+        f.service.preview(
+          {
+            idempotencyKey: randomUUID(),
+            decisions: [await f.pair(required(out), required(income))],
+          },
+          f.context,
+        ),
+      ).rejects.toThrow(/unique/);
+    const preview = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: await Promise.all(
+          days.map((_day, index) => f.pair(required(outs[index]), required(ins[index]))),
+        ),
+      },
+      f.context,
+    );
+    expect(preview.pendingCount).toBe(3);
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }, { status: "applied" }, { status: "applied" }],
+    });
+    const groups = await Promise.all(
+      [...outs, ...ins].map(async (row) => required(await transaction(row.id)).transferGroupId),
+    );
+    expect(groups.every(Boolean)).toBe(true);
+    expect(groups.slice(0, 3)).toEqual(groups.slice(3));
+    expect(new Set(groups).size).toBe(3);
+  });
+  it("does not apply the same-day rule to a pair across separate connections", async () => {
+    const f = await duplicatePairFixture(1, 1, false);
+    const out = required(f.outLegs[0]);
+    const income = await categorized(f, required(f.inLegs[0]), {
+      merchant: "From Account - 3206",
+    });
+    await categorized(f, out, {
+      merchant: "To Account - 0902",
+      providerCategory: "TRANSFER_OUT",
+      providerCategoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER",
+    });
+    await f.copy(income, { transactionDate: "2026-10-25" });
+    await expect(
+      f.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await f.pair(required(await transaction(out.id)), income)],
+        },
+        f.context,
       ),
     ).rejects.toThrow(/unique/);
   });

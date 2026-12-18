@@ -68,8 +68,19 @@ share one provider connection, every candidate on each side shares the requested
 signed direction, amount, currency and posting day, and the group is closed: each leg on one
 side sees exactly the other side's legs as counterparts. Any 1:1 choice then gives the same
 ledger; a surplus leg (three outs against two ins) stays unpaired and is rejected once its
-counterparts are used. Candidates that differ by posting day or account still reject. The
-agent `confirm_transfer` review action names no counterpart, so it still needs a unique one.
+counterparts are used. Candidates that differ by account still reject.
+Within one provider connection both legs of an internal move post on the same day, so an exact
+same-day match is the bank's own pairing. When repeated equal moves on nearby days (a daily $100
+checking-to-savings move, daily equal round-ups) make the three-day window ambiguous, a requested
+pair whose legs share one connection and one posting day is decided over same-day,
+same-connection counterparts only, with the same unique-or-closed-group rule. Legs on other days
+stay pairable with their own same-day partners; a cross-day pair still needs the three-day
+decision. A transfer category whose detail is `TRANSFER_OUT_SAVINGS` / `TRANSFER_IN_SAVINGS` or
+`TRANSFER_OUT_OTHER_TRANSFER_OUT` / `TRANSFER_IN_OTHER_TRANSFER_IN` (a round-up names the
+purchase merchant on the checking leg) is an internal-transfer hint: it is accepted only when the
+other leg comes from the same provider connection, never as provider transfer evidence on its
+own. App (Venmo), deposit, wire, withdrawal and investment details are never hints. The agent
+`confirm_transfer` review action names no counterpart, so it still needs a unique one.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,
 classifications, allocations and review states. The correction preview shows both affected legs
 and the saved values being restored, rather than asking the owner to approve opaque identifiers.

@@ -14,6 +14,7 @@ import {
   newEventDraft,
   updateInput,
   wallTimeChoices,
+  withAllDay,
   withEnd,
   withOccurrence,
   withStart,
@@ -603,4 +604,34 @@ it("matches a timed create by its instants when the provider reads back another 
   const times = eventTimes(created, "google", zone);
   const read = event({ ...times, timezone: "UTC" });
   expect(matchesDraft(read, created, zone)).toBe(true);
+});
+
+it("converts London timed events to one local all-day account date and back without losing source zone", () => {
+  const original = event({
+    provider: "local",
+    timezone: "Europe/London",
+    startsAt: "2026-03-15T09:00:00.000Z",
+    endsAt: "2026-03-15T10:00:00.000Z",
+  });
+  const opened = draftFromEvent(original, zone);
+  const allDay = withAllDay(opened, true, zone);
+  const times = eventTimes(allDay, "local", zone);
+  expect(times).toMatchObject({
+    startsAt: "2026-03-15T04:00:00.000Z",
+    endsAt: "2026-03-16T04:00:00.000Z",
+    timezone: zone,
+  });
+  expect(draftSpan(allDay, "local", zone)).toEqual({
+    startsAt: times.startsAt,
+    endsAt: times.endsAt,
+  });
+  expect(draftFromEvent(event({ ...original, ...times }), zone)).toMatchObject({
+    startDate: "2026-03-15",
+    endDate: "2026-03-15",
+  });
+  expect(eventTimes(withAllDay(allDay, false, zone), "local", zone)).toMatchObject({
+    startsAt: original.startsAt,
+    endsAt: original.endsAt,
+    timezone: "Europe/London",
+  });
 });

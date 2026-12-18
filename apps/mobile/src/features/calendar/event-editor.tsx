@@ -24,6 +24,7 @@ import { expoBrowserHref, nativeDestination } from "../../navigation/destination
 import { useTheme } from "../../theme";
 import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
+import { CalendarTimePicker } from "./calendar-time-picker";
 import {
   isNotFound,
   useCalendarEvent,
@@ -205,7 +206,7 @@ function EventForm({
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
-  const timeZone = draft.timeZone ?? accountTimeZone;
+  const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
   useLeaveGuard(edited, (proceed) =>
@@ -368,11 +369,9 @@ function EventForm({
                 onChange={(startDate) => moveStart({ startDate })}
               />
               {!draft.allDay && (
-                <PlanningPicker
+                <CalendarTimePicker
                   label="Start time"
-                  mode="time"
                   value={draft.startTime}
-                  timeZone={timeZone}
                   disabled={locked}
                   onChange={(startTime) => moveStart({ startTime })}
                 />
@@ -387,11 +386,9 @@ function EventForm({
                 onChange={(endDate) => editEnd({ endDate })}
               />
               {!draft.allDay && (
-                <PlanningPicker
+                <CalendarTimePicker
                   label="End time"
-                  mode="time"
                   value={draft.endTime}
-                  timeZone={timeZone}
                   disabled={locked}
                   onChange={(endTime) => editEnd({ endTime })}
                 />

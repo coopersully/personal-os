@@ -339,10 +339,10 @@ export function draftProblem(draft: EventDraft, timeZone: string): string | null
  * The instants the API stores for a draft. Existing timed events use their originating zone;
  * new timed drafts use the account zone. All-day events keep their calendar-date semantics:
  * nohmi and Google take
- * the date in the event's timezone, while iCloud takes the UTC date.
+ * the calendar date (local all-day boundaries use the account zone), while iCloud takes UTC.
  */
 export function eventTimes(draft: EventDraft, provider: Calendar["provider"], timeZone: string) {
-  timeZone = draft.timeZone ?? timeZone;
+  timeZone = draft.allDay && provider === "local" ? timeZone : (draft.timeZone ?? timeZone);
   if (!draft.allDay)
     return {
       allDay: false,

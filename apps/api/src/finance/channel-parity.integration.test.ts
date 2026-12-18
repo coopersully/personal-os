@@ -134,10 +134,11 @@ describe("Finance channel retirement evidence", () => {
       [other, newId, stamp],
     );
     await pool.query(
-      `INSERT INTO finance_chat_deferred_posts (user_id,id,author_kind,text,idempotency_key,attempts)
-       VALUES ($1,gen_random_uuid(),'agent','pending','pending',3),
-              ($1,gen_random_uuid(),'agent','delayed','delayed',4)`,
-      [owner],
+      `INSERT INTO finance_chat_deferred_posts
+         (user_id,id,author_kind,text,idempotency_key,attempts,created_at)
+       VALUES ($1,gen_random_uuid(),'agent','pending','pending',3,$2),
+              ($1,gen_random_uuid(),'agent','delayed','delayed',4,$2)`,
+      [owner, stamp],
     );
     expect(await report()).toEqual([
       {

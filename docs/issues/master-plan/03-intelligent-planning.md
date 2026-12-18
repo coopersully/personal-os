@@ -89,6 +89,13 @@ pattern. Cancelled events and unsupported link schemes cannot offer attendance a
 updates one Sonner toast, reports only device acceptance and leaves the source event available on
 failure. No provider write, guest response or attendance inference is introduced.
 
+Handoffs re-read the event and source calendars, require exact event/link identity and known healthy
+source metadata (remote sources synchronized within six hours), and fail closed on unavailable
+health. This bounds cached use but does not prove a provider has no newer unsynchronized update.
+Browser handoffs reserve an empty tab during the click, detect blocked popups and close the tab
+on failed verification; feedback confirms only a navigation request. Credential-bearing and
+multiline access instructions are never map destinations.
+
 Focused verification is pending the shared test slot. Real OS/browser handoff, native layout,
 assistive technology and route availability remain unverified. Counterproposals, private prep,
 travel estimates and the wider P7 acceptance journey remain open; the outcome lead owns integration

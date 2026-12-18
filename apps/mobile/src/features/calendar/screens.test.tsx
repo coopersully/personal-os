@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
+  replaceTab: vi.fn(),
+  closeTab: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   loading: vi.fn(),
@@ -174,9 +176,17 @@ beforeEach(() => {
     .mockResolvedValue({ workspace: "calendar", preferences: { weekStartsOn: "sunday" } });
   h.api.setCalendarSelected.mockReset();
   h.openURL.mockReset().mockResolvedValue(undefined);
+  h.replaceTab.mockReset();
+  h.closeTab.mockReset();
+  vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { replace: h.replaceTab },
+    close: h.closeTab,
+  } as unknown as Window);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   onlineManager.setOnline(true);
   vi.useRealTimers();
 });
@@ -513,7 +523,9 @@ it("shows read-only event details with time zone, source, freshness, place and c
   expect(screen.queryByRole("button", { name: /edit|delete|save/i })).toBeNull();
 
   press(/Join video call/);
-  expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/standup");
+  await waitFor(() =>
+    expect(h.replaceTab).toHaveBeenCalledWith("https://meet.example.test/standup"),
+  );
   h.openURL.mockRejectedValueOnce(new Error("no handler"));
   press(/Open link/);
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open this link."));
@@ -603,13 +615,13 @@ it("keeps hybrid event detail available when directions cannot open", async () =
     conferenceUrl: "https://meet.example.test/standup",
     location: "Room 4",
   });
-  h.openURL.mockResolvedValueOnce(false);
+  vi.mocked(window.open).mockReturnValueOnce(null);
   mount(<CalendarEventRoute />);
   await screen.findByRole("button", { name: /Directions/ });
   expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
   press(/Directions/);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t open directions.", expect.anything()),
+    expect(h.error).toHaveBeenCalledWith("Allow popups to open this link.", expect.anything()),
   );
   expect(screen.queryByText("Couldn’t open directions.")).toBeNull();
   expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();

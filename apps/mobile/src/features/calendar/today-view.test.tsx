@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
+  replaceTab: vi.fn(),
+  closeTab: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   loading: vi.fn(),
@@ -34,6 +36,7 @@ const h = vi.hoisted(() => ({
     getWorkspaceSettings: vi.fn(),
     setCalendarSelected: vi.fn(),
     getCalendarToday: vi.fn(),
+    getEvent: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -207,6 +210,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.timezone = zone;
   h.openURL.mockReset().mockResolvedValue(undefined);
+  h.replaceTab.mockReset();
+  h.closeTab.mockReset();
+  vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { replace: h.replaceTab },
+    close: h.closeTab,
+  } as unknown as Window);
   h.loading.mockReturnValue("handoff-toast");
   h.api.listEvents.mockReset().mockResolvedValue([]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, sam]);
@@ -214,6 +224,9 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ workspace: "calendar", preferences: { weekStartsOn: "sunday" } });
   h.api.getCalendarToday.mockReset().mockResolvedValue(answer());
+  h.api.getEvent
+    .mockReset()
+    .mockImplementation(async () => (await h.api.getCalendarToday()).next?.occurrence.event);
 });
 afterEach(() => {
   cleanup();
@@ -601,15 +614,15 @@ it("offers both join and directions for the next hybrid event without replacing 
   await screen.findByRole("button", { name: /Join video call/ });
   press(/Join video call/);
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Link handed off", {
+    expect(h.success).toHaveBeenCalledWith("Link requested", {
       id: "handoff-toast",
-      description: "Your device accepted the meeting link.",
+      description: "Check the opened browser tab.",
     }),
   );
-  expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/room");
+  expect(h.replaceTab).toHaveBeenCalledWith("https://meet.example.test/room");
   press(/Directions/);
   await waitFor(() =>
-    expect(h.openURL).toHaveBeenCalledWith(
+    expect(h.replaceTab).toHaveBeenCalledWith(
       "https://www.google.com/maps/dir/?api=1&destination=Room%204%20%26%20Main%20Street",
     ),
   );
@@ -632,12 +645,17 @@ it("preserves the next event when its meeting handoff fails and uses Sonner", as
       },
     }),
   );
-  h.openURL.mockRejectedValueOnce(new Error("No handler"));
+  h.replaceTab.mockImplementationOnce(() => {
+    throw new Error("No handler");
+  });
   mount(<CalendarRoute />);
   await screen.findByRole("button", { name: /Join video call/ });
   press(/Join video call/);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t open meeting link.", { id: "handoff-toast" }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t open meeting link.", {
+      id: "handoff-toast",
+      description: "Refresh the event and its calendar, then try again.",
+    }),
   );
   expect(screen.queryByText("Couldn’t open meeting link.")).toBeNull();
   expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
@@ -652,6 +670,8 @@ it.each([
   "//example.test/meeting",
   "Join Zoom https://example.test/?pwd=secret",
   "Room 4 token=secret",
+  "Room 4, meeting ID 123456, passcode 890",
+  "Room 4\nEnter through the gate; access instructions below",
 ])("refuses unsafe meeting location %s", (location) => {
   expect(
     attendanceLinks({
@@ -775,4 +795,58 @@ it("withholds cached Join while reconnecting until a fresh link arrives", async 
   fresh.resolve(today);
   await act(() => vi.advanceTimersByTimeAsync(10));
   expect(screen.queryByRole("button", { name: /Join video call/ })).toBeNull();
+});
+
+it.each(["unreachable", "changed", "unhealthy"])(
+  "refuses cached attendance when fresh verification is %s",
+  async (failure) => {
+    const today = answer();
+    const next = today.next;
+    if (!next) throw new Error("Missing fixture");
+    const linked = answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: { ...next.occurrence.event, conferenceUrl: "https://meet.example.test/old" },
+        },
+      },
+    });
+    h.api.getCalendarToday.mockResolvedValue(linked);
+    mount(<CalendarRoute />);
+    await screen.findByRole("button", { name: /Join video call/ });
+    if (failure === "unreachable") h.api.getEvent.mockRejectedValueOnce(new Error("offline"));
+    if (failure === "changed")
+      h.api.getEvent.mockResolvedValueOnce({
+        ...linked.next?.occurrence.event,
+        conferenceUrl: "https://meet.example.test/new",
+      });
+    if (failure === "unhealthy")
+      h.api.listCalendars.mockResolvedValueOnce([{ ...work, source: undefined }]);
+    press(/Join video call/);
+    await waitFor(() => expect(h.closeTab).toHaveBeenCalledOnce());
+    expect(h.replaceTab).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
+  },
+);
+
+it("withholds actions for unknown source health", async () => {
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing fixture");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: { ...next.occurrence.event, conferenceUrl: "https://meet.example.test/room" },
+        },
+      },
+    }),
+  );
+  h.api.listCalendars.mockResolvedValue([{ ...work, source: undefined }]);
+  mount(<CalendarRoute />);
+  await screen.findByText("Weekly 1:1");
+  expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
 });

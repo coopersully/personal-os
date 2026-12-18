@@ -196,6 +196,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
           )}
           <AttendanceActions
             event={event}
+            calendar={calendar}
             enabled={confirmed && !query.isError && query.fetchStatus === "idle"}
           />
           {!event.conferenceUrl && !!conferenceState && (

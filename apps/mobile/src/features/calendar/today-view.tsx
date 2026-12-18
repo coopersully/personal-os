@@ -125,7 +125,11 @@ export function TodayAnswer({
               leading={<CalendarDot color={eventColor(next.event, calendars)} />}
               onPress={() => open(next.event)}
             />
-            <AttendanceActions event={next.event} enabled={attendanceEnabled} />
+            <AttendanceActions
+              event={next.event}
+              calendar={calendars.get(next.event.calendarId)}
+              enabled={attendanceEnabled}
+            />
           </Card>
         ) : (
           <Card>

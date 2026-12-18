@@ -65,6 +65,18 @@ describe("parseMailAuthenticationResults", () => {
     ).toEqual({ alignedDomain: "bank.example", dkim: "pass", dmarc: "pass", spf: "pass" });
   });
 
+  it.each([
+    "mx.google.com; dmarc=pass header.from=bank.example header.from=evil.example",
+    "mx.google.com; dmarc=pass header.from=bank.example header.from=bank.example",
+    "mx.google.com; dmarc=pass-foo header.from=bank.example; dmarc=pass header.from=bank.example",
+    "mx.google.com; dmarc=pass.foo header.from=bank.example",
+  ])("rejects malformed or duplicate identity claims: %s", (result) => {
+    expect(
+      mailProviderAuthentication("google", { source: "provider", authenticationResults: [result] })
+        .dmarc,
+    ).toBe("fail");
+  });
+
   it("reads Gmail verdicts and the aligned DMARC domain", () => {
     expect(
       parseAttestedResults(

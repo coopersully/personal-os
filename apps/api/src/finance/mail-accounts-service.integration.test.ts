@@ -678,6 +678,93 @@ describe.sequential("Finance accounts found in Mail", () => {
     );
   });
 
+  it("keeps verified later pages while recording missing provenance on the same account", async () => {
+    const f = await fixture();
+    f.script(
+      f.gmail.id,
+      (request) => {
+        expect(
+          request.open({ ...header("alerts@chase.com"), authenticationEvidence: undefined }),
+        ).toBe(false);
+        return page([], "next-page", 1, 2);
+      },
+      page([message(2, "alerts@discover.com", "Statement", "Card ending 7710")], null, 1, 2),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const result = await f.service.getFinanceMailAccounts(f.owner.id);
+    expect(result.finds).toHaveLength(1);
+    expect(result.scan?.mailboxes).toEqual([
+      expect.objectContaining({ state: "failed", failure: "unavailable", examined: 2 }),
+    ]);
+  });
+
+  it("gates legacy finds until same-date attested evidence refreshes them without losing decisions", async () => {
+    const f = await fixture();
+    const evidence = [
+      message(1, "alerts@discover.com", "Statement", "Card ending 7710"),
+      message(2, "alerts@discover.com", "Statement", "Card ending 7711"),
+    ];
+    f.script(f.gmail.id, page(evidence, null));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const finds = (await f.service.getFinanceMailAccounts(f.owner.id)).finds;
+    const unanswered = required(finds.find((row) => row.last4 === "7710"));
+    const answered = required(finds.find((row) => row.last4 === "7711"));
+    await f.service.answerFinanceMailAccount(
+      answered.id,
+      { revision: answered.revision, answer: "closed" },
+      f.context,
+    );
+    const legacyRows = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.userId, f.owner.id));
+    for (const row of legacyRows)
+      await database.db
+        .update(financeMailAccountFinds)
+        .set({ findKey: row.findKey.replace(/^attested:v2:/, "") })
+        .where(eq(financeMailAccountFinds.id, row.id));
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toEqual([]);
+    await expect(
+      f.service.answerFinanceMailAccount(
+        unanswered.id,
+        { revision: unanswered.revision, answer: "closed" },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    for (let n = 0; n < 2; n++) {
+      f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+      f.script(f.gmail.id, page(evidence, null));
+      await f.service.scanFinanceMailAccounts(f.context);
+      await f.drain();
+    }
+    const refreshed = (await f.service.getFinanceMailAccounts(f.owner.id)).finds;
+    expect(refreshed).toHaveLength(1);
+    expect(refreshed[0]).toMatchObject({ id: unanswered.id, revision: unanswered.revision + 1 });
+    const stored = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.userId, f.owner.id));
+    expect(stored).toHaveLength(2);
+    expect(stored.find((row) => row.id === answered.id)).toMatchObject({
+      answer: "closed",
+      revision: answered.revision + 1,
+    });
+    await f.service.answerFinanceMailAccount(
+      answered.id,
+      { revision: answered.revision + 1, answer: null },
+      f.context,
+    );
+    // Undo preserves the old decision without revealing its unverified source.
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(1);
+    f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+    f.script(f.gmail.id, page(evidence, null));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(2);
+  });
+
   it("marks a final page capped when an otherwise eligible body exceeded its limit", async () => {
     const f = await fixture();
     f.script(f.gmail.id, (request) => {

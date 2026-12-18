@@ -128,15 +128,23 @@ export function parseMailAuthenticationResults(
     if (separator === -1) continue;
     const stamp: Partial<Record<Method, MailAuthenticationVerdict>> = {};
     for (const clause of header.slice(separator + 1).split(";")) {
-      const match = /^\s*(dkim|spf|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
-      if (!match) continue;
+      const match = /^\s*(dkim|spf|dmarc)\s*=\s*([a-z]+)(?=\s|$)/i.exec(clause);
+      if (!match) {
+        const malformed = /^\s*(dkim|spf|dmarc)\s*=/i.exec(clause)?.[1]?.toLowerCase() as
+          | Method
+          | undefined;
+        if (malformed) conflicts.add(malformed);
+        continue;
+      }
       const method = match[1]?.toLowerCase() as Method;
       const verdict = normalizeVerdict(match[2] ?? "");
       const current = stamp[method];
       if (current !== undefined && current !== verdict && method !== "dkim") conflicts.add(method);
       if (current === undefined || verdict === "pass") stamp[method] = verdict;
       if (method === "dmarc" && verdict === "pass") {
-        const domain = /header\.from\s*=\s*([^\s;]+)/i.exec(clause)?.[1]?.toLowerCase();
+        const fromClaims = [...clause.matchAll(/header\.from\s*=\s*([^\s;]+)/gi)];
+        if (fromClaims.length !== 1) conflicts.add("dmarc");
+        const domain = fromClaims[0]?.[1]?.toLowerCase();
         if (domain && domain.length <= 253 && /^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?$/.test(domain))
           domains.add(domain);
         else conflicts.add("dmarc");

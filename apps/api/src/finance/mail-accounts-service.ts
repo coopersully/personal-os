@@ -72,12 +72,15 @@ export const financeMailScanTiming = {
 
 // The last four alone cannot identify a product. Without a suffix the strongest
 // source available is one provider thread in one of the owner's mailboxes.
-const findKey = (find: Found) =>
+const VERIFIED_FIND_PREFIX = "attested:v2:";
+const legacyFindKey = (find: Found) =>
   JSON.stringify([
     find.institutionKey,
     find.kind,
     find.last4 ?? [find.mailAccountId, find.remoteThreadId],
   ]);
+
+const findKey = (find: Found) => VERIFIED_FIND_PREFIX + legacyFindKey(find);
 
 function value(row: Row): FinanceMailAccountFind {
   return {
@@ -233,6 +236,7 @@ export function createFinanceMailAccountsService({
         : {}),
       // A bank linked since the scan answers its own find.
       finds: rows
+        .filter((row) => row.findKey.startsWith(VERIFIED_FIND_PREFIX))
         .filter((row) => enabledIds.has(row.mailAccountId))
         .filter((row) => !financeMailAccountIsLinked(row, linked))
         .map(value),
@@ -387,26 +391,43 @@ export function createFinanceMailAccountsService({
       let inserted = 0;
       for (const find of consent ? finds : []) {
         const key = findKey(find);
-        // Upgrade an old key only if the evidence is equivalent, preserving its id and decision.
-        // This run's lease serializes all scan writers for this owner.
+        // Revalidate unanswered evidence in place. Historical decisions suppress equivalent
+        // suggestions but never relabel their original, unverified source as trusted.
         const table = financeMailAccountFinds;
+        const legacyMatches = and(
+          eq(table.userId, run.userId),
+          or(
+            eq(table.findKey, legacyFindKey(find)),
+            eq(table.findKey, [find.institutionKey, find.last4 ?? "-"].join(":")),
+          ),
+          eq(table.kind, find.kind),
+          find.last4
+            ? eq(table.last4, find.last4)
+            : and(
+                isNull(table.last4),
+                eq(table.mailAccountId, find.mailAccountId),
+                eq(table.remoteThreadId, find.remoteThreadId),
+              ),
+        );
+        const legacy = await tx
+          .select({ answer: table.answer })
+          .from(table)
+          .where(legacyMatches)
+          .for("update");
+        if (legacy.some((row) => row.answer !== null)) continue;
         await tx
           .update(table)
-          .set({ findKey: key })
-          .where(
-            and(
-              eq(table.userId, run.userId),
-              eq(table.findKey, [find.institutionKey, find.last4 ?? "-"].join(":")),
-              eq(table.kind, find.kind),
-              find.last4
-                ? eq(table.last4, find.last4)
-                : and(
-                    isNull(table.last4),
-                    eq(table.mailAccountId, find.mailAccountId),
-                    eq(table.remoteThreadId, find.remoteThreadId),
-                  ),
-            ),
-          );
+          .set({
+            findKey: key,
+            revision: sql`${table.revision} + 1`,
+            institution: find.institution,
+            mailAccountId: find.mailAccountId,
+            sender: find.sender,
+            remoteThreadId: find.remoteThreadId,
+            receivedAt: find.receivedAt,
+            updatedAt: stamp,
+          })
+          .where(and(legacyMatches, isNull(table.answer)));
         const [row] = await tx
           .insert(financeMailAccountFinds)
           .values({
@@ -685,7 +706,7 @@ export function createFinanceMailAccountsService({
       if (mailbox.notBefore && new Date(mailbox.notBefore).getTime() > now().getTime()) continue;
       for (let page = 0; page < financeMailScanTiming.pagesPerPass && continuing(); page += 1) {
         let skippedEligible = false;
-        let authenticationUnavailable = false;
+        let authenticationUnavailable = mailbox.failure === "unavailable";
         const outcome = await scan(run.userId, mailbox.mailAccountId, {
           since,
           gmailQuery,
@@ -749,14 +770,14 @@ export function createFinanceMailAccountsService({
           }
           mailbox = {
             ...mailbox,
-            state: authenticationUnavailable ? "failed" : over ? "done" : "running",
+            state: over ? (authenticationUnavailable ? "failed" : "done") : "running",
             examined,
             opened,
             openedByInstitution,
             capped,
             // Once finished, the total is exactly what was read, unless a limit stopped it.
             total: over && !capped ? examined : Math.max(estimate ?? 0, examined),
-            cursor: over || authenticationUnavailable ? null : outcome.page.cursor,
+            cursor: over ? null : outcome.page.cursor,
             failure: authenticationUnavailable ? "unavailable" : null,
             attempts: 0,
             notBefore: null,
@@ -842,6 +863,14 @@ export function createFinanceMailAccountsService({
           )
           .for("update");
         if (!before) throw new AppError("not_found", "That account was not found.");
+        if (
+          !before.findKey.startsWith(VERIFIED_FIND_PREFIX) &&
+          (input.answer !== null || before.answer === null)
+        )
+          throw new AppError(
+            "conflict",
+            "This account needs verified Mail evidence before it can be answered.",
+          );
         const [enabled] = await tx
           .select({ id: calendarAccounts.id })
           .from(calendarAccounts)

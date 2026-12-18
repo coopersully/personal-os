@@ -136,6 +136,31 @@ final class CalendarNowTests: XCTestCase {
     XCTAssertEqual(Set(edges).count, edges.count)
   }
 
+  func testDenseTimelineKeepsBothExpiriesAndPlanningMidnight() {
+    let now = at("15:00")
+    let formatter = ISO8601DateFormatter()
+    var dense = today()
+    dense.timeZone = "America/New_York"
+    dense.later = (1...40).map { index in
+      let start = now.addingTimeInterval(Double(index * 15))
+      return CalendarNow.Event(
+        id: String(index), title: "Busy", startsAt: formatter.string(from: start),
+        endsAt: formatter.string(from: start.addingTimeInterval(5)))
+    }
+    let snapshot = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: "2026-12-07T14:58:00Z", timeZone: dense.timeZone, tasks: [], reminders: [],
+      events: [], financeSummary: nil, stale: false, calendarToday: dense)
+    let dates = snapshot.calendarWidgetDates(from: now)
+    XCTAssertEqual(dates.count, 60)
+    XCTAssertEqual(dates, Set(dates).sorted())
+    XCTAssertEqual(dates.first, now)
+    XCTAssertEqual(dates[1], now.addingTimeInterval(15))
+    XCTAssertTrue(dates.contains(at("15:13")))
+    XCTAssertTrue(dates.contains(at("15:15")))
+    XCTAssertEqual(dates.last, parseDate("2026-12-08T05:00:00Z"))
+  }
+
   func testDurationText() {
     XCTAssertEqual(durationText(minutes: 45), "45 min")
     XCTAssertEqual(durationText(minutes: 120), "2 h")

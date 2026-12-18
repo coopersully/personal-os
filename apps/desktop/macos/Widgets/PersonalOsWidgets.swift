@@ -365,27 +365,15 @@ struct CalendarNowProvider: TimelineProvider {
   func getSnapshot(in context: Context, completion: @escaping (CalendarNowEntry) -> Void) {
     completion(CalendarNowEntry(date: Date(), snapshot: SharedSnapshotStore.read()))
   }
-  // One entry per event boundary for the rest of today; countdowns tick between them.
+  // Countdowns tick between timeline entries.
   func getTimeline(in context: Context, completion: @escaping (Timeline<CalendarNowEntry>) -> Void)
   {
     let now = Date()
     let s = SharedSnapshotStore.read()
-    var dates = [now]
-    if let s {
-      let midnight =
-        s.calendar.date(byAdding: .day, value: 1, to: s.calendar.startOfDay(for: now))
-        ?? now.addingTimeInterval(86400)
-      dates += (s.calendarToday?.boundaries(after: now) ?? []).filter { $0 < midnight }
-      dates.append(midnight)
-      for stamp in [s.generatedAt, s.calendarToday?.generatedAt] {
-        if let expiry = parseDate(stamp)?.addingTimeInterval(900), expiry > now, expiry < midnight {
-          dates.append(expiry)
-        }
-      }
-    }
+    let dates = s?.calendarWidgetDates(from: now) ?? [now]
     completion(
       Timeline(
-        entries: Array(Set(dates)).sorted().prefix(60).map {
+        entries: dates.map {
           CalendarNowEntry(date: $0, snapshot: s)
         }, policy: .after(now.addingTimeInterval(900))))
   }

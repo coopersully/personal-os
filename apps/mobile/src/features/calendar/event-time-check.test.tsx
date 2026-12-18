@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -24,6 +24,8 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   check: vi.fn(),
+  realSources: false,
+  loadSources: vi.fn(),
   sourceError: false,
   sourceRefresh: vi.fn(),
   owner: "owner-a",
@@ -35,12 +37,20 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({ api: { checkCalendarTime: h.check }, owner: h.owner, epoch: 1 }),
-  useCalendars: () => ({
-    data: [{ id: "work", isSelected: h.selected }],
-    isError: h.sourceError,
-    isFetching: false,
-    refetch: h.sourceRefresh,
-  }),
+  useCalendars: () =>
+    h.realSources
+      ? useQuery({
+          queryKey: ["settings", h.owner, 1, "calendar-sources"],
+          queryFn: h.loadSources,
+          initialData: [{ id: "work", isSelected: true }],
+          retry: false,
+        })
+      : {
+          data: [{ id: "work", isSelected: h.selected }],
+          isError: h.sourceError,
+          isFetching: false,
+          refetch: h.sourceRefresh,
+        },
   useEventsDuring: () => ({
     data: h.rows,
     isError: false,
@@ -84,13 +94,13 @@ vi.mock("../../components/action-toast", () => ({
   }),
 }));
 beforeEach(() => {
+  h.realSources = false;
+  h.loadSources.mockReset();
   h.sourceError = false;
-  h.sourceRefresh
-    .mockReset()
-    .mockImplementation(async () => ({
-      isError: false,
-      data: [{ id: "work", isSelected: h.selected }],
-    }));
+  h.sourceRefresh.mockReset().mockImplementation(async () => ({
+    isError: false,
+    data: [{ id: "work", isSelected: h.selected }],
+  }));
 });
 afterEach(() => {
   cleanup();
@@ -233,5 +243,39 @@ it("recovers failed sources before checking occupancy and rejects a changed sele
   deferred.resolve({ isError: false, data: [{ id: "work", isSelected: false }] });
   await expect(retry).rejects.toThrow("Sources changed or unavailable");
   read.unmount();
+  client.clear();
+});
+
+it("owns one failure toast for a real source refetch and releases feedback ownership afterward", async () => {
+  h.realSources = true;
+  h.loadSources.mockRejectedValue(new Error("Source offline"));
+  h.check.mockRejectedValue(new Error("Occupancy offline"));
+  const client = createMobileQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <TimeCheck
+        span={{ startsAt: "2026-12-09T17:00:00Z", endsAt: "2026-12-09T18:00:00Z" }}
+        allDay={false}
+        timeZone="UTC"
+      />
+    </QueryClientProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Check this time again" });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(h.error).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
+  expect(h.error).toHaveBeenCalledWith("Couldn’t check this time.", { id: "check-toast" });
+  expect(h.loadSources).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Couldn’t check this time.")).toBeNull();
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["settings", "owner-a", 1, "calendar-sources"],
+      exact: true,
+    });
+  });
+  expect(h.error).toHaveBeenCalledTimes(2);
+  cleanup();
   client.clear();
 });

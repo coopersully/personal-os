@@ -1,11 +1,12 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useRef, useSyncExternalStore } from "react";
+import { useContext, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
+import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme } from "../../theme";
 import { useCalendarScope, useCalendars, useEventsDuring, useNow } from "./data";
@@ -156,24 +157,33 @@ export function useEditorTimeCheck(
     async retry() {
       if (!onlineManager.isOnline() || !span) throw new Error("Availability is unconfirmed");
       const requested = latest.current;
-      const confirmed = await calendars.refetch();
-      if (
-        confirmed.isError ||
-        !confirmed.data ||
-        latest.current !== requested ||
-        !onlineManager.isOnline()
-      )
-        throw new Error("Sources changed or unavailable");
-      const checked = await cache.fetchQuery({
-        queryKey: keyFor(confirmed.data),
-        queryFn: load,
-        staleTime: 0,
-        retry: false,
-        meta: { scopedReadFeedback: true },
-      });
-      if (latest.current !== requested || !onlineManager.isOnline())
-        throw new Error("Time check changed");
-      return checked;
+      const release = holdReadFeedback(
+        cache
+          .getQueryCache()
+          .findAll({ queryKey: ["settings", owner, epoch, "calendar-sources"], exact: true }),
+      );
+      try {
+        const confirmed = await calendars.refetch();
+        if (
+          confirmed.isError ||
+          !confirmed.data ||
+          latest.current !== requested ||
+          !onlineManager.isOnline()
+        )
+          throw new Error("Sources changed or unavailable");
+        const checked = await cache.fetchQuery({
+          queryKey: keyFor(confirmed.data),
+          queryFn: load,
+          staleTime: 0,
+          retry: false,
+          meta: { scopedReadFeedback: true },
+        });
+        if (latest.current !== requested || !onlineManager.isOnline())
+          throw new Error("Time check changed");
+        return checked;
+      } finally {
+        release();
+      }
     },
   };
 }
@@ -195,6 +205,8 @@ export function TimeCheck({
   timeZone: string;
 }) {
   const occupancy = useEditorTimeCheck(allDay ? null : span, self, timeZone);
+  const retryLock = useRef(false);
+  const [retrying, setRetrying] = useState(false);
   if (allDay) return <SectionNote>All-day events aren’t compared with other events.</SectionNote>;
   if (!span) return null;
   return (
@@ -209,12 +221,15 @@ export function TimeCheck({
       {occupancy.state === "unknown" && (
         <Action
           label="Check this time again"
-          disabled={!occupancy.online || occupancy.fetchStatus !== "idle"}
+          disabled={retrying || !occupancy.online || occupancy.fetchStatus !== "idle"}
           onPress={() => {
+            if (retryLock.current) return;
             if (!occupancy.online) {
               actionToast("Go online to check time.").error();
               return;
             }
+            retryLock.current = true;
+            setRetrying(true);
             const id = actionToast("Checking time…").loading();
             let timer: ReturnType<typeof setTimeout>;
             const deadline = new Promise<never>((_, reject) => {
@@ -227,7 +242,11 @@ export function TimeCheck({
                 else actionToast("Time check finished").success({ id });
               })
               .catch(() => actionToast("Couldn’t check this time.").error({ id }))
-              .finally(() => clearTimeout(timer));
+              .finally(() => {
+                clearTimeout(timer);
+                retryLock.current = false;
+                setRetrying(false);
+              });
           }}
         />
       )}

@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
+  openDesktop: vi.fn(),
   confirm: vi.fn((_title: string) => true),
   desktop: false,
   toast: {
@@ -55,7 +56,10 @@ vi.mock("../tasks/ui", () => ({
     if (h.confirm(title)) accept();
   },
 }));
-vi.mock("./desktop-host", () => ({ isDesktopHost: () => h.desktop }));
+vi.mock("./desktop-host", () => ({
+  isDesktopHost: () => h.desktop,
+  openDesktopUrl: async (url: string) => h.openDesktop(url),
+}));
 vi.mock("./navigate", () => ({ shellNavigate: h.navigate }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
@@ -201,7 +205,9 @@ it("starts Google authorization that returns to setup, in this tab", async () =>
 it("opens authorization in the system browser on a Mac and refuses an unsafe address", async () => {
   h.desktop = true;
   await openProviderAuthorization("https://accounts.google.test/o");
-  expect(h.openURL).toHaveBeenCalledWith("https://accounts.google.test/o");
+  // The native opener: the webview cannot open a browser window itself.
+  expect(h.openDesktop).toHaveBeenCalledWith("https://accounts.google.test/o");
+  expect(h.openURL).not.toHaveBeenCalled();
   expect(() => openProviderAuthorization("http://accounts.google.test/o")).toThrow(
     "The authorization address is invalid.",
   );

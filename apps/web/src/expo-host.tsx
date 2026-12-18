@@ -7,6 +7,8 @@ import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-work
 import type { RendererLocation } from "./renderer.js";
 import { createWebQueryClient, prepareWebDocument, WebRoot } from "./web-root.js";
 
+// The Mac app's server settings and startup update gate, embedded by the Expo shell (NOH-300).
+export { DesktopServerSettings, DesktopStartupHold } from "./features/desktop/expo-desktop.js";
 export { createWebQueryClient };
 
 // The Expo web target owns the document; apply the same pre-paint classes as the Vite entry.

@@ -17,6 +17,30 @@ function internals(): TauriInternals | undefined {
 
 export const isDesktopHost = () => internals() !== undefined;
 
+/**
+ * The Mac app's auxiliary windows that load the renderer with a fragment: Quick access (the pet,
+ * `index.html#pet`, pet.rs) and the ritual card (`index.html#ritual`, ritual.rs). They are
+ * overlays, not documents: the web host draws them without the shell's frame or session gates.
+ */
+const overlayFragments: ReadonlySet<string> = new Set(["#pet", "#ritual"]);
+
+export function desktopOverlayWindow(): boolean {
+  return (
+    typeof window !== "undefined" && isDesktopHost() && overlayFragments.has(window.location.hash)
+  );
+}
+
+/**
+ * Opens an https address in the system browser through the native opener (the Vite renderer's
+ * `openUrl`). The webview cannot open windows, so `Linking.openURL` would do nothing there. The
+ * opener capability (src-tauri/capabilities/default.json) lists the addresses it may open.
+ */
+export async function openDesktopUrl(url: string): Promise<void> {
+  const host = internals();
+  if (!host) throw new Error("The Mac app is not available.");
+  await host.invoke("plugin:opener|open_url", { url });
+}
+
 let selectedServer: Promise<string> | undefined;
 
 function serverUrl(host: TauriInternals) {

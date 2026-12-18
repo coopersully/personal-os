@@ -1,6 +1,11 @@
 import { Navigator, Slot } from "expo-router";
 import { lazy, Suspense, useState } from "react";
 import { ExpoBrowserShell } from "../features/shell/browser-shell";
+import {
+  DesktopOverlay,
+  DesktopStartup,
+  desktopOverlayWindow,
+} from "../features/shell/desktop-window";
 import { expoNativeShell } from "../features/shell/flag";
 import { RoutePreload } from "../features/shell/route-preload";
 import { dispatch, type ExpoDispatch } from "../navigation/dispatch";
@@ -33,16 +38,24 @@ export default function WebRootLayout({
   nativeShell?: boolean;
 }) {
   // Decided once per document: one history owner (Expo Router) serves it throughout.
-  const [entry] = useState(() => nativeShellEntry(nativeShell));
+  const [overlay] = useState(desktopOverlayWindow);
+  const [entry] = useState(() => (overlay ? null : nativeShellEntry(nativeShell)));
+  // The Mac app's Quick access and ritual windows are web overlays, never shell documents.
+  if (overlay)
+    return (
+      <Navigator>
+        <DesktopOverlay />
+      </Navigator>
+    );
   return (
     <Navigator>
       {entry ? (
-        <>
+        <DesktopStartup>
           {entry.owner === "expo" ? <RoutePreload /> : null}
           <ExpoBrowserShell entry={entry}>
             <Slot />
           </ExpoBrowserShell>
-        </>
+        </DesktopStartup>
       ) : (
         <Suspense fallback={null}>
           <CompatWebHost />

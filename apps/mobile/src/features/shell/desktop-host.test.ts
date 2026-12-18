@@ -18,9 +18,11 @@ vi.mock("@tauri-apps/api/event", () => ({
 import {
   type DesktopAction,
   desktopHostFetch,
+  desktopOverlayWindow,
   desktopServerOrigin,
   followDesktopSession,
   isDesktopHost,
+  openDesktopUrl,
   receiveDesktopActions,
   resetDesktopServer,
 } from "./desktop-host";
@@ -179,4 +181,26 @@ it("stops a quick-action listener that registers after cleanup, and nothing outs
   await vi.waitFor(() => expect(tauriEvents.stops).toContain("desktop-action"));
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   expect(receiveDesktopActions({ run: vi.fn(), failed: vi.fn() })()).toBeUndefined();
+});
+
+it("recognizes the Mac app's Quick access and ritual windows only inside the host", () => {
+  window.location.hash = "#pet";
+  expect(desktopOverlayWindow()).toBe(true);
+  window.location.hash = "#ritual";
+  expect(desktopOverlayWindow()).toBe(true);
+  window.location.hash = "#composer";
+  expect(desktopOverlayWindow()).toBe(false);
+  window.location.hash = "#pet";
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  expect(desktopOverlayWindow()).toBe(false);
+  window.location.hash = "";
+});
+
+it("opens addresses in the system browser through the native opener", async () => {
+  await openDesktopUrl("https://nohmi.coopersully.me/terms/");
+  expect(invoke).toHaveBeenLastCalledWith("plugin:opener|open_url", {
+    url: "https://nohmi.coopersully.me/terms/",
+  });
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  await expect(openDesktopUrl("https://example.test")).rejects.toThrow("not available");
 });

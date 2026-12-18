@@ -505,20 +505,18 @@ describe("waitlist and invitation phone OpenAPI surface", () => {
 });
 
 describe("weekly review source selection OpenAPI contract", () => {
-  it("declares the optional human Tasks-only POST query without widening GET", () => {
-    const post = taskOperation("/v1/today/weekly-review", "post");
-    expect(post.parameters).toEqual([
-      {
-        in: "query",
-        name: "sources",
-        required: false,
-        schema: { type: "string", enum: ["tasks"] },
-      },
-    ]);
-    expect(post.description).toContain("Agents cannot select sources");
-    expect(post.description).toContain("existing saved week's response");
-    expect(post.responses?.[400]).toBeDefined();
-    expect(post.responses?.[403]).toBeDefined();
+  it("declares a separate human-only Tasks path that fails closed on old servers", () => {
+    const full = taskOperation("/v1/today/weekly-review", "post");
+    expect(full.parameters).toBeUndefined();
+    expect(full.description).toContain("sources query parameter is rejected");
+    expect(full.responses?.[400]).toBeDefined();
+    const tasks = taskOperation("/v1/today/weekly-review/tasks", "post");
+    expect(tasks.parameters).toBeUndefined();
+    expect(tasks.description).toContain("Human-only");
+    expect(tasks.description).toContain("old servers return 404 without saving");
+    expect(tasks.description).toContain("existing saved week's response");
+    expect(tasks.responses?.[400]).toBeDefined();
+    expect(tasks.responses?.[403]).toBeDefined();
     expect(
       taskOperation("/v1/today/weekly-review", "get").parameters?.map(({ name }) => name),
     ).toEqual(["periodStart"]);

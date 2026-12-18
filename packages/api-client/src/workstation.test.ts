@@ -61,7 +61,7 @@ it("binds Today and weekly reads, publications, preferences and carry-forwards t
   await check(c.getWeeklyReview(), weekly);
   await check(c.getWeeklyReview(date), `${weekly}?periodStart=${date}`);
   await check(c.saveWeeklyReview(), weekly, "POST");
-  await check(c.saveWeeklyReview("tasks"), `${weekly}?sources=tasks`, "POST");
+  await check(c.saveWeeklyReview("tasks"), `${weekly}/tasks`, "POST");
   await check(c.acceptWeeklyFollowUp(date, "reminders"), `${weekly}/carry-forward`, "POST", {
     periodStart: date,
     kind: "reminders",
@@ -154,4 +154,17 @@ it("preserves structured denial information and accepts an empty successful body
   } finally {
     fetch.mockRestore();
   }
+});
+
+it("fails closed on old servers without retrying a Tasks-only save as a full save", async () => {
+  const calls: string[] = [];
+  const client = createApiClient({
+    baseUrl: "https://local.test",
+    fetch: async (url) => {
+      calls.push(String(url));
+      return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
+    },
+  });
+  await expect(client.saveWeeklyReview("tasks")).rejects.toThrow();
+  expect(calls).toEqual(["https://local.test/v1/today/weekly-review/tasks"]);
 });

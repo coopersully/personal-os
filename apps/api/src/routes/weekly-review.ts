@@ -32,7 +32,6 @@ const weeklySources = {
 } as const;
 
 type Source = keyof typeof weeklySources;
-type Reference = { source: Source; id: string; revision: string };
 
 // Project every field explicitly, including nested records. Stored snapshots may predate
 // the current contract or contain fields from sources the reader can no longer access.
@@ -147,82 +146,29 @@ export function registerWeeklyReview(
       const range = localDateRange(start, end, user.zone);
       const from = new Date(range.from),
         to = new Date(range.to);
-      const references: Reference[] = [];
-      function reference(source: Source, rows: { id: string; revision?: number | null }[]) {
-        for (const row of rows) {
-          references.push({
-            source,
-            id: row.id,
-            revision:
-              row.revision != null
-                ? String(row.revision)
-                : createHash("sha256").update(JSON.stringify(row)).digest("hex"),
-          });
-        }
-      }
       async function commitments(kind: "task" | "reminder") {
         const due = and(gte(reminders.dueAt, from), lt(reminders.dueAt, to));
         const completed = and(gte(reminders.completedAt, from), lt(reminders.completedAt, to));
-        if (!save) {
-          const [counts] = await tx
-            .select({
-              due: sql<number>`count(*) filter (where ${due})`.mapWith(Number),
-              completedByEnd:
-                sql<number>`count(*) filter (where ${due} and ${reminders.completedAt} < ${to})`.mapWith(
-                  Number,
-                ),
-              completedDuringWeek: sql<number>`count(*) filter (where ${completed})`.mapWith(
+        const [counts] = await tx
+          .select({
+            due: sql<number>`count(*) filter (where ${due})`.mapWith(Number),
+            completedByEnd:
+              sql<number>`count(*) filter (where ${due} and ${reminders.completedAt} < ${to})`.mapWith(
                 Number,
               ),
-            })
-            .from(reminders)
-            .where(
-              and(
-                eq(reminders.userId, userId),
-                eq(reminders.kind, kind),
-                ne(reminders.status, "cancelled"),
-                isNull(reminders.deletedAt),
-                or(due, completed),
-              ),
-            );
-          return counts!;
-        }
-        {
-          const rows = await tx
-            .select({
-              id: reminders.id,
-              revision: reminders.taskRevision,
-              updatedAt: reminders.updatedAt,
-              dueAt: reminders.dueAt,
-              completedAt: reminders.completedAt,
-            })
-            .from(reminders)
-            .where(
-              and(
-                eq(reminders.userId, userId),
-                eq(reminders.kind, kind),
-                ne(reminders.status, "cancelled"),
-                isNull(reminders.deletedAt),
-                or(due, completed),
-              ),
-            )
-            .orderBy(asc(reminders.id));
-          reference(kind === "task" ? "tasks" : "reminders", rows);
-          return {
-            due: rows.filter((row) => row.dueAt && row.dueAt >= from && row.dueAt < to).length,
-            completedByEnd: rows.filter(
-              (row) =>
-                row.dueAt &&
-                row.dueAt >= from &&
-                row.dueAt < to &&
-                row.completedAt &&
-                row.completedAt < to,
-            ).length,
-            completedDuringWeek: rows.filter(
-              (row) => row.completedAt && row.completedAt >= from && row.completedAt < to,
-            ).length,
-          };
-        }
+            completedDuringWeek: sql<number>`count(*) filter (where ${completed})`.mapWith(Number),
+          })
+          .from(reminders)
+          .where(
+            and(
+              eq(reminders.userId, userId),
+              eq(reminders.kind, kind),
+              ne(reminders.status, "cancelled"),
+              isNull(reminders.deletedAt),
+              or(due, completed),
+            ),
+          );
+        return counts!;
       }
       const snapshot: WeeklyReview = {
         saved: save,
@@ -238,7 +184,6 @@ export function registerWeeklyReview(
                 id: goals.id,
                 title: goals.title,
                 progress: goals.progress,
-                updatedAt: goals.updatedAt,
               })
               .from(goals)
               .where(and(eq(goals.userId, userId), eq(goals.status, "active")))
@@ -248,7 +193,6 @@ export function registerWeeklyReview(
           ? await tx
               .select({
                 id: financeGoals.id,
-                revision: financeGoals.version,
                 name: financeGoals.name,
                 targetAmount: financeGoals.targetAmount,
                 currentAmount: financeGoals.currentAmount,
@@ -258,13 +202,10 @@ export function registerWeeklyReview(
               .orderBy(asc(financeGoals.id))
           : null,
       };
-      if (save && snapshot.goals) reference("goals", snapshot.goals);
-      if (save && snapshot.financeGoals) reference("financeGoals", snapshot.financeGoals);
       const projected = authorizedSnapshot(snapshot, principal);
-      if (save) {
-        const stored = { ...projected, evidence: { version: 1, references } };
-        await tx.insert(todayWeeklyReviews).values({ userId, periodStart, snapshot: stored });
-      }
+      // Keep the persisted payload compatible with readers predating allowlisting.
+      // Coverage is projected only; evidence storage waits for that reader baseline.
+      if (save) await tx.insert(todayWeeklyReviews).values({ userId, periodStart, snapshot });
       return projected;
     });
   }
@@ -324,10 +265,22 @@ export function registerWeeklyReview(
     requireScope("today:read"),
     requireScope("today:publish"),
     async (c) => {
-      if ((c.req.queries("sources")?.length ?? 0) > 1)
-        throw new AppError("invalid_request", "Choose one review source selection.");
-      const sources = z.literal("tasks").optional().parse(c.req.query("sources"));
-      return c.json(await read(c.get("principal"), true, undefined, sources));
+      if (c.req.queries("sources") !== undefined)
+        throw new AppError("invalid_request", "Use the Tasks-only review endpoint.");
+      return c.json(await read(c.get("principal"), true));
+    },
+  );
+  // Old servers have no handler for this path: a newer client fails closed with 404.
+  app.post(
+    "/v1/today/weekly-review/tasks",
+    requireHuman,
+    requireScope("today:read"),
+    requireScope("today:publish"),
+    requireScope("tasks:read"),
+    async (c) => {
+      if (c.req.queries("sources") !== undefined)
+        throw new AppError("invalid_request", "Source query selection is unsupported.");
+      return c.json(await read(c.get("principal"), true, undefined, "tasks"));
     },
   );
 }

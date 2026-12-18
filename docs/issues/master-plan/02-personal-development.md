@@ -34,14 +34,14 @@
 ## D4 · Reviews with evidence
 
 **Current increment · Habits and goals owner.** The weekly snapshot route now supports explicit
-human Tasks-only selection, internal versioned references, source coverage and allowlisted
+human Tasks-only path, projected source coverage and allowlisted
 reopening of current and legacy snapshots. Default agent source requirements are preserved.
 No new sources or migration are introduced. API behavior is recorded in
 [Weekly review API sources](../../mcp.md#weekly-review-api-sources).
 
 - [x] Implement Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; add focused HTTP, typed-client and OpenAPI regressions.
-- [x] Focused OpenAPI contract: `pnpm exec vitest run apps/api/src/openapi.test.ts --maxWorkers=1 -t 'weekly review source selection OpenAPI contract'` — 1 passed, 14 skipped on `add2f6224`.
-- [x] Focused HTTP and typed-client regressions: `pnpm exec vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000` — 10 passed in 2 files on `dc0d48e67`. All five D4 code/test paths were verified byte-identical on `add2f6224`; receipt reused without another test job.
+- [ ] Reverify the rollout repair: `pnpm exec vitest run apps/api/src/openapi.test.ts --maxWorkers=1 -t 'weekly review source selection OpenAPI contract'` and `pnpm exec vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000`. Earlier 11 passing checks predate the route/storage repair and do not establish current acceptance.
+- [ ] Add internal versioned references only after the allowlisting reader baseline is deployed and rollback safety is established. This first rollout stores legacy fields only, with null omitted sections; coverage is read-time projection. A separate Tasks-only POST path fails with 404 on older binaries; the typed client never falls back to full save.
 - [ ] Complete independent acceptance and policy-complete frozen-candidate verification before merge; release evidence remains pending.
 - Dependencies: I1 scoped access, D2 observations and P1 Calendar coverage are required before extending the snapshot to those sources. Existing checklist items below remain open for the full D4 outcome.
 

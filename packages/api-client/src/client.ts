@@ -565,7 +565,7 @@ export function createApiClient(options: ClientOptions) {
       );
     },
     async saveWeeklyReview(sources?: "tasks"): Promise<WeeklyReview> {
-      return request("/v1/today/weekly-review" + (sources ? "?sources=" + sources : ""), {
+      return request("/v1/today/weekly-review" + (sources === "tasks" ? "/tasks" : ""), {
         method: "POST",
       });
     },

@@ -307,7 +307,7 @@ it("snapshots a completed local week across DST and filters stored sources again
   principal = { ...principal, userId: other };
   expect((await app.request(path + "?periodStart=2026-11-01")).status).toBe(404);
 });
-it("saves a human Tasks-only review with private versioned evidence and honest source coverage", async () => {
+it("saves a human Tasks-only review with rollback-compatible storage and honest source coverage", async () => {
   clock = new Date("2027-01-10T15:00:00Z");
   const taskService = createTaskService({
     db: database.db,
@@ -368,14 +368,15 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
   const path = "/v1/today/weekly-review";
   expect((await app.request(path, { method: "POST" })).status).toBe(403);
   principal.scopes = fullScopes;
-  expect((await app.request(path + "?sources=tasks", { method: "POST" })).status).toBe(403);
+  expect((await app.request(path + "/tasks", { method: "POST" })).status).toBe(403);
   principal = { ...principal, actorType: "user" };
-  for (const selection of ["finance", "", "tasks,finance", "tasks&sources=tasks"]) {
+  for (const selection of ["tasks", "finance", "", "tasks,finance", "tasks&sources=tasks"]) {
     expect((await app.request(path + "?sources=" + selection, { method: "POST" })).status).toBe(
       400,
     );
   }
-  const response = await app.request(path + "?sources=tasks", { method: "POST" });
+  expect((await app.request(path + "/tasks?sources=tasks", { method: "POST" })).status).toBe(400);
+  const response = await app.request(path + "/tasks", { method: "POST" });
   expect(response.status).toBe(200);
   const saved = await response.json();
   expect(saved).toMatchObject({
@@ -393,10 +394,11 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
       financeGoals: "withheld",
     },
   });
+  principal.scopes = new Set(["today:read", "today:publish"]);
+  expect((await app.request(path + "/tasks", { method: "POST" })).status).toBe(403);
+  principal.scopes = fullScopes;
   expect(saved).not.toHaveProperty("evidence");
-  expect(await (await app.request(path + "?sources=tasks", { method: "POST" })).json()).toEqual(
-    saved,
-  );
+  expect(await (await app.request(path + "/tasks", { method: "POST" })).json()).toEqual(saved);
   const reopened = await (await app.request(path)).json();
   expect(reopened).toMatchObject({
     financeGoals: null,
@@ -404,12 +406,23 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
   });
   const rows = await database.db.select().from(todayWeeklyReviews);
   const stored = rows.find((row) => row.userId === other && row.periodStart === saved.periodStart)!;
-  expect(stored.snapshot).toMatchObject({
-    evidence: {
-      version: 1,
-      references: [{ source: "tasks", id: task.id, revision: String(task.revision) }],
-    },
-  });
+  expect(Object.keys(stored.snapshot).sort()).toEqual(
+    [
+      "saved",
+      "periodStart",
+      "periodEnd",
+      "timezone",
+      "observedAt",
+      "tasks",
+      "reminders",
+      "goals",
+      "financeGoals",
+    ].sort(),
+  );
+  expect(stored.snapshot.tasks).toEqual({ due: 1, completedByEnd: 0, completedDuringWeek: 0 });
+  expect(stored.snapshot).not.toHaveProperty("coverage");
+  expect(stored.snapshot).not.toHaveProperty("evidence");
+  expect(JSON.stringify(stored.snapshot)).not.toContain(task.id);
   expect(stored.snapshot).toMatchObject({ reminders: null, goals: null, financeGoals: null });
   expect(JSON.stringify(stored.snapshot)).not.toContain("private-finance-answer");
   expect(JSON.stringify(stored.snapshot)).not.toContain('"source":"financeGoals"');
@@ -427,13 +440,11 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
   principal.scopes = fullScopes;
   const full = await (await app.request(path, { method: "POST" })).json();
   expect(full.financeGoals).toEqual([expect.objectContaining({ name: "private-finance-answer" })]);
-  const narrowed = await (await app.request(path + "?sources=tasks", { method: "POST" })).json();
+  const narrowed = await (await app.request(path + "/tasks", { method: "POST" })).json();
   expect(narrowed).toMatchObject({ reminders: null, goals: null, financeGoals: null });
   expect(JSON.stringify(narrowed)).not.toContain("private-finance-answer");
   expect(narrowed).not.toHaveProperty("evidence");
-  expect(await (await app.request(path + "?sources=tasks", { method: "POST" })).json()).toEqual(
-    narrowed,
-  );
+  expect(await (await app.request(path + "/tasks", { method: "POST" })).json()).toEqual(narrowed);
   expect(await (await app.request(path)).json()).toEqual(full);
 });
 

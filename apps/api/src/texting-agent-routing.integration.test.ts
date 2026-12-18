@@ -5,6 +5,7 @@ import {
   automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
+  financeSmsCompletions,
   migrateDatabase,
   textInboundClaims,
   textingAgentQueue,
@@ -17,7 +18,10 @@ import {
 import { textingConsentVersion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
+import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowledgement.js";
 import { encryptJson } from "./security.js";
+import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { bindInboundReply } from "./texting-reply-binding.js";
 import { createTextingService } from "./texting-service.js";
 
@@ -47,6 +51,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
       id: userId,
       email: `${userId}@example.test`,
       displayName: "Routing fixture",
+      planningTimezone: "America/New_York",
       passwordHash: "unused",
     });
     await database.db.insert(textingConnections).values({
@@ -105,12 +110,12 @@ describe.sequential("general SMS and Finance reply admission", () => {
       senderPhoneNumber: "+18885550100",
       twilio,
     });
-    const inbound = async (body: string) => {
+    const inbound = async (body: string, sid = `SM${crypto.randomUUID()}`) => {
       current = new Date(current.getTime() + 1000);
       await service.inbound({
         From: phone,
         To: "+18885550100",
-        MessageSid: `SM${crypto.randomUUID()}`,
+        MessageSid: sid,
         Body: body,
       });
     };
@@ -160,16 +165,85 @@ describe.sequential("general SMS and Finance reply admission", () => {
       if (!claim) throw new Error("Missing claim");
       return bindInboundReply(database.db, userId, claim.messageId, () => true, now());
     }
-    return { service, inbound, questions, queue, legacyReply, userId, phone };
+    async function historical(body: string) {
+      const [message] = await database.db
+        .insert(textMessages)
+        .values({
+          userId,
+          connectionId,
+          body,
+          direction: "inbound",
+          status: "delivered",
+          occurredAt: new Date(current.getTime() + 1000),
+          occurredAtSource: "provider",
+          providerMessageSid: `SM${crypto.randomUUID()}`,
+        })
+        .returning();
+      if (!message) throw new Error("Missing historical SMS");
+      await database.db
+        .insert(textInboundClaims)
+        .values({
+          userId,
+          connectionId,
+          consentEpoch: 1,
+          messageId: message.id,
+          createdAt: message.occurredAt,
+        });
+    }
+    const completions = () =>
+      database.db
+        .select()
+        .from(financeSmsCompletions)
+        .where(eq(financeSmsCompletions.userId, userId));
+    const bindings = () =>
+      database.db.select().from(textReplyBindings).where(eq(textReplyBindings.userId, userId));
+    const finance = { inspectSmsReceipt: vi.fn(), executeAnswer: vi.fn() };
+    const recovery = createTextingRecoveryService({
+      db: database.db,
+      enabled: () => true,
+      finance,
+      now,
+    });
+    const acknowledge = () =>
+      createFinanceSmsAcknowledgementDispatcher({
+        db: database.db,
+        enabled: () => true,
+        now,
+        recovery,
+        texting: service,
+      })();
+    return {
+      service,
+      inbound,
+      questions,
+      queue,
+      legacyReply,
+      userId,
+      phone,
+      completions,
+      bindings,
+      finance,
+      recovery,
+      acknowledge,
+      twilio,
+      historical,
+      now,
+    };
   }
 
-  it("keeps new workspace requests out of an open free-text Finance question", async () => {
-    const f = await fixture();
-    await f.questions(["free_text"]);
-    await f.inbound("Schedule lunch tomorrow");
-    expect(await f.queue()).toHaveLength(1);
-    expect(await f.legacyReply()).toMatchObject({ state: "unavailable" });
-  });
+  it.each([true, false])(
+    "keeps new requests out of free-text Finance answers (enrolled %s)",
+    async (enabled) => {
+      const f = await fixture(enabled);
+      await f.questions(["free_text"]);
+      const sid = `SM${crypto.randomUUID()}`;
+      await f.inbound("Schedule lunch tomorrow", sid);
+      await f.inbound("Schedule lunch tomorrow", sid);
+      expect(await f.queue()).toMatchObject([{ cancelledAt: enabled ? null : expect.any(Date) }]);
+      expect(await f.legacyReply()).toMatchObject({ state: "unavailable" });
+      expect(await f.bindings()).toMatchObject([{ state: "open", inboundClaimId: null }]);
+    },
+  );
   it("preserves exact bounded choice answers and explicitly numbered free-text answers", async () => {
     const choice = await fixture();
     await choice.questions(["choices"]);
@@ -185,6 +259,9 @@ describe.sequential("general SMS and Finance reply admission", () => {
       classifiedAt: expect.any(Date),
       replyToMessageIds: [expect.any(String)],
     });
+    expect(await choice.bindings()).toMatchObject([
+      { state: "pending", canonicalAnswer: "yes", inboundClaimId: expect.any(String) },
+    ]);
     expect(await choice.legacyReply()).toMatchObject({ state: "pending" });
     const text = await fixture();
     await text.questions(["free_text"]);
@@ -192,22 +269,84 @@ describe.sequential("general SMS and Finance reply admission", () => {
     expect(await text.queue()).toHaveLength(0);
     expect(await text.legacyReply()).toMatchObject({ state: "pending" });
   });
-  it("keeps ambiguous multi-item answers and unconfirmed outbound evidence in the general queue", async () => {
-    const ambiguous = await fixture();
-    await ambiguous.questions(["choices", "choices"]);
-    await ambiguous.inbound("yes");
-    expect(await ambiguous.queue()).toHaveLength(1);
-    const unconfirmed = await fixture();
-    await unconfirmed.questions(["choices"], false);
-    await unconfirmed.inbound("yes");
-    expect(await unconfirmed.queue()).toHaveLength(1);
-  });
-  it("preserves unopted legacy free-text handling", async () => {
-    const f = await fixture(false);
-    await f.questions(["free_text"]);
-    await f.inbound("Yes, with Sam");
+  it.each([true, false])(
+    "clarifies once even if a sibling expires before recovery (enrolled %s)",
+    async (enabled) => {
+      const f = await fixture(enabled);
+      await f.questions(["choices", "choices"]);
+      const sid = `SM${crypto.randomUUID()}`;
+      await Promise.all([f.inbound("yes", sid), f.inbound("yes", sid)]);
+      expect(await f.queue()).toHaveLength(0);
+      expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+      const [first] = await f.bindings();
+      if (!first) throw new Error("Missing binding");
+      await database.db
+        .update(textReplyBindings)
+        .set({ state: "expired" })
+        .where(eq(textReplyBindings.id, first.id));
+      await f.recovery.runPage(f.userId, { limit: 10 });
+      expect(f.finance.executeAnswer).not.toHaveBeenCalled();
+      expect((await f.bindings()).every((row) => !row.inboundClaimId)).toBe(true);
+      await f.acknowledge();
+      await f.acknowledge();
+      expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+      expect(await f.completions()).toMatchObject([
+        { acknowledgementMessageId: expect.any(String) },
+      ]);
+    },
+  );
+
+  it("does not route an answer to an unconfirmed outbound to a general agent", async () => {
+    const f = await fixture();
+    await f.questions(["choices"], false);
+    await f.inbound("yes");
     expect(await f.queue()).toHaveLength(0);
-    expect(await f.legacyReply()).toMatchObject({ state: "pending" });
+    expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+  });
+  it.each([true, false])(
+    "clarifies unnumbered free text even when it starts with yes (enrolled %s)",
+    async (enabled) => {
+      const f = await fixture(enabled);
+      await f.questions(["free_text"]);
+      await f.inbound("Yes, with Sam");
+      expect(await f.queue()).toHaveLength(0);
+      expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+      expect(await f.legacyReply()).toMatchObject({ state: "unavailable" });
+    },
+  );
+  it.each(["Schedule lunch tomorrow", "Dinner with Sam"])(
+    "never infers a Finance answer from historical raw text %s",
+    async (body) => {
+      const f = await fixture(false);
+      await f.questions(["free_text"]);
+      await f.historical(body);
+      await createFinanceSmsContextDispatcher({
+        db: database.db,
+        enabled: () => true,
+        now: f.now,
+      })();
+      await f.recovery.runPage(f.userId, { limit: 10 });
+      expect(await f.queue()).toMatchObject([{ cancelledAt: expect.any(Date) }]);
+      expect(await f.completions()).toHaveLength(0);
+      expect(await f.bindings()).toMatchObject([{ state: "open", inboundClaimId: null }]);
+      expect(f.finance.executeAnswer).not.toHaveBeenCalled();
+    },
+  );
+  it("cannot infer an unnumbered historical target from a surviving choice", async () => {
+    const f = await fixture(false);
+    await f.questions(["choices"]);
+    await f.historical("yes");
+    await f.recovery.runPage(f.userId, { limit: 10 });
+    await f.recovery.runPage(f.userId, { limit: 10 });
+    expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+    expect(await f.bindings()).toMatchObject([{ state: "open", inboundClaimId: null }]);
+    expect(f.finance.executeAnswer).not.toHaveBeenCalled();
+  });
+  it("keeps a stale numbered answer out of the general queue", async () => {
+    const f = await fixture();
+    await f.inbound("1: yes");
+    expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+    expect(await f.queue()).toHaveLength(0);
   });
   it("records HELP without creating executable reply work", async () => {
     const f = await fixture();

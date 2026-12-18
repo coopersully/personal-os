@@ -1,5 +1,6 @@
 import { createAccessTokenInputSchema } from "./auth.js";
 import {
+  classifyInboundText,
   financeTextReplyStatusSchema,
   formatMailConversation,
   nextAgentCheckLabel,
@@ -12,6 +13,47 @@ import {
   textConversationQuerySchema,
   textingConsentVersion,
 } from "./texting.js";
+
+describe("inbound SMS routing", () => {
+  const free = {
+    id: "question",
+    itemNumber: 1,
+    answerMode: "free_text",
+    answerVocabulary: null,
+  } as const;
+  const choice = { ...free, answerMode: "choices", answerVocabulary: ["yes", "no"] } as const;
+  it("separates new requests from answers without relying on enrollment", () => {
+    for (const body of [
+      "Schedule lunch tomorrow",
+      "Move my errand and check the bill",
+      "Finance: a new note",
+    ])
+      expect(classifyInboundText(body, [free])).toEqual({ state: "request" });
+    expect(classifyInboundText("Yes, do that", [])).toEqual({ state: "request" });
+    expect(classifyInboundText("1: Sam", [free])).toEqual({
+      state: "matched",
+      choices: [{ bindingId: free.id, answer: "Sam" }],
+    });
+    expect(classifyInboundText("yes", [choice])).toMatchObject({ state: "matched" });
+  });
+  it("keeps ambiguous or malformed replies away from both execution paths", () => {
+    const batch = [choice, { ...choice, id: "other", itemNumber: 2 }];
+    for (const body of ["yes", "1 yes, 1 no", "3 yes", "approve"])
+      expect(classifyInboundText(body, batch)).toMatchObject({ state: "unavailable" });
+    for (const body of [
+      "1:15 lunch",
+      "approve",
+      "yes schedule lunch",
+      "Yes, schedule lunch tomorrow",
+    ])
+      expect(classifyInboundText(body, [free])).toMatchObject({ state: "unavailable" });
+    expect(classifyInboundText("1: yes", [])).toMatchObject({ state: "unavailable" });
+    expect(classifyInboundText("2 no", batch)).toEqual({
+      state: "matched",
+      choices: [{ bindingId: "other", answer: "no" }],
+    });
+  });
+});
 
 it("keeps exact Finance SMS reply status finite and free of private evidence", () => {
   const safe = {

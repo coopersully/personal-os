@@ -267,7 +267,7 @@ describe.sequential("signed SMS child admission", () => {
   it.each(["before", "delayed"] as const)(
     "does not attach a %s reply to work created after its provider occurrence",
     async (replyTiming) => {
-      const f = await fixture("Purpose", replyTiming);
+      const f = await fixture("1: Purpose", replyTiming);
       const { binding } = await singleBinding(f);
       expect(f.outbound.providerSubmittedAt?.getTime()).toBeGreaterThan(
         f.inbound.occurredAt.getTime(),
@@ -288,7 +288,7 @@ describe.sequential("signed SMS child admission", () => {
   );
 
   it("rejects equal provider handoff and inbound times while accepting a clearly later reply", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const { binding } = await singleBinding(f);
     if (!f.outbound.providerSubmittedAt) throw new Error("Missing provider handoff");
     const [sameTime] = await database.db
@@ -325,7 +325,7 @@ describe.sequential("signed SMS child admission", () => {
   it.each(["after", "equal"] as const)(
     "does not attach a reply that predates or equals provider handoff (%s)",
     async (handoffTiming) => {
-      const f = await fixture("Purpose", "after", handoffTiming);
+      const f = await fixture("1: Purpose", "after", handoffTiming);
       const { binding } = await singleBinding(f);
       expect(binding.createdAt.getTime()).toBeLessThan(f.inbound.occurredAt.getTime());
       expect(f.claim.createdAt.getTime()).toBeGreaterThan(binding.createdAt.getTime());
@@ -346,7 +346,7 @@ describe.sequential("signed SMS child admission", () => {
   );
 
   it("waits without an authoritative provider handoff timestamp", async () => {
-    const f = await fixture("Purpose", "after", "missing");
+    const f = await fixture("1: Purpose", "after", "missing");
     const { binding, operationId, work } = await singleBinding(f);
     await database.db
       .update(textMessages)
@@ -383,7 +383,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("accepts provider ordering despite independent database and provider clock skew", async () => {
-    const f = await fixture("Purpose", "delayed", "skew");
+    const f = await fixture("1: Purpose", "delayed", "skew");
     const { binding } = await singleBinding(f);
     expect(f.outbound.providerSubmittedAt?.getTime()).toBeLessThan(f.inbound.occurredAt.getTime());
     expect(f.inbound.occurredAt.getTime()).toBeLessThan(binding.createdAt.getTime());
@@ -392,7 +392,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("preserves provider time and SID through callbacks without backfilling legacy evidence", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const original = f.outbound.providerSubmittedAt;
     if (!original) throw new Error("Missing provider timestamp fixture");
     await database.db
@@ -433,7 +433,7 @@ describe.sequential("signed SMS child admission", () => {
       status: "sent",
     });
 
-    const legacy = await fixture("Purpose", "after", "missing");
+    const legacy = await fixture("1: Purpose", "after", "missing");
     expect(legacy.outbound.providerSubmittedAt).toBeNull();
     await expect(
       database.db
@@ -601,7 +601,7 @@ describe.sequential("signed SMS child admission", () => {
   it.each(["failed", "undelivered"] as const)(
     "does not attach or admit a reply to a terminal %s outbound",
     async (status) => {
-      const f = await fixture("Purpose");
+      const f = await fixture("1: Purpose");
       const { binding, operationId, work } = await singleBinding(f);
       await database.db
         .update(textMessages)
@@ -637,7 +637,7 @@ describe.sequential("signed SMS child admission", () => {
   );
 
   it("rejects a pending answer after a terminal delivery callback without consuming it", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const { binding, operationId, work } = await singleBinding(f);
     expect((await bindInboundReply(database.db, f.userId, f.inbound.id)).state).toBe("pending");
     await service().updateStatus({
@@ -673,7 +673,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("lets a terminal callback win the outbound lock before admission with no partial consume", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const { binding, operationId, work } = await singleBinding(f);
     expect((await bindInboundReply(database.db, f.userId, f.inbound.id)).state).toBe("pending");
     let releaseWriter: (() => void) | undefined;
@@ -735,7 +735,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("keeps unconfirmed delivery and reversible disablement retryable without attaching", async () => {
-    const f = await fixture("Purpose", "after", "unsubmitted");
+    const f = await fixture("1: Purpose", "after", "unsubmitted");
     const { binding, operationId, work } = await singleBinding(f);
     expect(await bindInboundReply(database.db, f.userId, f.inbound.id)).toEqual({
       state: "waiting",
@@ -814,7 +814,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("rolls back consume when Texting is disabled after admission", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const { binding, operationId, work } = await singleBinding(f);
     expect((await bindInboundReply(database.db, f.userId, f.inbound.id)).state).toBe("pending");
     let enabled = true;
@@ -885,7 +885,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("sweeps only expired open bindings and permits their owner-live cleanup", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const { binding: pending } = await singleBinding(f);
     expect((await bindInboundReply(database.db, f.userId, f.inbound.id)).state).toBe("pending");
     const [expired] = await database.db
@@ -1135,7 +1135,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("requires a signed claim and an open outbound work item before parsing", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const [unclaimed] = await database.db
       .insert(textMessages)
       .values({
@@ -1267,7 +1267,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("rejects cross-connection evidence and preserves pending history until explicit cleanup", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const foreign = await fixture("Foreign");
     await expect(
       database.db.insert(textInboundClaims).values({
@@ -1352,7 +1352,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("enforces same-owner message/claim/outbound connection identity at the database boundary", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     // Current production schema permits only one connection per owner. Removing that
     // unrelated unique index inside a rolled-back transaction proves the composite FKs
     // remain correct if the one-connection policy later changes.
@@ -1410,7 +1410,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("rolls back accepted consumption with its caller transaction and retains acceptance after disconnect", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const operationId = randomUUID();
     const work = {
       domain: "finances" as const,
@@ -1490,7 +1490,7 @@ describe.sequential("signed SMS child admission", () => {
   });
 
   it("orders admission against disconnect, STOP, message status, and queued owner deletion", async () => {
-    const f = await fixture("Purpose");
+    const f = await fixture("1: Purpose");
     const operationId = randomUUID();
     const work = {
       domain: "finances" as const,
@@ -1593,7 +1593,7 @@ describe.sequential("signed SMS child admission", () => {
       ).toBe("unavailable");
     });
 
-    const stop = await fixture("Purpose");
+    const stop = await fixture("1: Purpose");
     const stopOperationId = randomUUID();
     const stopWork = {
       domain: "finances" as const,
@@ -1676,7 +1676,7 @@ describe.sequential("signed SMS child admission", () => {
       .where(eq(textInboundClaims.userId, stop.userId));
     expect(stopClaims).toHaveLength(1); // the original ordinary message only
 
-    const status = await fixture("Purpose");
+    const status = await fixture("1: Purpose");
     await service().updateStatus({
       MessageSid: status.inbound.providerMessageSid ?? "",
       MessageStatus: "sent",
@@ -1687,7 +1687,7 @@ describe.sequential("signed SMS child admission", () => {
       .where(eq(textMessages.id, status.inbound.id));
     expect(unchanged[0]?.status).toBe("delivered");
 
-    const deleting = await fixture("Purpose");
+    const deleting = await fixture("1: Purpose");
     let releaseOwner: (() => void) | undefined;
     let ownerHeld: (() => void) | undefined;
     const ownerHeldPromise = new Promise<void>((resolveHeld) => {
@@ -1720,7 +1720,7 @@ describe.sequential("signed SMS child admission", () => {
       run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<unknown>,
       failure = false,
     ) {
-      const f = await fixture("Purpose");
+      const f = await fixture("1: Purpose");
       let release: (() => void) | undefined;
       let held: (() => void) | undefined;
       const heldPromise = new Promise<void>((resolveHeld) => {

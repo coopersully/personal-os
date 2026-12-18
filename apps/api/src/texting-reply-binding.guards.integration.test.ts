@@ -50,7 +50,7 @@ describe.sequential("texting reply binding guards", () => {
     return userId;
   }
 
-  async function fixture(body = "Purpose") {
+  async function fixture(body = "1: Purpose") {
     const userId = await owner();
     const phone = `+1${userId.replaceAll("-", "").slice(0, 10)}`;
     const anchor = Date.now();

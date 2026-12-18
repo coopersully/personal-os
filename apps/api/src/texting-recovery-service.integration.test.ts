@@ -88,7 +88,7 @@ describe.sequential("Texting signed-claim recovery", () => {
       .values({
         userId,
         connectionId: connection.id,
-        body: children === 1 ? "Dinner with Sam" : "1: Dinner with Sam\n---\n2: Taxi",
+        body: children === 1 ? "1: Dinner with Sam" : "1: Dinner with Sam\n---\n2: Taxi",
         direction: "inbound",
         status: "delivered",
         providerMessageSid: randomUUID(),

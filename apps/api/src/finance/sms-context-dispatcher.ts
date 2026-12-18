@@ -146,7 +146,17 @@ export function createFinanceSmsContextDispatcher(options: {
               .select({ id: financeSmsCompletions.claimId })
               .from(financeSmsCompletions)
               .where(eq(financeSmsCompletions.claimId, claim.id));
-            if (!locked || completed || bound) return;
+            // Recovery can claim a historical message for general routing after the scan.
+            const [request] = await tx
+              .select({ id: textingAgentQueue.claimId })
+              .from(textingAgentQueue)
+              .where(
+                and(
+                  eq(textingAgentQueue.userId, claim.userId),
+                  eq(textingAgentQueue.claimId, claim.id),
+                ),
+              );
+            if (!locked || completed || bound || request) return;
             await tx.insert(financeSmsCompletions).values({
               userId: claim.userId,
               claimId: claim.id,

@@ -180,3 +180,38 @@ it("saves unmoved edits to a task without a project at its current revision", as
   );
   expect(toast.success).toHaveBeenCalledWith("Task updated.");
 });
+
+it.each([
+  { assigneeUserId: "peer", joined: false },
+  { assigneeUserId: null, joined: true },
+])(
+  "saves a title without overwriting another planner's private timing (joined=$joined)",
+  async ({ assigneeUserId, joined }) => {
+    if (!joined)
+      api.listTaskProjects.mockResolvedValue({
+        items: [
+          { id: "shared", listId: "work", name: "Move", availability: "active", lifecycle: "open" },
+        ],
+        nextCursor: null,
+      });
+    const shared = {
+      ...task,
+      projectId: "shared",
+      listId: joined ? "their-list" : "work",
+      assigneeUserId,
+      timezone: "America/New_York",
+    };
+    api.updateTask.mockResolvedValue({ ...shared, revision: 5 });
+    const { browser, close } = setup(shared);
+    await browser.type(screen.getByRole("textbox", { name: "Task" }), " today");
+    expect(screen.queryByLabelText("Reserved time")).not.toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(api.updateTask).toHaveBeenCalledWith(
+      "t",
+      expect.objectContaining({ title: "Write brief today", expectedRevision: 4 }),
+    );
+    const edits = api.updateTask.mock.calls[0]?.[1];
+    for (const key of ["scheduledAt", "timezone", "dueAt"]) expect(edits).not.toHaveProperty(key);
+  },
+);

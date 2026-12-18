@@ -26,7 +26,7 @@ import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
-import { sharedProjectOwner } from "./task-sharing-access.js";
+import { clearTaskReservation, sharedProjectOwner } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = { principal: Principal; requestId: string };
@@ -293,7 +293,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       .update(reminders)
       .set({
         assigneeUserId: null,
-        scheduledAt: null,
+        ...clearTaskReservation(),
         taskRevision: sql`${reminders.taskRevision} + 1`,
         updatedAt: now(),
       })
@@ -653,7 +653,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
             code: "assignee_not_member",
           });
         }
-        if (assignee === task.assigneeUserId) return serializeTask(task);
+        if (assignee === task.assigneeUserId) return serializeTask(task, userId);
         const changedAt = now();
         const after = requireDatabaseRecord(
           (
@@ -662,7 +662,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
               .set({
                 assigneeUserId: assignee,
                 // Planned time belongs to whoever held the Task.
-                scheduledAt: null,
+                ...clearTaskReservation(),
                 taskRevision: task.taskRevision + 1,
                 updatedAt: changedAt,
               })
@@ -681,7 +681,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
             ...context,
           }),
         );
-        return serializeTask(after);
+        return serializeTask(after, userId);
       });
     },
 

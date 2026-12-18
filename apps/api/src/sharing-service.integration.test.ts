@@ -1,6 +1,8 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import {
   activeReminderPreferences,
+  auditEvents,
   createDatabaseClient,
   type DatabaseClient,
   friendships,
@@ -15,13 +17,15 @@ import {
 import {
   type AccessScope,
   createTaskInputSchema,
+  createTaskProjectInputSchema,
   taskListQuerySchema,
   taskWorkspaceQuerySchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createSharingService } from "./sharing-service.js";
+import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
 import type { Principal } from "./types.js";
@@ -387,6 +391,382 @@ describe.sequential("friends and shared Projects", () => {
     expect(joined.members.map((member) => member.displayName)).toEqual(["Avery", "Sam", "Priya"]);
   });
 
+  it("keeps private timing out of shared sorting, cursors, mutations and the actor's history", async () => {
+    const filters = { projectId, query: "Slot privacy", limit: 1 };
+    const original = {
+      projectId,
+      title: "Slot privacy A",
+      dueAt: dueToday,
+      listId,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const { id } = await createTask("avery", original);
+    const later = await createTask("avery", {
+      projectId,
+      title: "Slot privacy B",
+      dueAt: "2026-12-10T21:00:00.000Z",
+    });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    const scheduledAt = "2026-12-10T17:30:00.000Z";
+    const today = { ...filters, view: "today" };
+    const bySlot = { ...filters, group: "date", sort: "reserved" };
+    const before = await listTasks("priya", today);
+    const first = await listWorkspace("priya", bySlot);
+    expect(first.total).toBe(2);
+    if (!first.nextCursor) throw new Error("Workspace cursor missing");
+    // Older cursors could place this Task in the reserved group by Sam's time.
+    const oldToday = Buffer.from(
+      JSON.stringify({ version: 1, group: 1, orderedAt: scheduledAt, id }),
+    ).toString("base64url");
+    await expect(listTasks("priya", { ...today, cursor: oldToday })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    const [encoded] = first.nextCursor.split(".");
+    if (!encoded) throw new Error("Workspace cursor payload missing");
+    const oldWorkspace = Buffer.from(
+      JSON.stringify({
+        ...JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
+        version: 2,
+      }),
+    ).toString("base64url");
+    const signature = createHmac("sha256", "secret")
+      .update(`task-workspace:${oldWorkspace}`)
+      .digest("hex");
+    await expect(
+      listWorkspace("priya", { ...bySlot, cursor: `${oldWorkspace}.${signature}` }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await tasks.update(id, { scheduledAt }, as("sam"));
+    const after = await listTasks("priya", today);
+    expect(after.nextCursor).toEqual(before.nextCursor);
+    expect(after.items[0]).toMatchObject({ id, scheduledAt: null, legacyStatus: "inbox" });
+    expect(
+      (await listTasks("priya", { ...today, cursor: after.nextCursor })).items.map(
+        (task) => task.id,
+      ),
+    ).toEqual([later.id]);
+    const page = await listWorkspace("priya", bySlot);
+    expect(page.nextCursor).toEqual(first.nextCursor);
+    const next = await listWorkspace("priya", { ...bySlot, cursor: page.nextCursor });
+    const records = [...page.items, ...next.items];
+    expect(records.map((item) => item.record.id).sort()).toEqual([id, later.id].sort());
+    expect(records.find((item) => item.record.id === id)).toMatchObject({
+      relevantAt: dueToday,
+      record: { scheduledAt: null, legacyStatus: "inbox" },
+    });
+    expect((await listWorkspace("priya", { ...filters, reserved: "none" })).total).toBe(2);
+    expect((await listWorkspace("sam", { ...filters, reserved: "none" })).total).toBe(1);
+    expect((await listTasks("priya", { ...filters, view: "scheduled" })).items).toEqual([]);
+    expect((await listTasks("sam", { ...filters, view: "scheduled" })).items[0]?.scheduledAt).toBe(
+      scheduledAt,
+    );
+    const hidden = { id, scheduledAt: null, legacyStatus: "inbox" };
+    expect(await createTask("avery", original)).toMatchObject(hidden);
+    expect(await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("priya"))).toMatchObject(
+      hidden,
+    );
+    expect(await tasks.update(id, { priority: "high" }, as("priya"))).toMatchObject(hidden);
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, id), eq(auditEvents.userId, ids.priya)));
+    expect(audit?.before).toMatchObject(hidden);
+    expect(audit?.after).toMatchObject(hidden);
+    expect(await tasks.get(id, ids.sam)).toMatchObject({ scheduledAt, legacyStatus: "scheduled" });
+    expect(await sharing.assignTask(id, { assigneeUserId: ids.priya }, as("sam"))).toMatchObject(
+      hidden,
+    );
+    expect(await tasks.get(id, ids.priya)).toMatchObject(hidden);
+    await expect(
+      createTask("priya", { projectId, title: "Plan for another", scheduledAt }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("replays a member's legacy scheduled create without allowing a new reservation", async () => {
+    const original = {
+      listId,
+      projectId,
+      title: "Old scheduled create",
+      scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
+      idempotencyKey: crypto.randomUUID(),
+    };
+    // Seed the legacy creator while keeping the real scheduled-create fingerprint.
+    const { id, revision } = await createTask("avery", original);
+    await database.db
+      .update(reminders)
+      .set({ createdByUserId: ids.sam })
+      .where(eq(reminders.id, id));
+    expect(await createTask("sam", original)).toMatchObject({
+      id,
+      revision,
+      scheduledAt: null,
+      timezone: null,
+      legacyStatus: "inbox",
+    });
+    expect(await tasks.get(id, ids.avery)).toMatchObject({
+      revision,
+      scheduledAt: dueToday,
+      timezone: original.timezone,
+    });
+    await expect(createTask("priya", original)).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      createTask("sam", { ...original, idempotencyKey: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("clears both timing fields together and keeps private zones under the planner's control", async () => {
+    const deadline = { dueAt: dueToday, timezone: "America/New_York" };
+    const scheduledAt = "2026-12-10T17:30:00.000Z";
+    const { id } = await createTask("avery", { projectId, title: "Timing changes" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    await tasks.update(id, { ...deadline, scheduledAt }, as("sam"));
+    expect(await tasks.update(id, { scheduledAt: null }, as("sam"))).toMatchObject({
+      ...deadline,
+      scheduledAt: null,
+    });
+    await tasks.update(id, { scheduledAt }, as("sam"));
+    expect(await tasks.update(id, { scheduledAt: null, dueAt: null }, as("sam"))).toMatchObject({
+      dueAt: null,
+      scheduledAt: null,
+      timezone: null,
+    });
+
+    for (const slot of [null, scheduledAt]) {
+      for (const timezone of ["Asia/Tokyo", null]) {
+        await tasks.update(id, { ...deadline, scheduledAt: slot }, as("sam"));
+        expect(await tasks.update(id, { dueAt: null, timezone }, as("priya"))).toMatchObject({
+          dueAt: null,
+          scheduledAt: null,
+          timezone: null,
+          legacyStatus: "inbox",
+        });
+        expect(await tasks.get(id, ids.sam)).toMatchObject({
+          dueAt: null,
+          scheduledAt: slot,
+          timezone: slot ? deadline.timezone : null,
+        });
+      }
+    }
+  });
+
+  it("keeps a slot-only zone out of shared reads and audits without losing deadline zones", async () => {
+    const { id } = await createTask("avery", { projectId, title: "Plan handover" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    const privateTime = { scheduledAt: dueToday, timezone: "Asia/Tokyo" };
+    const hidden = { id, scheduledAt: null, timezone: null, legacyStatus: "inbox" };
+    await tasks.update(id, privateTime, as("sam"));
+    expect(await tasks.get(id, ids.avery)).toMatchObject(hidden);
+    expect(await tasks.update(id, { priority: "high" }, as("priya"))).toMatchObject(hidden);
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, id), eq(auditEvents.userId, ids.priya)));
+    expect(audit?.before).toMatchObject(hidden);
+    expect(audit?.after).toMatchObject(hidden);
+    await expect(tasks.update(id, { timezone: null }, as("avery"))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await tasks.get(id, ids.sam)).toMatchObject(privateTime);
+    await sharing.assignTask(id, { assigneeUserId: ids.priya }, as("avery"));
+    expect(await tasks.get(id, ids.priya)).toMatchObject(hidden);
+    await tasks.update(id, privateTime, as("priya"));
+    expect(await tasks.update(id, { scheduledAt: null }, as("priya"))).toMatchObject(hidden);
+
+    await tasks.update(id, privateTime, as("priya"));
+    const dueAt = "2026-12-12T18:00:00.000Z";
+    expect(await tasks.update(id, { dueAt }, as("avery"))).toMatchObject({ ...hidden, dueAt });
+    const deadline = { dueAt, timezone: "America/New_York" };
+    await tasks.update(id, deadline, as("avery"));
+    await tasks.update(id, { ...privateTime, dueAt }, as("priya"));
+    expect(await tasks.get(id, ids.avery)).toMatchObject({ ...hidden, ...deadline });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    expect(await tasks.get(id, ids.sam)).toMatchObject({ ...hidden, ...deadline });
+  });
+
+  it("drops another planner's assignment on detachment and keeps the owner's new time private on return", async () => {
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const { id } = await createTask("avery", { projectId, title: "Return spare keys" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as("sam"));
+    const move = async (destinationListId: string, destinationProjectId: string | null) => {
+      const input = { destinationListId, destinationProjectId };
+      const { previewToken } = await tasks.previewMove(id, input, as("avery"));
+      return tasks.move(id, { ...input, previewToken }, as("avery"));
+    };
+    expect(await move(inbox.id, null)).toMatchObject({
+      projectId: null,
+      assigneeUserId: null,
+      scheduledAt: null,
+      timezone: null,
+      legacyStatus: "inbox",
+    });
+    await expect(tasks.get(id, ids.sam)).rejects.toMatchObject({ code: "not_found" });
+    const scheduledAt = "2026-12-11T19:00:00.000Z";
+    expect(await tasks.update(id, { scheduledAt }, as("avery"))).toMatchObject({ scheduledAt });
+    expect(await move(listId, projectId)).toMatchObject({ assigneeUserId: null, scheduledAt });
+    for (const who of ["sam", "priya"] as const) {
+      expect(await tasks.get(id, ids[who])).toMatchObject({
+        scheduledAt: null,
+        legacyStatus: "inbox",
+      });
+      expect(
+        (
+          await listTasks(who, {
+            projectId,
+            scheduledAfter: scheduledAt,
+            scheduledBefore: scheduledAt,
+          })
+        ).items,
+      ).toEqual([]);
+    }
+  });
+
+  it("keeps a whole Project's assignments but releases them on completion moves and detached restores", async () => {
+    const projects = createTaskProjectService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "secret",
+    });
+    const project = await projects.create(
+      createTaskProjectInputSchema.parse({
+        listId,
+        name: "Handover",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+      as("avery"),
+    );
+    const invite = await sharing.createInviteLink(project.id, as("avery"));
+    await sharing.acceptInvite({ token: invite.token }, as("sam"));
+    const plan = async (title: string, who: "sam" | "avery") => {
+      const { id } = await createTask("avery", { projectId: project.id, title });
+      await sharing.assignTask(id, { assigneeUserId: ids[who] }, as("avery"));
+      await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as(who));
+      return id;
+    };
+    const memberTask = await plan("Inspect apartment", "sam");
+    const ownerTask = await plan("Call landlord", "avery");
+    const trashed = await plan("Check windows", "sam");
+    await tasks.trash(trashed, {}, as("avery"));
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const destination = { destinationListId: inbox.id };
+    const { previewToken } = await projects.previewMove(project.id, destination, as("avery"));
+    await projects.move(project.id, { ...destination, previewToken }, as("avery"));
+    expect(await tasks.get(memberTask, ids.sam)).toMatchObject({
+      scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
+      assigneeUserId: ids.sam,
+      projectId: project.id,
+    });
+    await projects.complete(
+      project.id,
+      { resolution: "move_open_tasks", destinationListId: listId },
+      as("avery"),
+    );
+    const detached = { assigneeUserId: null, projectId: null };
+    expect(await tasks.get(memberTask, ids.avery)).toMatchObject({
+      ...detached,
+      scheduledAt: null,
+      timezone: null,
+      legacyStatus: "inbox",
+    });
+    expect(await tasks.get(ownerTask, ids.avery)).toMatchObject({
+      ...detached,
+      scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
+      legacyStatus: "scheduled",
+    });
+    expect(await tasks.restore(trashed, {}, as("avery"))).toMatchObject({
+      ...detached,
+      scheduledAt: null,
+      timezone: null,
+      legacyStatus: "inbox",
+    });
+    await sharing.leave(project.id, as("sam"));
+  });
+
+  it("rechecks membership on create and never replays a Task moved into private work", async () => {
+    const projects = createTaskProjectService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "secret",
+    });
+    const { id } = await projects.create(
+      createTaskProjectInputSchema.parse({
+        listId,
+        name: "Packing plan",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+      as("avery"),
+    );
+    const rejoin = async () => {
+      const link = await sharing.createInviteLink(id, as("avery"));
+      await sharing.acceptInvite({ token: link.token }, as("sam"));
+    };
+    await rejoin();
+    const request = { projectId: id, title: "Get boxes", idempotencyKey: crypto.randomUUID() };
+    const created = await createTask("sam", { ...request, listId });
+    expect(await createTask("sam", request)).toEqual(created);
+
+    // Hold new work at its destination lock and a replay at its idempotency lock
+    // until both requests have observed membership, then revoke it.
+    const { waiting } = await database.db.transaction(async (tx) => {
+      await tx.select().from(taskProjects).where(eq(taskProjects.id, id)).for("update");
+      const key = `task-create:${ids.avery}:${request.idempotencyKey}`;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      const waiting = Promise.allSettled([
+        createTask("sam", { projectId: id, title: "No longer allowed" }),
+        createTask("sam", { ...request, listId }),
+      ]);
+      await vi.waitFor(
+        async () => {
+          const locks = await tx.execute(sql`
+          SELECT DISTINCT pid FROM pg_locks
+          WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `);
+          expect(locks.rowCount).toBe(2);
+        },
+        { timeout: 10_000 },
+      );
+      await sharing.leave(id, as("sam"));
+      return { waiting };
+    });
+    for (const result of await waiting) {
+      expect(result).toMatchObject({ status: "rejected", reason: { code: "not_found" } });
+    }
+    expect((await listTasks("avery", { projectId: id })).items.map((task) => task.id)).toEqual([
+      created.id,
+    ]);
+
+    const personal = { title: "Buy tape", listId, idempotencyKey: crypto.randomUUID() };
+    const own = await createTask("avery", personal);
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const destination = { destinationListId: inbox.id };
+    for (const task of [created, own]) {
+      const { previewToken } = await tasks.previewMove(task.id, destination, as("avery"));
+      await tasks.move(task.id, { ...destination, previewToken }, as("avery"));
+    }
+    await tasks.update(created.id, { title: "Private follow-up" }, as("avery"));
+    await rejoin();
+    await expect(createTask("sam", { ...request, listId })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(createTask("sam", request)).rejects.toMatchObject({ code: "not_found" });
+    expect(await createTask("avery", personal)).toMatchObject({ id: own.id, listId: inbox.id });
+    await sharing.leave(id, as("sam"));
+  }, 30_000);
+
   it("expires links after seven days", async () => {
     const link = await sharing.createInviteLink(projectId, as("avery"));
     clock = new Date(instant.getTime() + 8 * 24 * 60 * 60 * 1000);
@@ -427,7 +807,27 @@ describe.sequential("friends and shared Projects", () => {
 
   it("clears a member's assignments and plans when they leave", async () => {
     await expect(sharing.leave(projectId, as("avery"))).rejects.toMatchObject({ code: "conflict" });
+    const slot = await createTask("avery", { projectId, title: "Release slot" });
+    const due = await createTask("avery", {
+      projectId,
+      title: "Keep deadline",
+      dueAt: dueToday,
+      timezone: "Europe/Paris",
+    });
+    for (const { id } of [slot, due]) {
+      await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+      await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as("sam"));
+    }
     await sharing.leave(projectId, as("sam"));
+    expect(await tasks.get(slot.id, ids.avery)).toMatchObject({
+      timezone: null,
+      scheduledAt: null,
+    });
+    expect(await tasks.get(due.id, ids.avery)).toMatchObject({
+      dueAt: dueToday,
+      timezone: "Europe/Paris",
+      scheduledAt: null,
+    });
     expect(await cards("sam")).toEqual([]);
     expect(await alerts("sam")).toEqual([]);
     const held = await database.db

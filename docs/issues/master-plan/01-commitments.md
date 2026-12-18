@@ -40,6 +40,27 @@
 
 ## C5 · Reservation contract
 
+**Tasks · December 18.** Before the rebase onto `6455c5361`, a third member’s exact-time
+query exposed the assignee’s slot. After the fix, 42 API and [MCP](../../../integration/workspace-agent/tasks.integration.test.ts)
+tests passed. The expanded [sharing suite](../../../apps/api/src/sharing-service.integration.test.ts)
+then passed all 15 tests, including detachment and re-entry. At `e6bc3a00b`, the mobile
+editor suite passed 60 tests and the web dialog lifecycle suite passed 9. After narrowing
+the MCP response, targeted TypeScript and the private slot regression passed. A later
+26-test API and MCP run covered private time zones, shared deadlines, assignment changes,
+detachment, audit entries and the stale-task card and channel. A follow-up passed 22
+selected tests, including membership loss during a create or retry, a private move
+before replay, and reschedule Undo. The focused MCP retest also hid a legacy declined
+card’s time zone from history and replay. All 23 sharing and MCP tests then passed,
+including legacy creation retries, rejection of both older cursor formats and clearing
+dates without handing control of the private zone to another member.
+Set a Project task’s first deadline directly in Tasks when another person plans it or
+the planner has a private time zone. Older pending cards for these cases expire.
+
+With C9 `b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
+pick and kept the new planner’s time private. Weekly pick filtering still depends on
+[C9](#c9--tasks-upkeep). Audit older detached assignments before recovery. Only
+[Calendar P2](03-intelligent-planning.md#p2--protect-time) can confirm a hold.
+
 - [ ] Filter private slots before queries, sorting, pagination, counts and serialization. Compare detail, filtered lists and MCP as planner, assignee and third member before and after reassignment. Only the planner can infer the time. Require P2 confirmation before treating a timestamp as a hold.
 - [ ] **Tasks** expose a revisioned reservation request with source, duration, deadline, flexibility and privacy. **Calendar** owns the block and destination in [P2](03-intelligent-planning.md#p2--protect-time). Share a stable operation ID and a link in each direction.
 - [ ] Preserve local holds until a requested provider write is confirmed. On rejection restore the prior confirmed reservation. On unknown outcome show “checking calendar” and reconcile before another write.

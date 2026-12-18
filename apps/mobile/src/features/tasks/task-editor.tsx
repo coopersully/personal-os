@@ -5,6 +5,7 @@ import {
   taskDetailQueryOptions,
 } from "@personal-os/client-features/tasks";
 import {
+  type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
   type Reminder,
@@ -182,7 +183,10 @@ function TaskEditor({
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
   const [priority, setPriority] = useDraftField(initial?.priority ?? "medium", markEdited);
   const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? null, markEdited);
-  const [scheduledAt, setScheduledAt] = useDraftField(task?.scheduledAt ?? null, markEdited);
+  const [scheduledAt, setScheduledAt, initializeScheduledAt] = useDraftField(
+    task?.scheduledAt ?? null,
+    markEdited,
+  );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
   const [estimate, setEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
@@ -212,8 +216,7 @@ function TaskEditor({
   );
   const joined = sharedProject?.access === "member";
   // Only the assignee (or the owner, for an unassigned task) plans a shared task into a day.
-  const plansThisTask =
-    !sharedProject || (task?.assigneeUserId ?? sharedProject.owner.userId) === authState.user?.id;
+  const plansThisTask = task?.assigneeUserId ? task.assigneeUserId === authState.user?.id : !joined;
   const ownerList = task && resources.lists.data?.find((row) => row.id === task.listId);
   const ownerProject = task?.projectId
     ? resources.projects.data?.find((row) => row.id === task.projectId)
@@ -260,6 +263,21 @@ function TaskEditor({
     estimateMinutes: estimate.trim() ? Number(estimate) : null,
     tags,
   });
+  // The create schema fills omitted fields with null. Strip hidden timing after parsing.
+  const changes = ({
+    listId: _list,
+    projectId: _project,
+    lifecycle: _life,
+    idempotencyKey: _key,
+    scheduledAt,
+    dueAt,
+    timezone,
+    ...content
+  }: CreateTaskInput) => ({
+    ...content,
+    ...(plansThisTask ? { scheduledAt } : {}),
+    ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
+  });
   const handleError = (error: unknown) => {
     if (error instanceof ApiClientError && error.status === 409) setConflict(true);
     if (
@@ -296,13 +314,6 @@ function TaskEditor({
           if (!uncertain) frozen.current = values;
           return api.createTask(frozen.current ?? values);
         }
-        const {
-          listId: _list,
-          projectId: _project,
-          lifecycle: _lifecycle,
-          idempotencyKey: _key,
-          ...content
-        } = values;
         if (task.listId !== listId || (task.projectId ?? "") !== projectId) {
           const preview = await api.previewTaskMove(task.id, {
             destinationListId: listId,
@@ -312,7 +323,7 @@ function TaskEditor({
           setMove(preview);
           return null;
         }
-        return api.updateTask(task.id, { ...content, expectedRevision: task.revision });
+        return api.updateTask(task.id, { ...changes(values), expectedRevision: task.revision });
       },
       (result) => {
         if (result) finish();
@@ -334,14 +345,7 @@ function TaskEditor({
         setPersisted(moved);
         setMove(null);
         const parsed = createTaskInputSchema.parse({ ...taskFields(), lifecycle: "open" });
-        const {
-          lifecycle: _life,
-          idempotencyKey: _key,
-          listId: _list,
-          projectId: _project,
-          ...content
-        } = parsed;
-        return api.updateTask(moved.id, { ...content, expectedRevision: moved.revision });
+        return api.updateTask(moved.id, { ...changes(parsed), expectedRevision: moved.revision });
       },
       finish,
       handleError,
@@ -511,7 +515,10 @@ function TaskEditor({
               task={task}
               project={sharedProject}
               disabled={busy || readOnly}
-              onChange={setPersisted}
+              onChange={(assigned) => {
+                setPersisted(assigned);
+                initializeScheduledAt(assigned.scheduledAt);
+              }}
               onError={handleError}
             />
           )}

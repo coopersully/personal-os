@@ -27,6 +27,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { taskTimezoneForViewer } from "./serialization.js";
 import { eligibleWeekTasks, type PickPreview, type TaskReadiness } from "./task-eligibility.js";
 import type { createTaskService } from "./task-service.js";
 import {
@@ -100,6 +101,19 @@ type Proposal = {
   picks?: { taskId: string; reason: string }[];
 };
 
+// The first Project deadline cannot inherit a private zone, so a card naming
+// that zone's day could promise a different date. Never probe another planner's slot.
+function requiresDirectDeadline(
+  task: Pick<Task, "assigneeUserId" | "projectId" | "timezone"> & { dueAt: string | Date | null },
+  userId: string,
+) {
+  return (
+    !task.dueAt &&
+    ((task.assigneeUserId ?? userId) !== userId ||
+      (task.projectId !== null && task.timezone !== null))
+  );
+}
+
 const changed = () => new AppError("conflict", "This changed since you answered.");
 const reopenedByPerson = () =>
   new AppError(
@@ -140,7 +154,14 @@ export function createTasksAgentService({
     );
     const current = askedIds.length
       ? await db
-          .select({ id: reminders.id, revision: reminders.taskRevision })
+          .select({
+            id: reminders.id,
+            revision: reminders.taskRevision,
+            assigneeUserId: reminders.assigneeUserId,
+            projectId: reminders.taskProjectId,
+            timezone: reminders.timezone,
+            dueAt: reminders.dueAt,
+          })
           .from(reminders)
           .where(
             and(
@@ -151,14 +172,22 @@ export function createTasksAgentService({
             ),
           )
       : [];
-    const openRevision = new Map(current.map((task) => [task.id, task.revision]));
+    const openTasks = new Map(current.map((task) => [task.id, task]));
     const at = now().getTime();
     return rows.map((row): TasksAgentItem => {
       const proposal = row.proposal as Proposal;
+      const task = row.taskId ? openTasks.get(row.taskId) : undefined;
       const expired =
         row.kind === "stale" &&
         row.status === "pending" &&
-        (!row.taskId || openRevision.get(row.taskId) !== row.taskRevision);
+        (!task ||
+          task.revision !== row.taskRevision ||
+          (proposal.action === "reschedule" && requiresDirectDeadline(task, row.userId)));
+      // Handled reschedules can predate private reservations. Their stored zone
+      // may have belonged to a different planner, even after a later reassignment.
+      const hideZone =
+        expired ||
+        (row.kind === "stale" && proposal.action === "reschedule" && row.status !== "pending");
       const undoUntil =
         (row.status === "accepted" || row.status === "declined") && row.answeredAt
           ? row.answeredAt.getTime() + DECISION_UNDO_WINDOW_MS
@@ -177,7 +206,7 @@ export function createTasksAgentService({
         title: row.title,
         taskId: row.taskId,
         dueAt: proposal.dueAt ?? null,
-        timezone: proposal.timezone ?? null,
+        timezone: hideZone ? null : (proposal.timezone ?? null),
         notes: proposal.notes ?? null,
         reason: row.reason,
         mailMessageId: row.mailMessageId,
@@ -242,6 +271,9 @@ export function createTasksAgentService({
         revision: reminders.taskRevision,
         lifecycle: reminders.taskLifecycle,
         dueAt: reminders.dueAt,
+        userId: reminders.userId,
+        assigneeUserId: reminders.assigneeUserId,
+        projectId: reminders.taskProjectId,
         timezone: reminders.timezone,
       })
       .from(reminders)
@@ -257,7 +289,7 @@ export function createTasksAgentService({
     if (task.lifecycle !== "open") throw new AppError("conflict", "That task isn’t open.");
     if (task.revision !== expectedRevision)
       throw new AppError("conflict", "That task changed. Read it again before acting on it.");
-    return task;
+    return { ...task, timezone: taskTimezoneForViewer(task, userId) };
   }
 
   /**
@@ -630,6 +662,9 @@ export function createTasksAgentService({
           return { outcome: "replayed" as const, row: existing };
         }
         const task = await ownOpenTask(tx, userId, input.taskId, input.expectedRevision);
+        if (input.proposal.action === "reschedule" && requiresDirectDeadline(task, userId)) {
+          throw new AppError("conflict", "Set the first deadline for this task in Tasks.");
+        }
         const proposal =
           input.proposal.action === "reschedule"
             ? { action: "reschedule", dueAt: input.proposal.dueAt, timezone: task.timezone }
@@ -782,7 +817,12 @@ export function createTasksAgentService({
       });
       if (row.status !== "pending" || row.revision !== input.expectedRevision) return stale();
       const answered = { answeredAt: now(), answeredBy: principal.actorId };
+      const proposal = row.proposal as Proposal;
       if (input.answer === "no") {
+        if (row.kind === "stale" && proposal.action === "reschedule") {
+          const item = await presentOne(row);
+          if (item.status === "expired") return { outcome: "stale", item };
+        }
         const done = await orStale(() =>
           db.transaction(settle(userId, row, { ...answered, status: "declined" })),
         );
@@ -790,7 +830,6 @@ export function createTasksAgentService({
           ? stale()
           : { outcome: "applied", item: await presentOne(await find(userId, id)) };
       }
-      const proposal = row.proposal as Proposal;
       let done: unknown;
       if (row.kind === "suggestion") {
         const notes = [proposal.notes, `From Mail: ${row.evidenceSummary}`]
@@ -823,6 +862,7 @@ export function createTasksAgentService({
           dueAt = proposal.dueAt;
         done = await orStale(async () => {
           const before = await tasks.get(taskId, userId);
+          if (requiresDirectDeadline(before, userId)) return "stale";
           return tasks.update(
             taskId,
             { dueAt, expectedRevision: taskRevision },
@@ -831,7 +871,7 @@ export function createTasksAgentService({
               ...answered,
               status: "accepted",
               resultRevision: taskRevision + 1,
-              previous: { dueAt: before.dueAt },
+              previous: { dueAt: before.dueAt, timezone: before.timezone },
             }),
           );
         });
@@ -924,17 +964,21 @@ export function createTasksAgentService({
           await tasks.trash(taskId, { expectedRevision: resultRevision }, context, (tx) =>
             reopen({ taskId: null, resultRevision: null })(tx),
           );
-        else if (proposal.action === "reschedule")
+        else if (proposal.action === "reschedule") {
+          // Older answers captured only dueAt. Leave their zone untouched, while
+          // restoring explicit null for a newer answer made without a zone.
+          const timezone = row.previous?.timezone;
           await tasks.update(
             taskId,
             {
               dueAt: ((row.previous ?? {}) as { dueAt?: string | null }).dueAt ?? null,
+              ...(timezone === null || typeof timezone === "string" ? { timezone } : {}),
               expectedRevision: resultRevision,
             },
             context,
             reopen({ taskRevision: resultRevision + 1, resultRevision: null, previous: null }),
           );
-        else
+        } else
           await tasks.reopen(taskId, { expectedRevision: resultRevision }, context, (tx, after) =>
             reopen({ taskRevision: after.revision, resultRevision: null })(tx),
           );

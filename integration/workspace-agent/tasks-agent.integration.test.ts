@@ -1,4 +1,5 @@
 import {
+  auditEvents,
   calendarAccounts,
   mailMessages,
   mailThreads,
@@ -169,7 +170,7 @@ describe("Tasks agent", () => {
         nextExpectedAt: "2099-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(1);
+    expect(loaded.version).toBe(2);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );
@@ -312,6 +313,29 @@ describe("Tasks agent", () => {
     expect(listed.items.find((item) => item.id === offered.item.id)?.status).toBe("pending");
   });
 
+  async function closeOutState(taskId: string) {
+    const task = await f.db.select().from(reminders).where(eq(reminders.id, taskId));
+    const audit = await f.db
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, taskId), eq(auditEvents.action, "task.completed")));
+    const receipts = await f.db
+      .select({ id: tasksAgentItemsTable.id })
+      .from(tasksAgentItemsTable)
+      .where(eq(tasksAgentItemsTable.taskId, taskId));
+    const posts = await f.db
+      .select({ id: workspaceChatMessages.id })
+      .from(workspaceChatMessages)
+      .where(
+        and(
+          eq(workspaceChatMessages.userId, f.owner.id),
+          eq(workspaceChatMessages.workspace, "tasks"),
+        ),
+      )
+      .orderBy(workspaceChatMessages.id);
+    return { task, audit, receipts, posts };
+  }
+
   it("closes a task on evidence with Undo, once, and never again after the person reopens it", async () => {
     const { agent, host } = await registered("tasks-close");
     const human = await connectHumanFinanceClient(f);
@@ -391,7 +415,7 @@ describe("Tasks agent", () => {
       }),
     ).toContain("reopened this task");
 
-    // A task closed on an ended event; the agent undoes it when the person says so in chat.
+    // Even an event with the same title can end without the task being done.
     const call = await human.createTask({ title: "Call the bank" } as never);
     const past = await human.createEvent({
       calendarId: calendar.id,
@@ -409,12 +433,41 @@ describe("Tasks agent", () => {
     // An event that ended before the task was added shows nothing about it.
     expect(await agent.refuse("close_out_task", byPast)).toContain("before the task was added");
     await backdate(call.id, inDays(-2));
+    const before = await closeOutState(call.id);
+    expect(await agent.refuse("close_out_task", byPast)).toContain("doesn’t prove completion");
+    expect(await closeOutState(call.id)).toEqual(before);
+
+    // A receipt from the earlier policy can still be replayed and undone.
+    const done = await human.completeTask(call.id, { expectedRevision: call.revision });
+    const [legacy] = await f.db
+      .insert(tasksAgentItemsTable)
+      .values({
+        userId: f.owner.id,
+        kind: "close_out",
+        status: "closed",
+        dedupeKey: `close:${call.id}:calendar_event:${past.id}`,
+        taskId: call.id,
+        taskRevision: call.revision,
+        resultRevision: done.revision,
+        hostScheduleId: host.scheduleId,
+        title: call.title,
+        evidenceKind: "calendar_event",
+        evidenceId: past.id,
+        evidenceSummary: byPast.evidence.summary,
+        inputFingerprint: "a".repeat(64),
+      })
+      .returning();
     const byEvent = await agent.call<{ item: Item }>("close_out_task", byPast);
-    expect(byEvent.item.status).toBe("closed");
+    expect(byEvent).toMatchObject({
+      outcome: "replayed",
+      item: { id: legacy!.id, status: "closed" },
+    });
     expect(
       (await agent.call<{ item: Item }>("undo_tasks_agent_item", { id: byEvent.item.id })).item
         .status,
     ).toBe("undone");
+
+    expect((await human.getTask(call.id)).lifecycle).toBe("open");
 
     // Without a live registration nothing is closed.
     const human2 = await connectHumanFinanceClient(f);
@@ -428,6 +481,68 @@ describe("Tasks agent", () => {
       expectedRevision: other.revision,
     });
     expect((await human.getTask(other.id)).lifecycle).toBe("open");
+  });
+
+  it("refuses unassigned and reassigned shared close-outs without writing anything", async () => {
+    const { agent, host } = await registered("tasks-shared-close");
+    const human = await connectHumanFinanceClient(f);
+    const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    const list = await human.createTaskList({
+      name: "Trip",
+      icon: "list",
+      color: null,
+      description: null,
+    });
+    const project = await human.createTaskProject({
+      listId: list.id,
+      name: "Travel",
+      notes: null,
+      targetDate: null,
+      why: null,
+    });
+    const link = await human.createProjectInviteLink(project.id);
+    await member.acceptProjectInvite({ token: link.token });
+    const task = await human.createTask({
+      listId: list.id,
+      projectId: project.id,
+      title: "Book tickets",
+    } as never);
+    const receipt = await mailMessage("Tickets", "Your tickets are booked.");
+    const input = {
+      host,
+      taskId: task.id,
+      expectedRevision: task.revision,
+      evidence: { kind: "mail_message", id: receipt.id, summary: "Booking confirmed." },
+    };
+    const unassigned = await closeOutState(task.id);
+    expect(await agent.refuse("close_out_task", input)).toContain("assigned to you");
+    expect(await closeOutState(task.id)).toEqual(unassigned);
+
+    const own = await human.assignTask(task.id, {
+      assigneeUserId: f.owner.id,
+      expectedRevision: task.revision,
+    });
+    const other = await human.assignTask(task.id, {
+      assigneeUserId: f.otherOwner.id,
+      expectedRevision: own.revision,
+    });
+    const reassigned = await closeOutState(task.id);
+    await agent.refuse("close_out_task", { ...input, expectedRevision: own.revision });
+    expect(
+      await agent.refuse("close_out_task", { ...input, expectedRevision: other.revision }),
+    ).toContain("assigned to you");
+    expect(await closeOutState(task.id)).toEqual(reassigned);
+
+    const back = await human.assignTask(task.id, {
+      assigneeUserId: f.owner.id,
+      expectedRevision: other.revision,
+    });
+    const closed = await agent.call<{ item: Item }>("close_out_task", {
+      ...input,
+      expectedRevision: back.revision,
+    });
+    expect(closed.item.status).toBe("closed");
+    expect((await human.undoTasksAgentItem(closed.item.id)).item.status).toBe("undone");
   });
 
   it("never closes a task again after the person reopens it in Tasks, and Undo only reverses its own close-out", async () => {

@@ -30,7 +30,7 @@ export function registerTasksAgentTools(server: McpServer, api: PersonalOsApiCli
     {
       title: "Close out a task that evidence shows is done",
       description:
-        "Tasks agent only. Complete one open task because a record shows it is done: a Mail message (confirmation, receipt), a Calendar event that has ended, or a completed reminder. Pass the task's current revision and the evidence. It is posted in the Tasks channel with Undo. Never on a guess; never deletes. A task the person reopened after a close-out is refused. Repeating the same task and evidence is safe.",
+        "Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes or closes a reopened task again. Repeating the same task and evidence is safe.",
       inputSchema: closeOutTaskSchema,
     },
     async (input) => apiResult(() => api.closeOutTask(input)),

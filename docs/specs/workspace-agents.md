@@ -224,12 +224,14 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   message as a yes/no card; nothing is added until the person says yes. The message must be the
   person's, one card per message, a retry is the same card. A yes adds the task with where it came
   from in its notes.
-- **Close-out on evidence (decision 1).** `close_out_task` completes an open task by itself when
-  a record shows it is done: the person's Mail message, a Calendar event that has ended, or a
-  reminder they completed. The task's revision must match. The close-out is posted in the Tasks
-  channel linking the task and the evidence, and has Undo (reopen). The same task and evidence is
-  recorded once, and a task the person reopened after a close-out is never closed again by the
-  agent. It never deletes.
+- **Close-out on evidence (decision 1).** The agent should call `close_out_task` only for a
+  direct Mail confirmation or completed reminder for the exact action. Ask if unsure. The
+  service checks the open task's revision and ownership, and requires assignment to the owner
+  in an actively shared Project. It checks record ownership and age, and reminder completion.
+  Matching the action, occurrence and remaining steps still requires agent judgment. An elapsed
+  Calendar event cannot close a task. Historical receipts still support replay and Undo.
+  Each close-out posts once in the Tasks channel with links to the task and evidence and Undo
+  (reopen). The agent never deletes or closes a task again after the person reopens it.
 - **Stale tasks.** `ask_about_stale_task` asks once per task revision, as a card and a channel
   post, either "Drop it?" (a yes cancels it) or "Move it to <date>?" (a yes moves the due date).
   No keeps it. A card whose task changed shows as expired and an answer to it writes nothing.

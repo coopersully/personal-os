@@ -25,9 +25,10 @@ import {
   tasksHostScopes,
   type WeekTaskPicks,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { createTaskService } from "./task-service.js";
+import { receivesDueAlert } from "./task-sharing-access.js";
 import {
   TASKS_AGENT_INSTRUCTION_VERSION,
   tasksAgentBootstrap,
@@ -257,11 +258,7 @@ export function createTasksAgentService({
     return task;
   }
 
-  /**
-   * Evidence must be the person's own record, must actually show something finished, and must
-   * come after the task was added: a message received, an event ended or a reminder completed
-   * before the task existed shows nothing about it.
-   */
+  /** Check record ownership, age and completion state. The agent must match the action. */
   async function requireEvidence(
     tx: Tx,
     userId: string,
@@ -291,7 +288,7 @@ export function createTasksAgentService({
     }
     if (evidence.kind === "calendar_event") {
       const [event] = await tx
-        .select({ id: calendarEvents.id, endsAt: calendarEvents.endsAt })
+        .select({ endsAt: calendarEvents.endsAt })
         .from(calendarEvents)
         .where(
           and(
@@ -301,17 +298,16 @@ export function createTasksAgentService({
           ),
         );
       if (!event) throw new AppError("not_found", "That Calendar event wasn’t found.");
-      const [ended] = await tx
-        .select({ id: calendarEvents.id })
-        .from(calendarEvents)
-        .where(and(eq(calendarEvents.id, evidence.id), lte(calendarEvents.endsAt, now())));
-      if (!ended)
+      if (event.endsAt > now())
         throw new AppError(
           "conflict",
           "That event hasn’t ended, so it doesn’t show the task done.",
         );
       if (event.endsAt <= taskCreatedAt) throw tooOld();
-      return;
+      throw new AppError(
+        "conflict",
+        "An ended Calendar event doesn’t prove completion. Ask the person if the task is done.",
+      );
     }
     const [reminder] = await tx
       .select({ completedAt: reminders.completedAt })
@@ -562,11 +558,23 @@ export function createTasksAgentService({
         context,
         async (tx, after) => {
           const host = await hosts.bind(tx, principal, input.host);
+          // The Project and task are locked by complete. Keep the owner-only grant and
+          // apply the same assignment rule as due alerts before committing the transition.
           const [own] = await tx
-            .select({ id: reminders.id, createdAt: reminders.createdAt })
+            .select({ createdAt: reminders.createdAt })
             .from(reminders)
-            .where(and(eq(reminders.id, input.taskId), eq(reminders.userId, userId)));
-          if (!own) throw new AppError("forbidden", "The Tasks agent closes only your own tasks.");
+            .where(
+              and(
+                eq(reminders.id, input.taskId),
+                eq(reminders.userId, userId),
+                receivesDueAlert(userId),
+              ),
+            );
+          if (!own)
+            throw new AppError(
+              "forbidden",
+              "The Tasks agent can only close tasks you own. Shared tasks must also be assigned to you.",
+            );
           // The task was open until this change, so any earlier close-out of it was reversed:
           // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
           const [closedBefore] = await tx

@@ -415,6 +415,36 @@ export function declinedByCalendarAccount(
   );
 }
 
+// Details mirrors can carry a private booking's fields with default visibility.
+// Without a shown source, expose only the mirror's own identity and busy span.
+function mirrorTime(event: CalendarEvent): CalendarEvent {
+  return {
+    id: event.id,
+    calendarId: event.calendarId,
+    provider: event.provider,
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    timezone: event.timezone,
+    allDay: event.allDay,
+    status: event.status,
+    eventType: event.eventType,
+    transparency: event.transparency,
+    createdAt: event.createdAt,
+    updatedAt: event.updatedAt,
+    visibility: "private",
+    title: calendarBusyTitle,
+    notes: null,
+    location: null,
+    conferenceUrl: null,
+    url: null,
+    remoteEventId: null,
+    blockSourceEventId: null,
+    blockMode: null,
+    blocks: [],
+    recurrence: [],
+  };
+}
+
 export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const { now, timeZone } = input;
   const current = now.getTime();
@@ -438,7 +468,9 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
         const visibleSources = sourceCalendarIds?.filter((id) => shown.has(id));
         return {
           ...event,
-          blocks: blocks.filter((block) => shown.has(block.calendarId)),
+          blocks: blocks
+            .filter((block) => shown.has(block.calendarId))
+            .map(({ sourceEventId: _sourceEventId, ...block }) => block),
           ...(visibleSources?.length ? { sourceCalendarIds: visibleSources } : {}),
         };
       }),
@@ -446,11 +478,14 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     timeZone,
   );
   // A linked block mirrors its source event on another calendar; the source speaks for both.
-  const sources = new Set(input.events.map((event) => event.id));
-  const listed = occurrences.filter(
-    (occurrence) =>
-      !occurrence.event.blockSourceEventId || !sources.has(occurrence.event.blockSourceEventId),
-  );
+  const sources = new Set(occurrences.map(({ event }) => event.id));
+  const listed = occurrences.flatMap((occurrence) => {
+    const { event } = occurrence;
+    if (event.blockSourceEventId && sources.has(event.blockSourceEventId)) return [];
+    if (event.blockSourceEventId || event.blockMode)
+      return [{ ...occurrence, event: mirrorTime(event) }];
+    return [occurrence];
+  });
   const todayIso = localDateToIso(today);
   const isToday = (occurrence: CalendarOccurrence) => {
     if (!occurrence.event.allDay)

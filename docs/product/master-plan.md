@@ -17,6 +17,26 @@ Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goa
 
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
 
+## Today and the decision inbox
+
+**In ten seconds, the person should know what to do first, why it matters and what can wait.**
+Today answers “what needs me today?” The decision inbox answers “what do I need to decide?”
+They read the same work. Each workspace owns its decisions and verifies the effects.
+
+| Design choice | Proposed behavior |
+| --- | --- |
+| Prioritize by consequence | Rank the full eligible set before taking five. Protect the next closing window, then work that unblocks today, then lower-impact reviews. Use the last useful time to act, including travel and preparation. No workspace gets a reserved slot. Preserve fixed ordering without an agent. |
+| Group by the answer | Combine repeated requests for the same choice. Offer a batch only when one answer has the same effect and authority for every selected record. Link related decisions without combining their approvals. |
+| Make the day easy to scan | Give the verdict and coverage, up to five needs, up to three other checkable tasks, the next event with leave time, and a collapsed recap. A due chart rests above the verdict. Keep the entire list reachable in one tap. |
+| Make the next action obvious | Show one question, one consequence and clearly named actions. Keep source, edit, skip and return controls close. Never treat opening a draft, skipping a card or following a repair link as completion. |
+| Keep the result consistent | Resolve once across Today, Reviews, chat, widgets and alerts. Acknowledge only verified outcomes, preserve pending work and offer Undo when the owner supports it. Never show an all-clear from incomplete data. |
+
+In the [worked morning](../design/pages/decision-inbox.md#a-morning-with-seven-needs), seven
+things need attention, six require a decision and five appear immediately. Moving one private
+block resolves the clash without changing the flight or the task deadline. The next choice
+becomes visible. Follow [the delivery checklist](../issues/master-plan/README.md#today-and-decision-inbox-delivery)
+for ranking, grouping, accessible controls and cross-device tests.
+
 ## Everyday upkeep and the decision inbox
 
 **The job of upkeep is to finish everything it safely can and ask only what still needs the
@@ -33,7 +53,7 @@ agent. These are proposed responsibilities, subject to current grants and the
 | [Finances](workspace-stewardship.md#finances-upkeep) · F12 | Reconcile accounts, match payments, apply authorized bookkeeping, check bills and budget pace, verify the forecast. | Clarify an ambiguous charge, confirm a missing fact, address a shortfall or approve an exact plan when required. |
 
 **One decision can appear in several places.** The [decision inbox](workspace-stewardship.md#one-inbox-across-four-workspaces)
-shows a single live choice everywhere. Keep routine successes in Activity, waiting in status
+keeps the same live choice across eligible views. Keep routine successes in Activity, waiting in status
 and nonurgent patterns in the review. Surface a repair only when the person can fix it. Never
 hide missing coverage behind an empty inbox. Keep notification eligibility separate from whether
 a decision exists.

@@ -71,6 +71,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · Reuse the shared agent’s suggestion, close-out and weekly pick records. Apply C6 across manual, imported and shared work.
 
+- [ ] Supply P9 with the actual deadline, chosen work day, duration and reservation as distinct inputs. For one task with a reminder, a clash and a due date, show the next useful action once. Restore the task after a move if completion is still due. A later reminder cannot displace an earlier hard cutoff.
 - [ ] Confirm eligible lists, source permissions, reminder handling and available suggestion capacity. Match new promises to existing tasks and prior answers by source, owner and obligation. A message that only asks for a reply belongs to Mail.
 - [ ] Show the proposed task, due date and source before creation. Consolidate related evidence into one suggestion. Preserve distinct steps in the preview. Never let an agent accept its own card. On a revised deadline show the delta on the existing task.
 - [ ] Check completion evidence against the requested outcome, current assignee, open steps, occurrence and latest revision. Test a submitted form receipt against an invitation to fill it out. Require direct proof for autonomous close-out, preserve Undo and never reclose a manually reopened task.

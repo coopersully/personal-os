@@ -48,6 +48,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · These checks run within Tasks. Morning and evening charts remain voluntary inputs.
 
+- [ ] In the [shared briefing](../../design/pages/decision-inbox.md), keep optional habit coaching behind real deadlines. Reuse a live choice in a chart’s Decide step without duplicating the count. Skip the chart without answering its decisions. A proposed prefill never becomes a log until confirmed.
 - [ ] Load only permitted goals, habit definitions, effective targets and observations for the relevant local week. Distinguish paused, skipped, unreported and logged sessions. Show an existing goal’s next action without inventing a commitment.
 - [ ] Deduplicate direct entries, chart answers, D5 timers and permitted evidence. Never infer a successful workout from a reservation alone. Trace an automatic entry to its source and let the owner correct or remove it without reimport on the next run.
 - [ ] Compare remaining opportunities with the target and P1 availability. Offer one viable adjustment per slipping habit per week at most. Respect dismissal, travel, quiet hours and partial weeks. A yes to a suggested session never logs it as completed.

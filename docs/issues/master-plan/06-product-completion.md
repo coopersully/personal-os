@@ -65,6 +65,7 @@
 
 ## F8 · Release and research
 
+- [ ] Test the [worked morning](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) and a quiet day without coaching. In ten seconds can people identify the first action, its consequence, the next event and any unchecked source? Measure time to first correct answer, duplicate prompts, unintended batch effects, recovery after interruption and whether people can find item six. Reject a faster flow that hides an urgent item or yields an unauthorized effect.
 - [ ] **Release integration** collect scoped independent review, protected checks and deterministic verification for the candidate. Match the repository floors of 95% statements, functions and lines and 94% branches. Record build provenance, accountable observer, stop conditions and fallback per channel.
 - [ ] Audit WCAG 2.2 AA and run opt-in research with 5–8 representative people per high-impact workflow. Include a successful task and a failure. Require at least 85% critical-task completion and 100% understanding of policy and conflicts before default enablement.
 - [ ] Run the [matched workspace trials](standalone.md#prove-the-switch) and record the outcome per workspace and client. Return failed jobs to their individual checklists.
@@ -101,6 +102,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
+- [ ] Give P9 the last useful action date and concrete consequence for a threatened bill. Test a small charge blocking an essential payment against a large routine transfer. Give the former precedence. Verify the bounded question view cannot hide a more urgent eligible item from M9. A repair stays above dependent questions until the evidence is usable.
 - [ ] Bind the run to selected accounts, authorized receipt sources, budget period, currency, goals and latest approved plan. Inspect freshness and independent balance evidence first. Retry supported repairs under existing authority. Surface one actionable reconnect per broken source. Never call missing coverage a healthy position.
 - [ ] Match pending replacements, refunds, reimbursements, receipt evidence, transfers, card payments and recurring bills. Preserve statement amounts and user edits. Require a unique supported pairing with conserved amounts and currency. Test a vault round-up, unrelated same-day debit and ambiguous person-to-person payment.
 - [ ] Resolve exact stated category instructions with evidence and Undo. Challenge proposed bookkeeping before settlement. Preview one versioned batch with exceptions excluded. With bypass off require owner approval for gated changes. With bypass on verify exact write and execute grants, policy and revisions before applying eligible changes. Verify actor attribution in both cases.

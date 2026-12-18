@@ -23,6 +23,16 @@ Use the [workspace operating rules](../../product/workspace-stewardship.md#upkee
 2. **Exercise each owner.** Run [Mail M8](04-communication.md#m8--mail-upkeep), [Tasks C9](01-commitments.md#c9--tasks-upkeep) with [habits and goals D6](02-personal-development.md#d6--habit-and-goal-upkeep), [Calendar P8](03-intelligent-planning.md#p8--calendar-upkeep) and [Finances F12](06-product-completion.md#f12--finances-upkeep) independently before combining their results.
 3. **Combine outcomes.** P4 assembles the Sunday plan with the coordinator. P5 consumes confirmed pay from F12. Test both against the same inbox, then repeat with one source unavailable and one prior decision corrected.
 
+### Today and decision inbox delivery
+
+Start with the [worked morning and decision card](../../design/pages/decision-inbox.md). Keep
+[Today’s existing briefing](../today/README.md), the [shared decision stack](../pr-613-decision-stack.md)
+and [supported Undo operations](../pr-undo-decision-stack.md). The following work connects them.
+
+1. **Collect the choices.** [M9 grouping and navigation](04-communication.md#m9--group-the-inbox-and-preserve-the-route) extends M3 with shared decision identities, reviewed batches and exact routes. C9, D6, P8, M8 and F12 supply live eligible records.
+2. **One order.** [P9 priority](03-intelligent-planning.md#p9--prioritize-the-full-day) merges those choices with direct needs before the five-row limit. I9 constrains the coordinator. M2 independently applies notification rules.
+3. **Two ways to act.** [P10 briefing](03-intelligent-planning.md#p10--make-today-readable-at-a-glance) opens the right record or [M10 question](04-communication.md#m10--answer-one-question-and-leave). F6 checks cross-device behavior. F8 tests comprehension and recovery.
+
 ### Where the new work fits
 
 | Start from | Build the direct path | Then extend it |
@@ -66,8 +76,8 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | --- | --- | --- |
 | C1–C9 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
 | D1–D6 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
-| P1–P8 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
-| M1–M8 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
+| P1–P10 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
+| M1–M10 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
 | I1–I9 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
 | F1–F12 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
 
@@ -81,11 +91,11 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | 3 · Commitment graph | C1–C9, D2–D3 for observations |
 | 4 · Calendar | P1–P4, P6–P8 |
 | 5 · Mail | M1, M5–M8, C6 and P4 for source handoffs |
-| 6 · Agent policy and reviews | I1–I5, I8–I9, M2–M4 and F4 |
-| 7 · Capacity and Today | P1, P4–P5, C4 focus |
+| 6 · Agent policy and reviews | I1–I5, I8–I9, M2–M4, M9–M10 and F4 |
+| 7 · Capacity and Today | P1, P4–P5, P9–P10, M9–M10, C4 focus |
 | 8 · Knowledge, goals and habits | D1–D6 and I2 |
 | 9 · Finance | F1–F4, F9–F12, P5 payday |
-| 10 · Devices and communication | C3, C7, M2–M4, F5–F7 |
+| 10 · Devices and communication | C3, C7, M2–M4, M9–M10, P10, F5–F7 |
 | 11 · Assisted workflows | [Workspace upkeep](#upkeep-delivery), P4–P5 planning, D4 reflection, F3 monthly close, M4 texting, I3–I5 hosts |
 | 12 · Launch | F5–F8 and every epic's acceptance journey |
 
@@ -111,6 +121,7 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 
 ### Integrated acceptance
 
+- [ ] **Today and Reviews leads** replay the seven-need morning, putting the most urgent item on the final source page. Confirm it leads the briefing, the sixth item remains reachable, a cross-device change invalidates the active card safely and all counts reconcile through Undo. Repeat without an agent and with stale coverage.
 - [ ] **Coordinator** replay the [flight receipt](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces). With full grants expect one confirmed private event, one verified charge match, one filed message and one scheduling choice. A later amount mismatch belongs only to Finances. Repeat after hand correction and verify no repeated decision or notification.
 - [ ] **Planning lead** replays the booking journey above with a duplicate message, stale calendar and concurrent task edit. Verify one linked event and no silent overwrite.
 - [ ] **Knowledge lead** repeats a weekly review after excluding a workspace and revoking a host. No private fact leaks through a count, explanation, widget, notification or retry.

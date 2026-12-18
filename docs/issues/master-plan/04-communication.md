@@ -20,6 +20,7 @@
 
 ## M2 · One interruption policy
 
+- [ ] For one decision shown in chat, a chart and the inbox, verify one eligible alert and one resolution. Inject a rank change, a materially earlier deadline, quiet hours, deferral and resolution elsewhere. Recheck relevance at send time. Do not repeat an alert just for a new position or send a second morning ritual prompt.
 - [ ] **Messaging** accept a typed intent from each workspace with stable work ID, required action, consequence, urgency, privacy limit, expiry and deep link. Track channel attempts separately. Suppress repeats when only wording or confidence changes.
 - [ ] Combine global policy, explicit workspace overrides, local zone, consent and channel capabilities. Channels may narrow eligibility or detail. A locked phone defaults to counts. Keep push, in-app, email and SMS delivery receipts independent of work completion.
 - [ ] Default proactive silence to 10 pm–8 am locally. Support custom hours and “any time”. Default repeat eligibility to seven days with custom and never options. Recheck unresolved state, ownership and consequence before releasing held work. Direct replies bypass proactive delay.
@@ -37,7 +38,7 @@
 - [ ] Replay a mixed day with ordinary receipts, one missing invoice and a changed recurring bill. Apply only approved rules. Surface the two exceptions once each with evidence, a proposed answer and an edit path. Resolve one from its workspace and confirm the inbox and notification queue update without another prompt.
 
 - [ ] **Reviews** bring the outstanding choices into one authenticated decision inbox with exact links back to domain decisions. Keep existing scoped views. Preserve filters, source health, stable pagination and focus. Never expose excluded counts or revert to an unrelated account screen.
-- [ ] Use the shared decision card for eligible Mail, Tasks, Calendar, chat and Finance reviews. Show target, reason and effect. “later” defers presentation only. Continue after confirmed resolution. Provide buttons and keyboard actions alongside gestures.
+- [ ] Use the shared decision card for eligible Mail, Tasks, Calendar, chat and Finance reviews. Show target, reason and effect. “show later” defers presentation only. Continue after confirmed resolution. Provide buttons and keyboard actions alongside gestures.
 - [ ] Keep recovery steps visible until resolved by the domain. Distinguish waiting for a provider from needing the person. Test an expired proposal, denied source, stale offline card, revoked session and a deep link after sign-in.
 
 ## M4 · General texting
@@ -82,8 +83,29 @@
 - [ ] Build a private brief with the ask, facts, date and source link. A Reply decision opens M5 and preserves the obligation on cancellation. Verify no autonomous composition, send, unsubscribe or trash, even with execution scopes. A genuine reply retires M7 follow-ups across devices.
 - [ ] Show one handled recap grouped by outcome with account identity, checked times and supported Undo. Test provider uncertainty and recovery. A corrected filing stays corrected on the next run. Feed mistaken filings and missed obligations into I8.
 
+## M9 · Group the inbox and preserve the route
+
+[Grouping rules](../../design/pages/decision-inbox.md#group-by-what-the-person-can-resolve) · Extend M3 and the [scoped review flow](../../../apps/web/src/features/reviews/flow.tsx). Keep actions and permissions in their owners.
+
+- [ ] Project each decision once from its owner, stable ID and current revision. Keep source references and presentations separate. Test Mail, Tasks, Calendar and Finances on one set of live choices, including a message that produces two legitimate outcomes.
+- [ ] Collapse exact duplicates before counting. Attach context for related choices while keeping distinct approvals separate. For an eligible batch show count, effect, examples, exceptions and a full selection preview. Bind the answer to each included revision. Recheck membership before acting and retain exclusions and per-item failures.
+- [ ] Keep ordered scopes for today, all active and deferred choices with optional workspace, account and action filters. Preserve scoped entry points, one-click reset and return position. Test an empty filter, an urgent item outside the filter and a revoked member. Never expose an unauthorized count.
+- [ ] Define the [shared destination](../../design/pages/decision-inbox.md#enter-and-leave-a-review) and migrate assistant, Texting, notification and MCP link producers from broken fallback destinations. Verify sign-in return, exact target, selected set, legacy routes, direct links below a page limit, closed item, wrong owner and back navigation on web, iPhone and Mac.
+- [ ] Keep the initial session order and snapshot across pages. Support the Mac queue’s early page fetch. Distinguish skipped, pending, resolved, deferred and newly arrived choices. On an expired cursor preserve the open draft, refresh membership and never infer success from a disappearing page.
+
+## M10 · Answer one question and leave
+
+[Card and session behavior](../../design/pages/decision-inbox.md#one-card-at-a-time) · Reuse the [shared card](../../../apps/mobile/src/features/decisions/decision-stack.tsx), [deferral API](../../../apps/api/src/routes/decision-deferrals.ts) and [existing inverses](../pr-undo-decision-stack.md).
+
+- [ ] Give every card a concrete title, consequence, domain action labels, supporting source and revision-safe edit path. Preserve accessible names when domain content supplies its own heading. Test one-tap binary answers, a category picker, a declined recommendation, three-way RSVP and a sensitive approval that requires opening its preview.
+- [ ] Distinguish Next for this pass, Show later across devices, and an explicit negative answer. Preserve existing day-based deferrals while adding timed return, early retrieval and cancellation. Recheck the local zone, cutoff and latest revision on return. Never move a real deadline, reset an ignored question on refresh or turn a deferral into notification consent.
+- [ ] Freeze the target while reading, swiping or editing. Announce a new urgent item without replacing the active card. Handle a concurrent answer, changed evidence, expired preview, account switch and revoked permission before accepting input. Never attach an unfinished response to the next card.
+- [ ] Serialize submissions and reconcile after timeout. Confirm through the owning domain before counting completion. Keep an unresolved case visible after a failed repair or cancelled editor. One Sonner toast follows a deliberate action. Offer only a supported inverse and revalidate on Undo. Restore focus to the right question on failure or reversal.
+- [ ] Make the complete flow operable without gestures. Test VoiceOver actions, keyboard shortcuts outside editors, reduced motion, large text, narrow drawers, escape and focus restoration. Verify a person can stop after one answer and return to unresolved work without reopening the last completed item.
+
 ## Acceptance journey
 
+- [ ] Start a three-purchase review from a message. Exclude one, change another on a second device and retry the preview. Only the selected, freshly confirmed rows change. The separate flight decision remains untouched. Next leaves a choice open, Show later returns it once, and a duplicate alert produces no second answer.
 - [ ] Mix 20 routine receipts with one request for a missing invoice from a known sender. Expect one reply choice, no duplicate task and no outgoing message. Reply on another device and rerun. The choice clears and the recap links every handled thread.
 - [ ] With two similar invoices in different accounts, find the PDF, answer from the right alias with a corrected file, cancel from a second device and reschedule. Verify one accepted copy, one restored search position and no follow-up after a human reply.
 - [ ] Queue Mail and Finance questions during quiet hours. Resolve one on desktop before morning. Confirm one alert for the survivor, answer it twice and observe one effect. Repeat with notifications disabled and resolve from Reviews.

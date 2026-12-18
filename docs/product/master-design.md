@@ -224,6 +224,12 @@ Failure UX: expired OAuth, app-password rejection, partial capability grant, uns
 
 ### 6.2 Today: the daily operating surface
 
+The proposed [Today and decision inbox experience](../design/pages/decision-inbox.md) extends
+the briefing below. Count distinct needs before the five-row limit. Decisions are the subset
+that require an answer, approval or intervention. Rank time-sensitive effects across the full
+eligible set. Keep one shared identity across surfaces and preserve the manual briefing without
+an agent. See the [master plan](master-plan.md#today-and-the-decision-inbox) for acceptance.
+
 #### Today briefing contract (decided December 7, 2026)
 
 Cooper settled Today's target on December 7, 2026. This contract supersedes the
@@ -643,9 +649,9 @@ Legacy workspace decision links enter the scoped flow; `/reviews` and
 `/settings?section=reviews` currently fall back to Account. Some notification and agent link
 producers still emit those old destinations; the Reviews contract records this unresolved
 implementation gap. Do not claim those generated links preserve their requested review target.
-The accepted multi-workspace Texting requirement below still needs a unified destination: the
-shipped single-workspace flow does not fulfill that target, and this reconciliation does not
-replace it with a newly selected routing design.
+The [proposed shared inbox](../design/pages/decision-inbox.md#enter-and-leave-a-review)
+extends the scoped flow to support a permitted set of choices across workspaces, including
+multi-workspace Texting links. Delivery and authenticated navigation tests remain open.
 
 Centralized Settings is the canonical editor for account-wide identity, security, privacy ceilings,
 review bypass, shared notification policy, channel connections/defaults, connected-agent

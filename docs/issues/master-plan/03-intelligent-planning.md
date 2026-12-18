@@ -72,8 +72,31 @@
 - [ ] Rank feasible alternatives by hard constraints and disruption. Show the proposed local move and what gets displaced. On yes, recheck both ends of C5 and the selected calendar. If the slot disappeared, recompute without writing. Keep outward replies and publication in the explicit P3 or P7 flow.
 - [ ] Feed candidate times into the coordinator’s Sunday review. Preserve the incoming limit of seven proposed cards and half the free waking time, subject to tighter current capacity and Tasks limits. Deduct accepted holds once. Show what could not fit without creating a second task or appointment.
 
+## P9 · Prioritize the full day
+
+[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · The [glance service](../../../apps/api/src/today-glance-service.ts) currently takes five before applying the coordinator’s order. Use the owner services for coverage and urgency facts. Apply the proposed order before the cut.
+
+- [ ] Define a dated candidate set per authorized caller with stable need and decision IDs, latest source revisions, current outcome, blocked dependencies, confirmed times, estimates and coverage. Combine M3 decisions with direct tasks and Mail actions. Collapse a task, reminder and decision only where the same action resolves them.
+- [ ] Establish the latest useful action time using P1 availability, travel, preparation, cutoffs and the planning zone. Handle date-only deadlines, missing durations, an overnight event, daylight saving and a future bill requiring attention today. If time has run out, ask the owner for a viable recovery.
+- [ ] Rank the complete set server-side or merge equivalent ordered pages with proof that no unseen row outranks the fifth. Require per-source totals and coverage separately. Test a Calendar clash on a late page against five routine Mail rows. Give the clash first place even if the coordinator cannot return a ranking.
+- [ ] Implement stable bands and tie-breakers. Move the actionable prerequisite up once. Exclude waiting children, flag cycles for repair and preserve independent choices. Re-evaluate when a constraint or grant changes, the last usable slot approaches, the day rolls over or a deferral ends.
+- [ ] Retain the fixed overdue, timed, due and plain Mail path with no agent. With assistance, compute the top set before sending the permitted rows to the coordinator. Validate every ID and reason, hard ordering constraints, selection revision and expiry. A stale response cannot demote new work.
+- [ ] Publish uncapped, distinct needs and decision totals for the selected scope, a stable route to all results and a separate indication of incomplete coverage. An exact total must reconcile to traversal of all pages. Keep excluded accounts out of counts, badges, reasons and overflow labels.
+
+## P10 · Make Today readable at a glance
+
+[Briefing example](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) · Reuse the [glance contract](../../../packages/domain/src/today-glance.ts) and [briefing](../../../apps/mobile/src/features/briefing/today.tsx).
+
+- [ ] Render the resting chart, verdict, Needs you, daily checklist, next event, handled recap and coverage in the proposed order. Keep the verdict and decision entry reachable regardless of board pins. Omit empty sections and avoid a repeated heading when one row is enough.
+- [ ] Lead each need with an action or question and one line explaining the timing or consequence. Show workspace name and a semantic mark. Open the correct record in one tap. Preserve visible labels, text scaling, keyboard order and screen-reader context on narrow screens.
+- [ ] Cap the preview at five, label urgent overflow and make See all include direct work. Open the decision count at M9’s due-today scope. Fill up to three checklist places with other Tasks items, excluding the full needs set. Preserve collapsed completions and genuine Undo after midnight or a second-device edit.
+- [ ] Reuse Calendar’s next event, validated join or directions link and leave-by time. Open Calendar for detail. Expand handled work to distinct I6 outcomes since local midnight. Exclude retries, duplicated notices, reversed effects and actions still pending. Keep user completions separate.
+- [ ] Exercise a fresh quiet day, later-only choices, verified needs plus a stale bank, failed first sync, unconfigured account and restricted grant. A stale verdict must name the correct last check. Offer only an actionable repair. Test that no notification or widget says clear on missing coverage.
+- [ ] Preserve compatible decoders or bump the payload version before a required change. Validate old widgets, menu bar, Siri, morning notification and installed clients against the same day and access state. Keep locked defaults private and refuse stale widget actions.
+
 ## Acceptance journey
 
+- [ ] Replay the seven-need morning. Show five needs, two additional checklist items, one next event and six decisions. Move the private block, observe six needs and five decisions with the next row visible, then undo. Verify counts, order and private coverage on a second device.
 - [ ] A confirmed booking and a tentative reschedule arrive together. Add only the confirmed time. Offer one clash repair. Before accepting, cancel the booking at the provider. The proposal expires, the task stays put and nobody receives an RSVP.
 - [ ] Create a meeting across midnight in two zones. Find a conflict, propose an alternative and accept an organizer revision. Confirm one occurrence, one updated departure cue and no private note in the invitation. Repeat as a remote meeting and join directly.
 - [ ] Run a Sunday proposal, receive a booking across a time change, repair the day, decline one suggestion and undo another. Verify no hard event moves, no duplicated time, and an honest partial result when the provider fails.

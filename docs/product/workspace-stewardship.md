@@ -362,6 +362,10 @@ Report missing evidence without counting it as zero.
 
 ### One inbox across four workspaces
 
+Use the [Today and decision inbox design](../design/pages/decision-inbox.md) for the proposed
+ranking, grouping, counts, examples and controls. Rank all eligible items before applying the
+briefing limit. An inbox choice and its appearance in Today share the same resolution.
+
 The coordinator reads only granted summaries and routes questions to the owner of the result.
 Use one durable decision per underlying choice. Link the source, affected records, current
 proposal version, authority, deadline, consequence and owner. Keep its identity across runs,

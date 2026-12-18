@@ -9,6 +9,14 @@ Today is not a dashboard and does not compete with Calendar, Tasks, Mail, or
 Finances. It is an ordered operating surface that links to those domains when a
 deeper decision is needed.
 
+## Proposed decision experience
+
+Use the [worked briefing and card](decision-inbox.md) for the next increment. Apply the
+[ordering rules](decision-inbox.md#which-item-comes-first) before limiting the visible rows.
+Keep the complete list of today's needs reachable even when only some require decisions.
+The coordinator prepares the Sunday plan and Finances owns payday. Those choices use the
+inbox. The morning and evening charts remain voluntary rituals.
+
 ## Shared cards (December 13, 2026)
 
 On Mac and iPhone, people can arrange the cards under the briefing. Keep the

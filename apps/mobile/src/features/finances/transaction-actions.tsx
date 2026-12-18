@@ -29,7 +29,7 @@ export function TransactionActions({
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const removeKey = useRef<string | null>(null);
+  const removal = useRef<{ identity: string; key: string } | null>(null);
   const active = useRef(owner);
   useEffect(() => {
     active.current = owner;
@@ -39,12 +39,13 @@ export function TransactionActions({
   }, [owner]);
 
   async function remove() {
-    if (!owner || busy.current) return;
+    if (!owner || active.current !== owner || !item.editRevision || busy.current) return;
     busy.current = true;
     setPending(true);
     const id = actionToast("Removing transaction…").loading();
     // An unconfirmed removal keeps its key, so trying again cannot act twice.
-    removeKey.current ??= randomUUID();
+    const identity = JSON.stringify([owner, item.id, item.editRevision, item.updatedAt]);
+    if (removal.current?.identity !== identity) removal.current = { identity, key: randomUUID() };
     const leave = async () => {
       router.back();
       // Everything derived from the ledger is re-read except the removed record itself, which
@@ -57,10 +58,12 @@ export function TransactionActions({
     };
     try {
       const result = await api.removeFinanceTransaction(item.id, {
-        idempotencyKey: removeKey.current,
+        idempotencyKey: removal.current.key,
+        expectedEditRevision: item.editRevision,
+        expectedTransactionUpdatedAt: item.updatedAt,
       });
       if (active.current !== owner) return void dismissToast(id);
-      removeKey.current = null;
+      removal.current = null;
       if (result.outcome === "completed") {
         actionToast("Transaction removed").success({ id });
         await leave();
@@ -71,16 +74,18 @@ export function TransactionActions({
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
       if (active.current !== owner) return void dismissToast(id);
-      if (confirmedRejection(error)) removeKey.current = null;
+      if (confirmedRejection(error)) removal.current = null;
       if (error instanceof ApiClientError && error.status === 404) {
         actionToast("This transaction was already removed.").info({ id });
         await leave();
         return;
       }
       actionToast(
-        confirmedRejection(error)
-          ? "Couldn’t remove this transaction. It is still recorded."
-          : "Couldn’t confirm the removal. Check Transactions before trying again.",
+        error instanceof ApiClientError && error.status === 409
+          ? "Couldn’t remove this transaction. Review the latest details before trying again."
+          : confirmedRejection(error)
+            ? "Couldn’t remove this transaction. It is still recorded."
+            : "Couldn’t confirm the removal. Check Transactions before trying again.",
       ).error({ id });
       // Rejected or unknown, the cached record may be stale.
       void client.invalidateQueries({ queryKey: ["finances", owner] });
@@ -113,7 +118,7 @@ export function TransactionActions({
           params: { id: item.id, field: "splits" },
         }),
     });
-  if (manualAccount)
+  if (manualAccount && item.editRevision)
     actions.push({
       id: "remove",
       label: "Remove transaction",

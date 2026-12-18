@@ -31,7 +31,11 @@ beforeEach(() => {
     return true;
   });
   api.listAutomationHostConnections.mockResolvedValue([
-    { id: "allowed", label: "Authorized host", scopes: ["finances:maintain"] },
+    {
+      id: "77777777-7777-4777-8777-777777777777",
+      label: "Authorized host",
+      scopes: ["finances:maintain"],
+    },
     { id: "read-only", label: "Read only", scopes: ["finances:read"] },
   ]);
 });
@@ -92,7 +96,10 @@ function binding(
 it("validates recurring cadence before registering and closes only after acceptance", async () => {
   const user = registration();
   await user.click(screen.getByRole("button", { name: "Register automation" }));
-  await user.selectOptions(await screen.findByLabelText("Authorized connection"), "allowed");
+  await user.selectOptions(
+    await screen.findByLabelText("Authorized connection"),
+    "77777777-7777-4777-8777-777777777777",
+  );
   expect(screen.queryByRole("option", { name: "Read only" })).not.toBeInTheDocument();
   const interval = screen.getByLabelText("Interval in minutes");
   await user.clear(interval);
@@ -120,7 +127,10 @@ it("validates recurring cadence before registering and closes only after accepta
 it("uses event latency and resets cadence on host changes", async () => {
   const user = registration();
   await user.click(screen.getByRole("button", { name: "Register automation" }));
-  await user.selectOptions(await screen.findByLabelText("Authorized connection"), "allowed");
+  await user.selectOptions(
+    await screen.findByLabelText("Authorized connection"),
+    "77777777-7777-4777-8777-777777777777",
+  );
   await user.selectOptions(screen.getByLabelText("Host"), "claude_code_routine");
   expect(screen.queryByLabelText("Timezone")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Maximum event latency in minutes")).toHaveValue(5);
@@ -153,7 +163,10 @@ it("explains missing maintenance authority and disables submission", async () =>
 it("keeps accepted connection selection disabled during a pending save", async () => {
   const user = registration(true);
   await user.click(screen.getByRole("button", { name: "Register automation" }));
-  await user.selectOptions(await screen.findByLabelText("Authorized connection"), "allowed");
+  await user.selectOptions(
+    await screen.findByLabelText("Authorized connection"),
+    "77777777-7777-4777-8777-777777777777",
+  );
   expect(screen.getByRole("button", { name: "Register expected schedule" })).toBeDisabled();
 });
 it("binds a recurring host using the local next-run instant and original revision", async () => {
@@ -209,7 +222,7 @@ it("shows the supplied profile while registering against the authorized connecti
   const { agentAccountFixture } = await import("../../test-fixtures/agent-account");
   api.listAutomationHostConnections.mockResolvedValue([
     {
-      id: "allowed",
+      id: "77777777-7777-4777-8777-777777777777",
       label: "Authorized host",
       scopes: ["finances:maintain"],
       agentAccount: agentAccountFixture,
@@ -224,14 +237,17 @@ it("shows the supplied profile while registering against the authorized connecti
   const user = registration();
   await user.click(screen.getByRole("button", { name: "Register automation" }));
   expect(await screen.findByRole("option", { name: "Cedar Fox · Authorized host" })).toBeVisible();
-  await user.selectOptions(screen.getByLabelText("Authorized connection"), "allowed");
+  await user.selectOptions(
+    screen.getByLabelText("Authorized connection"),
+    "77777777-7777-4777-8777-777777777777",
+  );
   expect(screen.getByText("Codex · Personal")).toBeVisible();
   expect(screen.queryByRole("option", { name: /Read only/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Register expected schedule" }));
   await waitFor(() =>
     expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(
       expect.objectContaining({
-        tenantAuthorizationConnectionId: "allowed",
+        tenantAuthorizationConnectionId: "77777777-7777-4777-8777-777777777777",
         requestedScopes: ["finances:maintain"],
       }),
     ),

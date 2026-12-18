@@ -33,7 +33,7 @@ const flat = (style: unknown): object =>
     : Array.isArray(style)
       ? Object.assign({}, ...style.map(flat))
       : ((style as object | undefined) ?? {});
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
   const View = ({ children, style, testID }: Styled) => (
     <div data-testid={testID} data-style={JSON.stringify(flat(style))}>
       {children}
@@ -41,6 +41,7 @@ vi.mock("react-native", () => {
   );
   return {
     Platform: { OS: "ios" },
+    Keyboard: (await import("../../../test/native")).Keyboard,
     StyleSheet: { create: <T,>(value: T) => value, hairlineWidth: 1 },
     View,
     ScrollView: View,

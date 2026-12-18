@@ -1,4 +1,5 @@
 import type { FinanceOnboardingAdapter } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ContentSkeleton } from "@/components/content-skeleton";
@@ -139,18 +140,20 @@ export function FinanceSetupPage({
                 {accounts?.state === "loaded" ? (
                   accounts.value.accounts.length ? (
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {accounts.value.accounts.map((account) => (
-                        <div className="rounded-lg bg-secondary p-4" key={account.id}>
-                          <p className="font-medium">{account.name}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {account.status === "needs_reauth"
-                              ? "Reconnect required"
-                              : account.status === "manual"
-                                ? "Manual account"
-                                : "Connected"}
-                          </p>
-                        </div>
-                      ))}
+                      {byDisplayName(accounts.value.accounts, (account) => account.name).map(
+                        (account) => (
+                          <div className="rounded-lg bg-secondary p-4" key={account.id}>
+                            <p className="font-medium">{account.name}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {account.status === "needs_reauth"
+                                ? "Reconnect required"
+                                : account.status === "manual"
+                                  ? "Manual account"
+                                  : "Connected"}
+                            </p>
+                          </div>
+                        ),
+                      )}
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">

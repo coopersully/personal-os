@@ -79,7 +79,7 @@ export function personalAllocationCents(
 ): number {
   const allocations = activeAllocations.get(transactionId);
   if (!allocations) return grossAmount;
-  return allocations.reduce((sum, allocation) => {
+  const allocated = allocations.reduce((sum, allocation) => {
     if (allocation.treatment === "personal") return sum + allocation.amount;
     // Allocation and reimbursement lifecycle validation guarantee this cannot
     // be negative. Clamp defensively so historic bad data cannot invert spend.
@@ -88,4 +88,5 @@ export function personalAllocationCents(
       Math.max(0, allocation.amount - (excludedReimbursementByAllocation.get(allocation.id) ?? 0))
     );
   }, 0);
+  return Math.min(Math.max(0, grossAmount), allocated);
 }

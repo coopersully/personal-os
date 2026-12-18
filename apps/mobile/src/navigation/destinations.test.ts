@@ -126,6 +126,11 @@ describe("nativeDestination", () => {
     ["/settings?page=texting", "/settings/texting", {}],
     ["/settings?page=calendar", "/settings/calendar", {}],
     ["/settings?page=mail", "/settings/mail", {}],
+    [
+      `/finances/review?approval=${id}`,
+      "/finances/assistant",
+      { view: "For you", review: `finance-approval:${id}` },
+    ],
     [`/settings?section=mail&reviewRule=${id}`, "/settings/mail/rule", { id }],
     [`/settings?page=mail&review=mail-rule%3A${id}`, "/settings/mail/rule", { id }],
   ])("opens the Settings link %s on its native screen", (path, pathname, params) => {

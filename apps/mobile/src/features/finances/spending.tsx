@@ -20,9 +20,10 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
+import { useManualCreation } from "./manual-creation";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { SpendingChart } from "./spending-chart";
-import { spendingBasisLine, useSpendingPreferences } from "./spending-data";
+import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
 import {
   customRangeProblem,
   type SpendingPeriod,
@@ -37,6 +38,7 @@ import {
   SpendingRhythm,
   SpendingTrends,
 } from "./spending-views";
+import { StatementCoverage } from "./statement-coverage";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { ExportTransactions } from "./transaction-export";
 import {
@@ -360,6 +362,10 @@ export function Transactions({
                     selection ? (chosen ? "Selected" : "Not selected") : null,
                     formatLocalDate(item.date),
                     categoryLabel(item.category),
+                    item.matchingCategoryAmount === undefined
+                      ? null
+                      : "Category share " +
+                        recordAmount(item.matchingCategoryAmount, item.currencyCode),
                     item.pending ? "Pending" : null,
                     item.needsReview ? "Needs review" : null,
                   ]
@@ -403,7 +409,12 @@ const isPeriod = (value: unknown): value is SpendingPeriod =>
   periods.includes(value as SpendingPeriod);
 
 export function FinanceSpendingScreen() {
-  const { timezone } = useFinance();
+  const { origin } = useLocalSearchParams<{ origin?: string }>();
+  return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
+}
+function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
+  const { timezone: ownerTimezone } = useFinance();
+  const timezone = origin?.scope.timezone ?? ownerTimezone;
   const [mode, setMode] = useState<"Summary" | "Transactions">("Summary");
   // Null follows the saved default view and period; a choice here lasts for this visit only.
   const [chosenView, setView] = useState<SpendingView | null>(null);
@@ -427,7 +438,17 @@ export function FinanceSpendingScreen() {
     if (routeMode === "Summary" || routeMode === "Transactions") setMode(routeMode);
   }, [routePeriod, routeMode]);
   const preferences = useSpendingPreferences();
-  const saved = preferences.data;
+  const saved =
+    preferences.data && origin
+      ? {
+          ...preferences.data,
+          ...origin.scope,
+          includeUncategorized: origin.includeUncategorized,
+          grouping: origin.grouping,
+          period: "month" as const,
+          view: "list" as const,
+        }
+      : preferences.data;
   const period = chosen ?? saved?.period ?? "week";
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");
   const today = timezone ? spendingToday(timezone) : null;
@@ -436,7 +457,9 @@ export function FinanceSpendingScreen() {
     period === "custom" && dates ? customRangeProblem(dates.from, dates.through) : null;
   const range =
     today && saved && !problem
-      ? spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
+      ? origin && period === "month"
+        ? { from: origin.scope.from, through: origin.scope.through }
+        : spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
       : null;
   // Transactions keeps its list on the last usable range; only the fields show the correction.
   // Without the saved preferences nothing is listed, so their loading or retry stays in view.
@@ -447,8 +470,8 @@ export function FinanceSpendingScreen() {
       ? {
           ...range,
           timezone,
-          accountIds: null,
-          categoryIds: null,
+          accountIds: saved.accountIds,
+          categoryIds: origin?.scope.categoryIds ?? null,
           basis: saved.basis,
           includePending: saved.includePending,
           subtractRefunds: saved.subtractRefunds,
@@ -463,7 +486,7 @@ export function FinanceSpendingScreen() {
     scope && saved
       ? {
           scope: comparison?.current ?? scope,
-          grouping: "auto",
+          grouping: saved.grouping,
           includeUncategorized: saved.includeUncategorized,
         }
       : null;
@@ -499,13 +522,12 @@ export function FinanceSpendingScreen() {
             },
           })
       : undefined;
-  const add = () => router.push("/finance-transaction-edit");
+  const { canAddTransaction } = useManualCreation();
+  const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
-  const addAction = (
+  const addAction = add && (
     <SettingsAccentProvider workspace="finances">
-      <Actions inset={false}>
-        <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
-      </Actions>
+      <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
     </SettingsAccentProvider>
   );
   // Preferences come first: without them there is no honest period or basis to read.
@@ -516,14 +538,25 @@ export function FinanceSpendingScreen() {
       : null;
   return (
     <FinanceScreen title="Spending" tabBar>
-      <Segments
-        value={mode}
-        options={["Summary", "Transactions"]}
-        onChange={(next) => {
-          setMode(next);
-          router.setParams({ mode: next });
-        }}
-      />
+      {origin && (
+        <FinanceRow
+          title="Use saved Spending settings"
+          onPress={() => router.setParams({ origin: undefined, period: undefined })}
+        />
+      )}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Segments
+            value={mode}
+            options={["Summary", "Transactions"]}
+            onChange={(next) => {
+              setMode(next);
+              router.setParams({ mode: next });
+            }}
+          />
+        </View>
+        {!(mode === "Transactions" && listed) && addAction}
+      </View>
       <Segments
         value={periodLabels[period]}
         options={periods.map((item) => periodLabels[item])}
@@ -559,71 +592,67 @@ export function FinanceSpendingScreen() {
       )}
       {mode === "Transactions" && listed ? (
         <Transactions from={listed.from} through={listed.through} onAdd={add} />
-      ) : (
-        <>
-          {addAction}
-          {waiting ? (
-            <ReadState query={waiting}>{null}</ReadState>
-          ) : mode === "Summary" && !problem ? (
-            <ReadState query={query}>
-              {query.data && saved && request && (
+      ) : waiting ? (
+        <ReadState query={waiting}>{null}</ReadState>
+      ) : mode === "Summary" && !problem ? (
+        <ReadState query={query}>
+          {query.data && saved && request && (
+            <>
+              <Metric
+                accent
+                label={
+                  request.scope.from === request.scope.through
+                    ? formatLocalDate(request.scope.from)
+                    : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
+                }
+                value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
+                hint={spendingBasisLine(saved)}
+              >
+                {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
+              </Metric>
+              <Copy secondary>
+                {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
+                {query.data.source.freshness === "unknown"
+                  ? "freshness not confirmed"
+                  : financeLabel(query.data.source.freshness)}
+                {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
+              </Copy>
+              {evidence ? (
                 <>
-                  <Metric
-                    accent
-                    label={
-                      request.scope.from === request.scope.through
-                        ? formatLocalDate(request.scope.from)
-                        : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
-                    }
-                    value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
-                    hint={spendingBasisLine(saved)}
-                  >
-                    {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
-                  </Metric>
-                  <Copy secondary>
-                    {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
-                    {query.data.source.freshness === "unknown"
-                      ? "freshness not confirmed"
-                      : financeLabel(query.data.source.freshness)}
-                    {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
-                  </Copy>
-                  {evidence ? (
-                    <>
-                      <FinanceRow
-                        title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
-                        icon="views"
-                        onPress={() => setEvidence(null)}
-                      />
-                      <Copy>{evidence.title}</Copy>
-                      <Transactions reference={evidence.reference} />
-                    </>
-                  ) : view === "Trends" ? (
-                    <SpendingTrends
-                      dashboard={query.data}
-                      previous={previous}
-                      comparisonLabel={comparison?.label ?? "Previous period"}
-                      onOpen={open}
-                    />
-                  ) : view === "Rhythm" ? (
-                    <SpendingRhythm
-                      dashboard={query.data}
-                      weekStartsOn={saved.weekStartsOn}
-                      onOpen={open}
-                    />
-                  ) : (
-                    <SpendingList
-                      dashboard={query.data}
-                      from={request.scope.from}
-                      through={request.scope.through}
-                      onOpen={open}
-                    />
-                  )}
+                  <FinanceRow
+                    title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
+                    icon="views"
+                    onPress={() => setEvidence(null)}
+                  />
+                  <Copy>{evidence.title}</Copy>
+                  <Transactions reference={evidence.reference} />
                 </>
+              ) : view === "Trends" ? (
+                <SpendingTrends
+                  dashboard={query.data}
+                  previous={previous}
+                  comparisonLabel={comparison?.label ?? "Previous period"}
+                  onOpen={open}
+                />
+              ) : view === "Rhythm" ? (
+                <SpendingRhythm
+                  dashboard={query.data}
+                  weekStartsOn={saved.weekStartsOn}
+                  onOpen={open}
+                />
+              ) : (
+                <SpendingList
+                  dashboard={query.data}
+                  from={request.scope.from}
+                  through={request.scope.through}
+                  onOpen={open}
+                />
               )}
-            </ReadState>
-          ) : null}
-        </>
-      )}
+            </>
+          )}
+        </ReadState>
+      ) : null}
+      {mode === "Summary" && <StatementCoverage />}
     </FinanceScreen>
   );
 }

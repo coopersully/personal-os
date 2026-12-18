@@ -15,6 +15,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createFinanceActionService } from "../finance-action-service.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import {
   executeFinanceAdmittedMutation,
   type FinanceTransaction,
@@ -62,6 +63,15 @@ export async function resolveSmsApproval(
   tx: FinanceTransaction,
 ): Promise<NotificationResolution> {
   if (work.kind !== "approval") return { state: "unavailable" };
+  return resolveActionNotification(userId, work, tx);
+}
+
+/** Action questions are answered in the app only. No questionPrompt means no SMS binding. */
+export async function resolveActionNotification(
+  userId: string,
+  work: FinanceHumanWorkRef,
+  tx: FinanceTransaction,
+): Promise<NotificationResolution> {
   const [row] = await tx
     .select()
     .from(financeAgentActionReviews)
@@ -69,7 +79,8 @@ export async function resolveSmsApproval(
       and(eq(financeAgentActionReviews.userId, userId), eq(financeAgentActionReviews.id, work.id)),
     )
     .for("share", { noWait: true });
-  if (!row) return { state: "unavailable" };
+  if (!row || work.kind !== (row.actionKind === "question" ? "question" : "approval"))
+    return { state: "unavailable" };
   if (row.status !== "pending") return { state: "resolved" };
   const revision = row.updatedAt.getTime().toString();
   if (revision !== work.revision || revision !== work.actionRevision) return { state: "stale" };
@@ -83,7 +94,10 @@ export async function resolveSmsApproval(
       context: summary,
       disclosure: summary ? "context" : "minimal",
       occurredAt: row.createdAt.toISOString(),
-      destination: "/finances?review=open",
+      destination:
+        work.kind === "question"
+          ? `/finances/review?question=${work.id}`
+          : `/finances/review?approval=${work.id}`,
     },
   };
 }
@@ -123,6 +137,8 @@ export function createFinanceSmsApprovalService(options: {
       reviewIds: [command.work.id],
       hostSchedules: true,
     });
+    await lockFinanceEffectOwner(tx, context.principal.userId);
+    await lockReimbursementTopology(tx, context.principal.userId);
     const authority = await loadFinanceAuthorization({ db: tx, ...context });
     return executeFinanceAdmittedMutation(
       tx,
@@ -134,7 +150,6 @@ export function createFinanceSmsApprovalService(options: {
         sourceKind: "sms",
       },
       async (executor) => {
-        await lockFinanceEffectOwner(executor, context.principal.userId);
         const admission = await options.admit(executor, {
           ...command,
           userId: context.principal.userId,

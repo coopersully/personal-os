@@ -4,6 +4,7 @@ import type {
   FinanceBudgetStatus,
   FinanceCategory,
   FinanceForecast,
+  FinanceIncomeStream,
   FinanceLedgerHealth,
   FinancePlaybookResponse,
   FinanceRecurringObligation,
@@ -12,10 +13,25 @@ import type {
   FinanceTransaction,
   FinanceTransactionQuery,
   FinanceWealthSummary,
+  UpdateFinanceIncomeStreamInput,
+  UpdateFinanceRecurringObligationInput,
 } from "@personal-os/domain";
-import { addMonths, formatDateOnly, formatMonth } from "@personal-os/domain";
-import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  addMonths,
+  byDisplayName,
+  financeBudgetStatusNotes,
+  formatDateOnly,
+  formatMonth,
+  hasFinanceBudgetRoom,
+} from "@personal-os/domain";
+import {
+  type QueryKey,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { toast } from "sonner";
@@ -134,21 +150,25 @@ import { FinanceCategoryDialog } from "./category-dialog";
 import { AddTransactionContext } from "./contextual-question.js";
 import { FinanceEntitySelector } from "./entity-selector";
 import { useFinancePresentationParams } from "./presentation-preferences";
+import { useRulePreview } from "./rule-preview.js";
 import { FinanceTransactionChecks } from "./transaction-checks";
+import { useTransactionConflict } from "./transaction-conflict";
 import { groupTransactions } from "./transaction-groups";
 import {
   TransactionContextEditor,
   TransactionContextMenu,
   TransactionDateEditor,
 } from "./transaction-interactions";
-import { FinanceTransactionItem } from "./transaction-item";
+import { FinanceTransactionItem, TransactionAmountValue } from "./transaction-item";
 import { isTransferCategory, TransferDirection, useTransferFacts } from "./transfer-facts";
 
 export { FinanceBudgetBucketManager } from "./bucket-manager.js";
 
+import { financeAccountBalance } from "./account-type";
 import { BudgetPaceGraph } from "./budget-pace-graph.js";
 import { financeSetupTask } from "./finance-workspace-access";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney, formatMoney, formatTransactionAmount } from "./format.js";
+import { useManualCreation } from "./manual-creation";
 import { financeSectionFromPath } from "./navigation.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
 import { FinanceReimbursementList } from "./reimbursement-list.js";
@@ -166,6 +186,11 @@ import { financeSpendingReferenceFilter, financeTransactionFilters } from "./tra
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
 export function FinancesPage() {
+  const session = usePreferenceSession(useQueryClient());
+  return <FinancePageContent key={session.epoch} />;
+}
+
+function FinancePageContent() {
   const location = useLocation();
   const workspace = useFinanceWorkspaceReadiness();
   const financeTask = financeSetupTask(location.pathname, location.search);
@@ -304,6 +329,7 @@ export function FinancesPage() {
   const [institution, setInstitution] = useState("");
   const [accountName, setAccountName] = useState("");
   const [balance, setBalance] = useState("");
+  const [accountCurrency, setAccountCurrency] = useState("");
   const [accountProvider, setAccountProvider] = useState<"manual" | "paypal" | "venmo" | "zelle">(
     "manual",
   );
@@ -321,9 +347,22 @@ export function FinancesPage() {
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [budgetDetail, setBudgetDetail] = useState<{
+    budgetId?: string;
     category?: string;
     kind: "category" | "overages" | "planned" | "spent";
   } | null>(null);
+  const detailBudget =
+    budgetDetail?.kind === "category"
+      ? budgetStatus.data?.find((status) => status.budget.id === budgetDetail.budgetId)?.budget
+      : undefined;
+  const budgetActivity = useInfiniteQuery({
+    enabled: !!detailBudget?.id,
+    queryKey: ["finance-budget-activity", budgetMonth, detailBudget?.id],
+    queryFn: ({ pageParam }) =>
+      api.listFinanceTransactions({ budgetId: detailBudget?.id, cursor: pageParam, limit: 50 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
   const showTransactionForm =
     section === "transactions" && canCreateManual && location.hash === "#finance-add-transaction";
   const closeTransactionForm = () =>
@@ -332,9 +371,6 @@ export function FinancesPage() {
   const [learnMerchant, setLearnMerchant] = useState(false);
   const [categorizing, setCategorizing] = useState<{
     category: string;
-    expectedTransactionUpdatedAt: string;
-    id: string;
-    merchant: string;
     possibleTransfer?: boolean;
     reviewId?: string;
     transaction: FinanceTransaction;
@@ -425,37 +461,42 @@ export function FinancesPage() {
     mutationFn: (id: string) => api.syncFinanceAccount(id),
     onSuccess: refresh,
   });
-  const addAccount = useFeedbackMutation({
-    feedback: { action: "add this account", safeToRetry: false, form: true },
-    mutationFn: () =>
-      api.createFinanceAccount({
+  const addAccount = useManualCreation(
+    {
+      kind: "account",
+      input: {
         balance: balance ? Number(balance) : null,
         institution: institution.trim(),
         kind: accountKind,
         name: accountName.trim(),
         provider: accountProvider,
-      }),
-    onSuccess: () => {
+        currencyCode: accountCurrency || null,
+      },
+    },
+    () => {
       setInstitution("");
       setAccountName("");
       setBalance("");
       setAccountProvider("manual");
+      setAccountCurrency("");
       setAccountKind("cash");
       setShowAccountForm(false);
-      return refresh();
     },
-  });
+    refresh,
+  );
   const updateRecurring = useFeedbackMutation({
-    feedback: { action: "update this recurring payment", safeToRetry: true, form: false },
-    mutationFn: ({ id, status }: { id: string; status: "active" | "cancelled" | "paused" }) =>
-      api.updateFinanceRecurringObligation(id, { status }),
+    feedback: { action: "update this recurring payment", safeToRetry: false, form: false },
+    mutationFn: ({ id, ...input }: UpdateFinanceRecurringObligationInput & { id: string }) =>
+      api.updateFinanceRecurringObligation(id, input),
     onSuccess: refresh,
+    onError: refresh,
   });
   const updateIncomeStream = useFeedbackMutation({
-    feedback: { action: "update this income stream", safeToRetry: true, form: false },
-    mutationFn: ({ id, status }: { id: string; status: "active" | "paused" }) =>
-      api.updateFinanceIncomeStream(id, { status }),
+    feedback: { action: "update this income stream", safeToRetry: false, form: false },
+    mutationFn: ({ id, ...input }: UpdateFinanceIncomeStreamInput & { id: string }) =>
+      api.updateFinanceIncomeStream(id, input),
     onSuccess: refresh,
+    onError: refresh,
   });
   const resolveAlert = useFeedbackMutation({
     feedback: { action: "update this financial alert", safeToRetry: true, form: false },
@@ -468,27 +509,27 @@ export function FinancesPage() {
     mutationFn: api.refreshFinanceInsights,
     onSuccess: refresh,
   });
-  const addTransaction = useFeedbackMutation({
-    feedback: { action: "add this transaction", safeToRetry: false, form: true },
-    mutationFn: () =>
-      api.createFinanceTransaction({
+  const addTransaction = useManualCreation(
+    {
+      kind: "transaction",
+      input: {
         accountId,
         amount: Number(amount),
         category: category.trim() || null,
         categoryConfidence: null,
-        date: new Date().toISOString().slice(0, 10),
         direction: "expense",
         merchant: merchant.trim(),
         notes: null,
-      }),
-    onSuccess: () => {
+      },
+    },
+    () => {
       setMerchant("");
       setAmount("");
       setCategory("");
       closeTransactionForm();
-      return refresh();
     },
-  });
+    refresh,
+  );
   const addBudget = useMutation({
     retry: false,
     onMutate: () => toast.loading("Submitting budget change…"),
@@ -560,65 +601,152 @@ export function FinancesPage() {
         : null,
     [addBudget.error, addBudget.isError],
   );
-  const importHistory = useFeedbackMutation({
-    feedback: { action: "import this history", form: true, safeToRetry: false },
+  const selection = useRef(0);
+  const [previewFile, setPreviewFile] = useState(0);
+  const importPreview = useQuery({
+    gcTime: 0,
+    queryKey: ["finance-import-preview", importAccountId, importProvider, previewFile],
+    enabled: !!importAccountId && !!importCsv && importOpen,
+    retry: false,
+    queryFn: () =>
+      api.previewFinanceImport({
+        accountId: importAccountId,
+        provider: importProvider,
+        csv: importCsv ?? "",
+      }),
+  });
+  const importHistory = useMutation({
+    onMutate: () => toast.loading("Importing transactions…"),
+    retry: false,
+    onError: (_error, _variables, id) => {
+      toast.error(
+        "Couldn’t confirm the import. Check the account and preview the file again.",
+        id === undefined ? {} : { id },
+      );
+      setPreviewFile((current) => current + 1);
+    },
     mutationFn: () =>
       api.importFinanceCsv({
         accountId: importAccountId,
         csv: importCsv as string,
+        previewRevision: importPreview.data?.revision,
         provider: importProvider,
       }),
-    onSuccess: async () => {
+    onSuccess: async (data, _variables, id) => {
+      toast.success(
+        `Imported ${data.imported} ${data.imported === 1 ? "transaction" : "transactions"}. Skipped ${data.skipped}.${importPreview.data?.directionRepairs ? " Restored transfer directions." : ""}`,
+        { id },
+      );
       setImportCsv(null);
       setImportFileName("");
       await refresh();
     },
   });
   const categorize = useFeedbackMutation({
-    feedback: { action: "save this category", form: true, safeToRetry: true },
-    mutationFn: ({ id, value }: { id: string; value: string }) =>
-      api.updateFinanceTransaction(id, { category: value }),
+    feedback: {
+      action: "save this category",
+      pending: "Saving category…",
+      form: true,
+      safeToRetry: true,
+    },
+    retry: false,
+    resultFeedback: (outcome) =>
+      "status" in outcome && outcome.status !== "applied"
+        ? {
+            resolved: false,
+            message:
+              outcome.status === "pending_review"
+                ? "Category submitted for review"
+                : "More information is needed to change this category.",
+          }
+        : { resolved: true, message: "Category updated" },
+    mutationFn: ({ transaction, value }: { transaction: FinanceTransaction; value: string }) =>
+      api.updateFinanceTransaction(transaction.id, {
+        category: value,
+        expectedEditRevision: transaction.editRevision,
+        expectedTransactionUpdatedAt: transaction.updatedAt,
+      }),
     onSuccess: refresh,
   });
+  const rulePreview = useRulePreview(
+    learnMerchant && !!categorizing?.reviewId,
+    categorizing?.transaction,
+    categories.data?.find(
+      (item) => item.name.toLowerCase() === categorizing?.category.trim().toLowerCase(),
+    )?.name,
+  );
   const resolveReview = useFeedbackMutation({
-    feedback: { action: "save this transaction review", form: true, safeToRetry: true },
+    feedback: {
+      action: "save this transaction review",
+      pending: "Saving review…",
+      form: true,
+      safeToRetry: true,
+    },
+    retry: false,
+    onError: rulePreview.onConflict,
     mutationFn: ({
       action,
       categoryId,
+      expectedEditRevision,
       expectedTransactionUpdatedAt,
       id,
       learnMerchant,
+      rulePreviewRevision,
       nonTransferDirection,
       rationale,
     }: {
       action: "approve" | "confirm_transfer" | "defer" | "recategorize";
       categoryId?: string;
+      expectedEditRevision?: string | undefined;
       expectedTransactionUpdatedAt?: string;
       id: string;
       learnMerchant?: "always" | "never" | "suggest";
+      rulePreviewRevision?: string | undefined;
       nonTransferDirection?: "expense" | "income";
       rationale?: string;
     }) =>
       api.resolveFinanceReview(id, {
         action,
         categoryId,
+        expectedEditRevision,
         expectedTransactionUpdatedAt,
         learnMerchant: learnMerchant ?? "suggest",
+        rulePreviewRevision,
         ...(nonTransferDirection ? { nonTransferDirection } : {}),
         rationale: rationale ?? null,
       }),
     onSuccess: refresh,
   });
-  const openCategorize = useCallback((item: FinanceTransaction) => {
-    setLearnMerchant(false);
-    setCategorizing({
-      category: item.category ?? "",
-      expectedTransactionUpdatedAt: item.updatedAt,
-      id: item.id,
-      merchant: item.merchant,
-      transaction: item,
-    });
-  }, []);
+  const categoryConflict = useTransactionConflict(
+    categorizing?.transaction,
+    categorizing?.reviewId ? resolveReview : categorize,
+    categories.data ?? [],
+    categorizing?.category ?? "",
+    (latest, keepDraft) => {
+      setCategorizing((current) =>
+        current && current.transaction.id === latest.id
+          ? {
+              ...current,
+              category: keepDraft ? current.category : (latest.category ?? ""),
+              transaction: latest,
+            }
+          : current,
+      );
+      if (!keepDraft) setLearnMerchant(false);
+    },
+  );
+  const resetCategory = categorize.reset;
+  const openCategorize = useCallback(
+    (item: FinanceTransaction) => {
+      resetCategory();
+      setLearnMerchant(false);
+      setCategorizing({
+        category: item.category ?? "",
+        transaction: item,
+      });
+    },
+    [resetCategory],
+  );
   const sortTransactions = useCallback((sortBy: FinanceTransactionQuery["sortBy"]) => {
     setTransactionSort((current) => ({
       sortBy,
@@ -649,7 +777,11 @@ export function FinancesPage() {
     );
   if (!overview.data) return <FinancePageSkeleton />;
   const finance = overview.data;
-  const budgetHasPlan = finance.budgets.length > 0;
+  const accountChoices = byDisplayName(finance.accounts, (account) => account.name);
+  const limits = budgetStatus.data?.length
+    ? budgetStatus.data.map((status) => status.budget)
+    : finance.budgets;
+  const budgetHasPlan = limits.length > 0;
   const selectedAccounts = (scope: "spend" | "cash" | "investments") =>
     selectedFinanceAccounts(finance.accounts, scope, accountPreferences.data?.preferences);
   const spentThisMonth = hasCustomSpendScope
@@ -697,7 +829,7 @@ export function FinancesPage() {
                 value={importAccountId}
               >
                 <NativeSelectOption value="">Select account</NativeSelectOption>
-                {finance.accounts
+                {accountChoices
                   .filter((item) => item.provider === importProvider)
                   .map((item) => (
                     <NativeSelectOption key={item.id} value={item.id}>
@@ -726,35 +858,64 @@ export function FinancesPage() {
               <ShadcnInput
                 accept="text/csv,.csv"
                 id="finance-import-file"
+                disabled={importHistory.isPending}
                 onChange={async (event) => {
+                  const request = ++selection.current;
+                  setImportCsv(null);
+                  setImportFileName("");
                   const file = event.currentTarget.files?.[0];
                   if (!file) return;
-                  setImportCsv(await file.text());
+                  let contents: string;
+                  try {
+                    contents = await file.text();
+                  } catch {
+                    if (request === selection.current)
+                      toast.error("Couldn’t read that file. Choose it again.");
+                    return;
+                  }
+                  if (request !== selection.current) return;
+                  setImportCsv(contents);
+                  setPreviewFile((current) => current + 1);
                   setImportFileName(file.name);
                 }}
                 type="file"
               />
               {importFileName ? (
-                <ShadcnFieldDescription>{importFileName} ready to import</ShadcnFieldDescription>
+                <ShadcnFieldDescription>{importFileName}</ShadcnFieldDescription>
               ) : null}
             </ShadcnField>
+            {importCsv && importAccountId && importPreview.data && (
+              <ShadcnFieldDescription>
+                {importPreview.data.importable} new · {importPreview.data.duplicates} duplicates ·{" "}
+                {importPreview.data.unsupported} unsupported · {importPreview.data.ambiguous}{" "}
+                possible overlaps skipped
+                {!!importPreview.data.directionRepairs &&
+                  ` · Restore the signed direction of ${importPreview.data.directionRepairs} existing transfers from this export`}
+              </ShadcnFieldDescription>
+            )}
+            {importCsv && importAccountId && importPreview.isError && (
+              <ShadcnFieldDescription>
+                Choose a readable export from the selected provider.
+              </ShadcnFieldDescription>
+            )}
             <ShadcnButton
-              disabled={importHistory.isPending || !importAccountId || !importCsv}
+              disabled={
+                importHistory.isPending ||
+                !importAccountId ||
+                !importCsv ||
+                (!importPreview.data?.importable && !importPreview.data?.directionRepairs) ||
+                importPreview.isFetching ||
+                importPreview.isError
+              }
               onClick={() => importHistory.mutate()}
             >
               {importHistory.isPending ? "Importing" : "Import CSV"}
             </ShadcnButton>
-            <MutationFeedback feedback={importHistory.feedback} />
+
             {!importAccountId || !importCsv ? (
               <p className="text-sm text-muted-foreground">
                 Choose an account and a CSV file to import.
               </p>
-            ) : null}
-            {importHistory.data ? (
-              <ShadcnFieldDescription>
-                Imported {importHistory.data.imported}; skipped {importHistory.data.skipped}{" "}
-                duplicates.
-              </ShadcnFieldDescription>
             ) : null}
           </ShadcnFieldGroup>
         </ImportBody>
@@ -1017,8 +1178,12 @@ export function FinancesPage() {
             incomeStreams={incomeStreams.data ?? []}
             onRefresh={() => refreshInsights.mutate()}
             onResolveAlert={(id, action) => resolveAlert.mutate({ action, id })}
-            onUpdateIncome={(id, status) => updateIncomeStream.mutate({ id, status })}
-            onUpdateRecurring={(id, status) => updateRecurring.mutate({ id, status })}
+            onUpdateIncome={(id, status, expectedRevision) =>
+              updateIncomeStream.mutate({ id, status, expectedRevision })
+            }
+            onUpdateRecurring={(id, status, expectedRevision) =>
+              updateRecurring.mutate({ id, status, expectedRevision })
+            }
             recurring={recurring.data ?? []}
           />
           <FinanceReimbursementList />
@@ -1027,7 +1192,9 @@ export function FinancesPage() {
       {section === "subscriptions" && !(recurring.isError && !recurring.data) ? (
         <SubscriptionsPanel
           items={(recurring.data ?? []).filter((item) => item.kind === "subscription")}
-          onUpdate={(id, status) => updateRecurring.mutate({ id, status })}
+          onUpdate={(id, status, expectedRevision) =>
+            updateRecurring.mutate({ id, status, expectedRevision })
+          }
         />
       ) : null}
       {section === "overview" && wealth.data ? (
@@ -1165,20 +1332,19 @@ export function FinancesPage() {
                   onApprove={(review) =>
                     resolveReview.mutate({
                       action: "approve",
+                      expectedEditRevision: review.transaction.editRevision,
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.id,
                     })
                   }
                   onCategorize={(review) => {
+                    resolveReview.reset();
                     setLearnMerchant(false);
                     setCategorizing({
                       category:
                         review.reason === "possible_transfer"
                           ? ""
                           : (review.transaction.category ?? ""),
-                      expectedTransactionUpdatedAt: review.transaction.updatedAt,
-                      id: review.transaction.id,
-                      merchant: review.transaction.merchant,
                       possibleTransfer: review.reason === "possible_transfer",
                       reviewId: review.id,
                       transaction: review.transaction,
@@ -1187,6 +1353,7 @@ export function FinancesPage() {
                   onConfirmTransfer={(review) =>
                     resolveReview.mutate({
                       action: "confirm_transfer",
+                      expectedEditRevision: review.transaction.editRevision,
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.id,
                     })
@@ -1225,7 +1392,9 @@ export function FinancesPage() {
                         </ShadcnItemDescription>
                       </ShadcnItemContent>
                       <ShadcnItemActions>
-                        <span className="text-sm font-medium">{formatMoney(item.amount)}</span>
+                        <span className="text-sm font-medium">
+                          {formatAccountMoney(item.amount, item.currencyCode)}
+                        </span>
                         {item.needsReview ? (
                           <ShadcnButton
                             disabled={categorize.isPending}
@@ -1246,16 +1415,15 @@ export function FinancesPage() {
           <section aria-label={`${formatMonth(budgetMonth)} budget`} hidden={section !== "budgets"}>
             <FinanceBudgetBucketManager categories={categories.data ?? []} month={budgetMonth} />
             <FinanceBudgetSummary
-              budgets={finance.budgets}
+              budgets={limits}
               month={budgetMonth}
               onOpenDetail={setBudgetDetail}
               statuses={budgetStatus.data}
-              transactions={finance.transactions}
             />
             {wealth.data && budgetMonth === currentMonth ? (
               <FinanceBudgetContext wealth={wealth.data} />
             ) : null}
-            {finance.budgets.length === 0 ? (
+            {limits.length === 0 ? (
               <MaterialEmpty
                 icon={<CircleHelpIcon />}
                 title={`No budget for ${formatMonth(budgetMonth)}`}
@@ -1271,23 +1439,29 @@ export function FinancesPage() {
               </MaterialEmpty>
             ) : (
               <ShadcnItemGroup className="gap-3">
-                {finance.budgets.map((item) => (
+                {limits.map((item) => (
                   <ShadcnItem key={item.id} variant="outline">
                     <ShadcnItemContent>
                       <ShadcnButton
                         className="h-auto justify-start p-0 text-left text-base font-medium"
                         onClick={() =>
-                          setBudgetDetail({ category: item.category, kind: "category" })
+                          setBudgetDetail({
+                            budgetId: item.id,
+                            category: item.category,
+                            kind: "category",
+                          })
                         }
                         variant="ghost"
                       >
-                        {transactionCategoryLabel(item.category)}
+                        {transactionCategoryLabel(
+                          budgetStatus.data?.find((status) => status.budget.id === item.id)
+                            ?.evidence?.categoryLabel ?? item.category,
+                        )}
                       </ShadcnButton>
                       <ShadcnItemDescription>
                         <BudgetProgress
                           budget={item}
                           status={budgetStatus.data?.find((status) => status.budget.id === item.id)}
-                          transactions={finance.transactions}
                         />
                       </ShadcnItemDescription>
                     </ShadcnItemContent>
@@ -1337,7 +1511,7 @@ export function FinancesPage() {
                 <p className="text-sm text-muted-foreground">No accounts added.</p>
               ) : (
                 <ShadcnItemGroup>
-                  {finance.accounts.map((item) => (
+                  {accountChoices.map((item) => (
                     <ShadcnItem id={`account-${item.id}`} key={item.id} variant="outline">
                       <ShadcnItemContent>
                         <ShadcnItemTitle>{item.name}</ShadcnItemTitle>
@@ -1346,7 +1520,7 @@ export function FinancesPage() {
                         </ShadcnItemDescription>
                       </ShadcnItemContent>
                       <ShadcnItemActions>
-                        {item.balance === null ? "—" : formatMoney(item.balance)}
+                        {financeAccountBalance(item)}
                         {item.provider === "plaid" ? (
                           <ShadcnButton
                             disabled={syncAccount.isPending}
@@ -1376,76 +1550,96 @@ export function FinancesPage() {
                 feedback={addAccount.feedback}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  addAccount.mutate();
+                  addAccount.submit();
                 }}
               >
-                <ShadcnFieldGroup>
-                  <FinanceTextField
-                    id="finance-institution"
-                    label="Institution"
-                    onChange={setInstitution}
-                    value={institution}
-                  />
-                  <FinanceTextField
-                    id="finance-account"
-                    label="Account name"
-                    onChange={setAccountName}
-                    value={accountName}
-                  />
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-provider"
-                      name="provider"
-                      onChange={(event) =>
-                        setAccountProvider(
-                          event.target.value as "manual" | "paypal" | "venmo" | "zelle",
-                        )
-                      }
-                      value={accountProvider}
-                    >
-                      <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
-                      <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
-                      <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
-                      <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-account-kind">Account type</ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-account-kind"
-                      name="kind"
-                      onChange={(event) =>
-                        setAccountKind(
-                          event.target.value as "cash" | "investment" | "debt" | "other",
-                        )
-                      }
-                      value={accountKind}
-                    >
-                      <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
-                      <NativeSelectOption value="investment">Investment</NativeSelectOption>
-                      <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
-                      <NativeSelectOption value="other">Other asset</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                  <FinanceTextField
-                    id="finance-balance"
-                    inputMode="decimal"
-                    label="Current balance"
-                    onChange={setBalance}
-                    value={balance}
-                  />
-                  <ShadcnButton disabled={addAccount.isPending} type="submit">
-                    Add account
-                  </ShadcnButton>
-                </ShadcnFieldGroup>
+                <fieldset disabled={addAccount.isPending} className="min-w-0">
+                  <ShadcnFieldGroup>
+                    <FinanceTextField
+                      id="finance-institution"
+                      label="Institution"
+                      onChange={setInstitution}
+                      value={institution}
+                    />
+                    <FinanceTextField
+                      id="finance-account"
+                      label="Account name"
+                      onChange={setAccountName}
+                      value={accountName}
+                    />
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
+                      <ShadcnNativeSelect
+                        id="finance-provider"
+                        name="provider"
+                        onChange={(event) =>
+                          setAccountProvider(
+                            event.target.value as "manual" | "paypal" | "venmo" | "zelle",
+                          )
+                        }
+                        value={accountProvider}
+                      >
+                        <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
+                        <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
+                        <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
+                        <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-account-kind">
+                        Account type
+                      </ShadcnFieldLabel>
+                      <ShadcnNativeSelect
+                        id="finance-account-kind"
+                        name="kind"
+                        onChange={(event) =>
+                          setAccountKind(
+                            event.target.value as "cash" | "investment" | "debt" | "other",
+                          )
+                        }
+                        value={accountKind}
+                      >
+                        <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
+                        <NativeSelectOption value="investment">Investment</NativeSelectOption>
+                        <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
+                        <NativeSelectOption value="other">Other asset</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-account-currency">
+                        Currency code
+                      </ShadcnFieldLabel>
+                      <ShadcnInput
+                        id="finance-account-currency"
+                        name="currencyCode"
+                        value={accountCurrency}
+                        maxLength={3}
+                        pattern="[A-Z]{3}"
+                        placeholder="Optional"
+                        onChange={(event) => setAccountCurrency(event.target.value.toUpperCase())}
+                      />
+                    </ShadcnField>
+                    <FinanceTextField
+                      id="finance-balance"
+                      currencyCode={accountCurrency || null}
+                      inputMode="decimal"
+                      label="Current balance"
+                      onChange={setBalance}
+                      value={balance}
+                    />
+                    {addAccount.previous}
+                    <ShadcnButton disabled={addAccount.isPending} type="submit">
+                      {addAccount.label}
+                    </ShadcnButton>
+                  </ShadcnFieldGroup>
+                </fieldset>
               </FeedbackForm>
             </ShadcnCardContent>
           </ShadcnCard>
           <ResponsiveDialog
             open={showTransactionForm}
             onOpenChange={(open) => {
-              if (!open) closeTransactionForm();
+              if (!open && !addTransaction.isPending) closeTransactionForm();
             }}
           >
             <ResponsiveDialogContent
@@ -1462,63 +1656,72 @@ export function FinancesPage() {
                     feedback={addTransaction.feedback}
                     onSubmit={(event) => {
                       event.preventDefault();
-                      addTransaction.mutate();
+                      addTransaction.submit();
                     }}
                   >
-                    <ShadcnFieldGroup>
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-account-select">
-                          Account
-                        </ShadcnFieldLabel>
-                        <ShadcnNativeSelect
-                          id="finance-account-select"
-                          name="accountId"
-                          required
-                          onChange={(event) => setAccountId(event.target.value)}
-                          value={accountId}
-                        >
-                          <NativeSelectOption value="">Select account</NativeSelectOption>
-                          {finance.accounts.map((item) => (
-                            <NativeSelectOption key={item.id} value={item.id}>
-                              {item.name}
-                            </NativeSelectOption>
-                          ))}
-                        </ShadcnNativeSelect>
-                      </ShadcnField>
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-merchant">Merchant</ShadcnFieldLabel>
-                        <FinanceEntitySelector
-                          id="finance-merchant"
-                          label="Merchant"
-                          value={merchant}
-                          onValueChange={setMerchant}
-                          options={(merchants.data ?? []).map((item) => item.displayName)}
-                          required
+                    <fieldset disabled={addTransaction.isPending} className="min-w-0">
+                      <ShadcnFieldGroup>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-account-select">
+                            Account
+                          </ShadcnFieldLabel>
+                          <ShadcnNativeSelect
+                            id="finance-account-select"
+                            name="accountId"
+                            required
+                            onChange={(event) => setAccountId(event.target.value)}
+                            value={accountId}
+                          >
+                            <NativeSelectOption value="">Select account</NativeSelectOption>
+                            {accountChoices
+                              .filter((item) => item.provider === "manual")
+                              .map((item) => (
+                                <NativeSelectOption key={item.id} value={item.id}>
+                                  {item.name}
+                                </NativeSelectOption>
+                              ))}
+                          </ShadcnNativeSelect>
+                        </ShadcnField>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-merchant">Merchant</ShadcnFieldLabel>
+                          <FinanceEntitySelector
+                            id="finance-merchant"
+                            label="Merchant"
+                            value={merchant}
+                            onValueChange={setMerchant}
+                            options={(merchants.data ?? []).map((item) => item.displayName)}
+                            required
+                          />
+                        </ShadcnField>
+                        <FinanceTextField
+                          id="finance-amount"
+                          currencyCode={
+                            finance.accounts.find((item) => item.id === accountId)?.currencyCode ??
+                            null
+                          }
+                          inputMode="decimal"
+                          label="Amount"
+                          onChange={setAmount}
+                          value={amount}
                         />
-                      </ShadcnField>
-                      <FinanceTextField
-                        id="finance-amount"
-                        inputMode="decimal"
-                        label="Amount"
-                        onChange={setAmount}
-                        value={amount}
-                      />
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-category">
-                          Category (optional)
-                        </ShadcnFieldLabel>
-                        <FinanceEntitySelector
-                          id="finance-category"
-                          label="Category (optional)"
-                          value={category}
-                          onValueChange={setCategory}
-                          options={(categories.data ?? []).map((item) => item.name)}
-                        />
-                      </ShadcnField>
-                      <ShadcnButton disabled={addTransaction.isPending} type="submit">
-                        Add transaction
-                      </ShadcnButton>
-                    </ShadcnFieldGroup>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-category">
+                            Category (optional)
+                          </ShadcnFieldLabel>
+                          <FinanceEntitySelector
+                            id="finance-category"
+                            label="Category (optional)"
+                            value={category}
+                            onValueChange={setCategory}
+                            options={(categories.data ?? []).map((item) => item.name)}
+                          />
+                        </ShadcnField>
+                        {addTransaction.previous}
+                        <ShadcnButton disabled={addTransaction.isPending} type="submit">
+                          {addTransaction.label}
+                        </ShadcnButton>
+                      </ShadcnFieldGroup>
+                    </fieldset>
                   </FeedbackForm>
                 </div>
               </ResponsiveDialogBody>
@@ -1571,7 +1774,7 @@ export function FinancesPage() {
         <ShadcnDialogContent data-finance-dialog data-finance-size="wide">
           <ShadcnDialogHeader>
             <ShadcnDialogTitle>
-              Categorize {categorizing?.merchant ?? "transaction"}
+              Categorize {categorizing?.transaction.merchant ?? "transaction"}
             </ShadcnDialogTitle>
             <ShadcnDialogDescription>
               Categorize this transaction. Future matching transactions stay in review unless you
@@ -1590,7 +1793,7 @@ export function FinancesPage() {
                 {categorizing.reviewId ? (
                   <ShadcnField orientation="horizontal">
                     <ShadcnFieldLabel htmlFor="finance-review-merchant-rule">
-                      Always use this category for {categorizing.merchant}
+                      Always use this category for {categorizing.transaction.merchant}
                     </ShadcnFieldLabel>
                     <ShadcnSwitch
                       checked={learnMerchant}
@@ -1600,6 +1803,8 @@ export function FinancesPage() {
                   </ShadcnField>
                 ) : null}
                 {categorizing.possibleTransfer && <TransferDirection facts={transferFacts} />}
+                {rulePreview.summary}
+                {categoryConflict.comparison}
                 {categorizing.reviewId ? (
                   <ShadcnFieldDescription>
                     Leave this off for a one-time transaction. Turn it on only when this merchant
@@ -1631,6 +1836,8 @@ export function FinancesPage() {
               disabled={
                 categorize.isPending ||
                 resolveReview.isPending ||
+                categoryConflict.blocked ||
+                rulePreview.required ||
                 !categorizing?.category.trim() ||
                 (categorizing?.possibleTransfer === true &&
                   transferFacts.direction === undefined) ||
@@ -1642,7 +1849,7 @@ export function FinancesPage() {
                   ))
               }
               onClick={() => {
-                if (!categorizing) return;
+                if (!categorizing || categoryConflict.blocked || rulePreview.required) return;
                 const categoryId = categories.data?.find(
                   (item) => item.name.toLowerCase() === categorizing.category.trim().toLowerCase(),
                 )?.id;
@@ -1651,9 +1858,11 @@ export function FinancesPage() {
                     {
                       action: "recategorize",
                       categoryId,
-                      expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
+                      expectedEditRevision: categorizing.transaction.editRevision,
+                      expectedTransactionUpdatedAt: categorizing.transaction.updatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
+                      rulePreviewRevision: rulePreview.revision,
                       ...(transferFacts.direction
                         ? { nonTransferDirection: transferFacts.direction }
                         : {}),
@@ -1668,7 +1877,7 @@ export function FinancesPage() {
                   );
                 } else
                   categorize.mutate(
-                    { id: categorizing.id, value: categorizing.category.trim() },
+                    { transaction: categorizing.transaction, value: categorizing.category.trim() },
                     {
                       onSuccess: () => {
                         setCategorizing(null);
@@ -1747,16 +1956,47 @@ export function FinancesPage() {
         }}
         onOpenChange={(open) => !open && setScopeDialog(null)}
         scope={scopeDialog}
+        savedIds={
+          scopeDialog
+            ? accountPreferences.data?.preferences[financeAccountPreferenceKeys[scopeDialog]]
+            : undefined
+        }
         selectedIds={scopeDialog ? selectedAccounts(scopeDialog) : []}
         transactions={finance.transactions}
       />
       <FinanceBudgetDetailDialog
-        budgets={finance.budgets}
+        budgets={limits}
         detail={budgetDetail}
         month={budgetMonth}
         onOpenChange={(open) => !open && setBudgetDetail(null)}
         statuses={budgetStatus.data}
         transactions={finance.transactions}
+        categoryRows={
+          detailBudget?.id
+            ? (budgetActivity.data?.pages.flatMap((page) => page.items) ?? [])
+            : undefined
+        }
+        activityControls={
+          detailBudget?.id ? (
+            budgetActivity.isError ? (
+              <InlineError
+                error={budgetActivity.error}
+                retry={() => budgetActivity.refetch()}
+                stale={!!budgetActivity.data}
+              />
+            ) : budgetActivity.isPending ? (
+              <ContentSkeleton label="Loading budget activity…" rows={2} />
+            ) : budgetActivity.hasNextPage ? (
+              <ShadcnButton
+                variant="outline"
+                disabled={budgetActivity.isFetchingNextPage}
+                onClick={() => void budgetActivity.fetchNextPage()}
+              >
+                Show more activity
+              </ShadcnButton>
+            ) : null
+          ) : null
+        }
       />
     </div>
   );
@@ -1831,7 +2071,7 @@ function FinanceCurrentPosition({
   spentThisMonth,
   wealth,
 }: {
-  cash: number;
+  cash: number | null;
   onConfigureCash: () => void;
   onConfigureSpend: () => void;
   reviewCount: number;
@@ -1879,11 +2119,11 @@ function FinanceCurrentPosition({
                   onClick={metric.onClick}
                   variant="ghost"
                 >
-                  {formatMoney(metric.value)}
+                  {metric.value === null ? "Unavailable" : formatMoney(metric.value)}
                 </ShadcnButton>
               ) : (
                 <strong className="text-2xl font-semibold tabular-nums">
-                  {formatMoney(metric.value)}
+                  {metric.value === null ? "Unavailable" : formatMoney(metric.value)}
                 </strong>
               )}
             </div>
@@ -1939,14 +2179,14 @@ function FinanceAtAGlance({ status }: { status: FinanceStatus }) {
 }
 
 function FinanceBudgetContext({ wealth }: { wealth: FinanceWealthSummary }) {
-  const incomeKnown = wealth.annualIncome > 0;
+  const { monthlyIncome, monthlyPlanRemaining } = wealth;
   return (
     <div className="mb-5 rounded-md border bg-muted/30 p-4 text-sm">
       <p className="font-medium">Plan from your real capacity</p>
       <p className="mt-1 text-muted-foreground">
-        {incomeKnown
-          ? `${formatMoney(wealth.monthlyIncome)} ${wealth.incomeBasis === "stated" ? "stated" : "observed"} monthly income · ${formatMoney(wealth.plannedThisMonth)} already allocated · ${formatMoney(wealth.monthlyPlanRemaining ?? 0)} left to assign.`
-          : `Net worth is ${formatMoney(wealth.netWorth)} (${formatMoney(wealth.investments)} invested). No non-transfer income has been detected yet, so budget limits will not be inferred from transfers.`}
+        {monthlyIncome !== null && monthlyPlanRemaining !== null
+          ? `${formatMoney(monthlyIncome)} monthly take-home · ${formatMoney(wealth.plannedThisMonth)} already allocated · ${formatMoney(monthlyPlanRemaining)} left to assign.`
+          : "Confirm your monthly take-home to see how much is left to assign."}
       </p>
     </div>
   );
@@ -1957,24 +2197,24 @@ function FinanceBudgetSummary({
   month,
   onOpenDetail,
   statuses,
-  transactions,
 }: {
   budgets: Array<{ category: string; limit: number; month: string }>;
   month: string;
   onOpenDetail: (detail: { kind: "overages" | "planned" | "spent" }) => void;
   statuses?: FinanceBudgetStatus[] | undefined;
-  transactions: FinanceTransaction[];
 }) {
   const planned = budgets
     .filter((item) => item.month === month)
     .reduce((sum, item) => sum + item.limit, 0);
-  const spent = statuses
-    ? statuses.reduce((sum, item) => sum + item.spent, 0)
-    : transactions
-        .filter((item) => item.direction === "expense" && item.date.startsWith(month))
-        .reduce((sum, item) => sum + item.amount, 0);
-  const remaining = planned - spent;
-  const spentPercentage = planned > 0 ? Math.round((spent / planned) * 100) : 0;
+  const spent = statuses?.reduce((sum, item) => sum + item.spent, 0) ?? 0;
+  const confirmed = statuses?.reduce((sum, item) => sum + (item.carry?.confirmed ?? 0), 0) ?? 0;
+  const remaining = planned + confirmed - spent;
+  const threshold = planned + confirmed;
+  const spentPercentage = threshold > 0 ? Math.round((spent / threshold) * 100) : 0;
+  const available =
+    !!statuses?.length &&
+    statuses.length === budgets.length &&
+    statuses.every(hasFinanceBudgetRoom);
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthProgress =
     month === currentMonth
@@ -2003,27 +2243,31 @@ function FinanceBudgetSummary({
       />
       <BudgetMetricCard
         aside={
-          <ShadcnBadge variant={spentPercentage > 100 ? "destructive" : "secondary"}>
-            {spentPercentage}% of plan
-          </ShadcnBadge>
+          available ? (
+            <ShadcnBadge variant={spentPercentage > 100 ? "destructive" : "secondary"}>
+              {spentPercentage}% of plan
+            </ShadcnBadge>
+          ) : undefined
         }
         label="Spent"
         onClick={() => onOpenDetail({ kind: "spent" })}
         tone="destructive"
-        value={formatMoney(spent)}
+        value={available ? formatMoney(spent) : "Unavailable"}
       />
       <BudgetMetricCard
         aside={
-          paceLabel ? (
+          !available ? undefined : confirmed ? (
+            <ShadcnBadge variant="secondary">{formatMoney(confirmed)} carried over</ShadcnBadge>
+          ) : paceLabel ? (
             <ShadcnBadge variant={paceLabel === "On pace" ? "secondary" : "destructive"}>
               {paceLabel}
             </ShadcnBadge>
           ) : undefined
         }
-        label={remaining >= 0 ? "Left to spend" : "Over plan"}
+        label={!available ? "Remaining" : remaining >= 0 ? "Left to spend" : "Over plan"}
         onClick={() => onOpenDetail({ kind: remaining < 0 ? "overages" : "spent" })}
         tone={remaining >= 0 ? "success" : "destructive"}
-        value={formatMoney(Math.abs(remaining))}
+        value={available ? formatMoney(Math.abs(remaining)) : "Unavailable"}
       />
     </section>
   );
@@ -2240,35 +2484,39 @@ export function FinanceBudgetAllocationChart({
 function BudgetProgress({
   budget,
   status,
-  transactions,
 }: {
   budget: { category: string; limit: number; month: string };
   status?: FinanceBudgetStatus | undefined;
-  transactions: FinanceTransaction[];
 }) {
-  const spent =
-    status?.spent ??
-    transactions
-      .filter(
-        (transaction) =>
-          transaction.direction === "expense" &&
-          transaction.category === budget.category &&
-          transaction.date.startsWith(budget.month),
-      )
-      .reduce((sum, transaction) => sum + transaction.amount, 0);
-  const percentage = budget.limit > 0 ? Math.min(100, Math.round((spent / budget.limit) * 100)) : 0;
-  const remaining = budget.limit - spent;
+  if (!status) return <span>Spending unavailable</span>;
+  if (!hasFinanceBudgetRoom(status))
+    return (
+      <span className="mt-1 block">
+        {formatMoney(status.spent)} observed · Room unavailable{" "}
+        {financeBudgetStatusNotes(status, formatMoney).join(" ")}
+      </span>
+    );
+  const { spent, remaining } = status;
+  const carried = status.carry?.confirmed ?? 0;
+  const limit = status.budget.limit + carried;
+  const percentage = limit > 0 ? Math.max(0, Math.min(100, Math.round((spent / limit) * 100))) : 0;
   return (
     <span className="mt-1 block space-y-1.5">
       <span className="block">
         {formatMonth(budget.month)} · {formatMoney(spent)} spent ·{" "}
         {formatMoney(Math.abs(remaining))} {remaining >= 0 ? "left" : "over"}
       </span>
+      {carried > 0 && <span className="block">Includes {formatMoney(carried)} carried over</span>}
+      {financeBudgetStatusNotes(status, formatMoney).map((note) => (
+        <span className="block" key={note}>
+          {note}
+        </span>
+      ))}
       <span
         aria-label={`${transactionCategoryLabel(budget.category)} budget progress`}
-        aria-valuemax={budget.limit}
+        aria-valuemax={limit}
         aria-valuemin={0}
-        aria-valuenow={Math.min(spent, budget.limit)}
+        aria-valuenow={Math.max(0, Math.min(spent, limit))}
         className="block h-1.5 overflow-hidden rounded-full bg-muted"
         role="progressbar"
       >
@@ -2283,12 +2531,16 @@ function BudgetProgress({
 
 export function FinanceBudgetDetailDialog({
   budgets,
+  categoryRows,
+  activityControls,
   detail,
   month,
   onOpenChange,
   statuses,
   transactions,
 }: {
+  categoryRows?: FinanceTransaction[] | undefined;
+  activityControls?: ReactNode;
   budgets: Array<{ category: string; limit: number; month: string }>;
   detail: { category?: string; kind: "category" | "overages" | "planned" | "spent" } | null;
   month: string;
@@ -2307,47 +2559,53 @@ export function FinanceBudgetDetailDialog({
           item.category?.toUpperCase() !== "INCOME" &&
           item.category !== "OTHER")),
   );
-  const spentByCategory = new Map<string, number>();
+  // This budget is USD-only. Keep other postings visible without converting their values.
+  const usdContributionCents = (item: FinanceTransaction) => {
+    if (item.currencyCode !== "USD") return 0;
+    const cents = Math.round((item.matchingCategoryAmount ?? item.amount) * 100);
+    return item.direction === "expense" ? cents : item.direction === "income" ? -cents : 0;
+  };
+  const spentCentsByCategory = new Map<string, number>();
   for (const item of expenses) {
     if (item.category) {
-      spentByCategory.set(item.category, (spentByCategory.get(item.category) ?? 0) + item.amount);
+      spentCentsByCategory.set(
+        item.category,
+        (spentCentsByCategory.get(item.category) ?? 0) + usdContributionCents(item),
+      );
     }
   }
-  const authoritativeSpent = new Map(
-    (statuses ?? []).map((status) => [status.budget.category, status.spent]),
-  );
+  const byCategory = new Map((statuses ?? []).map((row) => [row.budget.category, row]));
+  const spentForCategory = (category: string) =>
+    byCategory.get(category)?.spent ?? (spentCentsByCategory.get(category) ?? 0) / 100;
   const overBudgetCategories = monthlyBudgets
     .filter(
       (item) =>
-        (authoritativeSpent.get(item.category) ?? spentByCategory.get(item.category) ?? 0) >
-        item.limit,
+        spentForCategory(item.category) >
+        item.limit + (byCategory.get(item.category)?.carry?.confirmed ?? 0),
     )
     .map((item) => item.category);
   const detailTransactions =
     detail.kind === "category"
-      ? expenses.filter((item) => item.category === detail.category)
+      ? (categoryRows ?? expenses.filter((item) => item.category === detail.category))
       : detail.kind === "overages"
         ? expenses.filter((item) => item.category && overBudgetCategories.includes(item.category))
         : detail.kind === "planned"
           ? []
           : expenses;
   const selectedBudget = detail.category ? budgetsByCategory.get(detail.category) : undefined;
-  const selectedSpent = detail.category
-    ? (authoritativeSpent.get(detail.category) ??
-      detailTransactions.reduce(
-        (sum, item) => sum + (item.direction === "expense" ? item.amount : -item.amount),
-        0,
-      ))
-    : detailTransactions.reduce(
-        (sum, item) => sum + (item.direction === "expense" ? item.amount : -item.amount),
-        0,
-      );
+  const selectedStatus = detail.category ? byCategory.get(detail.category) : undefined;
+  const selectedSpent =
+    selectedStatus?.spent ??
+    detailTransactions.reduce((sum, item) => sum + usdContributionCents(item), 0) / 100;
+  const currencyNote = detailTransactions.some((item) => item.currencyCode !== "USD")
+    ? " Only USD transactions count toward this budget."
+    : "";
   const allocationSignals = expenses.filter(
     (item) => item.needsReview || !item.category || !budgetsByCategory.has(item.category),
   );
   const title =
     detail.kind === "category"
-      ? `${transactionCategoryLabel(detail.category ?? null)} activity`
+      ? `${transactionCategoryLabel(selectedStatus?.evidence?.categoryLabel ?? detail.category ?? null)} activity`
       : detail.kind === "overages"
         ? "Over-plan activity"
         : detail.kind === "planned"
@@ -2355,7 +2613,7 @@ export function FinanceBudgetDetailDialog({
           : "Spending this month";
   const description =
     detail.kind === "category" && selectedBudget
-      ? `${formatMonth(month)} · ${formatMoney(selectedSpent)} spent against a ${formatMoney(selectedBudget.limit)} limit.`
+      ? `${formatMonth(month)} · ${formatMoney(selectedSpent)} spent against a ${formatMoney(selectedBudget.limit)} limit.${currencyNote}`
       : detail.kind === "overages"
         ? `${formatMonth(month)} · transactions in the categories currently over their monthly limits.`
         : detail.kind === "planned"
@@ -2373,6 +2631,18 @@ export function FinanceBudgetDetailDialog({
         </ShadcnDialogHeader>
         <ResponsiveDialogBody>
           <div className="app-scrollbar min-h-0 overflow-y-auto px-4 pb-4">
+            {selectedStatus?.carry?.confirmed && hasFinanceBudgetRoom(selectedStatus) ? (
+              <p>
+                {formatMoney(selectedStatus.carry.confirmed)} carried over ·{" "}
+                {formatMoney(selectedStatus.remaining)} remaining
+              </p>
+            ) : null}
+            {selectedStatus &&
+              financeBudgetStatusNotes(selectedStatus, formatMoney).map((note) => (
+                <p key={note} className="text-sm text-muted-foreground">
+                  {note}
+                </p>
+              ))}
             {detail.kind === "planned" ? (
               <FinanceBudgetAllocationChart budgets={monthlyBudgets} />
             ) : null}
@@ -2388,8 +2658,9 @@ export function FinanceBudgetDetailDialog({
                     overBudgetCategories.map((category) => {
                       const budget = budgetsByCategory.get(category);
                       const overage =
-                        (authoritativeSpent.get(category) ?? spentByCategory.get(category) ?? 0) -
-                        (budget?.limit ?? 0);
+                        spentForCategory(category) -
+                        (budget?.limit ?? 0) -
+                        (byCategory.get(category)?.carry?.confirmed ?? 0);
                       return (
                         <div
                           className="flex items-center justify-between gap-4 rounded-md border p-3"
@@ -2417,9 +2688,11 @@ export function FinanceBudgetDetailDialog({
                 </summary>
                 <div className="border-t">
                   {detailTransactions.length === 0 ? (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      No expense transactions match this view yet.
-                    </p>
+                    activityControls ? null : (
+                      <p className="p-3 text-sm text-muted-foreground">
+                        No expense transactions match this view yet.
+                      </p>
+                    )
                   ) : (
                     <ShadcnTable aria-label="Contributing transactions" className="min-w-[34rem]">
                       <ShadcnTableHeader>
@@ -2454,7 +2727,10 @@ export function FinanceBudgetDetailDialog({
                               }
                             >
                               {item.direction === "income" ? "+" : "−"}
-                              {formatMoney(item.amount)}
+                              {formatAccountMoney(
+                                item.matchingCategoryAmount ?? item.amount,
+                                item.currencyCode,
+                              )}
                             </ShadcnTableCell>
                           </ShadcnTableRow>
                         ))}
@@ -2462,6 +2738,7 @@ export function FinanceBudgetDetailDialog({
                     </ShadcnTable>
                   )}
                 </div>
+                {activityControls}
               </details>
             ) : null}
             {detail.kind !== "planned" ? (
@@ -2492,7 +2769,9 @@ export function FinanceBudgetDetailDialog({
                                   : "Uncategorized"}
                             </ShadcnItemDescription>
                           </ShadcnItemContent>
-                          <ShadcnItemActions>{formatMoney(item.amount)}</ShadcnItemActions>
+                          <ShadcnItemActions>
+                            {formatAccountMoney(item.amount, item.currencyCode)}
+                          </ShadcnItemActions>
                         </ShadcnItem>
                       ))}
                     </ShadcnItemGroup>
@@ -2519,40 +2798,51 @@ function CashflowPanel({
 }: {
   alerts: Array<{ body: string; id: string; severity: "info" | "warning"; title: string }>;
   forecast: FinanceForecast | undefined;
-  incomeStreams: Array<{
-    confidence: number;
-    displayName: string;
-    expectedAmount: number;
-    id: string;
-    nextExpectedDate: string | null;
-    status: "active" | "needs_review" | "paused";
-  }>;
+  incomeStreams: FinanceIncomeStream[];
   onRefresh: () => void;
   onResolveAlert: (id: string, action: "dismiss" | "resolve") => void;
-  onUpdateIncome: (id: string, status: "active" | "paused") => void;
-  onUpdateRecurring: (id: string, status: "active" | "cancelled" | "paused") => void;
+  onUpdateIncome: (id: string, status: "active" | "paused", expectedRevision: number) => void;
+  onUpdateRecurring: (
+    id: string,
+    status: "active" | "cancelled" | "paused",
+    expectedRevision: number,
+  ) => void;
   recurring: FinanceRecurringObligation[];
 }) {
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
         <section className="grid gap-3 sm:grid-cols-3">
-          <FinanceMetric label="Safe to spend" value={formatMoney(forecast?.safeToSpend ?? 0)} />
+          <FinanceMetric
+            label={
+              forecast?.untilDate ? `Safe to spend through ${forecast.untilDate}` : "Safe to spend"
+            }
+            value={
+              forecast?.safeToSpend == null ? "Unavailable" : formatMoney(forecast.safeToSpend)
+            }
+          />
           <FinanceMetric
             label="Expected income"
-            value={formatMoney(forecast?.upcomingIncome ?? 0)}
+            value={
+              forecast?.upcomingIncome == null
+                ? "Unavailable"
+                : formatMoney(forecast.upcomingIncome)
+            }
           />
           <FinanceMetric
             label="Upcoming obligations"
-            value={formatMoney(forecast?.upcomingObligations ?? 0)}
+            value={
+              forecast?.upcomingObligations == null
+                ? "Unavailable"
+                : formatMoney(forecast.upcomingObligations)
+            }
           />
         </section>
         <ShadcnCard>
           <ShadcnCardHeader>
             <ShadcnCardTitle>Expected income</ShadcnCardTitle>
             <ShadcnCardDescription>
-              Only consistent deposits are activated automatically. Confirm candidates before
-              relying on them.
+              Confirm your current pay and upcoming dates to see a forecast.
             </ShadcnCardDescription>
             <ShadcnCardAction>
               <ShadcnButton onClick={onRefresh} size="sm" variant="outline">
@@ -2578,7 +2868,10 @@ function CashflowPanel({
                     <ShadcnItemActions>
                       {stream.status === "needs_review" ? (
                         <ShadcnButton
-                          onClick={() => onUpdateIncome(stream.id, "active")}
+                          disabled={!stream.revision}
+                          onClick={() =>
+                            stream.revision && onUpdateIncome(stream.id, "active", stream.revision)
+                          }
                           size="sm"
                           variant="outline"
                         >
@@ -2623,7 +2916,10 @@ function CashflowPanel({
                     <ShadcnItemActions>
                       {item.status === "needs_review" ? (
                         <ShadcnButton
-                          onClick={() => onUpdateRecurring(item.id, "active")}
+                          disabled={!item.revision}
+                          onClick={() =>
+                            item.revision && onUpdateRecurring(item.id, "active", item.revision)
+                          }
                           size="sm"
                           variant="outline"
                         >
@@ -2686,7 +2982,11 @@ export function SubscriptionsPanel({
   onUpdate,
 }: {
   items: FinanceRecurringObligation[];
-  onUpdate: (id: string, status: "active" | "cancelled" | "paused") => void;
+  onUpdate: (
+    id: string,
+    status: "active" | "cancelled" | "paused",
+    expectedRevision: number,
+  ) => void;
 }) {
   return (
     <ShadcnCard>
@@ -2715,7 +3015,8 @@ export function SubscriptionsPanel({
                 <ShadcnItemActions>
                   {item.status === "needs_review" ? (
                     <ShadcnButton
-                      onClick={() => onUpdate(item.id, "active")}
+                      disabled={!item.revision}
+                      onClick={() => item.revision && onUpdate(item.id, "active", item.revision)}
                       size="sm"
                       variant="outline"
                     >
@@ -2723,8 +3024,14 @@ export function SubscriptionsPanel({
                     </ShadcnButton>
                   ) : (
                     <ShadcnButton
+                      disabled={!item.revision}
                       onClick={() =>
-                        onUpdate(item.id, item.status === "paused" ? "active" : "paused")
+                        item.revision &&
+                        onUpdate(
+                          item.id,
+                          item.status === "paused" ? "active" : "paused",
+                          item.revision,
+                        )
                       }
                       size="sm"
                       variant="outline"
@@ -2733,7 +3040,8 @@ export function SubscriptionsPanel({
                     </ShadcnButton>
                   )}
                   <ShadcnButton
-                    onClick={() => onUpdate(item.id, "cancelled")}
+                    disabled={!item.revision}
+                    onClick={() => item.revision && onUpdate(item.id, "cancelled", item.revision)}
                     size="sm"
                     variant="ghost"
                   >
@@ -2914,6 +3222,7 @@ function FinanceTransactionsTable({
       {
         id: "date",
         label: "Date",
+        mobileOrder: 1,
         width: 140,
         value: (item) => item.date,
         cell: (item) => <DateDisplay value={item.date} />,
@@ -2958,7 +3267,10 @@ function FinanceTransactionsTable({
                 </span>
               )}
               <div className="flex min-w-0 items-center gap-2">
-                <p className="truncate font-medium" title={item.merchant}>
+                <p
+                  className="font-medium whitespace-normal break-words md:truncate"
+                  title={item.merchant}
+                >
                   {item.merchant}
                 </p>
               </div>
@@ -2972,6 +3284,8 @@ function FinanceTransactionsTable({
       {
         id: "category",
         label: "Category",
+        mobileOrder: 3,
+        mobileFullWidth: true,
         width: 140,
         value: (item) => financeTransactionCategoryLabel(item, categories, categoryReadState),
         cell: (item) => (
@@ -2987,12 +3301,16 @@ function FinanceTransactionsTable({
       {
         id: "amount",
         label: "Amount",
+        mobileOrder: 2,
+        mobileLabelHidden: true,
         width: 130,
         align: "right",
-        value: (item) => formatTransactionAmount(item.amount, item.direction),
+        value: (item) => formatTransactionAmount(item),
         cell: (item) => (
-          <span className={`font-medium tabular-nums ${transactionAmountTone(item.direction)}`}>
-            {formatTransactionAmount(item.amount, item.direction)}
+          <span
+            className={`block text-right font-medium tabular-nums whitespace-normal break-words max-[380px]:text-left ${transactionAmountTone(item.direction)}`}
+          >
+            <TransactionAmountValue transaction={item} />
           </span>
         ),
         header: (
@@ -3008,6 +3326,7 @@ function FinanceTransactionsTable({
       {
         id: "status",
         label: "Status",
+        mobileOrder: 4,
         width: 80,
         align: "center",
         value: (item) => (item.pending ? "Pending" : "Posted"),
@@ -3103,8 +3422,18 @@ function FinanceTransactionsTable({
                       presentation
                       title={transaction.merchant}
                       amount={transaction.amount}
+                      currencyCode={transaction.currencyCode}
                       direction={transaction.direction}
-                      description={formatTransactionDate(transaction.date)}
+                      description={
+                        transaction.matchingCategoryAmount === undefined
+                          ? formatTransactionDate(transaction.date)
+                          : formatTransactionDate(transaction.date) +
+                            " · Category share " +
+                            formatTransactionAmount({
+                              ...transaction,
+                              amount: transaction.matchingCategoryAmount,
+                            })
+                      }
                       category={financeTransactionCategoryLabel(
                         transaction,
                         categories,
@@ -3169,10 +3498,7 @@ function FinanceTransactionsTable({
                 <p
                   className={`text-2xl font-semibold tabular-nums ${transactionAmountTone(selectedTransaction.direction)}`}
                 >
-                  {formatTransactionAmount(
-                    selectedTransaction.amount,
-                    selectedTransaction.direction,
-                  )}
+                  <TransactionAmountValue transaction={selectedTransaction} />
                 </p>
                 <p className="text-sm text-muted-foreground">
                   <DateDisplay value={selectedTransaction.date} /> ·{" "}
@@ -3191,9 +3517,12 @@ function FinanceTransactionsTable({
                   hideActions
                 />
                 <TransactionDateEditor
+                  categories={categories}
+                  onReviewed={setSelectedTransaction}
                   key={selectedTransaction.id}
                   transaction={selectedTransaction}
                   manual={
+                    selectedTransaction.manualEntry === true ||
                     accounts.find((account) => account.id === selectedTransaction.accountId)
                       ?.provider === "manual"
                   }
@@ -3237,6 +3566,8 @@ function FinanceTransactionsTable({
       ) : null}
       {contextTransaction ? (
         <TransactionContextEditor
+          key={contextTransaction.id}
+          categories={categories}
           transaction={contextTransaction}
           onClose={() => setContextTransaction(null)}
         />
@@ -3392,7 +3723,9 @@ export function FinanceReviewItems({
               </ShadcnItemDescription>
             </ShadcnItemContent>
             <ShadcnItemActions>
-              <span className="text-sm font-medium">{formatMoney(item.amount)}</span>
+              <span className="text-sm font-medium">
+                {formatAccountMoney(item.amount, item.currencyCode)}
+              </span>
               {canApprove ? (
                 <ShadcnButton disabled={isPending} onClick={() => onApprove(review)} size="sm">
                   Approve
@@ -3432,12 +3765,14 @@ export function FinanceReviewItems({
 }
 
 function FinanceTextField({
+  currencyCode = "USD",
   id,
   inputMode,
   label,
   onChange,
   value,
 }: {
+  currencyCode?: string | null;
   id: string;
   inputMode?: "decimal";
   label: string;
@@ -3470,6 +3805,7 @@ function FinanceTextField({
       <ShadcnFieldLabel htmlFor={id}>{label}</ShadcnFieldLabel>
       {inputMode === "decimal" ? (
         <CurrencyInput
+          currencyCode={currencyCode}
           id={id}
           name={name}
           required={required}
@@ -3527,11 +3863,6 @@ function directionLabel(direction: FinanceTransaction["direction"]) {
 
 function formatConfidence(confidence: number | null) {
   return confidence === null ? "—" : `${Math.round(confidence * 100)}%`;
-}
-
-function formatTransactionAmount(amount: number, direction: FinanceTransaction["direction"]) {
-  const sign = direction === "income" ? "+" : direction === "transfer" ? "↔ " : "−";
-  return `${sign}${formatMoney(amount)}`;
 }
 
 function transactionAmountTone(direction: FinanceTransaction["direction"]) {

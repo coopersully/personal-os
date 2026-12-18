@@ -1,3 +1,4 @@
+import { financeActionTarget } from "@personal-os/client-features/navigation";
 import type { AgentAccessDomain, AgentAccessWorkItem } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -22,6 +23,7 @@ import { api } from "../../api.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
 import { FinanceReviewBacklog } from "../finances/review-backlog.js";
 import { FinanceReviewHistory } from "../finances/review-page.js";
+import { FinanceAgentReviewQueue } from "../finances/review-queue.js";
 import { DecisionHeader } from "./decision-header";
 import {
   DecisionMutationScope,
@@ -121,19 +123,32 @@ export function ReviewFlow({
   onClose: () => void;
 }) {
   const [displayedId, setDisplayedId] = useState(initialId);
+  const targeted = workspace === "finances" ? financeActionTarget(initialId) : undefined;
   const mutationKey = decisionMutationKey(userId, workspace, displayedId);
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const query = useQuery({
     queryKey: ["review-session", userId, workspace, initialId],
     queryFn: ({ signal }) => loadReviewSession(workspace, signal),
+    enabled: !targeted,
     refetchOnWindowFocus: false,
     gcTime: 0,
     staleTime: 0,
   });
   const content = (
     <>
-      {" "}
-      {query.isPending ? <ContentSkeleton label="Loading your decisions…" rows={3} /> : null}
+      {targeted ? (
+        <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
+          <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+            {(pending) => (
+              <fieldset disabled={pending}>
+                <FinanceAgentReviewQueue {...targeted} />
+              </fieldset>
+            )}
+          </DecisionMutationScope>
+        </ResponsiveDialogBody>
+      ) : query.isPending ? (
+        <ContentSkeleton label="Loading your decisions…" rows={3} />
+      ) : null}
       <QueryFeedback query={query} title="Couldn’t load your review session." />
       {workspace === "finances" && query.isError && !query.data ? (
         <ResponsiveDialogBody className="flex-1">

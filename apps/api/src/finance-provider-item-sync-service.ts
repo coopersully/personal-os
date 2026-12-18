@@ -9,6 +9,7 @@ import {
   auditEvents,
   type Database,
   type EncryptedCredentials,
+  financeAccountGaps,
   financeAccounts,
   financeProviderItems,
   financeReviewCases,
@@ -38,10 +39,7 @@ import {
 } from "./connector-sync-health.js";
 import { AppError } from "./errors.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
-import {
-  cardPurposeReviewReason,
-  reconcileCardPurposeReviews,
-} from "./finance/card-purpose-review.js";
+import { reconcileCardPurposeReviews } from "./finance/card-purpose-review.js";
 import {
   type FinanceRefreshDispatch,
   pendingFinanceRefreshSql,
@@ -49,6 +47,17 @@ import {
 } from "./finance/evidence-refresh-dispatch.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { refreshInstitutionBranding } from "./finance/institution-branding.js";
+import {
+  missingAccountCode,
+  providerHistoryGaps,
+  rememberGaps,
+  rememberLegacyGaps,
+} from "./finance/provider-history-gaps.js";
+import {
+  invalidateBankSettlements,
+  retireBankTransactions,
+  UnrepairedBankSplitError,
+} from "./finance/provider-removal.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { decryptJson } from "./security.js";
 import type { Principal, RequestLog } from "./types.js";
@@ -120,11 +129,12 @@ const concurrency = 3;
 const invalidCursorCodes = new Set(["plaid_invalid_cursor", "plaid_transactions_cursor_invalid"]);
 const invalidCursorReplayCode = "plaid_invalid_cursor_replay_in_progress";
 const invalidCursorReplayFailedCode = "plaid_invalid_cursor_replay_failed";
-const missingAccountCode = "plaid_account_missing_from_item";
+
 const missingAccountMessage = "Plaid no longer reports this account for the connection.";
 const maxSyncPages = 500;
 
 type ActiveClaim = {
+  attached: ReadonlyMap<string, string | null>;
   generation: number;
   id: string;
   owner: string;
@@ -265,6 +275,11 @@ export function createFinanceProviderItemSyncService(options: Options) {
       );
     }
     const accounts = await lockLinkedAccounts(executor, itemId, userId);
+    if (
+      accounts.length !== claim.attached.size ||
+      accounts.some((account) => claim.attached.get(account.id) !== account.providerAccountId)
+    )
+      throw new AppError("conflict", "The attached bank accounts changed during sync.");
     const activeBridges =
       accounts.length === 0
         ? []
@@ -507,9 +522,17 @@ export function createFinanceProviderItemSyncService(options: Options) {
       // execution. Maintenance retains its separate lease and approved-rule authority.
       if (requireExecution)
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
+      // A failure fetching the snapshot replaces account errors. Capture
+      // legacy omissions before the first network wait can erase that signal.
+      await rememberLegacyGaps(tx, itemId, accounts, now());
       return {
         accounts,
-        claim: { generation: claimed.syncClaimGeneration, id: claimId, owner: claimOwner },
+        claim: {
+          attached: new Map(accounts.map((row) => [row.id, row.providerAccountId])),
+          generation: claimed.syncClaimGeneration,
+          id: claimId,
+          owner: claimOwner,
+        },
         item: claimed,
       };
     });
@@ -625,7 +648,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         !transaction.pending &&
         transaction.providerTransactionId &&
         !replacements.has(transaction.providerTransactionId)
-          ? [transaction.providerTransactionId]
+          ? [transaction.id]
           : [],
       );
       for (const transaction of removedRows) {
@@ -639,22 +662,12 @@ export function createFinanceProviderItemSyncService(options: Options) {
           .where(eq(financeTransactions.id, transaction.id));
       }
       for (let offset = 0; offset < deletable.length; offset += 1_000) {
-        const deleted = await tx
-          .delete(financeTransactions)
-          .where(
-            and(
-              inArray(
-                financeTransactions.accountId,
-                accounts.map((account) => account.id),
-              ),
-              inArray(
-                financeTransactions.providerTransactionId,
-                deletable.slice(offset, offset + 1_000),
-              ),
-            ),
-          )
-          .returning({ id: financeTransactions.id });
-        changed += deleted.length;
+        changed += await retireBankTransactions(
+          tx,
+          input.context.principal.userId,
+          deletable.slice(offset, offset + 1000),
+          now(),
+        );
       }
 
       for (const prepared of [...preparedForLinkedAccounts].sort((left, right) =>
@@ -713,14 +726,31 @@ export function createFinanceProviderItemSyncService(options: Options) {
           : [];
         const allocationAmountChanged =
           existing !== undefined && existing.amount !== projectedAmount;
-        const invalidateBreakdown = allocationAmountChanged && activeAllocations.length > 1;
+        const direction = providerDirection(remote);
+        const settlementChanged =
+          existing &&
+          (allocationAmountChanged ||
+            existing.pending !== remote.pending ||
+            existing.currencyCode !== normalizedCurrencyCode(remote.currencyCode) ||
+            (existing.providerDirection ?? existing.direction) !== direction);
+        const correction =
+          existing && settlementChanged
+            ? await invalidateBankSettlements(
+                tx,
+                existing,
+                activeAllocations.map((row) => row.id),
+                now(),
+              )
+            : null;
+        const invalidateBreakdown =
+          correction?.invalidateAllocation ||
+          (allocationAmountChanged && activeAllocations.length > 1);
         const protectedTransaction =
           existing &&
           existing.categoryDecidedAt !== null &&
           (existing.categorySource === "user" || existing.categorySource === "agent")
             ? existing
             : null;
-        const direction = providerDirection(remote);
         const previousDirection =
           protectedTransaction?.providerDirection ??
           (protectedTransaction?.direction === "expense" ||
@@ -731,6 +761,20 @@ export function createFinanceProviderItemSyncService(options: Options) {
           protectedTransaction !== null &&
           previousDirection !== null &&
           previousDirection !== direction;
+        // Replaying a high-confidence category must not silently hide
+        // a correction (or another review) the owner hasn't resolved.
+        const needsReview =
+          !!correction ||
+          invalidateBreakdown ||
+          (protectedTransaction
+            ? signChanged || protectedTransaction.needsReview
+            : prepared.isTransfer || prepared.needsReview) ||
+          (existing?.needsReview
+            ? sql<boolean>`exists (select 1 from ${financeReviewCases}
+                where ${financeReviewCases.userId} = ${existing.userId}
+                and ${financeReviewCases.transactionId} = ${existing.id}
+                and ${financeReviewCases.status} in ('open', 'deferred'))`
+            : false);
         const [projected] = await tx
           .insert(financeTransactions)
           .values({
@@ -776,38 +820,37 @@ export function createFinanceProviderItemSyncService(options: Options) {
                 ? protectedTransaction.categorySource
                 : prepared.categorySource,
               currencyCode: normalizedCurrencyCode(remote.currencyCode),
-              direction: protectedTransaction
-                ? signChanged && protectedTransaction.direction !== "transfer"
-                  ? direction
-                  : protectedTransaction.direction
-                : direction,
+              direction:
+                protectedTransaction && !correction
+                  ? signChanged && protectedTransaction.direction !== "transfer"
+                    ? direction
+                    : protectedTransaction.direction
+                  : direction,
               merchant: prepared.merchant,
               merchantId: lookups.merchantId,
-              needsReview:
-                invalidateBreakdown ||
-                (protectedTransaction
-                  ? signChanged || protectedTransaction.needsReview
-                  : prepared.isTransfer || prepared.needsReview),
+              needsReview,
               pending: remote.pending,
               pendingTransactionId: remote.pendingTransactionId,
               providerCategory: remote.personalFinanceCategory?.primary ?? null,
               providerCategoryConfidence: remote.personalFinanceCategory?.confidenceLevel ?? null,
               providerCategoryDetailed: remote.personalFinanceCategory?.detailed ?? null,
               providerDirection: direction,
-              reconciliationStatus: protectedTransaction
-                ? protectedTransaction.reconciliationStatus
-                : prepared.isTransfer
-                  ? "candidate"
-                  : "not_applicable",
+              reconciliationStatus:
+                protectedTransaction && !correction
+                  ? protectedTransaction.reconciliationStatus
+                  : prepared.isTransfer
+                    ? "candidate"
+                    : "not_applicable",
               transactionDate: remote.date,
-              transferGroupId: protectedTransaction ? protectedTransaction.transferGroupId : null,
+              transferGroupId:
+                protectedTransaction && !correction ? protectedTransaction.transferGroupId : null,
               updatedAt: now(),
             },
             target: [financeTransactions.accountId, financeTransactions.providerTransactionId],
           })
           .returning({ id: financeTransactions.id });
         if (!projected) throw new AppError("conflict", "The provider transaction was not saved.");
-        if (allocationAmountChanged && activeAllocations.length === 1) {
+        if (!invalidateBreakdown && allocationAmountChanged && activeAllocations.length === 1) {
           await tx
             .update(financeTransactionAllocations)
             .set({
@@ -826,22 +869,25 @@ export function createFinanceProviderItemSyncService(options: Options) {
                 eq(financeTransactionAllocations.state, "active"),
               ),
             );
+        }
+        if (invalidateBreakdown || correction) {
           const [openReview] = await tx
             .select({ id: financeReviewCases.id })
             .from(financeReviewCases)
             .where(
               and(
                 eq(financeReviewCases.transactionId, projected.id),
-                eq(financeReviewCases.status, "open"),
-                ne(financeReviewCases.reason, cardPurposeReviewReason),
+                inArray(financeReviewCases.status, ["open", "deferred"]),
+                eq(financeReviewCases.reason, "amount_changed"),
               ),
             )
             .for("update")
             .limit(1);
           if (!openReview) {
             await tx.insert(financeReviewCases).values({
-              rationale:
-                "The provider changed a split transaction amount. Review the archived allocation evidence and set a new exact breakdown.",
+              rationale: correction
+                ? "The bank changed a transaction used in a payment or reimbursement. Check its amount, direction and linked records."
+                : "The provider changed a split transaction amount. Review the archived allocation evidence and set a new exact breakdown.",
               reason: "amount_changed",
               status: "open",
               transactionId: projected.id,
@@ -849,7 +895,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             });
           }
         }
-        if (signChanged && existing) {
+        if (signChanged && existing && !correction) {
           const [review] = await tx
             .select()
             .from(financeReviewCases)
@@ -857,7 +903,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
               and(
                 eq(financeReviewCases.transactionId, existing.id),
                 inArray(financeReviewCases.status, ["deferred", "open"]),
-                ne(financeReviewCases.reason, cardPurposeReviewReason),
+                eq(financeReviewCases.reason, "refund_or_reversal"),
               ),
             )
             .orderBy(desc(financeReviewCases.updatedAt))
@@ -888,8 +934,9 @@ export function createFinanceProviderItemSyncService(options: Options) {
       }
 
       if (!input.page.hasMore) {
-        const deletedDeferred = await tx
-          .delete(financeTransactions)
+        const deferred = await tx
+          .select({ id: financeTransactions.id })
+          .from(financeTransactions)
           .where(
             and(
               inArray(
@@ -900,8 +947,15 @@ export function createFinanceProviderItemSyncService(options: Options) {
               sql`${financeTransactions.pendingTransactionId} = ${financeTransactions.providerTransactionId}`,
             ),
           )
-          .returning({ id: financeTransactions.id });
-        changed += deletedDeferred.length;
+          .orderBy(financeTransactions.id)
+          .for("update");
+        for (let offset = 0; offset < deferred.length; offset += 1000)
+          changed += await retireBankTransactions(
+            tx,
+            input.context.principal.userId,
+            deferred.slice(offset, offset + 1000).map((row) => row.id),
+            now(),
+          );
       }
 
       // Charges on a card with a purpose are asked about, never re-sorted.
@@ -952,7 +1006,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
   }): Promise<{ currentAccountIds: string[] }> {
     return db.transaction(async (tx) => {
       await assertMaintenanceClaim(tx, input.context);
-      const { accounts: linkedAccounts } = await lockClaimAggregate(
+      const { accounts: linkedAccounts, item } = await lockClaimAggregate(
         tx,
         input.itemId,
         input.claim,
@@ -986,7 +1040,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
             currencyCode: normalizedCurrencyCode(snapshot.currencyCode),
             kind: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN ${financeAccounts.kind} ELSE ${financeAccountKindFromProviderType(snapshot.type)} END`,
             kindSource: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN 'user' ELSE 'provider' END`,
-            name: snapshot.officialName ?? snapshot.name,
+            name: sql`coalesce(${financeAccounts.userAlias}, ${snapshot.officialName ?? snapshot.name})`,
+            providerItemId: item.providerItemId,
             providerInstitutionId: snapshot.institutionId ?? null,
             providerAccountMask: snapshot.mask ?? null,
             providerPersistentAccountId: snapshot.persistentAccountId ?? null,
@@ -999,6 +1054,13 @@ export function createFinanceProviderItemSyncService(options: Options) {
         projected += 1;
         currentAccountIds.push(linkedAccount.id);
       }
+      await rememberGaps(
+        tx,
+        item.id,
+        linkedAccounts.filter((row) => missingAccountIds.includes(row.id)),
+        item.syncCursor ?? "",
+        now(),
+      );
       if (missingAccountIds.length > 0) {
         await tx
           .update(financeAccounts)
@@ -1006,6 +1068,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             balance: null,
             nextSyncAt: null,
             status: "needs_reauth",
+            providerItemId: item.providerItemId,
             syncError: missingAccountMessage,
             syncErrorCategory: "not_found",
             syncErrorCode: missingAccountCode,
@@ -1064,7 +1127,35 @@ export function createFinanceProviderItemSyncService(options: Options) {
           updatedAt: completedAt,
         })
         .where(eq(financeProviderItems.id, input.itemId));
-      if (input.currentAccountIds.length > 0) {
+      const blocked = await providerHistoryGaps(tx, input.currentAccountIds, completedAt);
+      for (const [id, failure] of blocked) {
+        await tx
+          .update(financeAccounts)
+          .set({
+            ...failure,
+            status: "connected",
+            updatedAt: completedAt,
+          })
+          .where(
+            and(
+              eq(financeAccounts.id, id),
+              eq(financeAccounts.userId, input.context.principal.userId),
+              eq(financeAccounts.providerItemRecordId, input.itemId),
+            ),
+          );
+      }
+      const currentAccountIds = input.currentAccountIds.filter((id) => !blocked.has(id));
+      if (currentAccountIds.length > 0) {
+        await tx
+          .update(financeAccountGaps)
+          .set({ restoredAt: completedAt })
+          .where(
+            and(
+              eq(financeAccountGaps.userId, input.context.principal.userId),
+              inArray(financeAccountGaps.accountId, currentAccountIds),
+              isNull(financeAccountGaps.restoredAt),
+            ),
+          );
         await tx
           .update(financeAccounts)
           .set({
@@ -1081,7 +1172,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             status: "connected",
             updatedAt: completedAt,
           })
-          .where(inArray(financeAccounts.id, input.currentAccountIds));
+          .where(inArray(financeAccounts.id, currentAccountIds));
       }
       await tx
         .update(financeAccounts)
@@ -1114,6 +1205,17 @@ export function createFinanceProviderItemSyncService(options: Options) {
     const failedAt = now();
     const invalidCursorReported = failureIsInvalidCursor(input.error);
     let failure = classifyConnectorSyncFailure(input.error, "plaid");
+    // Preserve the cursor and use normal operator backoff. The next retry
+    // applies this page after scripts/finance-ledger-repair.ts converts it.
+    if (input.error instanceof UnrepairedBankSplitError)
+      failure = {
+        ...failure,
+        category: "rejected",
+        code: "finance_unrepaired_split",
+        message:
+          "A previous split needs review before bank updates can continue. Contact support to check the split.",
+        recovery: "operator",
+      };
     let nextSyncAt: Date | null = null;
     await db.transaction(async (tx) => {
       await assertMaintenanceClaim(tx, input.context);
@@ -1285,11 +1387,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
         itemId,
       });
       currentAccountIds = accountProjection.currentAccountIds;
-      const currentProviderAccountIds = new Set(
-        accountSnapshots.flatMap((account) =>
-          linkedProviderAccountIds.has(account.accountId) ? [account.accountId] : [],
-        ),
-      );
+      // The account snapshot governs balance freshness, not authorization. The
+      // Item cursor covers every attached sibling, even those missing a balance.
       let cursor = claimed.item.syncCursor;
       let hasMore = true;
       let changed = 0;
@@ -1330,10 +1429,10 @@ export function createFinanceProviderItemSyncService(options: Options) {
         const page = {
           ...providerPage,
           added: providerPage.added.filter((remote) =>
-            currentProviderAccountIds.has(remote.accountId),
+            linkedProviderAccountIds.has(remote.accountId),
           ),
           modified: providerPage.modified.filter((remote) =>
-            currentProviderAccountIds.has(remote.accountId),
+            linkedProviderAccountIds.has(remote.accountId),
           ),
         };
         const prepared = await Promise.all(

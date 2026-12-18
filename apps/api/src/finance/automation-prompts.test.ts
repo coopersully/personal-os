@@ -17,8 +17,10 @@ describe("issued Finance automation prompts", () => {
       expect(b).not.toContain(first);
       expect(a).toContain("maintain_finances");
       expect(a).toContain(
-        "A budget proposal always requires the person to approve the exact displayed version",
+        "unless nohmi confirms current review bypass and your live finances:write and finances:execute scopes",
       );
+      expect(a).toContain("If authority expires or evidence changes, stop");
+      expect(a).toContain("Report the actual approver");
       expect(a).toContain("obtain the required owner approval");
       expect(a).toContain("not a credential");
       expect(a).not.toContain("send_finance_message");

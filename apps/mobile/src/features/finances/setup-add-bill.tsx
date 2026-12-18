@@ -27,15 +27,7 @@ export const addBillCadences: readonly { key: FinanceSetupAddBillCadence; label:
   { key: "yearly", label: "Every year" },
 ];
 
-/** A merchant name with case, punctuation and store or reference numbers taken out. */
-const merchantKey = (merchant: string) =>
-  merchant
-    .toLowerCase()
-    .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
+import { financeBillMerchantKey } from "@personal-os/domain";
 export type ChargeGroup = {
   key: string;
   latest: FinanceTransaction;
@@ -43,7 +35,7 @@ export type ChargeGroup = {
 };
 
 /**
- * Settled spending from synced accounts, one row per merchant with its latest charge first.
+ * Settled spending from synced accounts, one row per account, currency, amount and merchant with its latest charge first.
  * Server matching decides what is linked; this only keeps the list short.
  */
 export function chargeGroups(
@@ -53,7 +45,12 @@ export function chargeGroups(
   const groups = new Map<string, ChargeGroup>();
   for (const item of items) {
     if (item.direction !== "expense" || item.pending || !synced.has(item.accountId)) continue;
-    const key = item.merchantId ?? merchantKey(item.merchant);
+    const key = JSON.stringify([
+      item.accountId,
+      item.currencyCode,
+      item.merchantId ?? financeBillMerchantKey(item.merchant),
+      item.amount,
+    ]);
     const group = groups.get(key);
     if (!group) groups.set(key, { key, latest: item, count: 1 });
     else {
@@ -169,6 +166,7 @@ export function AddBillStep({
     const id = actionToast("Undoing…").loading();
     try {
       const outcome = await api.updateFinanceRecurringObligation(result.bill.id, {
+        expectedRevision: result.bill.revision,
         status: "cancelled",
       });
       if ("status" in outcome && !("id" in outcome) && outcome.status !== "applied")
@@ -221,8 +219,8 @@ export function AddBillStep({
           <Fact label="Earlier charges" value={earlier ? `${earlier} this year` : "None found"} />
         </Stack>
         <Hint>
-          From your charge on {formatLocalDate(latest.date)}. nohmi links every charge from this
-          merchant over the last year.
+          From your charge on {formatLocalDate(latest.date)}. nohmi checks similar charges on this
+          account against the schedule you picked.
         </Hint>
       </Page>
     );

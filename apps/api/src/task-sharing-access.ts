@@ -44,6 +44,13 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
   return row !== undefined;
 }
 
+/** Match taskTimingForViewer before any schedule-dependent filtering, ranking or counting. */
+export function visibleTaskSchedule(userId: string): SQL<Date | null> {
+  return sql<Date | null>`CASE WHEN ${reminders.kind} = 'task'
+    AND COALESCE(${reminders.assigneeUserId}, ${reminders.userId}) = ${userId}
+    THEN ${reminders.scheduledAt} END`.mapWith(reminders.scheduledAt);
+}
+
 /** SQL: the Project ids `userId` is an active member of (not the ones they own). */
 export function memberProjectIds(userId: string): SQL {
   return sql`(SELECT ${projectMembers.projectId} FROM ${projectMembers}

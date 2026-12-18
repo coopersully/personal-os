@@ -294,6 +294,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       .set({
         assigneeUserId: null,
         scheduledAt: null,
+        status: sql`CASE WHEN ${reminders.status} = 'scheduled' THEN 'inbox' ELSE ${reminders.status} END`,
         taskRevision: sql`${reminders.taskRevision} + 1`,
         updatedAt: now(),
       })
@@ -653,7 +654,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
             code: "assignee_not_member",
           });
         }
-        if (assignee === task.assigneeUserId) return serializeTask(task);
+        if (assignee === task.assigneeUserId) return serializeTask(task, userId);
         const changedAt = now();
         const after = requireDatabaseRecord(
           (
@@ -663,6 +664,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
                 assigneeUserId: assignee,
                 // Planned time belongs to whoever held the Task.
                 scheduledAt: null,
+                status: sql`CASE WHEN ${reminders.status} = 'scheduled' THEN 'inbox' ELSE ${reminders.status} END`,
                 taskRevision: task.taskRevision + 1,
                 updatedAt: changedAt,
               })
@@ -681,7 +683,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
             ...context,
           }),
         );
-        return serializeTask(after);
+        return serializeTask(after, userId);
       });
     },
 

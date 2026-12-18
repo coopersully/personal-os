@@ -28,6 +28,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   gte,
   inArray,
@@ -52,6 +53,7 @@ import {
   projectIsShared,
   receivesDueAlert,
   sharedProjectOwner,
+  visibleTaskSchedule,
 } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
@@ -127,8 +129,8 @@ type LockedTaskHierarchy = {
 };
 
 export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOptions) {
-  function taskAuditState(row: TaskRow): Record<string, unknown> {
-    return auditSnapshot(serializeTask(row)) ?? {};
+  function taskAuditState(row: TaskRow, viewerId: string): Record<string, unknown> {
+    return auditSnapshot(serializeTask(row, viewerId)) ?? {};
   }
 
   function projectedLegacyStatus(
@@ -413,6 +415,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     transaction: DbTransaction,
     input: CreateTaskInput,
     userId: string,
+    viewerId: string,
   ): Promise<Task | null> {
     if (!input.idempotencyKey) return null;
     const replay = (
@@ -466,7 +469,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         code: "task_idempotency_mismatch",
       });
     }
-    return serializeTask(replay);
+    return serializeTask(replay, viewerId);
   }
 
   async function transition(
@@ -521,17 +524,17 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       await transaction.insert(auditEvents).values(
         auditValues({
           action: target === "open" ? "task.reopened" : `task.${target}`,
-          after: taskAuditState(after),
-          before: taskAuditState(before),
+          after: taskAuditState(after, context.principal.userId),
+          before: taskAuditState(before, context.principal.userId),
           entityId: after.id,
           entityType: "task",
           ...context,
         }),
       );
-      await confirm?.(transaction, serializeTask(after));
+      await confirm?.(transaction, serializeTask(after, context.principal.userId));
       return after;
     });
-    return serializeTask(row);
+    return serializeTask(row, context.principal.userId);
   }
 
   /**
@@ -609,6 +612,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         )[0]
           ? await sharedProjectOwner(db, input.projectId, context.principal.userId)
           : null;
+      if (sharedOwner && input.scheduledAt) {
+        throw new AppError("forbidden", "Only the person this Task is assigned to can plan it.", {
+          code: "task_plan_not_assignee",
+        });
+      }
       const tenantUserId = sharedOwner ?? context.principal.userId;
       try {
         return await db.transaction(async (transaction) => {
@@ -618,7 +626,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
               sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
             );
           }
-          const existingReplay = await resolveExistingReplay(transaction, input, tenantUserId);
+          const existingReplay = await resolveExistingReplay(
+            transaction,
+            input,
+            tenantUserId,
+            context.principal.userId,
+          );
           if (existingReplay) return existingReplay;
 
           const observedProject = input.projectId
@@ -718,14 +731,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           await transaction.insert(auditEvents).values(
             auditValues({
               action: "task.created",
-              after: taskAuditState(created),
+              after: taskAuditState(created, context.principal.userId),
               before: null,
               entityId: created.id,
               entityType: "task",
               ...context,
             }),
           );
-          const task = serializeTask(created);
+          const task = serializeTask(created, context.principal.userId);
           await confirm?.(transaction, task);
           return task;
         });
@@ -738,7 +751,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
               );
             }
-            const replay = await resolveExistingReplay(transaction, input, tenantUserId);
+            const replay = await resolveExistingReplay(
+              transaction,
+              input,
+              tenantUserId,
+              context.principal.userId,
+            );
             if (replay) return replay;
             throw new AppError("conflict", "The Task could not be created because it conflicts.");
           });
@@ -748,7 +766,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     },
 
     async get(id: string, userId: string, dueAlert = false): Promise<Task> {
-      return serializeTask(await findTask(userId, id, false, dueAlert));
+      return serializeTask(await findTask(userId, id, false, dueAlert), userId);
     },
 
     async list(
@@ -849,11 +867,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       }
       if (query.dueAfter) conditions.push(gte(reminders.dueAt, new Date(query.dueAfter)));
       if (query.dueBefore) conditions.push(lte(reminders.dueAt, new Date(query.dueBefore)));
+      const scheduled = visibleTaskSchedule(userId);
       if (query.scheduledAfter) {
-        conditions.push(gte(reminders.scheduledAt, new Date(query.scheduledAfter)));
+        conditions.push(gte(scheduled, new Date(query.scheduledAfter)));
       }
       if (query.scheduledBefore) {
-        conditions.push(lte(reminders.scheduledAt, new Date(query.scheduledBefore)));
+        conditions.push(lte(scheduled, new Date(query.scheduledBefore)));
       }
       if (query.query) {
         const escapedQuery = query.query
@@ -872,12 +891,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       let planningTo: Date | null = null;
       let ordering: TaskViewOrdering | null = null;
       if (query.view === "scheduled") {
-        conditions.push(eq(reminders.taskLifecycle, "open"), isNotNull(reminders.scheduledAt));
+        conditions.push(eq(reminders.taskLifecycle, "open"), isNotNull(scheduled));
         ordering = {
           direction: "asc",
           group: sql<number>`CAST(0 AS integer)`,
           grouped: false,
-          orderedAt: sql<Date>`${reminders.scheduledAt}`,
+          orderedAt: sql<Date>`${scheduled}`,
         };
       } else if (query.view === "completed") {
         conditions.push(eq(reminders.taskLifecycle, "completed"));
@@ -912,12 +931,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           query.view === "today"
             ? or(
                 lt(reminders.dueAt, planningTo),
-                and(
-                  gte(reminders.scheduledAt, planningFrom),
-                  lt(reminders.scheduledAt, planningTo),
-                ),
+                and(gte(scheduled, planningFrom), lt(scheduled, planningTo)),
               )
-            : or(gte(reminders.dueAt, from), gte(reminders.scheduledAt, from));
+            : or(gte(reminders.dueAt, from), gte(scheduled, from));
         conditions.push(eq(reminders.taskLifecycle, "open"));
         if (timing) conditions.push(timing);
         ordering =
@@ -926,15 +942,15 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 direction: "asc",
                 group: sql<number>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN 0
-                  WHEN ${reminders.scheduledAt} >= ${planningFrom}
-                    AND ${reminders.scheduledAt} < ${planningTo} THEN 1
+                  WHEN ${scheduled} >= ${planningFrom}
+                    AND ${scheduled} < ${planningTo} THEN 1
                   ELSE 2
                 END`,
                 grouped: true,
                 orderedAt: sql<Date>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN ${reminders.dueAt}
-                  WHEN ${reminders.scheduledAt} >= ${planningFrom}
-                    AND ${reminders.scheduledAt} < ${planningTo} THEN ${reminders.scheduledAt}
+                  WHEN ${scheduled} >= ${planningFrom}
+                    AND ${scheduled} < ${planningTo} THEN ${scheduled}
                   ELSE ${reminders.dueAt}
                 END`,
               }
@@ -942,7 +958,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 direction: "asc",
                 group: sql<number>`CAST(0 AS integer)`,
                 grouped: false,
-                orderedAt: sql<Date>`LEAST(${reminders.dueAt}, ${reminders.scheduledAt})`,
+                orderedAt: sql<Date>`LEAST(${reminders.dueAt}, ${scheduled})`,
               };
       } else if (query.view === "trash") {
         ordering = {
@@ -984,9 +1000,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             });
         if (cursorCondition) conditions.push(cursorCondition);
       }
+      // Cursor keys must use exactly the same timing as the SQL order.
+      const columns = { ...getTableColumns(reminders), scheduledAt: scheduled };
       const rows = ordering
         ? await db
-            .select()
+            .select(columns)
             .from(reminders)
             .where(and(...conditions))
             .orderBy(
@@ -996,7 +1014,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             )
             .limit(query.limit + 1)
         : await db
-            .select()
+            .select(columns)
             .from(reminders)
             .where(and(...conditions))
             .orderBy(desc(reminders.createdAt), desc(reminders.id))
@@ -1042,7 +1060,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         viewCursor = { group, id: last.id, orderedAt };
       }
       return {
-        items: page.map(serializeTask),
+        items: page.map((row) => serializeTask(row, userId)),
         nextCursor:
           hasMore && last
             ? viewCursor
@@ -1126,8 +1144,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "task.moved",
-            after: taskAuditState(after),
-            before: taskAuditState(locked.task),
+            after: taskAuditState(after, context.principal.userId),
+            before: taskAuditState(locked.task, context.principal.userId),
             entityId: after.id,
             entityType: "task",
             ...context,
@@ -1135,7 +1153,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         );
         return after;
       });
-      return serializeTask(row);
+      return serializeTask(row, context.principal.userId);
     },
 
     async previewMove(
@@ -1286,8 +1304,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "task.restored",
-            after: taskAuditState(after),
-            before: taskAuditState(task),
+            after: taskAuditState(after, context.principal.userId),
+            before: taskAuditState(task, context.principal.userId),
             entityId: after.id,
             entityType: "task",
             ...context,
@@ -1295,7 +1313,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         );
         return after;
       });
-      return serializeTask(row);
+      return serializeTask(row, context.principal.userId);
     },
 
     async trash(
@@ -1336,17 +1354,17 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "task.trashed",
-            after: taskAuditState(after),
-            before: taskAuditState(before),
+            after: taskAuditState(after, context.principal.userId),
+            before: taskAuditState(before, context.principal.userId),
             entityId: after.id,
             entityType: "task",
             ...context,
           }),
         );
-        await confirm?.(transaction, serializeTask(after));
+        await confirm?.(transaction, serializeTask(after, context.principal.userId));
         return after;
       });
-      return serializeTask(row);
+      return serializeTask(row, context.principal.userId);
     },
 
     async update(
@@ -1434,8 +1452,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "task.updated",
-            after: taskAuditState(after),
-            before: taskAuditState(before),
+            after: taskAuditState(after, context.principal.userId),
+            before: taskAuditState(before, context.principal.userId),
             entityId: after.id,
             entityType: "task",
             ...context,
@@ -1444,7 +1462,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         await confirmDecision?.(transaction);
         return after;
       });
-      return serializeTask(row);
+      return serializeTask(row, context.principal.userId);
     },
   };
 }

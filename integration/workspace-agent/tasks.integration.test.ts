@@ -1,3 +1,9 @@
+import { projectMembers, users } from "@personal-os/database";
+import {
+  createTaskInputSchema,
+  createTaskListInputSchema,
+  createTaskProjectInputSchema,
+} from "@personal-os/domain";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 describe("Tasks and Reminders through MCP", () => {
@@ -185,4 +191,93 @@ describe("Tasks and Reminders through MCP", () => {
       ).toBe(true);
     },
   );
+
+  it("keeps a shared Task's private slot out of a third member's filters and MCP results", async () => {
+    const [peer] = await f.db
+      .insert(users)
+      .values({
+        displayName: "Peer",
+        email: "peer@example.com",
+        passwordHash: "unused",
+        planningTimezone: "America/New_York",
+      })
+      .returning();
+    if (!peer) throw new Error("Missing peer");
+    const connect = (ownerId: string) =>
+      f.connectAgent(["tasks:read", "tasks:write", "reminders:read"], { ownerId });
+    const owner = await connect(f.owner.id);
+    const member = await connect(f.otherOwner.id);
+    const third = await connect(peer.id);
+    const list = await owner.api.createTaskList(
+      createTaskListInputSchema.parse({
+        name: "Shared work",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    const { id: projectId } = await owner.api.createTaskProject(
+      createTaskProjectInputSchema.parse({
+        listId: list.id,
+        name: "Shared move",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    await f.db.insert(projectMembers).values(
+      [peer.id, f.otherOwner.id].map((memberUserId) => ({
+        memberUserId,
+        projectId,
+        ownerUserId: f.owner.id,
+        joinedAt: new Date("2026-10-10T12:00:00Z"),
+      })),
+    );
+    const dueAt = "2026-10-15T19:00:00.000Z";
+    const { id, revision } = await owner.api.createTask(
+      createTaskInputSchema.parse({
+        title: "Collect keys",
+        projectId,
+        listId: list.id,
+        dueAt,
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    let expectedRevision = revision;
+    for (const [planner, other, assigneeUserId, scheduledAt] of [
+      [member, owner, f.otherOwner.id, "2026-10-11T17:00:00.000Z"],
+      [owner, member, f.owner.id, "2026-10-12T16:00:00.000Z"],
+    ] as const) {
+      const assigned = await owner.api.assignTask(id, { assigneeUserId, expectedRevision });
+      expect(assigned.scheduledAt).toBeNull();
+      const planned = await planner.api.updateTask(id, {
+        scheduledAt,
+        expectedRevision: assigned.revision,
+      });
+      expectedRevision = planned.revision;
+      const window = { projectId, scheduledAfter: scheduledAt, scheduledBefore: scheduledAt };
+      expect((await third.api.listTasks(window)).items).toEqual([]);
+      for (const viewer of [third, other, planner]) {
+        const visible = viewer === planner;
+        const expected = {
+          id,
+          dueAt,
+          scheduledAt: visible ? scheduledAt : null,
+          legacyStatus: visible ? "scheduled" : "inbox",
+        };
+        expect(await viewer.api.getTask(id)).toMatchObject(expected);
+        const call = async (name: string, args: Record<string, unknown>) => {
+          const result = await viewer.client.callTool({ name, arguments: args });
+          expect(result.isError, JSON.stringify(result)).not.toBe(true);
+          return result.structuredContent?.result;
+        };
+        expect(await call("get_task", { id })).toMatchObject(expected);
+        expect(await call("list_tasks", window)).toMatchObject({
+          items: visible ? [expected] : [],
+        });
+        expect(
+          await call("list_task_workspace", { ...window, reserved: "scheduled" }),
+        ).toMatchObject({
+          total: visible ? 1 : 0,
+          items: visible ? [{ record: expected }] : [],
+        });
+      }
+    }
+  });
 });

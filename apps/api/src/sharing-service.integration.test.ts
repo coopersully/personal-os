@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import {
   activeReminderPreferences,
+  auditEvents,
   createDatabaseClient,
   type DatabaseClient,
   friendships,
@@ -385,6 +386,75 @@ describe.sequential("friends and shared Projects", () => {
     });
     const joined = await sharing.acceptInvite({ inviteId: second.id }, as("priya"));
     expect(joined.members.map((member) => member.displayName)).toEqual(["Avery", "Sam", "Priya"]);
+  });
+
+  it("keeps private timing out of shared sorting, cursors, mutations and the actor's history", async () => {
+    const filters = { projectId, query: "Slot privacy", limit: 1 };
+    const original = {
+      projectId,
+      title: "Slot privacy A",
+      dueAt: dueToday,
+      listId,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const { id } = await createTask("avery", original);
+    const later = await createTask("avery", {
+      projectId,
+      title: "Slot privacy B",
+      dueAt: "2026-12-10T21:00:00.000Z",
+    });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    const scheduledAt = "2026-12-10T17:30:00.000Z";
+    const today = { ...filters, view: "today" };
+    const bySlot = { ...filters, group: "date", sort: "reserved" };
+    const before = await listTasks("priya", today);
+    const first = await listWorkspace("priya", bySlot);
+    expect(first.total).toBe(2);
+    expect(first.nextCursor).toBeTruthy();
+    await tasks.update(id, { scheduledAt }, as("sam"));
+    const after = await listTasks("priya", today);
+    expect(after.nextCursor).toEqual(before.nextCursor);
+    expect(after.items[0]).toMatchObject({ id, scheduledAt: null, legacyStatus: "inbox" });
+    expect(
+      (await listTasks("priya", { ...today, cursor: after.nextCursor })).items.map(
+        (task) => task.id,
+      ),
+    ).toEqual([later.id]);
+    const page = await listWorkspace("priya", bySlot);
+    expect(page.nextCursor).toEqual(first.nextCursor);
+    const next = await listWorkspace("priya", { ...bySlot, cursor: page.nextCursor });
+    const records = [...page.items, ...next.items];
+    expect(records.map((item) => item.record.id).sort()).toEqual([id, later.id].sort());
+    expect(records.find((item) => item.record.id === id)).toMatchObject({
+      relevantAt: dueToday,
+      record: { scheduledAt: null, legacyStatus: "inbox" },
+    });
+    expect((await listWorkspace("priya", { ...filters, reserved: "none" })).total).toBe(2);
+    expect((await listWorkspace("sam", { ...filters, reserved: "none" })).total).toBe(1);
+    expect((await listTasks("priya", { ...filters, view: "scheduled" })).items).toEqual([]);
+    expect((await listTasks("sam", { ...filters, view: "scheduled" })).items[0]?.scheduledAt).toBe(
+      scheduledAt,
+    );
+    const hidden = { id, scheduledAt: null, legacyStatus: "inbox" };
+    expect(await createTask("avery", original)).toMatchObject(hidden);
+    expect(await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("priya"))).toMatchObject(
+      hidden,
+    );
+    expect(await tasks.update(id, { priority: "high" }, as("priya"))).toMatchObject(hidden);
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, id), eq(auditEvents.userId, ids.priya)));
+    expect(audit?.before).toMatchObject(hidden);
+    expect(audit?.after).toMatchObject(hidden);
+    expect(await tasks.get(id, ids.sam)).toMatchObject({ scheduledAt, legacyStatus: "scheduled" });
+    expect(await sharing.assignTask(id, { assigneeUserId: ids.priya }, as("sam"))).toMatchObject(
+      hidden,
+    );
+    expect(await tasks.get(id, ids.priya)).toMatchObject(hidden);
+    await expect(
+      createTask("priya", { projectId, title: "Plan for another", scheduledAt }),
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("expires links after seven days", async () => {

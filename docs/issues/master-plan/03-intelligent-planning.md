@@ -112,9 +112,15 @@ remain open; this evidence does not establish zone comparison or series editing 
   `bcdbdf0b5`, P6 `d6ee301c` and P7 `7c619b897`; Today M3 consumer is inspected at `94ab1c1d3`
   without integration changes. Timed edits now preserve the source IANA zone, repeated-hour choice
   and skipped-hour validation independently of account/display zone; metadata-only saves omit
-  timing fields. Cross-client US/UK transition-week and mounted editor checks are pending the
-  shared focused test slot. Provider recurrence expansion and live multi-client/device behavior
-  remain unverified; all wider P6 checkboxes stay open.
+  timing fields. One focused `nice -n 15 pnpm exec vitest run` with `--maxWorkers=1` passed
+  **136 tests across event-draft, event-screens, today-view and screens** in 83.17 seconds at
+  `34b3abe6` (only comments and this evidence changed afterward). Cross-client New York/Tokyo
+  accounts editing London series on different US/UK transition weeks, source-zone overlap/gap
+  checks and mounted metadata-only edits pass. Return navigation still uses the account zone;
+  existing all-day metadata edits still omit timing. The editor cannot move existing events to
+  another calendar or switch display zones. It uses the stored provider zone and does not repair
+  missing provenance, unsupported recurrence rules or provider exceptions. Provider recurrence
+  expansion and live multi-client/device behavior remain unverified; wider P6 boxes stay open.
 
 ## P7 · Negotiate and attend
 

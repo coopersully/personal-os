@@ -21,7 +21,8 @@ import { allDaySpan } from "./logic";
 
 /**
  * What the event form edits: wall-clock dates ("2026-11-13") and times ("09:30") in the account
- * timezone. An all-day draft ends on its last day, not on the exclusive day after it.
+ * timezone for new events, or the source timezone for existing timed events. An all-day draft
+ * ends on its last day, not on the exclusive day after it.
  */
 export type EventDraft = {
   title: string;
@@ -335,8 +336,9 @@ export function draftProblem(draft: EventDraft, timeZone: string): string | null
 }
 
 /**
- * The instants the API stores for a draft. Timed events are instants of the account's wall
- * clock. All-day events are sent the way each calendar reads them back: nohmi and Google take
+ * The instants the API stores for a draft. Existing timed events use their originating zone;
+ * new timed drafts use the account zone. All-day events keep their calendar-date semantics:
+ * nohmi and Google take
  * the date in the event's timezone, while iCloud takes the UTC date.
  */
 export function eventTimes(draft: EventDraft, provider: Calendar["provider"], timeZone: string) {

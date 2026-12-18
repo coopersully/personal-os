@@ -61,6 +61,8 @@ export function planFinanceGoalMapping(
   const links = [...input.financeGoals]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((source) => {
+      if (source.status === "removed")
+        throw new Error("Removed Finance goal requires archive-aware migration");
       const associated = associations.get(source.id);
       if (associated) return { financeGoalId: source.id, goalId: associated };
       const prior = receipt?.creates.find((goal) => goal.id === source.id);
@@ -69,8 +71,6 @@ export function planFinanceGoalMapping(
           throw new Error("Occupied Goal ID requires explicit association");
         return { financeGoalId: source.id, goalId: source.id };
       }
-      if (source.status === "removed")
-        throw new Error("Removed Finance goal requires an explicit archived association");
       creates.push({
         id: source.id,
         userId: ownerId,

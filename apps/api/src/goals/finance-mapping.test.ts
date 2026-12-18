@@ -99,7 +99,7 @@ describe("Finance Goal identity bridge", () => {
 it("keeps removed goals closed pending archive-aware migration and rejects owner replay", () => {
   const input = fixture();
   input.financeGoals[0]!.status = "removed";
-  expect(() => planFinanceGoalMapping(input)).toThrow("archived association");
+  expect(() => planFinanceGoalMapping(input)).toThrow("archive-aware migration");
   input.financeGoals[0]!.status = "active";
   const plan = planFinanceGoalMapping(input);
   const rows = applyFinanceGoalMapping([], plan);
@@ -172,4 +172,25 @@ it("exposes the legacy Finance-only Goal lookup gap and resolves it after mappin
   expect(
     legacyLookup(rollbackFinanceGoalMapping(canonical, plan), allocation.goalId),
   ).toBeUndefined();
+});
+
+it("rejects removed Finance goals even with an explicit association or prior mapping receipt", () => {
+  const input = fixture();
+  const receipt = planFinanceGoalMapping(input);
+  const applied = applyFinanceGoalMapping(input.goals, receipt);
+  const source = input.financeGoals.find((goal) => goal.id === "a");
+  if (!source) throw new Error("Missing fixture goal");
+  source.status = "removed";
+  expect(() => planFinanceGoalMapping({ ...input, goals: applied }, receipt)).toThrow(
+    "archive-aware migration",
+  );
+  expect(() =>
+    planFinanceGoalMapping({
+      ...input,
+      goals: applied,
+      associations: [
+        { ownerId: input.ownerId, financeGoalId: "a", goalId: "b", evidenceId: "confirmed-link" },
+      ],
+    }),
+  ).toThrow("archive-aware migration");
 });

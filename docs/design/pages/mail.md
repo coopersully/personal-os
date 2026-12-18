@@ -404,8 +404,12 @@ record. This check sends nothing. A conflict can arrive after the provider accep
 
 The device records an unresolved send by account, thread and revision, without message
 text or recipients. A missing draft alone cannot confirm that a timed-out request failed.
-The affected revision stays locked until Mail can verify delivery or reconciliation.
-A failed refresh leaves a confirmed save, Undo or send intact.
+If the app closed before Mail started sending or an unchanged draft remains after a
+refusal, choose **Cancel send and review**. Mail checks the attempt again and saves the
+same wording as a new revision. This prevents the earlier request from sending later.
+Review the new revision before pressing **Send**. If Mail already started sending, a
+different device changed the reply or cancellation cannot be verified, check delivery in
+Mail. A failed or stalled refresh leaves a confirmed save, Undo or send intact.
 
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation

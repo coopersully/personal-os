@@ -136,22 +136,22 @@ export function MailReplyCard({
   const body = managedReplyText(active).trim();
   const complete =
     !!body && active.segments.every((s) => s.kind === "text" || s.value.trim().length > 0);
-  const [recovery, setRecovery] = useState<number | null>(null);
+  const [recovery, setRecovery] = useState<{ revision: number; unclaimed: boolean } | null>(null);
   const [sent, setSent] = useState<number | null>(null);
   const delivery = replyDelivery(owner ?? "", decision.threadId, revision);
   // Refresh is a follow-up read. Its failure never changes a confirmed write.
-  async function sync() {
-    if (current()) await refresh().catch(() => undefined);
+  function sync() {
+    if (current()) void refresh().catch(() => undefined);
   }
   async function checkDelivery() {
     try {
-      const state = await delivery.check(await api.listMailDrafts());
+      const state = await delivery.check(await api.listMailDrafts(), body, decision.recipients);
       if (!current()) return false;
       if (state === "sent") setSent(revision);
-      setRecovery(state === "ready" ? null : revision);
+      setRecovery(state === "ready" ? null : { revision, unclaimed: state === "unclaimed" });
       return state === "ready";
     } catch {
-      if (current()) setRecovery(revision);
+      if (current()) setRecovery({ revision, unclaimed: false });
       return false;
     }
   }
@@ -163,7 +163,7 @@ export function MailReplyCard({
     const id = actionToast("Checking delivery…").loading();
     try {
       const ready = await checkDelivery();
-      await sync();
+      sync();
       if (!current()) return void dismissToast(id);
       if (ready) actionToast("Ready for review").success({ id });
       else
@@ -185,6 +185,58 @@ export function MailReplyCard({
   const savedDraft = decision.candidates.find((c) => c.id === ownId);
   const prepared = ready && savedDraft && managedReplyText(savedDraft).trim() === body;
   const reviewing = prepared && reviewVersion === revision;
+  const canCancel =
+    prepared && recovery?.revision === revision && recovery.unclaimed && sent !== revision;
+  async function cancelSend() {
+    if (!current() || busy.current || !canCancel) return;
+    busy.current = true;
+    setPending(true);
+    onPending(true);
+    const id = actionToast("Cancelling send…").loading();
+    try {
+      // A send may have acquired the claim since the last read. Mail's versioned
+      // edit serializes with that claim and refuses a sending, uncertain or sent draft.
+      const state = await delivery.check(await api.listMailDrafts(), body, decision.recipients);
+      if (!current()) return void dismissToast(id);
+      if (state !== "unclaimed") throw new Error("Mail changed");
+      const next = await api.updateManagedMailDecision(decision.threadId, {
+        action: "edit",
+        expectedVersion: revision,
+        candidates: decision.candidates,
+      });
+      if (
+        next.threadId !== decision.threadId ||
+        next.version !== revision + 1 ||
+        next.state !== "open"
+      )
+        throw new Error("Revision not confirmed");
+      await delivery.clear().catch(() => undefined);
+      if (!current()) return void dismissToast(id);
+      setRecovery(null);
+      setRevision(next.version);
+      // Never replace unsaved local fields with the server copy.
+      if (!dirty) {
+        setCandidates(next.candidates);
+        setReviewVersion(next.version);
+      }
+      actionToast("Send cancelled").success({
+        id,
+        description: "Review your reply before sending.",
+      });
+    } catch {
+      if (!current()) return void dismissToast(id);
+      setRecovery({ revision, unclaimed: false });
+      actionToast("Couldn’t confirm cancellation").error({
+        id,
+        description: "Check Sent Mail and Drafts before trying again.",
+      });
+    } finally {
+      sync();
+      busy.current = false;
+      setPending(false);
+      onPending(false);
+    }
+  }
   useEffect(() => {
     if (!dirty && !pending && decision.version >= revision) {
       setCandidates(decision.candidates);
@@ -261,8 +313,7 @@ export function MailReplyCard({
       setSelected(ownId);
       setDirty(false);
       setReviewVersion(result.version);
-      await sync();
-      if (!current()) return void dismissToast(id);
+      sync();
       confirmWithUndo(
         "Draft saved",
         { id },
@@ -288,7 +339,7 @@ export function MailReplyCard({
               if (error instanceof ApiClientError && error.status === 404) return "refused";
               return "failed";
             } finally {
-              await sync();
+              sync();
             }
           },
         },
@@ -299,7 +350,7 @@ export function MailReplyCard({
         id,
         description: "Check your reply before trying again.",
       });
-      await sync();
+      sync();
     } finally {
       busy.current = false;
       setPending(false);
@@ -341,7 +392,10 @@ export function MailReplyCard({
             description: "Couldn’t save the delivery check on this device.",
           });
         }
-        if (!current()) return void dismissToast(id);
+        if (!current()) {
+          await delivery.clear().catch(() => undefined);
+          return void dismissToast(id);
+        }
         await api.sendManagedMailDecision(decision.threadId, {
           expectedVersion: version,
           candidateId: ownId,
@@ -356,8 +410,7 @@ export function MailReplyCard({
           ...(action === "snooze" && duration !== 1 ? { days: duration } : {}),
         });
       if (!current()) return void dismissToast(id);
-      await sync();
-      if (!current()) return void dismissToast(id);
+      sync();
       actionToast(
         {
           save: "Edits saved",
@@ -376,9 +429,10 @@ export function MailReplyCard({
       if (!current()) return void dismissToast(id);
       if (action === "send") {
         const failure = sendFailure(error);
-        if ("rejected" in failure) await delivery.clear().catch(() => undefined);
-        else {
-          setRecovery(revision);
+        if ("rejected" in failure) {
+          await delivery.clear().catch(() => checkDelivery());
+        } else {
+          setRecovery({ revision, unclaimed: false });
           await checkDelivery();
         }
         if (!current()) return void dismissToast(id);
@@ -390,7 +444,7 @@ export function MailReplyCard({
             : "Couldn’t save this decision. Check for updated mail.",
         ).error({ id });
       }
-      await sync();
+      sync();
     } finally {
       if (action === "send") setReviewVersion(null);
       busy.current = false;
@@ -432,7 +486,7 @@ export function MailReplyCard({
       defer();
     },
   });
-  if (sent === decision.version || recovery === decision.version) {
+  if (sent === decision.version || recovery?.revision === decision.version) {
     return (
       <View style={{ gap: 12, padding: 18 }}>
         <Text accessibilityRole="header" style={{ color: theme.ink }}>
@@ -443,6 +497,13 @@ export function MailReplyCard({
           disabled={pending}
           onPress={() => router.push("/mail/mailboxes")}
         />
+        {canCancel && (
+          <Action
+            label="Cancel send and review"
+            disabled={pending}
+            onPress={() => void cancelSend()}
+          />
+        )}
         <Action label="Check again" disabled={pending} onPress={() => void checkAgain()} />
       </View>
     );

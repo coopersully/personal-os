@@ -123,8 +123,8 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../mail/send-storage", () => ({
   getItemAsync: async (key: string) => localStorage.getItem(key),
-  setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
-  deleteItemAsync: async (key: string) => localStorage.removeItem(key),
+  setItemAsync: vi.fn(async (key: string, value: string) => localStorage.setItem(key, value)),
+  deleteItemAsync: vi.fn(async (key: string) => localStorage.removeItem(key)),
 }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("../auth/context", () => ({ useAuth: () => ({ session: { epoch: () => h.epoch } }) }));
@@ -517,43 +517,51 @@ it("reopens a prepared reply without writing twice and lets the person edit it b
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
-it.each(["draft", "undo", "send"] as const)(
-  "preserves the confirmed %s result after refresh fails",
-  async (action) => {
-    mockDraftWrites();
-    const { client } = mountWorkspace("mail");
-    await screen.findByText(jo.title);
-    const fail = () => vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
-    if (action === "draft") fail();
-    fireEvent.click(btn("Save draft"));
-    await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith(
-        "Draft saved",
-        expect.objectContaining({ action: expect.anything() }),
-      ),
-    );
-    if (action !== "draft") {
-      await screen.findByText("Review reply");
-      fail();
-      if (action === "undo") {
-        await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
-        await waitFor(() =>
-          expect(h.success).toHaveBeenCalledWith(
-            "Undo",
-            expect.objectContaining({ description: "Change undone." }),
-          ),
-        );
-      } else {
-        h.sendManagedMailDecision.mockResolvedValueOnce({ ...jo, state: "resolved" });
-        fireEvent.click(btn("Send"));
-        await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
-        expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
-      }
+it.each([
+  ["draft", "fails"],
+  ["undo", "fails"],
+  ["send", "fails"],
+  ["draft", "hangs"],
+  ["undo", "hangs"],
+  ["send", "hangs"],
+] as const)("preserves the confirmed %s result when refresh %s", async (action, refresh) => {
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  const fail = () => {
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    if (refresh === "hangs") invalidate.mockReturnValue(new Promise(() => {}));
+    else invalidate.mockRejectedValue(Error("offline"));
+  };
+  if (action === "draft") fail();
+  fireEvent.click(btn("Save draft"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Draft saved",
+      expect.objectContaining({ action: expect.anything() }),
+    ),
+  );
+  if (action !== "draft") {
+    await screen.findByText("Review reply");
+    fail();
+    if (action === "undo") {
+      await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
+      await waitFor(() =>
+        expect(h.success).toHaveBeenCalledWith(
+          "Undo",
+          expect.objectContaining({ description: "Change undone." }),
+        ),
+      );
+    } else {
+      h.sendManagedMailDecision.mockResolvedValueOnce({ ...jo, state: "resolved" });
+      fireEvent.click(btn("Send"));
+      await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
+      expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
     }
-    expect(h.error).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-  },
-);
+  }
+  expect(h.error).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
 
 it("hands a timed-out send to Mail recovery and only permits a new review after reconciliation", async () => {
   const { router } = await import("expo-router");
@@ -607,6 +615,143 @@ it("keeps missing evidence locked after remount and never replays Send on a fail
   await waitFor(() => expect(btn("Check again")).toBeEnabled());
   expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+const markedReply = {
+  ...jo,
+  candidates: [
+    {
+      id: "write_my_own",
+      label: "Write my own",
+      segments: [{ kind: "freeform", value: "I agree.", label: "Your reply" }],
+    },
+    ...jo.candidates,
+  ],
+};
+async function openInterruptedSend() {
+  const { replyDelivery } = await import("./managed-reply-delivery");
+  mockDraftWrites(markedReply);
+  await replyDelivery("demo", jo.threadId, jo.version).mark();
+  mountWorkspace("mail");
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
+  return screen.findByRole("button", { name: "Cancel send and review" });
+}
+
+it("retires a pre-dispatch crash by advancing the exact saved revision before allowing review", async () => {
+  const cancel = await openInterruptedSend();
+  fireEvent.click(btn("Check again"));
+  await waitFor(() => expect(cancel).toBeEnabled());
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(1);
+  fireEvent.click(cancel);
+  fireEvent.click(cancel);
+  await screen.findByRole("button", { name: "Send" });
+  expect(h.updateManagedMailDecision.mock.calls).toEqual([
+    [
+      "thread",
+      {
+        action: "edit",
+        expectedVersion: 1,
+        candidates: markedReply.candidates,
+      },
+    ],
+  ]);
+  expect(localStorage.length).toBe(0);
+  expect(h.success).toHaveBeenCalledWith(
+    "Send cancelled",
+    expect.objectContaining({ id: "toast" }),
+  );
+  expect(screen.queryByText("Send cancelled")).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it.each(["stale", "unchanged", "admitted", "edited"] as const)(
+  "keeps the send guard when Mail reports %s during cancellation",
+  async (condition) => {
+    const cancel = await openInterruptedSend();
+    if (condition === "admitted" || condition === "edited") {
+      h.listMailDrafts.mockResolvedValue([
+        {
+          threadId: "thread",
+          managedDecision: true,
+          sendStatus: condition === "admitted" ? "sending" : "draft",
+          reconciliationState: "none",
+          body: "Changed",
+        },
+      ]);
+    } else if (condition === "stale") {
+      const { ApiClientError } = await import("@personal-os/api-client");
+      h.updateManagedMailDecision.mockRejectedValueOnce(
+        new ApiClientError({ code: "conflict", status: 409, message: "Mail changed" }),
+      );
+    } else h.updateManagedMailDecision.mockResolvedValueOnce(markedReply);
+    fireEvent.click(cancel);
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm cancellation",
+        expect.objectContaining({ id: "toast" }),
+      ),
+    );
+    expect(screen.queryByText("Couldn’t confirm cancellation")).toBeNull();
+    expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(
+      condition === "admitted" || condition === "edited" ? 0 : 1,
+    );
+    expect(localStorage.length).toBe(1);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  },
+);
+
+it("recovers a confirmed refusal when deleting its device marker fails", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  const storage = await import("../mail/send-storage");
+  mockDraftWrites();
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  h.sendManagedMailDecision.mockImplementationOnce(async () => {
+    h.listMailDrafts.mockResolvedValue([
+      {
+        threadId: "thread",
+        managedDecision: true,
+        sendStatus: "draft",
+        reconciliationState: "none",
+        to: [{ address: "jo@example.test" }],
+        cc: [],
+        body: "I agree.",
+      },
+    ]);
+    throw new ApiClientError({
+      status: 503,
+      code: "service_unavailable",
+      details: { retrySafe: true },
+      message: "Refused",
+    });
+  });
+  vi.mocked(storage.deleteItemAsync).mockRejectedValueOnce(Error("offline"));
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  const cancel = await screen.findByRole("button", { name: "Cancel send and review" });
+  await waitFor(() => expect(cancel).toBeEnabled());
+  fireEvent.click(cancel);
+  await screen.findByRole("button", { name: "Send" });
+  expect(localStorage.length).toBe(0);
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+it("clears an unused send marker on session loss before dispatch", async () => {
+  const storage = await import("../mail/send-storage");
+  mockDraftWrites();
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  vi.mocked(storage.setItemAsync).mockImplementationOnce(async (key, value) => {
+    localStorage.setItem(key, value);
+    h.epoch++;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() => expect(storage.deleteItemAsync).toHaveBeenCalled());
+  expect(localStorage.length).toBe(0);
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
 it("refuses stale Undo and withdraws send confirmation when another device changes the draft", async () => {

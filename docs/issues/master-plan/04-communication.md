@@ -127,8 +127,13 @@ After review,
 `pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/{decision-stack,finance-decisions}.test.tsx`
 passed 55 tests. These cover a rejected refresh after a confirmed write, recovery through
 Mail after a lost send response, button-only dismissal and resolution, workspace fills in
-both themes and a changed amount during a swipe. The device keeps a missing delivery
-record locked for that revision. Tests simulate reconciliation in Mail.
+both themes and a changed amount during a swipe. Tests simulate reconciliation in Mail.
+
+Rerunning the single-file command above passed 50 tests after adding interrupted-send
+recovery. A stalled refresh leaves confirmed writes intact. **Check again** only reads
+Mail. **Cancel send and review** retires an unclaimed attempt with an unchanged,
+versioned edit. Coverage includes a crash before dispatch, a session change, a failed
+device cleanup after refusal, a concurrent claim and a stale or unchanged revision.
 
 **Still open.** Mail and Today must project the saved reply as direct work and verify
 seven needs, five decisions and the unchanged deadline together. Device accessibility,

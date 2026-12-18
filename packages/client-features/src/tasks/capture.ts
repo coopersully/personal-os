@@ -1,14 +1,20 @@
 import { addLocalDays, type LocalDate, localDateAt, localDateToIso } from "@personal-os/domain";
 
-type Proposal =
+export type TaskCaptureProposal = Readonly<
   | { field: "workDay" | "deadline"; date: string }
   | { field: "duration"; minutes: number }
   | { field: "list"; name: string }
-  | { field: "recurrence"; rule: string };
+  | { field: "recurrence"; rule: string }
+>;
 
 /** UTF-16 offsets into the unmodified title. End is exclusive. */
-type Hint = Readonly<{ start: number; end: number; proposal: Proposal; reviewed: boolean }>;
-export type TaskCapture = { title: string; hints: readonly Hint[] };
+export type TaskCaptureHint = Readonly<{
+  start: number;
+  end: number;
+  proposal: TaskCaptureProposal;
+  reviewed: boolean;
+}>;
+export type TaskCapture = Readonly<{ title: string; hints: readonly TaskCaptureHint[] }>;
 
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const weekday = weekdays.join("|");
@@ -24,7 +30,7 @@ const tokens = new RegExp(`(?:^|[\\s,;])(?<token>${patterns.join("|")})(?=$|[\\s
 function interpret(
   groups: Record<string, string | undefined>,
   today: LocalDate | null,
-): Proposal | null {
+): TaskCaptureProposal | null {
   const name = groups.quoted ?? groups.list;
   if (name) return name.trim() ? { field: "list", name: name.trim() } : null;
   if (groups.repeat)
@@ -55,7 +61,7 @@ export function interpretTaskCapture(
   title: string,
   { now, timeZone }: { now: Date; timeZone: string },
 ): TaskCapture {
-  const hints: Hint[] = [];
+  const hints: TaskCaptureHint[] = [];
   let today: LocalDate | null = null;
   try {
     today = localDateAt(now, timeZone);
@@ -73,14 +79,15 @@ export function interpretTaskCapture(
   return { title, hints };
 }
 
-/** Pass the original proposal to accept, a correction to edit, or null to dismiss.
+/** Pass the original proposal to accept, a same-field correction to edit, or null to dismiss.
  * An old editor cannot apply its answer to a reparsed title or a replaced hint. */
 export function reviewTaskCaptureHint(
   draft: TaskCapture,
-  hint: Hint,
-  proposal: Proposal | null,
+  hint: TaskCaptureHint,
+  proposal: TaskCaptureProposal | null,
 ): TaskCapture {
-  if (!draft.hints.includes(hint)) return draft;
+  if (!draft.hints.includes(hint) || (proposal && proposal.field !== hint.proposal.field))
+    return draft;
   return {
     title: draft.title,
     hints: proposal

@@ -1,4 +1,4 @@
-import { interpretTaskCapture, reviewTaskCaptureHint, type TaskCapture } from "./capture.js";
+import { interpretTaskCapture, reviewTaskCaptureHint, type TaskCapture } from "./index.js";
 
 const friday = new Date("2026-12-18T01:00:00Z");
 const monday = { now: new Date("2026-12-14T17:30:00Z"), timeZone: "America/New_York" };
@@ -53,6 +53,19 @@ describe("quick capture interpretations", () => {
       { field: "workDay", date: "2026-12-16" },
     ]);
     expect(draft.hints).toHaveLength(2);
+  });
+
+  it("rejects a different field or stale answer while allowing an explicit acceptance", () => {
+    const draft = interpretTaskCapture("call Sam Friday", monday);
+    const hint = at(draft, 0);
+    expect(reviewTaskCaptureHint(draft, hint, { field: "deadline", date: "2026-12-18" })).toBe(
+      draft,
+    );
+    expect(reviewTaskCaptureHint(draft, hint, { field: "duration", minutes: 10 })).toBe(draft);
+    const accepted = reviewTaskCaptureHint(draft, hint, hint.proposal);
+    expect(at(accepted, 0)).toEqual({ ...hint, reviewed: true });
+    const reparsed = interpretTaskCapture("call Sam Monday", monday);
+    expect(reviewTaskCaptureHint(reparsed, hint, hint.proposal)).toBe(reparsed);
   });
 
   it("returns exact underline spans for lists, durations and recurrence without guessing a list ID", () => {

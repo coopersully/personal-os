@@ -98,11 +98,11 @@ multiline access instructions are never map destinations.
 
 Focused verification: `nice -n 15 pnpm exec vitest run
 apps/mobile/src/features/calendar/today-view.test.tsx
-apps/mobile/src/features/calendar/screens.test.tsx --maxWorkers=1` passed **57 tests in two suites**
-in 18.19 seconds at `74cbe5fef58b037e37ccec49b8f7e0817ef6bde7`. This includes the final P1 cache
+apps/mobile/src/features/calendar/screens.test.tsx --maxWorkers=1` passed **61 tests in two suites**
+in 25.00 seconds at `a3b862d261c1be9ee082593b81740e083c8c1ce4`. This includes the final P1 cache
 and reconnect guards, hybrid choices, removed links, guest-decline separation, source health,
 fresh identity verification, popup refusal, failed handoff, offline metadata and map disclosure
-filtering. The earlier failing mounted run exposed online-state leakage between cases; explicit
+filtering, including separated access codes and door/gate/entry codes. The earlier failing mounted run exposed online-state leakage between cases; explicit
 online and query-cache cleanup resolved it without changing P1's runtime guards.
 Real OS/browser handoff, native layout,
 assistive technology and route availability remain unverified. Counterproposals, private prep,

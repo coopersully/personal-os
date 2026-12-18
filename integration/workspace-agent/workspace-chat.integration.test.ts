@@ -5,6 +5,7 @@ import {
   workspaceChatMessages,
 } from "@personal-os/database";
 import { and, eq } from "drizzle-orm";
+import { drainFinanceChannelOutbox } from "../../apps/api/src/finance/channel-outbox.js";
 import { workspaceChat } from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
@@ -299,6 +300,8 @@ describe("Shared workspace channel", () => {
         },
       ])
       .returning();
+    // Finance writes only queue delivery; the drain copies them in its own transaction.
+    await drainFinanceChannelOutbox({ db: f.db, userId: f.owner.id });
     const channel = await f.db
       .select()
       .from(workspaceChatMessages)

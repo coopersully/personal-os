@@ -15,7 +15,7 @@ it.each([
     history === "active-settings"
       ? folder
       : await migrationsWithout(folder, "nohmi-active-reminders-", [
-          history === "main" ? "0231_active_reminders" : "0232_active_reminder_creation_defaults",
+          history === "main" ? "0232_active_reminders" : "0233_active_reminder_creation_defaults",
         ]);
   const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
   const database = createDatabaseClient(container.getConnectionUri());

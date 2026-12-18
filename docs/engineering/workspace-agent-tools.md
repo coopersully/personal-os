@@ -21746,6 +21746,39 @@ Remove one linked destination block without deleting the source event.
 }
 ```
 
+## undo_finance_review_answer
+
+Undo an answer you gave with answer_finance_review, within two minutes of it: a decline reopens the case; a category answer puts back the transaction's earlier category, breakdown and classification and reopens the case with its earlier note. Read get_finance_review_history_item first: only a resolved case whose resolutionProvenance.undo.until is still ahead can be undone, and only by whoever answered. Pass that case's revision as expectedRevision. Refused when the transaction or case changed since; maintenance-issued questions and link or profile answers have no undo.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `undoFinanceReviewAnswer`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reviewId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "expectedRevision": {
+      "type": "string",
+      "pattern": "^[1-9]\\d{0,18}$"
+    }
+  },
+  "required": [
+    "reviewId",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## undo_finance_stated_decision
 
 Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.

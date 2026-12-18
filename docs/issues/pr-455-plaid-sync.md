@@ -5,7 +5,7 @@ This checklist owns tracking under Cooper’s Markdown exception. Sources includ
 the December 12 audit, [external boundary](../engineering/external-boundary-reliability.md#plaid-transaction-webhooks-and-sync-on-open)
 and [connector contract](../engineering/connector-reliability.md).
 
-- [x] Reconcile main through dd204aa7. Preserve its migration ledger and append the draft SQL at 0230.
+- [x] Reconcile main through dd204aa7. Preserve its migration ledger and append the draft SQL at 0231 (after main's 0229_finance_channel_outbox and the stack's 0230_knowledge_usage_events).
 - [x] Verify exact signed bytes, malformed and oversized bodies, retryable failures and ignored notifications.
 - [x] Prove webhook handoff across settlement, duplicate delivery, lease expiry, repair and provider failure.
 - [x] Verify registration for new and existing Items, ordinary cursor sync and the six-hour fallback.

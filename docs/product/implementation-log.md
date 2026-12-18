@@ -3,13 +3,13 @@
 ## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
 
 - Every bank sync records each account's reported balance in the same transaction that projects
-  it (`finance_balance_snapshots`, migration 0233).
+  it (`finance_balance_snapshots`, migration 0234).
 - Safe to spend, the glance and the forecast withhold the amount when a spending account's posted
   transactions do not explain its balance change over the last 35 days (settled days only, one
   cent tolerance). The glance names the account; ledger health lists each account's
   reconciliation and suggests a repair. Too little history does not withhold.
 - Completed Finance maintenance records the day's forecast and scores it against later daily
-  balances once payday has passed (`finance_forecast_predictions`, migration 0234); ledger health
+  balances once payday has passed (`finance_forecast_predictions`, migration 0235); ledger health
   reports the hit rate. Replaces stale draft #533. See the
   [checklist](../issues/finance-balance-reconciliation.md). Not yet released.
 
@@ -845,7 +845,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
 
 ## Active cards reconciliation on the feature branch
 
-The current baseline uses 0231 and 0232 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
+The current baseline uses 0232 and 0233 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
 The daily brief, desktop card inventory and fallback source reads filter shared Tasks by assignment.
 These changes are pending release.
 

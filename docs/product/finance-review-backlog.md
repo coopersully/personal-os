@@ -61,6 +61,15 @@ still needs its own transfer label or vault wording. A leg that an earlier heuri
 confirmed without a transfer group or a current confirmation receipt stays available for the
 owner to pair. A receipt binds the leg it names, as confirmed leg or counterpart, until that
 leg's revision moves on, for example through an exact undo.
+Repeated identical movements, such as several same-amount round-ups into one vault or two
+same-day $100 moves between checking and savings, leave more than one counterpart. Those
+counterparts are interchangeable, so an explicitly requested pair is accepted when both legs
+share one provider connection, every candidate on each side shares the requested leg's account,
+signed direction, amount, currency and posting day, and the group is closed: each leg on one
+side sees exactly the other side's legs as counterparts. Any 1:1 choice then gives the same
+ledger; a surplus leg (three outs against two ins) stays unpaired and is rejected once its
+counterparts are used. Candidates that differ by posting day or account still reject. The
+agent `confirm_transfer` review action names no counterpart, so it still needs a unique one.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,
 classifications, allocations and review states. The correction preview shows both affected legs
 and the saved values being restored, rather than asking the owner to approve opaque identifiers.

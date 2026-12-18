@@ -6,7 +6,7 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
 
 ## Done
 
-- [x] `finance_balance_snapshots` (migration 0233): every Plaid account projection records the
+- [x] `finance_balance_snapshots` (migration 0234): every Plaid account projection records the
       bank's reported balance in the same transaction that writes it onto the account.
 - [x] Reconciliation (`reconcileFinanceAccountBalance`): over the last 35 days, the change between
       the first and last settled daily closing balances (days at least two days old) must equal
@@ -19,7 +19,7 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
 - [x] Ledger health returns `balanceReconciliation` per included bank account and a
       `balance_mismatch` repair suggestion for a broken one. MCP `get_finance_ledger_health`
       returns the same.
-- [x] `finance_forecast_predictions` (migration 0234): each completed Finance maintenance pass
+- [x] `finance_forecast_predictions` (migration 0235): each completed Finance maintenance pass
       records today's forecast once per planning day and scores forecasts whose payday passed
       at least two days ago against the daily closing balances (`hit`, `miss`, `unmeasured`).
       Ledger health returns `forecastAccuracy`. Scoring failure never fails upkeep; unscored rows

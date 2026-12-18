@@ -227,3 +227,69 @@ it("distinguishes a selected but unloaded cycle and supplies honest fallback for
   ).toBeVisible();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
+
+it("separates a same-day floor breach from the closing balance and overdraft", () => {
+  const view = estimate();
+  if (view.projection.status !== "estimated") throw new Error("Expected estimate fixture");
+  view.schedule.to = "2026-10-01";
+  Object.assign(view.projection, {
+    endLocalDate: "2026-10-01",
+    expectedEndPaydayIncomeMinorUnits: 20000,
+    openingBalanceMinorUnits: 50000,
+    endingBalanceMinorUnits: 25000,
+    lowestIntradayBalance: { amountMinorUnits: 5000, localDate: "2026-10-01" },
+    firstOverdraftLocalDate: null,
+    lowestEndOfDayBalance: {
+      amountMinorUnits: 25000,
+      localDate: "2026-10-01",
+      basis: "end_of_day",
+    },
+    protectedFloor: {
+      status: "confirmed",
+      amountMinorUnits: 10000,
+      sourceRevision: "floor:1",
+      lowestIntradayMarginMinorUnits: -5000,
+      firstBelowFloorLocalDate: "2026-10-01",
+      lowestEndOfDayMarginMinorUnits: 15000,
+      belowFloorAtEndOfDay: false,
+    },
+    days: [
+      {
+        localDate: "2026-10-01",
+        expectedIncomingMinorUnits: 20000,
+        expectedOutgoingMinorUnits: 45000,
+        unreflectedActualNetMinorUnits: 0,
+        estimatedIntradayLowMinorUnits: 5000,
+        estimatedEndOfDayBalanceMinorUnits: 25000,
+        events: [],
+      },
+    ],
+  });
+  render(
+    <PaydayView
+      view={view}
+      incomeStreams={incomeStreams}
+      selectedIncomeStreamId="job-a"
+      {...actions()}
+    />,
+  );
+  expect(screen.getByText(/Estimated intraday low \$50.00 on 2026-10-01/)).toBeVisible();
+  expect(screen.getByText(/Protection gap \$50.00/)).toHaveTextContent("First breach: 2026-10-01");
+  expect(screen.getByText("No estimated overdraft.")).toBeVisible();
+  expect(screen.getByText(/\$250.00 estimated balance on/)).toBeVisible();
+  fireEvent.click(screen.getByText("Daily movements"));
+  const table = screen.getByRole("table", { name: "Estimated cycle movements" });
+  expect(
+    within(table).getByRole("columnheader", {
+      name: "Balance adjustments, including pending reserves",
+    }),
+  ).toBeVisible();
+  expect(within(table).getByRole("columnheader", { name: "Estimated intraday low" })).toBeVisible();
+  for (const amount of ["$200.00", "$450.00", "$50.00", "$250.00"])
+    expect(within(table).getByRole("cell", { name: amount })).toBeVisible();
+  fireEvent.click(screen.getByText("How this estimate works"));
+  expect(screen.getByText(/ambiguous order are estimated debit-first/)).toBeVisible();
+  expect(
+    screen.queryByText(/intraday order and any intraday low are unknown/),
+  ).not.toBeInTheDocument();
+});

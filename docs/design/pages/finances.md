@@ -208,7 +208,13 @@ accounts. Attention indicators use the owning account/profile/budget projections
 overlapping diagnostic checks. The active destination retains its accessible current-page state.
 
 An unconfigured plan renders one explanatory empty state and a setup action.
-Ledger diagnostics disclose their individual evidence and recovery paths.
+Ledger diagnostics disclose their individual evidence and recovery paths. Reconciliation shows the
+account identity, signed unexplained balance change and settled evidence window. Insufficient history
+and missing evidence remain distinct from a confirmed mismatch. Forecast hits, misses, unmeasured
+periods and periods awaiting a score stay separate; unavailable evidence is not a verified zero.
+A reconciled summary refers only to assessed account balances, not overall forecast accuracy.
+Account access denial hides cached account identity and currency evidence; retry keeps one action
+feedback lifecycle.
 Record counts from different checks are never added into a synthetic issue total because the
 underlying records may overlap.
 
@@ -729,6 +735,11 @@ Cash flow leads with the useful result and keeps its limits visible. A qualified
 its estimated ending balance with currency and as-of context, expected income, and the warning that
 this is not a safe-to-spend amount. Daily movements, opening and lowest balances, balance evidence,
 and intraday assumptions remain in labelled disclosures. Expected income is not a confirmed receipt.
+When supplied by the producer, show the estimated intraday low and its date separately from the
+closing balance, the first protection-floor breach and protection gap separately from an overdraft.
+Daily balance adjustments include pending reserves and do not imply settled actuals. Older saved
+responses without these fields retain the explicit intraday-unknown fallback; never derive an
+all-clear from a positive closing balance.
 Schedule details retain the record's timezone and observed provenance; planning-date metadata uses
 the person's planning timezone rather than silently substituting the schedule's timezone.
 

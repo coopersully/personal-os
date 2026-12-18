@@ -64,9 +64,10 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
     await page.getByRole("button", { name: "Open agent chat" }).click();
     await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
 
-    // A web-only page (Settings) renders in the lazily loaded web host under the same history.
-    await page.goto("/settings?page=profile");
-    await expect(page.getByRole("heading", { name: /profile/i }).first()).toBeVisible({
+    // A web-only page (Settings > Desktop App) renders in the lazily loaded web host under the
+    // same history.
+    await page.goto("/settings?page=desktop");
+    await expect(page.getByRole("heading", { name: /desktop/i }).first()).toBeVisible({
       timeout: 30_000,
     });
     await page.waitForTimeout(1_500);

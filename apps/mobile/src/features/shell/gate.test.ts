@@ -83,7 +83,12 @@ describe("shellGate", () => {
     });
     expect(shellGate(signedIn("not_started"), at("/setup"))).toEqual({ kind: "web" });
     expect(shellGate(signedIn(), at("/goals?tab=active#top"))).toEqual({ kind: "web" });
-    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/settings?page=desktop"))).toEqual({ kind: "web" });
+    // Settings pages with an iPhone screen open in Expo (NOH-158).
+    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({
+      kind: "app",
+      user: user(),
+    });
     expect(shellGate(signedIn(), at("/signup"))).toEqual({ kind: "web" });
     expect(shellGate(signedIn(), at("/tasks"))).toEqual({ kind: "app", user: user() });
   });

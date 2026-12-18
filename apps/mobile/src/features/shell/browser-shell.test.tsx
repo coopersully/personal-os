@@ -351,10 +351,10 @@ it("sends an unfinished account to setup, which the web host renders", async () 
 it("renders a web-only location in the lazily loaded web host under Expo Router's history", async () => {
   h.me = () => json(200, { user: account() });
   h.path = "/settings";
-  h.params = { page: "security" };
+  h.params = { page: "desktop" };
   const view = shell();
   const host = await screen.findByRole("region", { name: "web host" });
-  expect(host).toHaveAttribute("data-location", "/settings?page=security");
+  expect(host).toHaveAttribute("data-location", "/settings?page=desktop");
   expect(screen.queryByText("routed screen")).toBeNull();
   // The web host's manager pane is the shell's Expo conversation.
   expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
@@ -376,7 +376,7 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   );
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
   h.path = "/settings";
-  h.params = { page: "profile" };
+  h.params = { page: "pet" };
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -390,7 +390,7 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
 it("re-reads the account when the web host signs out, and clears the web cache", async () => {
   h.me = () => json(200, { user: account() });
   h.path = "/settings";
-  h.params = { page: "security" };
+  h.params = { page: "desktop" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = unauthorized;
@@ -399,7 +399,7 @@ it("re-reads the account when the web host signs out, and clears the web cache",
   expect(h.webClear).toHaveBeenCalled();
   await waitFor(() =>
     expect(h.replace).toHaveBeenCalledWith(
-      `/login?next=${encodeURIComponent("/settings?page=security")}`,
+      `/login?next=${encodeURIComponent("/settings?page=desktop")}`,
     ),
   );
 });
@@ -497,7 +497,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "projects" }));
   expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
-  // Settings renders in the web host, but under the same history.
+  // Settings opens through the central dispatch, which canonicalizes the bare address.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
   expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
 });
@@ -605,7 +605,7 @@ it("opens the full conversation from the app bar on a narrow window", async () =
 it("clears the web cache when another account signs in", async () => {
   h.me = () => json(200, { user: account() });
   h.path = "/settings";
-  h.params = { page: "security" };
+  h.params = { page: "desktop" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = () => json(200, { user: account({ id: "other" }) });

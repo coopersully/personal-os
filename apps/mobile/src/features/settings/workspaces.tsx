@@ -824,14 +824,13 @@ function MailRules() {
   );
 }
 export function MailRuleSettingsScreen() {
-  const { state, session } = useAuth();
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
-  return (
-    <MailRuleDetails
-      key={`${state.user?.id}:${session.epoch()}:${String(id)}`}
-      id={typeof id === "string" ? id : undefined}
-    />
-  );
+  return <MailRuleSettings id={typeof id === "string" ? id : undefined} />;
+}
+/** One mail rule; the browser's canonical Settings page names the rule itself. */
+export function MailRuleSettings({ id }: { id: string | undefined }) {
+  const { state, session } = useAuth();
+  return <MailRuleDetails key={`${state.user?.id}:${session.epoch()}:${String(id)}`} id={id} />;
 }
 function MailRuleDetails({ id }: { id: string | undefined }) {
   const rules = useSettingsResource("mail-rules", (api) => api.listMailRules());

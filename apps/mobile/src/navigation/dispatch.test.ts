@@ -49,12 +49,29 @@ describe("owns", () => {
     ["/tasks", `?archive=project&project=${list}`],
     ["/mail", `?thread=${id}&compose=reply`],
     ["/mail", `?thread=${id}&compose=new`],
+    // Settings (NOH-158, inventory W-18 to W-23): canonical pages and Expo screen addresses.
+    ["/settings", ""],
+    ["/settings", "?page=security"],
+    ["/settings", `?page=mail&review=mail-rule%3A${id}`],
+    ["/settings/friends", ""],
+    ["/settings/security/device", `?id=${id}`],
+    ["/settings/profile", ""],
+    ["/memory", ""],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });
 
   it.each([
-    ["/settings", "?page=security"],
+    // Settings pages Expo has no screen for keep the web page and its host redirects.
+    ["/settings", "?page=profile&subpage=setup"],
+    ["/settings", "?page=desktop"],
+    ["/settings", "?page=pet"],
+    ["/settings", "?page=wallpaper"],
+    ["/settings", "?page=notifications"],
+    ["/settings", "?page=security&review=open"],
+    ["/settings", "?page=profile&extra=1"],
+    ["/settings/notifications/global", ""],
+    ["/settings/widgets", ""],
     ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
     ["/calendar", "?view=day&layout=desktop"],
@@ -86,7 +103,8 @@ describe("dispatch", () => {
   it.each([
     // Canonical locations keep their written form, fragment included.
     [`/tasks?task=${id}#notes`, { owner: "expo", href: `/tasks?task=${id}#notes`, replace: false }],
-    ["/settings?page=security", { owner: "web", href: "/settings?page=security", replace: false }],
+    ["/settings?page=security", { owner: "expo", href: "/settings?page=security", replace: false }],
+    ["/settings?page=desktop", { owner: "web", href: "/settings?page=desktop", replace: false }],
     ["/downloads", { owner: "web", href: "/downloads", replace: false }],
     ["/", { owner: "web", href: "/", replace: false }],
     // Screen addresses stay on this host.
@@ -116,7 +134,7 @@ describe("dispatch", () => {
       { owner: "expo", href: "/messages?workspace=tasks", replace: true },
     ],
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
-    ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
+    ["/settings?section=mail", { owner: "expo", href: "/settings?page=mail", replace: true }],
     ["/calendar/", { owner: "expo", href: "/calendar", replace: true }],
     // Expo aliases (NOH-163): push, SMS and review-projection links open their iPhone screens.
     [
@@ -190,6 +208,145 @@ describe("dispatch", () => {
       replace: true,
       notice,
     });
+  });
+});
+
+describe("Settings (NOH-158)", () => {
+  const rule = `/settings?page=mail&review=mail-rule%3A${id}`;
+  it.each([
+    // Canonical pages and subpages Expo renders keep their written form.
+    ["/settings?page=profile", "expo", "/settings?page=profile", false],
+    [
+      "/settings?page=connections&subpage=agent-settings",
+      "expo",
+      "/settings?page=connections&subpage=agent-settings",
+      false,
+    ],
+    [
+      "/settings?page=connections&subpage=agent-connections",
+      "expo",
+      "/settings?page=connections&subpage=agent-connections",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=sessions",
+      "expo",
+      "/settings?page=security&subpage=sessions",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=workspace-access",
+      "expo",
+      "/settings?page=security&subpage=workspace-access",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=invitations",
+      "expo",
+      "/settings?page=security&subpage=invitations",
+      false,
+    ],
+    [
+      "/settings?page=goals&subpage=completed-outcomes",
+      "expo",
+      "/settings?page=goals&subpage=completed-outcomes",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-morning",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-morning",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-evening",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-evening",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-history",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-history",
+      false,
+    ],
+    ...[
+      "activity",
+      "goals",
+      "memory",
+      "rituals",
+      "calendar",
+      "tasks",
+      "mail",
+      "finances",
+      "texting",
+      "connections",
+      "security",
+    ].map((page) => [`/settings?page=${page}`, "expo", `/settings?page=${page}`, false] as const),
+    [rule, "expo", rule, false],
+    // Legacy shapes canonicalize first (W-18 to W-21), fragment kept.
+    ["/settings", "expo", "/settings?page=profile", true],
+    ["/settings?section=security#sessions", "expo", "/settings?page=security#sessions", true],
+    ["/settings?section=account", "expo", "/settings?page=profile", true],
+    ["/settings?section=calendars", "expo", "/settings?page=calendar", true],
+    ["/settings?section=agents", "expo", "/settings?page=security&subpage=workspace-access", true],
+    ["/settings?section=ritual-data", "expo", "/settings?page=rituals", true],
+    ["/automations", "expo", "/settings?page=security&subpage=workspace-access", true],
+    ["/activity", "expo", "/settings?page=activity", true],
+    ["/goals", "expo", "/settings?page=goals", true],
+    ["/motives", "expo", "/settings?page=goals", true],
+    [`/settings?section=mail&reviewRule=${id}`, "expo", rule, true],
+    // W-22: the decision queue.
+    ["/settings?section=reviews", "expo", "/reviews", true],
+    // W-23: browser and permission redirects stay with the web page.
+    ["/settings?section=wallpaper", "web", "/settings?page=wallpaper", true],
+    // Appearance has no web page either; Expo opens Profile in its place.
+    ["/settings?page=appearance", "expo", "/settings?page=appearance", false],
+    ["/settings?section=pet", "web", "/settings?page=pet", true],
+    ["/settings?section=notifications", "web", "/settings?page=notifications", true],
+    ["/settings?page=profile&subpage=setup", "web", "/settings?page=profile&subpage=setup", false],
+    // A connector return with its outcome keeps the web page, which shows the outcome (D-12).
+    [
+      "/settings?section=connections&connection_result=connected",
+      "web",
+      "/settings?section=connections&connection_result=connected",
+      false,
+    ],
+    // Invalid pages recover to Profile, which Expo renders.
+    ["/settings?page=nope", "expo", "/settings?page=profile", true],
+    // Expo screen addresses with a canonical form become it (history replace).
+    ["/settings/profile", "expo", "/settings?page=profile", true],
+    ["/settings/agents", "expo", "/settings?page=connections&subpage=agent-settings", true],
+    ["/settings/agents/access", "expo", "/settings?page=security&subpage=workspace-access", true],
+    [
+      "/settings/agents/connected",
+      "expo",
+      "/settings?page=connections&subpage=agent-connections",
+      true,
+    ],
+    ["/settings/security/invitations", "expo", "/settings?page=security&subpage=invitations", true],
+    ["/settings/rituals/history", "expo", "/settings?page=rituals&subpage=ritual-history", true],
+    ["/settings/rituals/edit", "expo", "/settings?page=rituals&subpage=ritual-morning", true],
+    [
+      "/settings/rituals/edit?kind=evening",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-evening",
+      true,
+    ],
+    [`/settings/mail/rule?id=${id}`, "expo", rule, true],
+    ["/memory", "expo", "/settings?page=memory", true],
+    ["/settings/notifications", "web", "/settings?page=notifications", true],
+    // Screen addresses without a canonical form stay.
+    ["/settings/friends", "expo", "/settings/friends", false],
+    [`/settings/friends/person?id=${id}`, "expo", `/settings/friends/person?id=${id}`, false],
+    ["/settings/agents/policy", "expo", "/settings/agents/policy", false],
+    ["/settings/workspace-tour", "expo", "/settings/workspace-tour", false],
+    ["/settings/rituals/edit?kind=noon", "expo", "/settings/rituals/edit?kind=noon", false],
+    ["/settings/mail/rule?id=nope", "expo", "/settings/mail/rule?id=nope", false],
+  ] as const)("%s", (location, owner, href, replace) => {
+    expect(dispatch(location)).toMatchObject({ owner, href, replace });
+    // The shown address is stable: reloading it renders the same owner without a change.
+    expect(dispatch(href)).toMatchObject({ owner, href, replace: false });
   });
 });
 

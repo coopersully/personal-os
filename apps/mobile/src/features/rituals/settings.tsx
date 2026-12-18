@@ -15,7 +15,7 @@ import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Share, View } from "react-native";
+import { Share, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -28,6 +28,7 @@ import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { confirmChoice } from "../finances/goal-confirm";
 import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
@@ -182,19 +183,19 @@ function RitualHome() {
               pending || confirmation !== (confirmKind === "morning" ? "Morning" : "Evening")
             }
             onPress={() =>
-              Alert.alert("Permanently delete ritual data?", "This cannot be undone.", [
-                { text: "Cancel", style: "cancel" },
-                {
-                  text: "Delete",
-                  style: "destructive",
-                  onPress: () => {
-                    const definition = definitions.data?.rituals.find(
-                      (d) => d.template === confirmKind,
-                    );
-                    if (definition) void action(definition);
-                  },
+              confirmChoice({
+                title: "Permanently delete ritual data?",
+                message: "This cannot be undone.",
+                cancel: "Cancel",
+                accept: "Delete",
+                destructive: true,
+                onAccept: () => {
+                  const definition = definitions.data?.rituals.find(
+                    (d) => d.template === confirmKind,
+                  );
+                  if (definition) void action(definition);
                 },
-              ])
+              })
             }
           >
             Permanently delete data
@@ -208,8 +209,11 @@ function RitualHome() {
   );
 }
 export function RitualEditorScreen() {
-  const { kind: rawKind } = useLocalSearchParams<{ kind?: string }>();
-  const kind: RitualTemplateKind = rawKind === "evening" ? "evening" : "morning";
+  const { kind } = useLocalSearchParams<{ kind?: string }>();
+  return <RitualTemplateEditor kind={kind === "evening" ? "evening" : "morning"} />;
+}
+/** One ritual's editor; the browser's canonical Settings page names the kind itself. */
+export function RitualTemplateEditor({ kind }: { kind: RitualTemplateKind }) {
   const { state, session } = useAuth();
   const client = useQueryClient();
   const key = ["personal-rituals", state.user?.id];

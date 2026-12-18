@@ -50,7 +50,7 @@ export function registerTasksAgentTools(server: McpServer, api: PersonalOsApiCli
     {
       title: "Pick this week's tasks (Sunday plan)",
       description:
-        "Tasks agent only. Pick up to 15 open tasks that get time this week, each with a short reason. Tasks picks what; Calendar picks when. Picking again for the same week replaces the picks.",
+        "Tasks agent only. Replace the picks for weekOf with up to 15 open tasks in priority order, each with a short reason. Include shared tasks only while the person has access and is the assignee. Reserved tasks and task revisions declined for that local week are ineligible. Returns the updated picks and revisions. This does not reserve time.",
       inputSchema: planWeekTasksSchema,
     },
     async (input) => apiResult(() => api.planWeekTasks(input)),
@@ -60,7 +60,7 @@ export function registerTasksAgentTools(server: McpServer, api: PersonalOsApiCli
     {
       title: "Read this week's task picks",
       description:
-        "Read the Tasks agent's Sunday picks for a week (weekOf, a date) or the latest week, with each open task's due date, scheduled time and estimate. The Calendar agent reads these to pick when.",
+        "Read eligible picks for weekOf or omit it for the latest week. Use the intended local Monday for planning. Shared tasks require active access and assignment to the person. Reserved tasks and revisions declined for that local week are excluded. Keep pickId, pickRevision, taskId, taskRevision and readinessRevision for revalidation. A null readinessRevision means unchecked prerequisites. A null estimateMinutes means unknown duration.",
       inputSchema: z.object({ weekOf: z.iso.date().optional() }),
     },
     async ({ weekOf }) => apiResult(() => api.getWeekTaskPicks(weekOf)),

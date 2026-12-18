@@ -2524,8 +2524,8 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         if (!template) throw new Error("Subscription posting fixture missing");
         await database.db.insert(financeTransactions).values({
           ...template,
-          contextualRevision: 1,
-          reimbursementRelationshipRevision: 1,
+          contextualRevision: 1n,
+          reimbursementRelationshipRevision: 1n,
           reimbursementRelationshipState: [],
           id: crypto.randomUUID(),
           providerTransactionId: null,

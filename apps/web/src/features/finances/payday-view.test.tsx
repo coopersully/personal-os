@@ -279,6 +279,11 @@ it("separates a same-day floor breach from the closing balance and overdraft", (
   expect(screen.getByText(/\$250.00 estimated balance on/)).toBeVisible();
   fireEvent.click(screen.getByText("Daily movements"));
   const table = screen.getByRole("table", { name: "Estimated cycle movements" });
+  expect(
+    within(table).getByRole("columnheader", {
+      name: "Balance adjustments, including pending reserves",
+    }),
+  ).toBeVisible();
   expect(within(table).getByRole("columnheader", { name: "Estimated intraday low" })).toBeVisible();
   for (const amount of ["$200.00", "$450.00", "$50.00", "$250.00"])
     expect(within(table).getByRole("cell", { name: amount })).toBeVisible();

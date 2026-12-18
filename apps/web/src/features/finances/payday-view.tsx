@@ -127,7 +127,7 @@ export function PaydayView({
                   <TableHead>Local date</TableHead>
                   <TableHead>Expected incoming</TableHead>
                   <TableHead>Expected outgoing</TableHead>
-                  <TableHead>Actual not reflected in basis</TableHead>
+                  <TableHead>Balance adjustments, including pending reserves</TableHead>
                   <TableHead>Estimated intraday low</TableHead>
                   <TableHead>Estimated end-of-day balance</TableHead>
                 </TableRow>

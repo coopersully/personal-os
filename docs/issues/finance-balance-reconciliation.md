@@ -30,8 +30,8 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
 
 ## Remaining
 
-- [ ] Show reconciliation and forecast accuracy in the web and mobile ledger checks; today they
-      appear through the existing repair suggestions and the glance reason only.
+- [ ] Accept reconciliation and forecast accuracy in web and mobile ledger checks; the client
+      implementation is in progress with evidence below. Released-client acceptance remains open.
 - [ ] Manual accounts have no snapshots, so a forecast that includes one is `unmeasured`.
 - [ ] Production evidence: watch the share of `broken` accounts after deploy. Banks that report
       a balance days before the posted transaction, or interest and fees without transactions,
@@ -42,3 +42,30 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
 The check depends on Plaid's `balances.current` meaning the same thing as the posted
 transactions. Institutions that post interest, fees or holds without a transaction will read as
 `broken` until the person repairs the account.
+
+## Client evidence follow-through — December 18
+
+Owner: Finance ledger worker, branch `cooper/plan-finance-ledger-054ed`. Based on merged master-plan
+revision `6455c5361`; this records local implementation evidence, not deployment acceptance.
+
+The shared presenter exposes account-local signed gaps, settled evidence dates, open-ended missing
+evidence reasons, hits, misses, unmeasured and pending periods. Account names include institution and
+masked suffix, falling back to account identity. Old API responses show unavailable evidence rather
+than a verified zero. Manual-account periods without independent evidence remain unmeasured.
+Web summaries refer only to assessed account balances. Expo account denial guards hide cached labels
+and currencies; explicit checks also retry account reads. One action toast owns refresh outcomes.
+
+Focused evidence before the latest single-toast repair and rebase: 115 tests passed across
+`packages/client-features/src/finance/ledger-checks.test.ts`,
+`apps/web/src/features/finances/ledger-checks.test.tsx` and
+`apps/mobile/src/features/finances/reviews.test.tsx`; six passed in
+`apps/web/src/features/finances/payday-view.test.tsx`. The original mobile ledger failed the missing
+balance-mismatch regression, and the original payday view failed the intraday-low regression.
+Latest repair and rebased-candidate reruns are pending a shared runner slot.
+
+Payday rendering consumes optional debit-first fields, with a saved-response fallback. A local
+$500 opening / $450 outgoing / $200 same-day income fixture distinguishes the $50 intraday low,
+$100 floor, $50 protection gap and $250 close from an overdraft. Balance adjustments include pending
+reserves; they are not labelled as settled actuals. The real producer integration remains open.
+Independent review, affected consumer type checks, identified client builds and production mismatch
+observations remain required before closure.

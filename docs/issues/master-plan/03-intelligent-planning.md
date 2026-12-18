@@ -144,10 +144,15 @@ remain open; this evidence does not establish zone comparison or series editing 
 - Explicit retry first confirms sources, then checks occupancy. Failed source recovery, a changed
   owner/span/selection or an unconfirmed response cannot announce success. Feedback uses one
   Sonner lifecycle with a 15-second deadline and neutral completion wording. Routine/periodic
-  read failures are scoped to this UI and do not duplicate global action notices.
-- Availability evidence: four focused mobile/client suites passed **83 tests** in 25.98 seconds
-  at `9b1db9bd`, including the production query client's feedback policy, source recovery,
-  changed selection and existing editor/block screens. The two API suites passed **13 tests**
+  occupancy read failures are scoped to this UI and do not duplicate global action notices.
+  Source retry holds feedback on the exact owner/session source Query and releases ownership in
+  `finally`; immediate press locking and disabled controls prevent repeated retry toasts. A real
+  source-query failure under the production query client yields one failure toast, with subsequent
+  unscoped failure proving feedback ownership was released.
+- Availability evidence: four focused mobile/client suites passed **84 tests** in 50.88 seconds
+  at `58dd1c50`, including the production query client's feedback policy, source recovery,
+  changed selection and existing editor/block screens. A hook-order-only test-harness correction
+  at `4d7b928c` subsequently passed all **5 hook tests** in 5.86 seconds; runtime bytes were unchanged. The two API suites passed **13 tests**
   in 4.05 seconds in the API owner's isolated dependency view at `32ff5881`; all four API source
   and test files remain byte-identical here. Runs used `nice -n 19`, `--maxWorkers=1`,
   `--testTimeout=60000` and `--hookTimeout=180000`. No complete type/build/runtime verification

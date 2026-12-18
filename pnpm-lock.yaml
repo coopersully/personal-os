@@ -342,8 +342,8 @@ importers:
         specifier: 0.13.0
         version: 0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       sonner-native:
-        specifier: ^0.28.0
-        version: 0.28.0(63663fdb072d64cc09632aada4313f53)
+        specifier: ~0.27.0
+        version: 0.27.0(63663fdb072d64cc09632aada4313f53)
       tldts:
         specifier: 6.1.86
         version: 6.1.86
@@ -7852,8 +7852,8 @@ packages:
   sonic-boom@4.2.1:
     resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
 
-  sonner-native@0.28.0:
-    resolution: {integrity: sha512-cOyDM0D6kxGsi24xHISkJaSgBQ94386ePgzxE7O/wRGWKh+eh1UaeIJldG4iWxG13PN0F3eZG0Dz9oJeParu6A==}
+  sonner-native@0.27.0:
+    resolution: {integrity: sha512-TKX4mXoMnwx3m51bSTqrbmiImIjs18g9L6t0sv4XemR+s6XsKf1+l3yn3C4/psOHj3E+sdc2Bh5P/7+AG/41eA==}
     peerDependencies:
       react: '*'
       react-native: '*'
@@ -17014,7 +17014,7 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  sonner-native@0.28.0(63663fdb072d64cc09632aada4313f53):
+  sonner-native@0.27.0(63663fdb072d64cc09632aada4313f53):
     dependencies:
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)

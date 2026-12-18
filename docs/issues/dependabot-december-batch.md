@@ -104,3 +104,8 @@ Main CI on 2b863693 failed two browser acceptance specs on both viewports:
   main and `account-setup.test.tsx` on PR 645. Both asserted a side effect (a toast, a sessionStorage
   write) in the same tick the UI appeared. Each now waits for it with `waitFor`; the expected values
   are unchanged.
+- The Expo web release (`expo-export` renderer) rendered a blank page: sonner-native 0.28.0's
+  `getSwipeOffset` worklet captures `elasticResistance` before it is defined, so the bundle throws
+  `Cannot access '_' before initialization` on load. Main never reached this step because the first
+  browser batch failed first. sonner-native is pinned to ~0.27.0. Locally, the rebuilt export passes
+  `public-documentation.spec.ts` and `release-host-journey.spec.ts` (32/32).

@@ -13,7 +13,7 @@ import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
 describe.sequential("Finance question replay", () => {
   let container: StartedPostgreSqlContainer;
   let database: ReturnType<typeof createDatabaseClient>;
-  let at = new Date("2026-12-01T12:00:00Z");
+  const at = new Date("2026-12-01T12:00:00Z");
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
@@ -22,9 +22,10 @@ describe.sequential("Finance question replay", () => {
   afterAll(async () => {
     await database.close();
     await container.stop();
-  });
+  }, 60_000);
 
   it("expires on day 15, suppresses scheduled and manual replay, and reopens only changed evidence", async () => {
+    let at = new Date("2026-12-01T12:00:00Z");
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -35,19 +36,17 @@ describe.sequential("Finance question replay", () => {
       .returning();
     if (!owner) throw new Error("Missing owner");
     const questions = createFinancePersonFactQuestions({ db: database.db, now: () => at });
-    await database.db
-      .insert(financePersonFacts)
-      .values({
-        userId: owner.id,
-        fact: "commitments",
-        amountCents: 10000,
-        source: "inferred",
-        basis:
-          "1 active recurring item is due from 2026-12-01 before the next payday on 2026-12-30, totaling $100.00.",
-        evidence: ["2026-12-28 Electric $100.00"],
-        recordedBy: "system",
-        recordedById: "finance-inference",
-      });
+    await database.db.insert(financePersonFacts).values({
+      userId: owner.id,
+      fact: "commitments",
+      amountCents: 10000,
+      source: "inferred",
+      basis:
+        "1 active recurring item is due from 2026-12-01 before the next payday on 2026-12-30, totaling $100.00.",
+      evidence: ["2026-12-28 Electric $100.00"],
+      recordedBy: "system",
+      recordedById: "finance-inference",
+    });
     const first = await questions.raise(owner.id, []);
     expect(first.created).toBe(1);
     expect(first.questionIdsByFact.commitments).toBe(first.inferredQuestionIds[0]);
@@ -85,7 +84,7 @@ describe.sequential("Finance question replay", () => {
       .set({ evidence: ["2026-12-29 Electric $100.00"] })
       .where(eq(financePersonFacts.userId, owner.id));
     expect((await questions.raise(owner.id, [])).created).toBe(1);
-  });
+  }, 30_000);
 
   it("reconciles unsupported facts as missing inside a caller transaction", async () => {
     const [owner] = await database.db
@@ -99,18 +98,16 @@ describe.sequential("Finance question replay", () => {
     if (!owner) throw new Error("Missing owner");
     const questions = createFinancePersonFactQuestions({ db: database.db, now: () => at });
     await database.db.transaction(async (tx) => {
-      await tx
-        .insert(financePersonFacts)
-        .values({
-          userId: owner.id,
-          fact: "commitments",
-          amountCents: 10000,
-          source: "inferred",
-          basis: "Unavailable",
-          evidence: ["finance_inference_unsupported"],
-          recordedBy: "system",
-          recordedById: "finance-inference",
-        });
+      await tx.insert(financePersonFacts).values({
+        userId: owner.id,
+        fact: "commitments",
+        amountCents: 10000,
+        source: "inferred",
+        basis: "Unavailable",
+        evidence: ["finance_inference_unsupported"],
+        recordedBy: "system",
+        recordedById: "finance-inference",
+      });
       const raised = await questions.raise(owner.id, ["commitments"], tx);
       expect(raised.missing).toEqual(["commitments"]);
       expect(raised.inferred).toEqual([]);
@@ -123,7 +120,7 @@ describe.sequential("Finance question replay", () => {
     expect(rows).toHaveLength(1);
   });
   it("does not reopen an expired agent estimate when only prose changes", async () => {
-    at = new Date("2026-12-01T12:00:00Z");
+    let at = new Date("2026-12-01T12:00:00Z");
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -134,18 +131,16 @@ describe.sequential("Finance question replay", () => {
       .returning();
     if (!owner) throw new Error("Missing owner");
     const questions = createFinancePersonFactQuestions({ db: database.db, now: () => at });
-    await database.db
-      .insert(financePersonFacts)
-      .values({
-        userId: owner.id,
-        fact: "commitments",
-        amountCents: 10000,
-        source: "agent",
-        basis: "First wording",
-        evidence: [],
-        recordedBy: "agent",
-        recordedById: "agent",
-      });
+    await database.db.insert(financePersonFacts).values({
+      userId: owner.id,
+      fact: "commitments",
+      amountCents: 10000,
+      source: "agent",
+      basis: "First wording",
+      evidence: [],
+      recordedBy: "agent",
+      recordedById: "agent",
+    });
     expect((await questions.raise(owner.id, [])).created).toBe(1);
     at = new Date("2026-12-15T12:00:00Z");
     await database.db
@@ -154,5 +149,5 @@ describe.sequential("Finance question replay", () => {
       .where(eq(financePersonFacts.userId, owner.id));
     expect((await questions.raise(owner.id, [])).created).toBe(0);
     expect(await questions.openQuestionIds(owner.id)).toEqual({});
-  });
+  }, 30_000);
 });

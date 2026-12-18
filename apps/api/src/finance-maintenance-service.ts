@@ -269,6 +269,7 @@ type Options = {
       userId: string,
       missing: readonly FinancePersonFactId[],
     ) => Promise<{
+      missing?: FinancePersonFactId[];
       questionIds: string[];
       questionIdsByFact?: Partial<Record<FinancePersonFactId, string>>;
       /** Facts only inferred when the questions reconciled, aligned with inferredQuestionIds. */
@@ -511,7 +512,8 @@ export function personFactsFromRecords(
     const record = records.find((record) => record.step === step && record.status === "completed");
     const result = record?.result as { personFacts?: PersonFactsRecord } | null | undefined;
     // A completed projection supersedes the preflight view, including cleared gaps.
-    if (record && step === "budget_and_health_projection") return result?.personFacts ?? null;
+    if (record && step === "budget_and_health_projection")
+      return result?.personFacts?.missing.length ? result.personFacts : null;
     if (result?.personFacts?.missing.length) return result.personFacts;
   }
   return null;
@@ -665,7 +667,7 @@ export function createFinanceMaintenanceService({
     // aligned with inferredQuestionIds.
     const inferredFacts = raised?.inferred ?? inferred;
     return {
-      missing,
+      missing: raised?.missing ?? missing,
       questionIds: raised?.questionIds ?? [],
       questionIdsByFact: raised?.questionIdsByFact ?? {},
       ...(inferredFacts.length
@@ -1319,21 +1321,33 @@ export function createFinanceMaintenanceService({
             });
             continue;
           }
-          const evidence = await position.readPosition(run.userId, readScope);
-          const positionCheckpoint = checkpointForPosition(evidence);
+          let evidence = await position.readPosition(run.userId, readScope);
+          let positionCheckpoint = checkpointForPosition(evidence);
           const projectedPersonFacts = positionFactsUnavailable(positionCheckpoint)
             ? []
             : missingPersonFactsOf(positionCheckpoint);
           if (projectedPersonFacts.length > 0) {
-            runPersonFacts = await settlePersonFactQuestions(run.userId, projectedPersonFacts);
-            await maintenance.completeStep({
-              claimId,
-              idempotencyKey,
-              result: { personFacts: runPersonFacts, position: positionCheckpoint },
-              runId,
-              step,
-            });
-            continue;
+            const reconciled = await settlePersonFactQuestions(run.userId, projectedPersonFacts);
+            runPersonFacts = reconciled.missing.length ? reconciled : null;
+            if (runPersonFacts) {
+              await maintenance.completeStep({
+                claimId,
+                idempotencyKey,
+                result: { personFacts: runPersonFacts, position: positionCheckpoint },
+                runId,
+                step,
+              });
+              continue;
+            }
+            // The owner answered while this position was being read. Refresh once so neither
+            // stale missing facts nor unsupported budget figures survive the race.
+            evidence = await position.readPosition(run.userId, readScope);
+            positionCheckpoint = checkpointForPosition(evidence);
+            if (missingPersonFactsOf(positionCheckpoint).length)
+              throw new AppError(
+                "conflict",
+                "Finance facts changed again while refreshing the position. Retry with current evidence.",
+              );
           }
           const budgetCheckpoint = await budget.evaluateMaintenance(run.userId, evidence);
           await maintenance.completeStep({

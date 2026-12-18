@@ -255,6 +255,82 @@ describe.sequential("Finance person facts", () => {
     expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 159_000 });
   });
 
+  it("uses the known semimonthly calendar and USD account fallback without foreign or reserve paydays", async () => {
+    const { userId, accountId } = await owner();
+    await seed(userId, accountId);
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ cadence: "semimonthly", payCalendarDays: [1, 20], nextExpectedDate: "2026-12-01" })
+      .where(eq(financeIncomeStreams.userId, userId));
+    const [reserve] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId,
+        provider: "manual",
+        status: "connected",
+        name: "Reserve savings",
+        institution: "Credit union",
+        kind: "cash",
+        providerSubtype: "savings",
+        balance: 100000,
+        currencyCode: "USD",
+        ownershipType: "individual",
+        ownershipShareBps: 10000,
+      })
+      .returning();
+    if (!reserve) throw new Error("Missing reserve account");
+    await database.db.insert(financeIncomeStreams).values([
+      {
+        userId,
+        accountId,
+        sourceCurrencyCode: "EUR",
+        payer: "Foreign",
+        displayName: "Foreign",
+        cadence: "monthly",
+        expectedAmount: 10000,
+        amountTolerance: 0,
+        nextExpectedDate: "2026-12-12",
+        confidence: 9000,
+        source: "user",
+        status: "active",
+      },
+      {
+        userId,
+        accountId: reserve.id,
+        payer: "Reserve",
+        displayName: "Reserve",
+        cadence: "monthly",
+        expectedAmount: 10000,
+        amountTolerance: 0,
+        nextExpectedDate: "2026-12-12",
+        confidence: 9000,
+        source: "user",
+        status: "active",
+      },
+    ]);
+    await database.db
+      .insert(financeRecurringObligations)
+      .values({
+        userId,
+        accountId,
+        sourceCurrencyCode: null,
+        merchant: "Bill",
+        displayName: "Bill",
+        kind: "bill",
+        cadence: "monthly",
+        expectedAmount: 5000,
+        amountTolerance: 0,
+        nextExpectedDate: "2026-12-18",
+        confidence: 9000,
+        source: "user",
+        status: "active",
+      });
+    const { facts } = services();
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 161000 });
+    expect((await facts.read(userId)).facts[0]?.basis).toContain("2026-12-20");
+  });
+
   it("asks once per inferred fact, and the owner's answer stores person and resolves it", async () => {
     const { userId, accountId } = await owner();
     await seed(userId, accountId);
@@ -443,6 +519,62 @@ describe.sequential("Finance person facts", () => {
     expect((await facts.read(userId)).facts[0]).toMatchObject({
       revision: null,
       amountCents: null,
+    });
+  });
+
+  it("rejects a stale agent after an owner correction and isolates a second principal's GET and PUT", async () => {
+    const { userId } = await owner();
+    const second = await owner();
+    const { facts } = services();
+    const agent: Principal = { actorId: "agent", actorType: "agent", scopes: new Set(), userId };
+    await facts.set(agent, {
+      facts: [{ fact: "commitments", expectedRevision: null, amountCents: 10, basis: "estimate" }],
+    });
+    await facts.set(
+      { ...agent, actorId: userId, actorType: "user" },
+      { facts: [{ fact: "commitments", expectedRevision: 1, amountCents: 20 }] },
+    );
+    await expect(
+      facts.set(agent, {
+        facts: [
+          { fact: "commitments", expectedRevision: 1, amountCents: 30, basis: "stale estimate" },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const principal: Principal = {
+      actorId: second.userId,
+      userId: second.userId,
+      actorType: "user",
+      scopes: new Set(["finances:read", "finances:write"]),
+    };
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("principal", principal);
+      c.set("requestId", "isolation");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerFinancePersonFactRoutes({ app, service: facts });
+    const response = await app.request("/v1/finances/person-facts");
+    expect(await response.json()).toMatchObject({
+      facts: [{ amountCents: null }, { amountCents: null }],
+    });
+    const written = await app.request("/v1/finances/person-facts", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        facts: [{ fact: "commitments", expectedRevision: null, amountCents: 99 }],
+      }),
+    });
+    expect(written.status).toBe(200);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({
+      amountCents: 20,
+      revision: 2,
+      source: "person",
+    });
+    expect((await facts.read(second.userId)).facts[0]).toMatchObject({
+      amountCents: 99,
+      revision: 1,
     });
   });
 

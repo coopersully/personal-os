@@ -101,6 +101,9 @@ export function createFinancePersonFactsService({
     const today = await readFinancePlanningDate(tx, userId, at);
     const incomeStreams = await tx
       .select({
+        accountId: financeIncomeStreams.accountId,
+        currencyCode: financeIncomeStreams.sourceCurrencyCode,
+        payCalendarDays: financeIncomeStreams.payCalendarDays,
         status: financeIncomeStreams.status,
         cadence: financeIncomeStreams.cadence,
         nextExpectedDate: financeIncomeStreams.nextExpectedDate,
@@ -109,6 +112,7 @@ export function createFinancePersonFactsService({
       .where(eq(financeIncomeStreams.userId, userId));
     const obligations = await tx
       .select({
+        accountId: financeRecurringObligations.accountId,
         currencyCode: financeRecurringObligations.sourceCurrencyCode,
         displayName: financeRecurringObligations.displayName,
         kind: financeRecurringObligations.kind,
@@ -126,6 +130,28 @@ export function createFinancePersonFactsService({
     const spendingIds = new Set(
       classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount)).spendingIds,
     );
+    const accountsById = new Map(accounts.map((account) => [account.id, account]));
+    const eligibleIncome = incomeStreams.filter((row) => {
+      const account = row.accountId ? accountsById.get(row.accountId) : null;
+      const currency = row.currencyCode ?? account?.currencyCode;
+      return (
+        account &&
+        spendingIds.has(account.id) &&
+        currency?.toUpperCase() === "USD" &&
+        account.currencyCode?.toUpperCase() === "USD" &&
+        (account.status === "connected" ||
+          (account.provider === "manual" && account.status === "manual")) &&
+        account.ownershipType !== "unknown" &&
+        (account.ownershipShareBps ?? 0) > 0
+      );
+    });
+    const normalizedObligations = obligations.map((row) => ({
+      ...row,
+      currencyCode:
+        (
+          row.currencyCode ?? (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
+        )?.toUpperCase() ?? null,
+    }));
     const shareById = new Map(
       accounts.map((account) => [
         account.id,
@@ -174,8 +200,8 @@ export function createFinancePersonFactsService({
     }
     return {
       today,
-      incomeStreams,
-      obligations,
+      incomeStreams: eligibleIncome,
+      obligations: normalizedObligations,
       spendingBalances: [...closing.values()].map(({ accountId, date, cents }) => ({
         accountId,
         date,

@@ -13,9 +13,7 @@ describe("resumed Finance person-fact checkpoints", () => {
         { step: "budget_and_health_projection", status: "completed", result: projectionResult },
       ] as unknown as Parameters<typeof personFactsFromRecords>[0];
     expect(personFactsFromRecords(records({}))).toBeNull();
-    expect(personFactsFromRecords(records({ personFacts: { missing: [] } }))).toEqual({
-      missing: [],
-    });
+    expect(personFactsFromRecords(records({ personFacts: { missing: [] } }))).toBeNull();
     expect(
       personFactsFromRecords([preflight] as unknown as Parameters<
         typeof personFactsFromRecords

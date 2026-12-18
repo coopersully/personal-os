@@ -2327,7 +2327,7 @@ describe.sequential("Finance maintenance service", () => {
     expect(JSON.stringify(settled?.settledResult)).not.toContain("superseded_blockers_cleared");
     // Preflight knew the facts were missing: no position read, budget or period review ran,
     // while synchronization, preparation, the challenge and the health refresh still did.
-    expect(readMissingPersonFacts).toHaveBeenCalledTimes(1);
+    expect(readMissingPersonFacts).toHaveBeenCalledTimes(2);
     expect(deps.position.readPosition).not.toHaveBeenCalled();
     expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
     expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
@@ -2382,6 +2382,39 @@ describe.sequential("Finance maintenance service", () => {
     expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
   });
 
+  it("uses reconciled gaps when the owner answers after the missing-facts read", async () => {
+    const ownerId = await createUser("Owner answers during preflight");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+    const facts = createFinancePersonFactsService({ db: database.db, now: () => now, questions });
+    let answered = false;
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      maintenance: workspace,
+      now: () => now,
+      status: { getFinanceStatus: async () => status() },
+      position: { ...deps.position, readMissingPersonFacts: async () => ["commitments"] },
+      personFactQuestions: {
+        raise: async (userId, missing) => {
+          if (!answered) {
+            answered = true;
+            await facts.set(
+              { actorId: ownerId, actorType: "user", scopes: new Set(), userId: ownerId },
+              { facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }] },
+            );
+          }
+          return questions.raise(userId, missing);
+        },
+      },
+    });
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled?.status).toBe("completed");
+    expect(deps.position.readPosition).toHaveBeenCalled();
+    expect(settled?.settledResult).not.toMatchObject({ recovery: "needs_person_facts" });
+  });
+
   it("completes upkeep on inferred owner-only facts and keeps one confirm question per fact", async () => {
     const ownerId = await createUser("Inferred owner facts");
     await database.db.insert(financeRecurringObligations).values([
@@ -2389,7 +2422,7 @@ describe.sequential("Finance maintenance service", () => {
         amountTolerance: 0,
         cadence: "monthly",
         confidence: 9000,
-        currencyCode: "USD",
+        sourceCurrencyCode: "USD",
         displayName: "Rent",
         expectedAmount: 120_000,
         kind: "bill",
@@ -2403,7 +2436,7 @@ describe.sequential("Finance maintenance service", () => {
         amountTolerance: 0,
         cadence: "monthly",
         confidence: 9000,
-        currencyCode: "USD",
+        sourceCurrencyCode: "USD",
         displayName: "Streaming",
         expectedAmount: 1_500,
         kind: "subscription",
@@ -2508,7 +2541,11 @@ describe.sequential("Finance maintenance service", () => {
           fact: "commitments",
           expectedRevision: facts.facts[0]!.revision,
         },
-        { amountCents: 50_000, expectedRevision: facts.facts[1]!.revision, fact: "protection_policy" },
+        {
+          amountCents: 50_000,
+          expectedRevision: facts.facts[1]!.revision,
+          fact: "protection_policy",
+        },
       ],
     });
     expect(answered).toMatchObject({ inferred: [], missing: [] });

@@ -323,13 +323,13 @@ describe("createTodayGlanceService", () => {
     expect(result.checklist.map((item) => item.id)).toEqual([`task:${uuid(2)}`]);
   });
 
-  it("keeps a record capped out of needs-you eligible for the checklist", async () => {
+  it("excludes the entire needs set from the checklist before clipping either list", async () => {
     const overdue = [1, 2, 3, 4, 5].map((n) => task(n, `2026-12-06T1${n}:00:00.000Z`));
     const result = await glance({
       listTasks: async () => [...overdue, task(6, "2026-12-07T20:00:00.000Z")],
     });
     expect(result.needsYou).toHaveLength(5);
-    expect(result.checklist.map((item) => item.id)).toEqual([`task:${uuid(6)}`]);
+    expect(result.checklist).toEqual([]);
   });
 
   it("shows the next timed event later today without inventing a leave-by time", async () => {
@@ -602,7 +602,93 @@ describe("createTodayGlanceService", () => {
       coordinator: async () => ({ rows: [...rows.slice(1), { id: "removed", reason: "Old" }] }),
     });
     expect(stale.needsYou).toEqual(fixed.needsYou);
-    expect(fixed.decisions).toBeUndefined();
+    expect(fixed.decisions).toEqual(ranked.decisions);
+    const duplicate = await glance({
+      ...shared,
+      coordinator: async () => ({
+        rows: rows.map(() => ({ id: `task:${uuid(1)}`, reason: "Duplicate" })),
+      }),
+    });
+    expect(duplicate.needsYou).toEqual(fixed.needsYou);
+    expect(duplicate.decisions).toEqual(fixed.decisions);
+  });
+
+  it("rejects a partial ranking, invalid reason or swap across live cutoffs", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      listTasks: async () => [task(1, "2026-12-07T16:00:00Z"), task(2, "2026-12-07T17:00:00Z")],
+    };
+    const fixed = await glance(shared);
+    const first = { id: `task:${uuid(1)}`, reason: "Sooner" };
+    const second = { id: `task:${uuid(2)}`, reason: "Later" };
+    for (const rows of [[first], [first, { ...second, reason: " " }], [second, first]]) {
+      const result = await glance({ ...shared, coordinator: async () => ({ rows }) });
+      expect(result.needsYou).toEqual(fixed.needsYou);
+    }
+  });
+
+  it("counts repeated rows once and excludes reservations only for matching pending choices", async () => {
+    const at = "2026-12-07T20:00:00.000Z";
+    const result = await glance({
+      agentConnected: async () => true,
+      listTasks: async () => [task(41, null, at), task(43, null, at), task(45, null, at)],
+      listScheduleDecisions: async (_, w) =>
+        w === "tasks"
+          ? [
+              proposal(40, w),
+              proposal(40, w),
+              { ...proposal(42, w), status: "declined" as const },
+              proposal(44, "calendar"),
+            ]
+          : [],
+      listMailAccounts: async () => [{ health: "ready", lastSyncedAt: current.toISOString() }],
+      mailGlance: mailGlance([mailThread(1, at), mailThread(1, at)], {
+        handledToday: 0,
+        needReply: 4,
+      }),
+    });
+    expect(result.verdict.count).toBe(5);
+    expect(result.needsYou.map((row) => row.recordId)).toEqual([uuid(1), uuid(40)]);
+    expect(result.decisions).toHaveLength(1);
+    expect(result.checklist.map((i) => i.recordId)).toEqual([uuid(43), uuid(45)]);
+  });
+
+  it("orders every returned Mail thread before the cut, even without an agent", async () => {
+    const threads = [1, 2, 3, 4, 5, 6].map((n) =>
+      mailThread(n, n === 6 ? "2026-12-01T09:00:00Z" : "2026-12-06T09:00:00Z"),
+    );
+    const result = await glance({
+      listMailAccounts: async () => [{ health: "ready", lastSyncedAt: current.toISOString() }],
+      mailGlance: mailGlance(threads, { handledToday: 0, needReply: 6 }),
+    });
+    expect(result.needsYou[0]?.recordId).toBe(uuid(6));
+    expect(result.verdict.count).toBe(6);
+    expect(result.decisions).toBeUndefined();
+  });
+
+  it("keeps all six choices and omits the linked reservation if ranking times out", async () => {
+    const at = "2026-12-07T20:00:00.000Z";
+    const result = await glance({
+      agentConnected: async () => true,
+      listTasks: async () => [
+        task(1, at),
+        task(41, null, at),
+        task(7, null, at),
+        task(8, null, at),
+      ],
+      listScheduleDecisions: async (_, w) =>
+        w === "tasks"
+          ? [{ ...proposal(40, w), scheduledAt: at }]
+          : [42, 44, 46, 48, 50].map((n) => proposal(n, w)),
+      coordinator: async () => {
+        throw new Error("ranking timeout");
+      },
+    });
+    expect(result.verdict.count).toBe(7);
+    expect(result.needsYou).toHaveLength(5);
+    expect(result.decisions).toHaveLength(6);
+    expect(result.decisions?.at(-1)?.recordId).toBe(uuid(40));
+    expect(result.checklist.map((i) => i.recordId)).toEqual([uuid(7), uuid(8)]);
   });
 
   it("reports no_access for unreadable workspaces and reads nothing from them", async () => {

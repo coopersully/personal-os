@@ -19,15 +19,14 @@ import type {
 } from "@personal-os/domain";
 import {
   localDayRange,
-  orderTodayGlanceItems,
   TODAY_GLANCE_CHECKLIST_LIMIT,
-  TODAY_GLANCE_NEEDS_YOU_LIMIT,
   TODAY_GLANCE_VERSION,
   todayGlanceSchema,
   todayGlanceVerdict,
 } from "@personal-os/domain";
 import { AppError } from "./errors.js";
 import { defaultFinanceHealthPolicy } from "./finance-health.js";
+import { selectToday } from "./today-glance-selection.js";
 import type { Principal } from "./types.js";
 
 /**
@@ -243,7 +242,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       if (mail.value.accounts.length > 0) {
         const rows = mail.value.threads.map((thread) => mailItem(thread, agentConnected));
         items.push(...rows);
-        uncountedItems += Math.max(0, mail.value.needReply - rows.length);
+        const returned = new Set(rows.map((row) => row.id)).size;
+        uncountedItems += Math.max(0, mail.value.needReply - returned);
         // Mail's own "handled today": rule-filed mail plus agent archives, snoozes and drafts.
         handledCount += mail.value.handledToday;
       }
@@ -263,6 +263,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     // tell whether an agent is connected, a yes/no may be waiting unseen, so that workspace is
     // failed rather than clear.
     const decisionWorkspaces = (["tasks", "calendar"] as const).filter(readable);
+    const linkedTasks = new Set<string>();
     const unreadDecisions = new Set<TodayGlanceWorkspace>();
     if (!agent.ok) for (const workspace of decisionWorkspaces) unreadDecisions.add(workspace);
     else if (agentConnected) {
@@ -273,8 +274,15 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       );
       decisions.forEach((result, index) => {
         const workspace = decisionWorkspaces[index] as (typeof decisionWorkspaces)[number];
-        if (result.ok) items.push(...result.value.map((d) => decisionItem(d, timeZone)));
-        else unreadDecisions.add(workspace);
+        if (!result.ok) {
+          unreadDecisions.add(workspace);
+          return;
+        }
+        for (const proposal of result.value) {
+          if (proposal.workspace !== workspace || proposal.status !== "pending") continue;
+          items.push(decisionItem(proposal, timeZone));
+          if (workspace === "tasks") linkedTasks.add(`task:${proposal.sourceId}`);
+        }
       });
     }
     const glanceRead = await financeGlance;
@@ -285,33 +293,22 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       }
     }
 
-    const ordered = orderTodayGlanceItems(items);
-    const fixed = ordered.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    const selection = selectToday(items, agentConnected);
     const { coordinator } = options;
     const coordination =
       agentConnected && coordinator
         ? await read("agent", () => coordinator(principal, current, timeZone))
         : null;
     const ranking = coordination?.ok ? coordination.value : null;
-    // Never revive a missing row or suppress a newly urgent one. A changed set needs a new ranking.
-    const byId = new Map(fixed.map((item) => [item.id, item]));
-    const ranked = ranking?.rows.flatMap(({ id, reason }) => {
-      const item = byId.get(id);
-      return item ? [{ ...item, reason }] : [];
-    });
-    const needsYou =
-      ranked && ranked.length === fixed.length && ranking?.rows.length === fixed.length
-        ? ranked
-        : fixed;
-    const decisions = ranking
-      ? [...needsYou, ...ordered.slice(fixed.length)].filter((item) => item.action === "yes_no")
-      : undefined;
-    // A record already in "needs you" is not repeated in the checklist.
-    const shown = new Set(needsYou.map((item) => item.id));
+    const { needsYou, decisions } = selection.present(ranking);
+    // Exclude linked reservation-only tasks as well as needs beyond the fifth row.
+    const excluded = new Set([...linkedTasks, ...selection.ordered.map((item) => item.id)]);
     const checklist: TodayGlanceChecklistItem[] =
       tasks?.ok === true
         ? todayChecklistSeam(
-            tasks.value.filter((commitment) => !shown.has(`${commitment.kind}:${commitment.id}`)),
+            tasks.value.filter(
+              (commitment) => !excluded.has(`${commitment.kind}:${commitment.id}`),
+            ),
             today,
           )
         : [];
@@ -326,7 +323,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       nextEvent,
       sources,
       timeZone,
-      verdict: todayGlanceVerdict(sources, items.length + uncountedItems),
+      verdict: todayGlanceVerdict(sources, selection.ordered.length + uncountedItems),
       version: TODAY_GLANCE_VERSION,
     });
   }
@@ -356,8 +353,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       accounts,
       handledToday: glance.counts.handledToday,
       needReply: glance.counts.needReply,
-      // No more than "needs you" can show: every Mail row sorts with the same urgency.
-      threads: glance.needsReply.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT),
+      threads: glance.needsReply,
     };
   }
 

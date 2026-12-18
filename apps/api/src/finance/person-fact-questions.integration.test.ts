@@ -24,6 +24,29 @@ describe.sequential("Finance question replay", () => {
     await container.stop();
   }, 60_000);
 
+  it("creates the first missing-fact question once with no prior history", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "First question owner",
+        email: `${crypto.randomUUID()}@example.com`,
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing owner");
+    const history = () =>
+      database.db.select().from(attentionItems).where(eq(attentionItems.userId, owner.id));
+    expect(await history()).toEqual([]);
+    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => at });
+    const first = await questions.raise(owner.id, ["commitments"]);
+    expect(first.created).toBe(1);
+    expect(first.questionIds).toHaveLength(1);
+    const second = await questions.raise(owner.id, ["commitments"]);
+    expect(second.created).toBe(0);
+    expect(second.questionIds).toEqual(first.questionIds);
+    expect(await history()).toHaveLength(1);
+  }, 30_000);
+
   it("expires on day 15, suppresses scheduled and manual replay, and reopens only changed evidence", async () => {
     let at = new Date("2026-12-01T12:00:00Z");
     const [owner] = await database.db

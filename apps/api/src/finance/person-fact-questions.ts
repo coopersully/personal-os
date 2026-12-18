@@ -206,7 +206,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
             latest &&
             (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <=
               now().getTime();
-          if (unchanged && (expired || latest.status !== "open")) {
+          if (latest && unchanged && (expired || latest.status !== "open")) {
             if (existing) {
               expiredResolved += 1;
               await tx

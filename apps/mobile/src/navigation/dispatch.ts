@@ -2,6 +2,7 @@ import { normalizedPath, resolveNavigation } from "@personal-os/client-features/
 import { isExpoCalendarRoute } from "../features/calendar/web-route";
 import { expoFinanceAlias, isExpoFinanceRoute } from "../features/finances/web-route";
 import { isExpoMailRoute } from "../features/mail/web-route";
+import { expoSettingsAlias, isExpoSettingsRoute } from "../features/settings/web-route";
 import { isExpoTaskRoute } from "../features/tasks/web-route";
 
 /**
@@ -64,7 +65,8 @@ const decisionWorkspaces: ReadonlySet<string> = new Set(["/calendar", "/mail", "
  * names the iPhone screen for the same content, so the browser opens it instead of the web
  * fallback: the open review queue of a workspace (`?review=open` and nothing else) opens that
  * workspace's decisions, which the web host already treats as the same page (inventory B-4,
- * W-14), and Finance review and notification links open their Finance screens.
+ * W-14), Finance review and notification links open their Finance screens, and an Expo Settings
+ * screen address with a canonical form (`/settings/profile`) becomes `/settings?page=…` (NOH-158).
  */
 export function expoAlias(path: string, search: string | URLSearchParams = ""): string | undefined {
   const query = String(search);
@@ -74,7 +76,7 @@ export function expoAlias(path: string, search: string | URLSearchParams = ""): 
       ? `${path}/decisions`
       : undefined;
   }
-  return expoFinanceAlias(path, query);
+  return expoFinanceAlias(path, query) ?? expoSettingsAlias(path, query);
 }
 
 /**
@@ -96,7 +98,8 @@ export function owns(path: string, search: string | URLSearchParams = ""): boole
     isExpoTaskRoute(path, query) ||
     isExpoMailRoute(path, query) ||
     isExpoCalendarRoute(path, query) ||
-    isExpoFinanceRoute(path, query)
+    isExpoFinanceRoute(path, query) ||
+    isExpoSettingsRoute(path, query)
   );
 }
 

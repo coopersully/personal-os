@@ -35,6 +35,7 @@ import type { FinanceStatusService } from "../finance-status-service.js";
 import { createOAuthService } from "../oauth-service.js";
 import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
+import { workspaceChat } from "../workspace-chat.js";
 import { FINANCE_HOST_INSTRUCTION_VERSION } from "./automation-prompts.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
@@ -168,6 +169,17 @@ describe.sequential("durable Finance conversation intake", () => {
   }
   async function hostFixture(verifyImmediately = true) {
     const f = await fixture();
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId: f.userId, reviewBypassEnabled: true });
+    return registerHost(f, "codex_desktop", verifyImmediately);
+  }
+
+  async function registerHost(
+    f: Awaited<ReturnType<typeof fixture>>,
+    hostSurface: "codex_desktop" | "claude_code_routine",
+    verifyImmediately = true,
+  ) {
     const connectionId = randomUUID();
     const scheduleId = randomUUID();
     const scopes = [
@@ -187,9 +199,6 @@ describe.sequential("durable Finance conversation intake", () => {
       })
       .returning();
     if (!token) throw new Error("token");
-    await database.db
-      .insert(executionPolicySettings)
-      .values({ userId: f.userId, reviewBypassEnabled: true });
     const stamp = new Date().toISOString();
     await database.db.insert(automationHostSchedules).values({
       id: scheduleId,
@@ -198,14 +207,17 @@ describe.sequential("durable Finance conversation intake", () => {
       schedule: automationHostScheduleSchema.parse({
         id: scheduleId,
         tenantAuthorizationConnectionId: connectionId,
-        hostSurface: "codex_desktop",
-        hostAutomationId: "conversation-fixture",
+        hostSurface,
+        hostAutomationId: scheduleId,
         label: "Conversation",
         effectiveScopes: [...scopes],
-        trigger: {
-          type: "recurring",
-          recurrence: { type: "interval", everyMinutes: 2, timeZone: "America/New_York" },
-        },
+        trigger:
+          hostSurface === "codex_desktop"
+            ? {
+                type: "recurring",
+                recurrence: { type: "interval", everyMinutes: 2, timeZone: "America/New_York" },
+              }
+            : { type: "scheduled", localTimes: ["08:00"], timeZone: "America/New_York" },
         state: "active",
         lastObservedAt: stamp,
         nextExpectedAt: stamp,
@@ -440,6 +452,71 @@ describe.sequential("durable Finance conversation intake", () => {
         .where(eq(financeConversationBatches.userId, f.userId)),
     ).toEqual([]);
   });
+  it("attributes one multi-source reply to the host that won the turn across retries", async () => {
+    const codex = await hostFixture();
+    const claude = await registerHost(codex, "claude_code_routine");
+    const at = new Date();
+    const service = createFinanceConversationService({ db: database.db, now: () => at });
+    const send = (text: string) =>
+      service.send(codex.principal, {
+        text,
+        idempotencyKey: randomUUID(),
+        caseId: null,
+        recordRefs: [],
+      });
+    const first = await send("Which charges cleared?");
+    const second = await send("Include yesterday.");
+    const [a, b] = await Promise.all([
+      service.beginTurn(codex.agent, codex.scheduleId),
+      service.beginTurn(claude.agent, claude.scheduleId),
+    ]);
+    expect([a.turn, b.turn].filter(Boolean)).toHaveLength(1);
+    const turn = a.turn ?? b.turn;
+    if (!turn) throw new Error("turn");
+    const winner = a.turn ? codex : claude;
+    const other = a.turn ? claude : codex;
+    const reply = {
+      text: "Both charges cleared.",
+      idempotencyKey: randomUUID(),
+      sourceMessageIds: [first.id, second.id],
+    };
+    const stored = await service.replyToTurn(winner.agent, turn.id, reply);
+    const restarted = createFinanceConversationService({ db: database.db });
+    await expect(restarted.replyToTurn(other.agent, turn.id, reply)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await database.db
+      .update(accessTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(accessTokens.id, winner.agent.actorId));
+    const actorId = randomUUID();
+    await database.db.insert(accessTokens).values({
+      id: actorId,
+      userId: winner.userId,
+      name: "Replacement token",
+      authorizationConnectionId: winner.connectionId,
+      tokenHash: randomUUID(),
+      scopes: winner.token.scopes,
+    });
+    await expect(restarted.replyToTurn(winner.agent, turn.id, reply)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await restarted.replyToTurn({ ...winner.agent, actorId }, turn.id, reply)).toEqual(
+      stored,
+    );
+    expect((await restarted.history(codex.userId)).messages).toMatchObject([
+      { id: first.id, sequence: "1" },
+      { id: second.id, sequence: "2" },
+      { id: stored.id, sequence: "3", sourceMessageIds: reply.sourceMessageIds },
+    ]);
+    const recent = await database.db.transaction((tx) =>
+      workspaceChat(tx, codex.userId, "finances").recent(),
+    );
+    expect(recent.filter((row) => row.authorKind === "agent")).toMatchObject([
+      { id: stored.id, answeredBy: a.turn ? "Conversation on Codex" : "Conversation on Claude" },
+    ]);
+  });
+
   it("fences turns by owner, original live connection and replacement proof", async () => {
     const f = await hostFixture(),
       other = await hostFixture();
@@ -1040,6 +1117,62 @@ describe.sequential("durable Finance conversation intake", () => {
       }),
     ).rejects.toThrow("fixed");
   });
+  it("keeps a batch reply's original host when a recovered run replays it", async () => {
+    const f = await hostFixture();
+    const other = await registerHost(f, "codex_desktop");
+    const source = await f.conversation.send(f.principal, {
+      text: "Which account?",
+      idempotencyKey: randomUUID(),
+      caseId: null,
+      recordRefs: [],
+    });
+    const run = await canonicalRun(f.userId);
+    const bind = (host: typeof f) =>
+      database.db
+        .update(workspaceMaintenanceRuns)
+        .set({
+          automationScheduleId: host.scheduleId,
+          authorizationConnectionId: host.connectionId,
+        })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+    await bind(f);
+    await database.db.transaction((tx) =>
+      captureFinanceConversationBatch({
+        tx,
+        store: postgresConversationBatchStore,
+        userId: f.userId,
+        runId: run.id,
+        automationScheduleId: f.scheduleId,
+        authorizationConnectionId: f.connectionId,
+        now: new Date(),
+      }),
+    );
+    await f.conversation.pageBatch(f.agent, run.id);
+    const input = {
+      runId: run.id,
+      idempotencyKey: randomUUID(),
+      text: "Cash.",
+      sourceMessageIds: [source.id],
+    };
+    // The original collector may no longer be the host that answers.
+    await bind(other);
+    const reply = await f.conversation.reply(other.agent, input);
+    await bind(f);
+    expect(await f.conversation.reply(f.agent, input)).toEqual(reply);
+    expect(
+      await database.db
+        .select({ id: workspaceChatMessages.id, host: workspaceChatMessages.deliveryHostId })
+        .from(workspaceChatMessages)
+        .where(
+          and(
+            eq(workspaceChatMessages.userId, f.userId),
+            eq(workspaceChatMessages.workspace, "finances"),
+            eq(workspaceChatMessages.authorKind, "agent"),
+          ),
+        ),
+    ).toEqual([{ id: reply.id, host: other.scheduleId }]);
+  });
+
   it("shares accepted answer operation and continuation, preserving history and receipt replay after hard source deletion", async () => {
     const f = await fixture();
     expect((await f.questions.answerWork(f.answer, f.context)).state).toBe("accepted");

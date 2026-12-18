@@ -1,4 +1,4 @@
-import { applyScheduleDecision } from "@personal-os/api-client/decisions";
+import { applyScheduleDecision, undoScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
   type Reminder,
@@ -13,8 +13,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileAppOrigin, useAuth } from "../auth/context";
+import type { DecisionResult } from "../decisions/decision-stack";
 import { nativeLink } from "../links/parse";
 import { offerLink } from "../links/pending";
 import { refreshDueAlerts } from "../notifications/events";
@@ -126,36 +127,50 @@ export function useTodayData() {
     }, [owner]),
   );
 
-  // Pull to refresh: the native spinner shows progress; a failure throws so the page's refresh
-  // control raises its one Sonner error. No loading or success toast.
-  const pullFailure = useRef(0);
-  const pull = async () => {
+  // Match the exact failed read already reported by an action. A separate background
+  // failure can share its timestamp or Error instance, even while a source is syncing.
+  const actionFailure = useRef<number | null>(null);
+  const refetchForAction = async () => {
     const result = await latest.current.refetch();
-    if (result.isError) {
-      pullFailure.current = result.errorUpdatedAt;
-      throw result.error;
+    if (result.isError && scope.current === owner) {
+      actionFailure.current = result.errorUpdateCount;
     }
+    return result;
+  };
+
+  // The native spinner shows progress and the refresh control raises its one Sonner error.
+  const pull = async () => {
+    const result = await refetchForAction();
+    if (result.isError) throw result.error;
   };
 
   // A background reread that fails while cached data is on screen keeps that data and raises one
   // deduplicated, retryable Sonner error; recovery dismisses it silently.
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
-  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
+  const failed = glance.isError && !!glance.data;
   useEffect(() => {
+    if (failed && actionFailure.current === glance.errorUpdateCount) return;
     if (failed && !shown.current) {
       shown.current = true;
-      toast.error("Today couldn’t refresh.", {
+      actionToast("Today couldn’t refresh.").error({
         id: feedbackId,
         description: "Showing what was last checked.",
         action: { label: "Retry", onClick: () => void latest.current.refetch() },
       });
     } else if (!failed && shown.current) {
       shown.current = false;
-      toast.dismiss(feedbackId);
+      dismissToast(feedbackId);
     }
-  }, [failed, feedbackId]);
-  useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
+  }, [failed, feedbackId, glance.errorUpdateCount]);
+  useEffect(
+    () => () => {
+      actionFailure.current = null;
+      shown.current = false;
+      dismissToast(feedbackId);
+    },
+    [feedbackId],
+  );
 
   /**
    * Asks the owning workspace to sync where the client can, and says whether a source needs the
@@ -207,27 +222,29 @@ export function useTodayData() {
   async function runRetrySource(workspace: TodayGlanceWorkspace) {
     const started = owner;
     const name = workspaceName[workspace];
-    const id = toast.loading(`Checking ${name}…`);
+    const id = actionToast(`Checking ${name}…`).loading();
     const { reconnect } = await syncWorkspace(workspace);
-    const result = await latest.current.refetch();
-    if (scope.current !== started) return void toast.dismiss(id);
+    if (scope.current !== started) return void dismissToast(id);
+    const result = await refetchForAction();
+    if (scope.current !== started) return void dismissToast(id);
     const source = result.data?.sources.find((entry) => entry.workspace === workspace);
     if (result.isError)
-      toast.error(`Couldn’t check ${name}`, { id, description: errorMessage(result.error) });
-    else if (!source || source.coverage === "covered") toast.success(`${name} checked`, { id });
+      actionToast(`Couldn’t check ${name}`).error({ id, description: errorMessage(result.error) });
+    else if (!source || source.coverage === "covered")
+      actionToast(`${name} checked`).success({ id });
     else if (source.coverage === "stale")
-      toast.info(`${name} is still syncing`, {
+      actionToast(`${name} is still syncing`).info({
         id,
         description: stillSyncingLine(source, result.data?.timeZone ?? "UTC"),
       });
     else if (reconnect || source.coverage === "not_connected" || source.coverage === "no_access")
-      toast.error(`${name} needs to be reconnected`, {
+      actionToast(`${name} needs to be reconnected`).error({
         id,
         description: "Open Settings to reconnect it.",
         action: { label: "Settings", onClick: () => router.push(setupRoute[workspace]) },
       });
     else
-      toast.error(`${name} still couldn’t be checked`, {
+      actionToast(`${name} still couldn’t be checked`).error({
         id,
         description: "nohmi will keep trying. You can retry later.",
       });
@@ -236,12 +253,15 @@ export function useTodayData() {
   /** The initial-load "Try again" is an explicit refresh: one toast from loading to outcome. */
   const retryLoad = async () => {
     const started = owner;
-    const id = toast.loading("Checking your day…");
-    const result = await latest.current.refetch();
-    if (scope.current !== started) return void toast.dismiss(id);
+    const id = actionToast("Checking your day…").loading();
+    const result = await refetchForAction();
+    if (scope.current !== started) return void dismissToast(id);
     if (result.isError)
-      toast.error("Today still couldn’t load", { id, description: errorMessage(result.error) });
-    else toast.success("Today is up to date", { id });
+      actionToast("Today still couldn’t load").error({
+        id,
+        description: errorMessage(result.error),
+      });
+    else actionToast("Today is up to date").success({ id });
   };
 
   const taskCompletion = useTaskCompletion({ origin: { view: "today" } });
@@ -256,7 +276,7 @@ export function useTodayData() {
     try {
       return await api.getTask(recordId);
     } catch (error) {
-      toast.error(failure, { description: errorMessage(error) });
+      actionToast(failure).error({ description: errorMessage(error) });
       return null;
     } finally {
       setReading(false);
@@ -316,13 +336,13 @@ export function useTodayData() {
   async function reopen(task: Task) {
     const started = owner;
     setReopening(true);
-    const id = toast.loading("Reopening task…");
+    const id = actionToast("Reopening task…").loading();
     try {
       const reopened = await api.reopenTask(task.id, { expectedRevision: task.revision });
       refreshDueAlerts();
-      if (scope.current !== started) return void toast.dismiss(id);
+      if (scope.current !== started) return void dismissToast(id);
       let used = false;
-      toast.success("Task reopened", {
+      actionToast("Task reopened").success({
         id,
         duration: 10_000,
         action: {
@@ -335,40 +355,51 @@ export function useTodayData() {
         },
       });
     } catch (error) {
-      if (scope.current !== started) return void toast.dismiss(id);
-      toast.error("Couldn’t reopen this task", { id, description: errorMessage(error) });
+      if (scope.current !== started) return void dismissToast(id);
+      actionToast("Couldn’t reopen this task").error({ id, description: errorMessage(error) });
     } finally {
       setReopening(false);
       if (scope.current === started) await Promise.all([reread(), refreshTaskReads(client)]);
     }
   }
 
-  /** Agent-only decision stack: one yes/no answer through the schedule-proposal API. */
+  /**
+   * Agent-only decision stack: one yes/no answer through the schedule-proposal API. The shared
+   * DecisionStack owns the one Sonner toast, whose Undo reopens the proposal (and moves an
+   * accepted task or event back) through the server's short undo window.
+   */
   const [deciding, setDeciding] = useState(false);
-  async function decide(item: TodayGlanceItem, side: "accept" | "decline") {
-    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar")) return;
+  async function decide(
+    item: TodayGlanceItem,
+    side: "accept" | "decline",
+  ): Promise<DecisionResult> {
+    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar"))
+      return { outcome: "unconfirmed" };
     const started = owner;
     setDeciding(true);
-    const id = toast.loading("Saving decision…");
     try {
-      const outcome = await applyScheduleDecision(
-        api,
-        { workspace: item.workspace, id: item.recordId },
-        side,
-      );
-      if (scope.current !== started) return void toast.dismiss(id);
-      if (outcome === "applied")
-        toast.success(side === "accept" ? "Schedule updated" : "Proposal declined", { id });
-      else if (outcome === "stale")
-        toast.info("The decision changed. Check the latest proposal.", { id });
-      else toast.error("Couldn’t confirm this decision. You can retry.", { id });
+      const card = { workspace: item.workspace, id: item.recordId };
+      const outcome = await applyScheduleDecision(api, card, side);
+      if (scope.current !== started) return { outcome: "abandoned" };
       // The answer changes the decision queue, the proposal's record and its calendar.
-      await Promise.all([
-        reread(),
-        client.invalidateQueries({ queryKey: ["decisions", started] }),
-        client.invalidateQueries({ queryKey: ["calendar", started] }),
-        client.invalidateQueries({ queryKey: ["tasks"] }),
-      ]);
+      const settle = () =>
+        Promise.all([
+          reread(),
+          client.invalidateQueries({ queryKey: ["decisions", started] }),
+          client.invalidateQueries({ queryKey: ["calendar", started] }),
+          client.invalidateQueries({ queryKey: ["tasks"] }),
+        ]);
+      await settle();
+      if (outcome !== "applied") return { outcome };
+      return {
+        outcome,
+        title: side === "accept" ? "Schedule updated" : "Proposal declined",
+        undo: async () => {
+          const undone = await undoScheduleDecision(api, card);
+          if (scope.current === started) await settle();
+          return undone;
+        },
+      };
     } finally {
       setDeciding(false);
     }

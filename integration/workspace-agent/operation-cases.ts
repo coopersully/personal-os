@@ -2,6 +2,33 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  mailChatTurn: {
+    kind: "equivalent",
+    tool: "process_mail_chat",
+    reason:
+      "The Mail-only HTTP turn is kept for existing Mail hosts; process_mail_chat and process_workspace_chat both use the shared workspace channel turn.",
+  },
+  getFinanceReviewQueue: {
+    kind: "equivalent",
+    tool: "get_finance_review_queue",
+    reason:
+      "The tool reads the same queue through getFinanceReviewQueuePage, which adds total and nextOffset.",
+  },
+  recoverFinanceCreation: {
+    kind: "owner_interaction",
+    reason:
+      "Only a signed-in owner can recover a manual account or transaction created by their form. Agents use their own scoped actions and receipts.",
+  },
+  listRecoverableFinanceConnections: {
+    kind: "owner_interaction",
+    reason:
+      "Connection receipts let the owner resume an interrupted bank authorization from their signed-in client.",
+  },
+  getFinanceConversationReceipt: {
+    kind: "owner_interaction",
+    reason:
+      "Only the sending client may recover its pending chat submission by its private intent key.",
+  },
   getFinanceSetupDraft: {
     kind: "owner_interaction",
     reason:
@@ -127,10 +154,20 @@ export const workspaceApiExceptions = {
     reason:
       "Only the authenticated human may confirm or reverse an occurrence match against exact source revisions; agent read context cannot mutate match evidence.",
   },
+  manageFinanceStatementCoverage: {
+    kind: "owner_consent",
+    reason:
+      "Only the authenticated person can compare, attest or revoke statement coverage for their account.",
+  },
   confirmFinanceBalanceBasis: {
     kind: "owner_consent",
     reason:
       "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
+  },
+  recoverFinanceSetupBudget: {
+    kind: "owner_consent",
+    reason:
+      "Only the signed-in person can resume the interrupted approval for their setup budget. Agents can read budget versions separately.",
   },
   getFinanceBudgetRollover: {
     kind: "equivalent",
@@ -178,6 +215,11 @@ export const workspaceApiExceptions = {
     kind: "owner_interaction",
     reason:
       "Live conversation history belongs to the human owner; agents receive only the fixed batch captured by canonical maintenance, never a pre-start queue scan.",
+  },
+  updateFinanceAgentSteps: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person turns the Finance agent's steps on or off, rewords them or adds their own. Agents read the same steps through get_finance_agent_steps and cannot change their own instructions.",
   },
   sendFinanceConversationMessage: {
     kind: "owner_interaction",
@@ -234,6 +276,17 @@ export const workspaceApiExceptions = {
     tool: "complete_finance_account_connection",
     reason:
       "MCP polls provider-confirmed consent and exchanges the token server-side; no provider secrets enter agent arguments.",
+  },
+  previewFinanceImport: {
+    kind: "equivalent",
+    tool: "import_finance_transactions",
+    reason: "previewOnly runs the same account-scoped overlap and settlement inspection.",
+  },
+  previewFinanceRule: {
+    kind: "equivalent",
+    tool: "list_finance_rules",
+    reason:
+      "The preview argument inspects the same future rule and returns its revision for confirmation.",
   },
   importFinanceCsv: {
     kind: "equivalent",

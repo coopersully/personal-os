@@ -1,5 +1,5 @@
-import { FinanceDecisions } from "../../features/decisions/finance-decisions";
+import { FinanceDecisionStack } from "../../features/decisions/finance-stack";
 
 export default function FinanceDecisionsRoute() {
-  return <FinanceDecisions list />;
+  return <FinanceDecisionStack />;
 }

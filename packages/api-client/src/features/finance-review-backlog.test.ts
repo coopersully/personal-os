@@ -217,6 +217,48 @@ describe("reviewed Finance batch loop", () => {
       batch: { pendingCount: 1 },
     });
   });
+  it("does not promote a mismatched receipt when the follow-up read is cancelled", async () => {
+    const controller = new AbortController();
+    const initial = run(2);
+    const { result, confirmed } = loop(
+      {
+        receipt: { ...run(1), fingerprint: "another-fingerprint" },
+        duringRead: () => controller.abort(),
+      },
+      { signal: controller.signal, initial },
+    );
+    expect(await result).toEqual({ state: "cancelled", batch: initial });
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+  it("pauses after ten confirmed chunks, retaining the last checked progress for continuation", async () => {
+    const initial = { ...run(101), decisions: Array.from({ length: 101 }, () => decision) };
+    let saved = initial;
+    const api = {
+      executeFinanceReviewBatch: vi.fn(async () => {
+        const completed = saved.outcomes.length;
+        saved = {
+          ...saved,
+          pendingCount: saved.pendingCount - 10,
+          outcomes: [
+            ...saved.outcomes,
+            ...Array.from({ length: 10 }, (_, i) => outcome(completed + i, "applied")),
+          ],
+        };
+        return saved;
+      }),
+      getFinanceReviewBatch: vi.fn(async () => saved),
+    };
+    const result = await applyReviewedFinanceBatch(
+      api,
+      initial,
+      new AbortController().signal,
+      () => true,
+    );
+    expect(result).toMatchObject({ state: "paused", batch: { pendingCount: 1 } });
+    expect(result.batch.outcomes).toHaveLength(100);
+    expect(api.executeFinanceReviewBatch).toHaveBeenCalledTimes(10);
+    expect(api.getFinanceReviewBatch).toHaveBeenCalledTimes(10);
+  });
   it("stops for review on a new exception and refuses progress it cannot confirm", async () => {
     const failed = run(1, [outcome(0, "failed")]);
     const exception = loop({ receipt: failed, saved: failed });
@@ -440,4 +482,41 @@ it.each([
   );
   expect(executeFinanceReviewBatch).toHaveBeenCalledOnce();
   expect(onConfirmed.mock.calls).toEqual([[receipt]]);
+});
+
+describe("Finance review batch cancellation wiring", () => {
+  it("passes a caller signal only to the reads and executions that receive one", async () => {
+    const { api, fetch } = fixture();
+    const controller = new AbortController();
+    const acceptance = { fingerprint: `sha256:${"a".repeat(64)}`, limit: 2 };
+    await api.executeFinanceReviewBatchUndo("undo", acceptance);
+    await api.getFinanceReviewBatch("batch", controller.signal);
+    await api.executeFinanceReviewBatch("batch", acceptance as never, controller.signal);
+    const signals = fetch.mock.calls.map(([, init]) => init?.signal ?? null);
+    expect(signals[0]).not.toBe(controller.signal);
+    expect(signals[1]).toBe(controller.signal);
+    expect(signals[2]).toBe(controller.signal);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/review-batch-corrections/undo/execute",
+      "https://example.test/v1/finances/review-batches/batch",
+      "https://example.test/v1/finances/review-batches/batch/execute",
+    ]);
+  });
+});
+
+it("uses a distinct continuation approval route and sends transfer consent only when supplied", async () => {
+  const { api, fetch } = fixture();
+  const id = "batch/1";
+  const fingerprint = "a".repeat(64);
+  await api.getFinanceBatchContinuation(id);
+  await api.approveFinanceBatchContinuation(id, fingerprint);
+  await api.approveFinanceBatchContinuation(id, fingerprint, true);
+  await api.cancelFinanceBatchContinuation(id);
+  const path = "https://example.test/v1/finances/review-batches/batch%2F1/approval";
+  expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET", init?.body])).toEqual([
+    [path, "GET", undefined],
+    [path, "POST", JSON.stringify({ fingerprint })],
+    [path, "POST", JSON.stringify({ fingerprint, confirmTransferPairs: true })],
+    [`${path}/cancel`, "POST", "{}"],
+  ]);
 });

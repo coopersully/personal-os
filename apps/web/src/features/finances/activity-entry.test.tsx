@@ -285,3 +285,94 @@ it("shows transport facts and missing attribution without inventing financial au
   expect(screen.queryByRole("button", { name: /send|retry/iu })).not.toBeInTheDocument();
   expect(toast.success).not.toHaveBeenCalled();
 });
+
+it("shows complete provider delivery timing and the work each notification served", async () => {
+  const value = {
+    id: "notification",
+    occurredAt: "2026-11-01T12:00:00Z",
+    kind: "notification_delivery",
+    status: "delivered",
+    actor: null,
+    action: "Finance notification",
+    explanation: "The provider delivered this notification.",
+    caseId: null,
+    runId: null,
+    actionId: null,
+    sourceOperationId: null,
+    auditEventIds: [],
+    sourceMessages: [],
+    recordRefs: [],
+    changes: [],
+    targets: [],
+    delivery: {
+      attemptId: "notification",
+      attemptState: "delivered",
+      observedAt: "2026-11-01T12:00:02Z",
+      messageId: null,
+      messageStatus: null,
+      submittedAt: "2026-11-01T12:00:01Z",
+      deliveredAt: "2026-11-01T12:00:02Z",
+      evidenceState: "complete",
+      work: [
+        {
+          intentId: "intent-run",
+          work: {
+            domain: "finances",
+            kind: "question",
+            id: "review-1",
+            revision: 2,
+            actionRevision: 3,
+          },
+          runId: "run-1",
+        },
+        {
+          intentId: "intent-repair",
+          work: {
+            domain: "finances",
+            kind: "repair",
+            id: "repair-1",
+            revision: 1,
+            actionRevision: 1,
+          },
+          runId: null,
+        },
+        {
+          intentId: "intent-plain",
+          work: {
+            domain: "finances",
+            kind: "approval",
+            id: "review-2",
+            revision: 1,
+            actionRevision: 1,
+          },
+          runId: null,
+        },
+      ],
+    },
+  } as unknown as FinanceActivityEntry;
+  render(
+    <MemoryRouter>
+      <ActivityEntry entry={value} nested />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Inspect delivery evidence" }));
+  expect(await screen.findByText("Provider submitted:")).toBeVisible();
+  expect(screen.getByText("Provider delivery:")).toBeVisible();
+  expect(screen.getByText("Not recorded")).toBeVisible();
+  expect(screen.queryByText("Message:")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Delivery history is incomplete/u)).not.toBeInTheDocument();
+  expect(screen.getByText("Run: run-1")).toBeVisible();
+  expect(screen.getAllByText("Owned run linkage unavailable")).toHaveLength(1);
+  expect(screen.getByText("Notification intent: intent-plain")).toBeVisible();
+  expect(screen.getByRole("listitem")).toHaveAttribute("data-variant", "secondary");
+});
+
+it("renders a nested financial entry in the secondary style", () => {
+  render(
+    <MemoryRouter>
+      <ActivityEntry entry={entry()} nested />
+    </MemoryRouter>,
+  );
+  expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("data-variant", "secondary");
+  expect(screen.getByText("Budget approved")).toBeVisible();
+});

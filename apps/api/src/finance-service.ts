@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PlaidConnector, PlaidTransactionSnapshot } from "@personal-os/connectors";
 import {
   attentionItems,
@@ -26,6 +27,7 @@ import {
   financeMerchants,
   financeMutationRecords,
   financeProfiles,
+  financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -48,7 +50,6 @@ import type {
   ExchangePlaidTokenInput,
   FinanceAccount,
   FinanceAlert,
-  FinanceBudget,
   FinanceBudgetPace,
   FinanceBudgetPacePeriod,
   FinanceBudgetPlan,
@@ -56,6 +57,8 @@ import type {
   FinanceCategorizationProposal,
   FinanceCategorizationProposalPage,
   FinanceCategory,
+  FinanceCreationIntent,
+  FinanceCreationReceipt,
   FinanceCsvImportInput,
   FinanceExport,
   FinanceForecast,
@@ -78,8 +81,10 @@ import type {
   FinanceWealthSummary,
   MaintenanceScope,
   ManageFinanceRecurringItemInput,
+  ManageFinanceRuleInput,
   MaterialSourceReference,
   MergeFinanceMerchantsInput,
+  PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   ResolveFinanceAlertInput,
   SetFinanceBudgetPlanInput,
@@ -93,7 +98,6 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
-  classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
@@ -101,6 +105,7 @@ import {
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
   financeMaintenanceCandidateSchema,
+  financePlanningEvidenceCurrencySchema,
   financeProviderSourceActionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
@@ -110,6 +115,7 @@ import {
   idSchema,
   localDateAt,
   localDateToIso,
+  nextPayCalendarDate,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -117,6 +123,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   gte,
   ilike,
@@ -127,18 +134,22 @@ import {
   lte,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
+import { createFinanceAccountRepairService } from "./finance/account-repair-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import {
   createFinanceAccountService,
+  pruneFinanceConnectionMembership,
   serializeFinanceAccountRows,
 } from "./finance/account-service.js";
 import { activeAllocationEvidence } from "./finance/allocation-evidence.js";
+import { selectApplicableBudgetVersion } from "./finance/applicable-budget.js";
 import {
   assertCashflowAccountMayBeDeleted,
   createFinanceBalanceBasisService,
@@ -149,18 +160,25 @@ import {
   requireActiveBudgetAuthority,
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
-import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
-import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
+import { isCreditCardPaymentMovement } from "./finance/card-payment.js";
+import {
+  categoryBudget as budget,
+  categoryBudgetStatus,
+} from "./finance/category-budget-status.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
+import { advanceConfirmedBills } from "./finance/confirmed-bill-refresh.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
   executeFinanceAdmittedMutation,
   executeFinanceIdempotently,
   type FinanceMutationContext,
+  financeMutationLock,
   loadFinanceAuthorization,
   readFinanceAdmittedReceipt,
   requireFinanceExecution,
+  requireFinanceMutation,
   type FinanceTransaction as SourceAdmissionTransaction,
 } from "./finance/context.js";
 import {
@@ -168,32 +186,88 @@ import {
   lockContextualTransaction,
 } from "./finance/contextual-question-store.js";
 import { mirrorNewMaintenanceReviewQuestion } from "./finance/conversation-review-mirror.js";
+import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
+import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { createInboxService } from "./finance/inbox-service.js";
+import {
+  assertAllocationsMayBeReplaced,
+  assertSimpleClassification,
+  prepareBreakdown,
+} from "./finance/ledger-allocations.js";
+import {
+  assertTransferLegsAvailable,
+  reservedLedgerTransactions,
+} from "./finance/ledger-relationships.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
-import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
+import {
+  normalizedMerchant,
+  payrollDescriptor,
+  payrollSourceLabel,
+  titleCaseMerchant,
+} from "./finance/merchant-identity.js";
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
+import { readPaydayBasis } from "./finance/payday-read.js";
+import { resolvePayrollLinks } from "./finance/payroll-links.js";
+import {
+  claimDirectLink,
+  DirectLinkDuplicateError,
+  failDirectLink,
+  issueDirectLinkIntent,
+  requireLinkSession,
+} from "./finance/plaid-link-intent.js";
 import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
+import {
+  financePostingDay,
+  ownerPostingDay,
+  ownerTransactionColumns,
+} from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
+import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
+import { retireSettlementLinks } from "./finance/provider-removal.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
+import { receiptAccess } from "./finance/receipt-access.js";
+import {
+  netPostedSpendCents,
+  type RecognitionInput,
+  recognizeFinanceActivity,
+} from "./finance/recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
+import {
+  confirmRule,
+  loadRulePreviews,
+  nextRuleVersion,
+  previewRule,
+} from "./finance/rule-preview.js";
+import { carrySchedule, observedPayAdvance } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
+import {
+  financeSpendingLocalDate,
+  projectFinanceSpending,
+} from "./finance/spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./finance/spending-evidence.js";
+import {
+  checkEditRevision,
+  hasManualEntryReceipt,
+  manualEntryReceipt,
+  transaction,
+  transactionAllocation,
+} from "./finance/transaction-edit.js";
 import { readTransferPairEvidence } from "./finance/transfer-pair-evidence.js";
 import {
   financeCandidateActionFingerprint,
   stableFinanceActionInput,
 } from "./finance-action-identity.js";
 import {
-  type AllocationProjection,
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
   matchedReimbursementCentsByCredit,
@@ -202,19 +276,27 @@ import {
 import { detectFinanceAnomalies } from "./finance-anomaly-service.js";
 import {
   cadenceFromDates,
-  forecastCashflow,
   obsoleteMissingAlertIds,
+  payCadenceFromDates,
   selectEffectiveRecord,
 } from "./finance-cashflow.js";
-import { parseFinanceCsv } from "./finance-csv.js";
+import { prepareFinanceImport } from "./finance-csv.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
-import { monthlyAmount, reliableMonthlyCapacity } from "./finance-planning.js";
+import {
+  isIncomeCategory,
+  monthlyAmount,
+  observedNetDeposits,
+  profileMonthlyNet,
+  reliableMonthlyCapacity,
+} from "./finance-planning.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import {
   createFinanceProviderItemSyncService,
   type FinanceSyncBatchResult,
+  type PreparedFinanceProviderTransaction,
 } from "./finance-provider-item-sync-service.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
+import { receiptEligibility } from "./finance-reimbursement-eligibility.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
 import { decryptJson } from "./security.js";
@@ -264,7 +346,14 @@ type Options = {
   providerItems?: ReturnType<typeof createFinanceProviderItemService>;
   searchReceiptCandidates?: (
     userId: string,
-    input: { amount: number; from: string; merchant: string; to: string },
+    input: {
+      amountCents: number;
+      currencyCode: string;
+      mailAccountIds: string[];
+      from: string;
+      merchant: string;
+      to: string;
+    },
   ) => Promise<
     Array<{ date: string; fields: Array<"merchant" | "amount" | "date">; sourceId: string }>
   >;
@@ -339,7 +428,6 @@ const defaultCategories = [
 ] as const;
 
 const initialAgentThreshold = 0.985;
-const rentCategory = "RENT_AND_UTILITIES";
 const transferCategory = "Transfers";
 
 type DecisionSource = "agent" | "provider" | "rule" | "user";
@@ -351,6 +439,71 @@ type TransactionCursor = {
 };
 type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirection"> &
   Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
+
+/** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
+function transactionFilterConditions(
+  query: Pick<
+    FinanceTransactionQuery,
+    | "accountId"
+    | "accountIds"
+    | "categoryId"
+    | "categoryIds"
+    | "flow"
+    | "hasNotes"
+    | "maxAmount"
+    | "merchantIds"
+    | "minAmount"
+    | "uncategorized"
+  >,
+): SQL[] {
+  const conditions: SQL[] = [];
+  if (
+    query.minAmount !== undefined &&
+    query.maxAmount !== undefined &&
+    query.minAmount > query.maxAmount
+  )
+    throw new AppError("invalid_request", "The smallest amount is larger than the largest.");
+  if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
+  if (query.accountIds) conditions.push(inArray(financeTransactions.accountId, query.accountIds));
+  // A split may contain several shares in a category. Match before paging without
+  // multiplying the parent, and never revive invalidated allocations.
+  const allocated = sql`select 1 from ${financeTransactionAllocations} where ${financeTransactionAllocations.transactionId}=${financeTransactions.id} and ${financeTransactionAllocations.userId}=${financeTransactions.userId}`;
+  const inCategories = (categoryIds: string[]) =>
+    sql`(exists (${allocated} and ${financeTransactionAllocations.state}='active' and ${inArray(financeTransactionAllocations.categoryId, categoryIds)}) or (not exists (${allocated}) and ${inArray(financeTransactions.categoryId, categoryIds)}))`;
+  if (query.categoryId) conditions.push(inCategories([query.categoryId]));
+  if (query.categoryIds || query.uncategorized) {
+    const either = or(
+      query.categoryIds ? inCategories(query.categoryIds) : undefined,
+      query.uncategorized
+        ? sql`(not exists (${allocated}) and ${isNull(financeTransactions.categoryId)})`
+        : undefined,
+    );
+    if (either) conditions.push(either);
+  }
+  if (query.merchantIds)
+    conditions.push(inArray(financeTransactions.merchantId, query.merchantIds));
+  if (query.flow)
+    conditions.push(
+      eq(
+        financeTransactions.direction,
+        query.flow === "in" ? "income" : query.flow === "out" ? "expense" : "transfer",
+      ),
+    );
+  // Whole cents. Compare magnitudes, so a range never depends on how a provider signed it.
+  if (query.minAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) >= ${Math.round(query.minAmount * 100)}`,
+    );
+  if (query.maxAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) <= ${Math.round(query.maxAmount * 100)}`,
+    );
+  if (query.hasNotes !== undefined)
+    conditions.push(
+      sql`(coalesce(${financeTransactions.notes}, '') ~ '[^[:space:]]') = ${query.hasNotes}`,
+    );
+  return conditions;
+}
 
 export function categoryGroup(name: string) {
   if (["Income", "Transfers", "Investments"].includes(name)) return "Financial";
@@ -525,18 +678,11 @@ export function normalizeCandidateDraft(item: FinanceMaintenanceCandidateItemDra
   };
 }
 export function categorization(merchant: string, learnedCategory?: string) {
-  if (isRentMerchant(merchant)) {
-    return { category: rentCategory, confidence: 10_000, needsReview: false };
-  }
   if (learnedCategory) return { category: learnedCategory, confidence: 10_000, needsReview: false };
   const match = categoryRules.find(([rule]) => rule.test(merchant));
   return match
     ? { category: match[1], confidence: 9_000, needsReview: false }
     : { category: null, confidence: null, needsReview: true };
-}
-
-export function isRentMerchant(merchant: string) {
-  return /\blee\s+t(?:a|e)(?:ch|ck)man\b/i.test(merchant);
 }
 
 export function isSoFiVaultTransfer(merchant: string) {
@@ -569,9 +715,7 @@ export function providerNeedsReview(value: PlaidCategoryConfidence) {
  * match it without regard to case. Treating a categorized paycheck as a refund would subtract it
  * from spending.
  */
-export function isIncomeCategory(category: string | null) {
-  return category?.toUpperCase() === "INCOME";
-}
+export { isIncomeCategory };
 
 export function isRefundOrReversal(row: typeof financeTransactions.$inferSelect) {
   return (
@@ -592,28 +736,6 @@ export function budgetImpact(
   if (isCreditCardPaymentMovement(row, cardPaymentSettled)) return 0;
   if (row.direction === "expense") return row.amount;
   return isRefundOrReversal(row) ? -row.amount : 0;
-}
-function personalBudgetImpact(
-  row: typeof financeTransactions.$inferSelect,
-  activeAllocations: ReadonlyMap<string, AllocationProjection[]>,
-  includePending = false,
-  excludedReimbursementByAllocation: ReadonlyMap<string, number> = new Map(),
-  matchedReimbursementByCredit: ReadonlyMap<string, number> = new Map(),
-  cardPaymentSettled = false,
-) {
-  const grossImpact = budgetImpact(row, includePending, cardPaymentSettled);
-  if (grossImpact === 0) return 0;
-  const matchedCredit = matchedReimbursementByCredit.get(row.id) ?? 0;
-  const personalAmount =
-    row.direction === "income"
-      ? Math.max(0, personalAllocationCents(row.id, row.amount - matchedCredit, activeAllocations))
-      : personalAllocationCents(
-          row.id,
-          row.amount,
-          activeAllocations,
-          excludedReimbursementByAllocation,
-        );
-  return grossImpact < 0 ? -personalAmount : personalAmount;
 }
 export function financeCsvImportErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "The CSV could not be imported.";
@@ -726,70 +848,6 @@ function guidedDomainProfile(
     version: row.version,
   };
 }
-function transaction(
-  row: typeof financeTransactions.$inferSelect,
-  displayMerchant = row.merchant,
-  allocations: FinanceTransactionAllocation[] = [],
-): FinanceTransaction {
-  return {
-    accountId: row.accountId,
-    allocations,
-    amount: row.amount / 100,
-    category: row.category,
-    categoryConfidence: row.categoryConfidence === null ? null : row.categoryConfidence / 10_000,
-    categoryId: row.categoryId,
-    categoryRationale: row.categoryRationale,
-    categorySource: row.categorySource,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    date: row.transactionDate,
-    direction: row.direction,
-    id: row.id,
-    merchant: displayMerchant,
-    merchantId: row.merchantId,
-    needsReview: row.needsReview,
-    notes: row.notes,
-    pending: row.pending,
-    providerCategory: row.providerCategory,
-    providerCategoryConfidence: row.providerCategoryConfidence as
-      | "HIGH"
-      | "LOW"
-      | "MEDIUM"
-      | "UNKNOWN"
-      | "VERY_HIGH"
-      | null,
-    providerDirection: row.providerDirection,
-    rawMerchant: row.merchant,
-    reconciliationStatus: row.reconciliationStatus,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-function transactionAllocation(
-  row: typeof financeTransactionAllocations.$inferSelect,
-): FinanceTransactionAllocation {
-  return {
-    allocationOrder: row.allocationOrder,
-    amount: row.amount / 100,
-    categoryId: row.categoryId,
-    id: row.id,
-    invalidatedAt: row.invalidatedAt?.toISOString() ?? null,
-    rationale: row.rationale,
-    revision: row.revision,
-    state: row.state,
-    treatment: row.treatment,
-  };
-}
-function budget(row: typeof financeBudgets.$inferSelect): FinanceBudget {
-  return {
-    bucketId: row.bucketId,
-    category: row.category,
-    createdAt: row.createdAt.toISOString(),
-    id: row.id,
-    limit: row.limit / 100,
-    month: row.month,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
 function accountAuditSnapshot(value: FinanceAccount) {
   return {
     currencyCode: value.currencyCode,
@@ -900,6 +958,21 @@ export function createFinanceService({
         ),
       )
       .digest("hex")}`;
+  function sourceAuditSnapshots(response: FinanceProviderSourceAdmissionResult) {
+    return {
+      before: {
+        entries: response.entries.map(({ transactionId, before }) => ({
+          transactionId,
+          ...before,
+        })),
+      },
+      after: {
+        sourceHash: response.sourceHash,
+        responseHash: sourceDigest(response),
+        entries: response.entries.map(({ transactionId, after }) => ({ transactionId, ...after })),
+      },
+    };
+  }
   const sourceOperation = (input: SourceInput, sourceHash: string, principal: Principal) => ({
     idempotencyKey: input.idempotencyKey,
     operation: "finance.transaction.admit_source_facts",
@@ -933,6 +1006,7 @@ export function createFinanceService({
         ? [context.principal.authorizationConnectionId]
         : [],
     });
+    await lockReimbursementTopology(tx, context.principal.userId);
     const authorization = await sourceAuthority(tx, context);
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${context.principal.userId}`}, 0))`,
@@ -949,9 +1023,7 @@ export function createFinanceService({
     context: SourceContext,
     authorization: FinanceMutationContext,
   ) {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`finance-mutation:${context.principal.userId}:${input.idempotencyKey}`}, 0))`,
-    );
+    await tx.execute(financeMutationLock(context.principal.userId, input.idempotencyKey));
     const existing = await tx.query.financeMutationRecords.findFirst({
       where: and(
         eq(financeMutationRecords.userId, context.principal.userId),
@@ -988,12 +1060,14 @@ export function createFinanceService({
         ),
       );
     const audit = audits.length === 1 ? audits[0] : undefined;
+    const expected = sourceAuditSnapshots(parsed.data);
     if (
       !audit ||
       audit.actorId !== context.principal.actorId ||
       audit.actorType !== context.principal.actorType ||
-      audit.after?.sourceHash !== parsed.data.sourceHash ||
-      audit.after?.responseHash !== sourceDigest(parsed.data)
+      audit.entityType !== "finance_source_admission" ||
+      !isDeepStrictEqual(audit.before, expected.before) ||
+      !isDeepStrictEqual(audit.after, expected.after)
     )
       throw new AppError("conflict", "The source admission audit does not match its receipt.");
     return parsed.data;
@@ -1060,53 +1134,8 @@ export function createFinanceService({
     rows: Array<typeof financeAccounts.$inferSelect>,
     includeArtwork = false,
   ) {
-    return serializeFinanceAccountRows(db, rows, includeArtwork);
+    return serializeFinanceAccountRows(db, rows, now(), includeArtwork);
   }
-  async function reimbursementProjection(
-    userId: string,
-    allocationIds: string[],
-  ): Promise<{ excludedByAllocation: Map<string, number>; matchedByCredit: Map<string, number> }> {
-    if (allocationIds.length === 0)
-      return { excludedByAllocation: new Map(), matchedByCredit: new Map() };
-    const rows = await db
-      .select({
-        id: financeReimbursements.id,
-        allocationId: financeReimbursements.allocationId,
-        expectedAmount: financeReimbursements.expectedAmount,
-        receivedAmount: financeReimbursements.receivedAmount,
-        status: financeReimbursements.status,
-      })
-      .from(financeReimbursements)
-      .where(
-        and(
-          eq(financeReimbursements.userId, userId),
-          inArray(financeReimbursements.allocationId, allocationIds),
-        ),
-      );
-    const matches =
-      rows.length === 0
-        ? []
-        : await db
-            .select({
-              amount: financeReimbursementMatches.amount,
-              creditTransactionId: financeReimbursementMatches.creditTransactionId,
-            })
-            .from(financeReimbursementMatches)
-            .where(
-              and(
-                eq(financeReimbursementMatches.userId, userId),
-                inArray(
-                  financeReimbursementMatches.reimbursementId,
-                  rows.map((row) => row.id),
-                ),
-              ),
-            );
-    return {
-      excludedByAllocation: excludedReimbursementCentsByAllocation(rows),
-      matchedByCredit: matchedReimbursementCentsByCredit(matches),
-    };
-  }
-
   async function candidateLedgerProjection(
     userId: string,
     scope: MaintenanceScope,
@@ -1119,11 +1148,14 @@ export function createFinanceService({
       safeChanges: Array<Record<string, unknown>>;
     }>,
     executor: FinanceReadExecutor = db,
+    reviewActivity?: RecognitionInput,
   ) {
+    const timezone = await planningTimezone(userId, executor);
     const conditions = [eq(financeTransactions.userId, userId)];
     if (scope.type === "window") {
-      conditions.push(gte(financeTransactions.transactionDate, scope.start));
-      conditions.push(lte(financeTransactions.transactionDate, scope.end));
+      const day = financePostingDay(timezone);
+      conditions.push(gte(day, scope.start));
+      conditions.push(lte(day, scope.end));
     } else if (scope.type === "target") {
       if (scope.entityType === "finance_transaction")
         conditions.push(eq(financeTransactions.id, scope.id));
@@ -1131,11 +1163,15 @@ export function createFinanceService({
         conditions.push(eq(financeTransactions.accountId, scope.id));
       else conditions.push(sql`false`);
     }
-    const transactions = await executor
+    const sourceTransactions = await executor
       .select()
       .from(financeTransactions)
       .where(and(...conditions))
       .orderBy(financeTransactions.id);
+    const transactions = sourceTransactions.map((row) => ({
+      ...row,
+      transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
+    }));
     const transactionIds = transactions.map((item) => item.id);
     const allocations = transactionIds.length
       ? await executor
@@ -1189,7 +1225,7 @@ export function createFinanceService({
                 ? transaction.transactionDate
                 : latest,
             null,
-          ) ?? now().toISOString().slice(0, 10));
+          ) ?? financeSpendingLocalDate(now().toISOString(), timezone));
     const months =
       scope.type === "window"
         ? Array.from(
@@ -1286,7 +1322,9 @@ export function createFinanceService({
     const projectedRecurringObligations = recurringObligations.map((item) => ({ ...item }));
     let matchedReimbursementIncome = 0;
     let workItems = 0;
+    const proposedMatches: RecognitionInput["matches"] = [];
     const projectedTransactions = transactions.map((item) => ({
+      accountId: item.accountId,
       amount: item.amount,
       category: item.category,
       categoryId: item.categoryId,
@@ -1393,6 +1431,11 @@ export function createFinanceService({
             );
           } else if (input.operation === "match_credit") {
             matchedReimbursementIncome += toCents(input.amount as number);
+            proposedMatches.push({
+              amount: toCents(input.amount as number),
+              reimbursementId: input.reimbursementId as string,
+              creditTransactionId: input.creditTransactionId as string,
+            });
             projectedReimbursements = projectedReimbursements.map((reimbursement) =>
               reimbursement.id === input.reimbursementId
                 ? {
@@ -1445,6 +1488,7 @@ export function createFinanceService({
               const id = `candidate:${item.ordinal}`;
               inScope.add(id);
               projectedTransactions.push({
+                accountId: input.accountId,
                 amount: toCents(input.amount),
                 category: input.category ?? null,
                 categoryId: null,
@@ -1596,7 +1640,7 @@ export function createFinanceService({
         ? null
         : (profileExpectedNetIncome ?? plannedIncome) - recurringCommittedOutflow;
     const revisionContributors = [
-      ...transactions.map((item) => ({
+      ...sourceTransactions.map((item) => ({
         actionKind: item.id,
         disposition: item.updatedAt.toISOString(),
         expectedRevision: item.categoryId,
@@ -1675,8 +1719,54 @@ export function createFinanceService({
     ].toSorted((left, right) =>
       stableFinanceActionInput(left).localeCompare(stableFinanceActionInput(right)),
     );
+    // Keep the challenge hash and its original scope intact. A review can
+    // additionally evaluate those same prepared edits against the exact posted
+    // position snapshot, preserving linked transfers, refunds and owner shares.
+    function previewPeriod(base: RecognitionInput) {
+      const accounts = new Set(base.accounts.map((row) => row.id));
+      const original = new Map(base.transactions.map((row) => [row.id, row]));
+      const projected = projectedTransactions.filter((row) => accounts.has(row.accountId));
+      const replacements = new Set(projected.map((row) => row.id));
+      const affected = new Set(
+        base.allocations.filter((row) => replacements.has(row.transactionId)).map((row) => row.id),
+      );
+      const additions = projectedAllocations.filter((row) => replacements.has(row.transactionId));
+      for (const row of additions) affected.add(row.id);
+      const proposed = recognizeFinanceActivity({
+        ...base,
+        transactions: [
+          ...base.transactions.filter((row) => !replacements.has(row.id)),
+          ...projected.map((row) => ({
+            userId,
+            currencyCode: null,
+            pendingTransactionId: null,
+            providerDirection: null,
+            providerTransactionId: null,
+            reconciliationStatus: "not_applicable" as const,
+            transferGroupId: null,
+            ...original.get(row.id),
+            ...row,
+          })),
+        ],
+        allocations: [
+          ...base.allocations.filter((row) => !replacements.has(row.transactionId)),
+          ...additions,
+        ],
+        reimbursements: [
+          ...base.reimbursements.filter((row) => !affected.has(row.allocationId)),
+          ...projectedReimbursements.filter((row) => affected.has(row.allocationId)),
+        ],
+        matches: [...base.matches, ...proposedMatches],
+      });
+      return {
+        personalCents: netPostedSpendCents(proposed),
+        grossCents: proposed.grossPostedExpenseCents,
+        incomeCents: proposed.observedIncomeCents,
+      };
+    }
     const sourceRevision = financeCandidateRevision(revisionContributors);
     return {
+      ...(reviewActivity ? { proposedPeriod: previewPeriod(reviewActivity) } : {}),
       assumptions: [
         "Prepared candidate items are projected in ordinal order without canonical writes.",
       ],
@@ -1714,8 +1804,9 @@ export function createFinanceService({
     }>,
     discoveryRevision: string | null,
     executor: FinanceReadExecutor = db,
+    reviewActivity?: RecognitionInput,
   ) {
-    const overlay = await candidateLedgerProjection(userId, scope, items, executor);
+    const overlay = await candidateLedgerProjection(userId, scope, items, executor, reviewActivity);
     return {
       ...overlay,
       revision: financeCandidateRevision([
@@ -1903,6 +1994,7 @@ export function createFinanceService({
     merchant: string,
     executor: FinanceReadExecutor = db,
   ) {
+    if (!normalizedMerchant(merchant)) return undefined;
     const [rule] = await executor
       .select({ category: financeCategoryRules.category })
       .from(financeCategoryRules)
@@ -2042,6 +2134,7 @@ export function createFinanceService({
     await onProgress?.();
     await assertMaintenanceScopeOwned(userId, scope);
     return db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
       await assertMaintenanceClaim(tx, context);
       // Account locks serialize reconciliation runs for one user. Transaction
       // locks then ensure decisions are evaluated from current rows and cannot
@@ -2052,8 +2145,7 @@ export function createFinanceService({
         .where(eq(financeAccounts.userId, userId))
         .orderBy(financeAccounts.id)
         .for("update");
-      const transfers = await categoryForName(userId, transferCategory, tx);
-      const rent = await categoryForName(userId, rentCategory, tx);
+      await ensureCategories(userId, tx);
       const accountById = new Map(lockedAccounts.map((account) => [account.id, account]));
       const sourceFor = (item: typeof financeTransactions.$inferSelect) => {
         const sourceAccount = accountById.get(item.accountId);
@@ -2075,9 +2167,11 @@ export function createFinanceService({
                 .limit(1)
             )[0]?.transactionId ?? null)
           : null;
+      const timezone = await planningTimezone(userId, tx);
       const inScope = (item: typeof financeTransactions.$inferSelect) => {
-        if (scope.type === "window") {
-          return item.transactionDate >= scope.start && item.transactionDate <= scope.end;
+        if (scope.type === "window" && timezone) {
+          const day = financeSpendingLocalDate(item.transactionDate, timezone);
+          return day >= scope.start && day <= scope.end;
         }
         if (scope.type !== "target") return true;
         if (scope.entityType === "finance_transaction") return item.id === scope.id;
@@ -2090,6 +2184,7 @@ export function createFinanceService({
       const movementDirection = (item: typeof financeTransactions.$inferSelect) =>
         item.direction === "transfer" ? item.providerDirection : item.direction;
       const isMovementCandidate = (item: typeof financeTransactions.$inferSelect) =>
+        !item.transferGroupId &&
         item.reconciliationStatus !== "matched" &&
         item.reconciliationStatus !== "confirmed" &&
         (item.direction === "transfer" ||
@@ -2109,9 +2204,7 @@ export function createFinanceService({
       const candidateIds = candidateRows
         .filter(inScope)
         .filter((item) => !hasExplicitDecision(item))
-        .filter(
-          (item) => isMovementCandidate(item) || (!exactOnly && isRentMerchant(item.merchant)),
-        )
+        .filter((item) => isMovementCandidate(item))
         .map((item) => item.id);
       const transactions: Array<typeof financeTransactions.$inferSelect> = [];
       for (let offset = 0; offset < candidateIds.length; offset += 1_000) {
@@ -2128,30 +2221,26 @@ export function createFinanceService({
           .for("update");
         transactions.push(...locked);
       }
-      const rentTransactions = exactOnly
-        ? []
-        : transactions
-            .filter((item) => isRentMerchant(item.merchant))
-            .filter((item) => !hasExplicitDecision(item))
-            .filter(
-              (item) =>
-                item.categoryId !== rent.id ||
-                item.category !== rentCategory ||
-                item.categoryConfidence !== 10_000 ||
-                item.categorySource !== "rule" ||
-                item.direction !== "expense" ||
-                item.needsReview,
-            );
       const movementCandidates = transactions.filter(
-        (item) =>
-          !item.pending &&
-          (exactOnly || !isRentMerchant(item.merchant)) &&
-          !hasExplicitDecision(item) &&
-          isMovementCandidate(item),
+        (item) => !item.pending && !hasExplicitDecision(item) && isMovementCandidate(item),
       );
-      const pairedIds = new Set<string>();
+      const reserved = await reservedLedgerTransactions(
+        tx,
+        userId,
+        movementCandidates.map((row) => row.id),
+      );
+      const allCandidates = [
+        ...movementCandidates,
+        ...candidateRows.filter(
+          (item) =>
+            !inScope(item) &&
+            !item.pending &&
+            !hasExplicitDecision(item) &&
+            isMovementCandidate(item),
+        ),
+      ];
       const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
-        movementCandidates.filter(
+        allCandidates.filter(
           (candidate) =>
             candidate.id !== item.id &&
             candidate.accountId !== item.accountId &&
@@ -2162,170 +2251,64 @@ export function createFinanceService({
             item.currencyCode !== null &&
             candidate.currencyCode === item.currencyCode &&
             Math.abs(
-              Date.parse(`${candidate.transactionDate}T12:00:00Z`) -
-                Date.parse(`${item.transactionDate}T12:00:00Z`),
+              Date.parse(financeSpendingLocalDate(candidate.transactionDate, timezone)) -
+                Date.parse(financeSpendingLocalDate(item.transactionDate, timezone)),
             ) <=
               3 * 24 * 60 * 60 * 1000,
         );
-      for (const debit of movementCandidates) {
-        if (movementDirection(debit) !== "expense" || pairedIds.has(debit.id)) continue;
-        const matches = compatibleCounterparts(debit);
-        const credit = matches.length === 1 ? matches[0] : undefined;
-        if (!credit || compatibleCounterparts(credit).length !== 1 || pairedIds.has(credit.id)) {
-          continue;
+      // Matching evidence can prompt review. Only an approved, revision-bound
+      // decision may exclude a pair from spending or resolve either review.
+      // Examine the whole candidate set for ambiguity, then scope writes only.
+      for (const item of movementCandidates) {
+        if (!inScope(item) || reserved.has(item.id)) continue;
+        if (exactOnly) {
+          const matches = compatibleCounterparts(item);
+          const counterpart = matches[0];
+          if (
+            matches.length !== 1 ||
+            !counterpart ||
+            reserved.has(counterpart.id) ||
+            !inScope(counterpart) ||
+            compatibleCounterparts(counterpart).length !== 1
+          )
+            continue;
         }
-        pairedIds.add(debit.id);
-        pairedIds.add(credit.id);
-        const transferGroupId = randomUUID();
-        await tx
-          .update(financeTransactions)
-          .set({
-            category: transferCategory,
-            categoryConfidence: 10_000,
-            categoryId: transfers.id,
-            categoryRationale: "Matched as movement between accounts, not new spending.",
-            categorySource: "rule",
-            direction: "transfer",
-            needsReview: false,
-            reconciliationStatus: "matched",
-            transferGroupId,
-            updatedAt: now(),
-          })
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.id, [debit.id, credit.id]),
-            ),
-          );
-        const auditContext =
-          context ??
-          ({
-            principal: {
-              actorId: userId,
-              actorType: "system",
-              userId,
-            },
-            requestId: `finance-reconciliation:${userId}`,
-          } as const);
-        await tx.insert(auditEvents).values(
-          [debit, credit].map((item) =>
-            auditValues({
-              action: "finance.transfer_reconciled",
-              after: {
-                direction: "transfer",
-                ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
-                reconciliationStatus: "matched",
-                transferGroupId,
-              },
-              before: {
-                direction: item.direction,
-                reconciliationStatus: item.reconciliationStatus,
-                transferGroupId: item.transferGroupId,
-              },
-              entityId: item.id,
-              entityType: "finance_transaction",
-              ...auditContext,
-            }),
-          ),
-        );
-      }
-      if (pairedIds.size > 0) {
-        await tx
-          .update(financeReviewCases)
-          .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.transactionId, [...pairedIds]),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
-            ),
-          );
-      }
-      if (!exactOnly) {
-        const transferCandidates = movementCandidates.filter((item) => !pairedIds.has(item.id));
-        for (const item of transferCandidates) {
-          const source = sourceFor(item);
-          if (!item.needsReview || item.reconciliationStatus !== "candidate") {
-            const [updated] = await tx
-              .update(financeTransactions)
-              .set({ needsReview: true, reconciliationStatus: "candidate", updatedAt: now() })
-              .where(
-                and(eq(financeTransactions.id, item.id), eq(financeTransactions.userId, userId)),
-              )
-              .returning();
-            if (updated && context?.maintenance) {
-              await tx.insert(auditEvents).values(
-                auditValues({
-                  action: "finance.transfer_candidate_queued",
-                  after: {
-                    ...transactionAuditSnapshot(transaction(updated)),
-                    ...maintenanceAuditAttribution(context, source),
-                  },
-                  before: transactionAuditSnapshot(transaction(item)),
-                  entityId: item.id,
-                  entityType: "finance_transaction",
-                  ...context,
-                }),
-              );
-            }
-          }
-          await putInReview(
-            item.id,
-            userId,
-            "possible_transfer",
-            null,
-            "Provider marked this movement as a transfer, but no internal counterpart is confirmed.",
-            tx,
-            context,
-            source,
-          );
-        }
-        if (rentTransactions.length) {
-          const updatedRent = await tx
+        const source = sourceFor(item);
+        if (!item.needsReview || item.reconciliationStatus !== "candidate") {
+          const [updated] = await tx
             .update(financeTransactions)
-            .set({
-              category: rentCategory,
-              categoryConfidence: 10_000,
-              categoryId: rent.id,
-              categoryRationale: "User rule: Lee Tachman/Tackman is rent.",
-              categorySource: "rule",
-              direction: "expense",
-              needsReview: false,
-              updatedAt: now(),
-            })
-            .where(
-              and(
-                eq(financeTransactions.userId, userId),
-                inArray(
-                  financeTransactions.id,
-                  rentTransactions.map((item) => item.id),
-                ),
-              ),
-            )
+            .set({ needsReview: true, reconciliationStatus: "candidate", updatedAt: now() })
+            .where(and(eq(financeTransactions.id, item.id), eq(financeTransactions.userId, userId)))
             .returning();
-          if (context?.maintenance) {
-            const beforeById = new Map(rentTransactions.map((item) => [item.id, item]));
+          if (updated && context?.maintenance) {
             await tx.insert(auditEvents).values(
-              updatedRent.map((updated) => {
-                const before = beforeById.get(updated.id);
-                if (!before) throw new AppError("conflict", "The rent classification set changed.");
-                return auditValues({
-                  action: "finance.rent_rule_applied",
-                  after: {
-                    ...transactionAuditSnapshot(transaction(updated)),
-                    ...maintenanceAuditAttribution(context, sourceFor(before)),
-                  },
-                  before: transactionAuditSnapshot(transaction(before)),
-                  entityId: updated.id,
-                  entityType: "finance_transaction",
-                  ...context,
-                });
+              auditValues({
+                action: "finance.transfer_candidate_queued",
+                after: {
+                  ...transactionAuditSnapshot(transaction(updated)),
+                  ...maintenanceAuditAttribution(context, source),
+                },
+                before: transactionAuditSnapshot(transaction(item)),
+                entityId: item.id,
+                entityType: "finance_transaction",
+                ...context,
               }),
             );
           }
         }
+        await putInReview(
+          item.id,
+          userId,
+          "possible_transfer",
+          null,
+          "Provider marked this movement as a transfer, but no internal counterpart is confirmed.",
+          tx,
+          context,
+          source,
+          "preserve_open_context_rationale",
+        );
       }
-      return { paired: pairedIds.size / 2, transfers: pairedIds.size };
+      return { paired: 0, transfers: 0 };
     });
   }
   async function repairHeuristicTransfers(
@@ -2351,6 +2334,7 @@ export function createFinanceService({
           )[0]?.transactionId
         : undefined;
     return db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
       await assertMaintenanceClaim(tx, context);
       const lockedAccounts = await tx
         .select()
@@ -2365,12 +2349,11 @@ export function createFinanceService({
       if (plaidAccountIds.length === 0) {
         return { complete: true, inspected: 0, nextCursor: null, repaired: 0 };
       }
+      const postingDay =
+        scope.type === "window" ? financePostingDay(await planningTimezone(userId, tx)) : undefined;
       const scopeCondition =
-        scope.type === "window"
-          ? and(
-              gte(financeTransactions.transactionDate, scope.start),
-              lte(financeTransactions.transactionDate, scope.end),
-            )
+        scope.type === "window" && postingDay
+          ? and(gte(postingDay, scope.start), lte(postingDay, scope.end))
           : scope.type === "target" && scope.entityType === "finance_account"
             ? eq(financeTransactions.accountId, scope.id)
             : scope.type === "target" && scope.entityType === "finance_transaction"
@@ -2406,8 +2389,14 @@ export function createFinanceService({
         .orderBy(financeTransactions.id)
         .for("update")
         .limit(sliceLimit);
+      const reserved = await reservedLedgerTransactions(
+        tx,
+        userId,
+        rows.map((row) => row.id),
+      );
       let repaired = 0;
       for (const [index, item] of rows.entries()) {
+        if (reserved.has(item.id)) continue;
         if (index > 0 && index % 25 === 0) await assertMaintenanceClaim(tx, context);
         // The fenced query above selects only rows from the locked Plaid
         // account set with a non-null provider direction and the exact legacy
@@ -2477,60 +2466,51 @@ export function createFinanceService({
     }
     return plaid;
   }
-  /**
-   * Card-payment rows dated in [from, to] that settle a card whose purchases are observed.
-   * The account filter mirrors `observesCardPurchases`; rows a few days outside the range
-   * are read so a payment and its receipt can pair across a month boundary.
-   */
-  async function settledCardPayments(
-    userId: string,
-    from: string,
-    to: string,
-    executor: FinanceReadExecutor = db,
+  function checkCreationOwner(
+    input: CreateFinanceAccountInput | CreateFinanceTransactionInput,
+    context: MutationContext,
   ) {
-    const cards = await executor
-      .select({ id: financeAccounts.id })
-      .from(financeAccounts)
-      .where(
-        and(
-          eq(financeAccounts.userId, userId),
-          eq(financeAccounts.kind, "debt"),
-          eq(financeAccounts.includeInPlanning, true),
-          eq(financeAccounts.providerType, "credit"),
-          eq(financeAccounts.status, "connected"),
-        ),
-      );
-    if (cards.length === 0) return new Set<string>();
-    const cardIds = cards.map((card) => card.id);
-    const shift = (date: string, days: number) =>
-      new Date(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + days * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-    const rows = await executor
-      .select({
-        accountId: financeTransactions.accountId,
-        amount: financeTransactions.amount,
-        category: financeTransactions.category,
-        categorySource: financeTransactions.categorySource,
-        direction: financeTransactions.direction,
-        id: financeTransactions.id,
-        providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
-        transactionDate: financeTransactions.transactionDate,
-      })
-      .from(financeTransactions)
-      .where(
-        and(
-          eq(financeTransactions.userId, userId),
-          gte(financeTransactions.transactionDate, shift(from, -5)),
-          lte(financeTransactions.transactionDate, shift(to, 5)),
-          or(
-            eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
-            inArray(financeTransactions.accountId, cardIds),
-          ),
-        ),
-      );
-    return settledCardPaymentIds(rows, new Set(cardIds));
+    if (input.expectedOwnerId !== undefined && input.expectedOwnerId !== context.principal.userId)
+      throw new AppError("forbidden", "The signed-in account changed. Open Finance again.");
   }
+  // Only direct interactive creates use these receipts. Prepared actions already
+  // carry their own approval, transaction and terminal receipt.
+  async function createOnce<T extends { id: string }>(
+    intent: Pick<FinanceCreationIntent, "kind" | "idempotencyKey">,
+    payload: CreateFinanceAccountInput | CreateFinanceTransactionInput,
+    context: MutationContext,
+    write: (tx: SourceAdmissionTransaction) => Promise<T>,
+    reload: (id: string) => Promise<T>,
+  ): Promise<T> {
+    const authorization = await loadFinanceAuthorization({ db, ...context });
+    if (
+      authorization.actorType !== "user" ||
+      authorization.actorId !== authorization.userId ||
+      payload.expectedOwnerId !== authorization.userId
+    )
+      throw new AppError("forbidden", "Only the account owner can use this creation key.");
+    // Store only an identifier. Subsequent reads must not resurrect old balances,
+    // removed accounts or deleted transactions from a cached response.
+    let created: T | undefined;
+    const receipt = await executeFinanceIdempotently(
+      db,
+      authorization,
+      {
+        idempotencyKey: intent.idempotencyKey,
+        operation: `finance.${intent.kind}.create`,
+        conflictOnPayloadChange: true,
+        requireUserAdmission: true,
+        ...(intent.kind === "transaction" ? { lockLedgerTopology: true as const } : {}),
+        payload,
+      },
+      async (tx) => {
+        created = await write(tx);
+        return { id: created.id };
+      },
+    );
+    return created ?? reload(receipt.id);
+  }
+
   async function ownedAccount(userId: string, id: string, executor: FinanceReadExecutor = db) {
     const [row] = await executor
       .select()
@@ -2654,36 +2634,74 @@ export function createFinanceService({
       sourceType: "finance_recurring_obligation",
     };
   }
+  /** The open review queue with its total, so a capped page never hides held reviews. */
+  async function listReviewQueuePage(
+    userId: string,
+    { id, limit = 50, offset = 0 }: { id?: string | undefined; limit?: number; offset?: number },
+  ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
+    const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
+    const where = and(
+      eq(financeReviewCases.userId, userId),
+      id ? eq(financeReviewCases.id, id) : undefined,
+      inArray(financeReviewCases.status, ["deferred", "open"]),
+    );
+    // One snapshot, so the page and its total always agree.
+    const { reviews, total } = await db.transaction(
+      async (tx) => {
+        const reviews = await tx
+          .select()
+          .from(financeReviewCases)
+          .where(where)
+          .orderBy(desc(financeReviewCases.updatedAt), desc(financeReviewCases.id))
+          .limit(limit)
+          .offset(offset);
+        const [count] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(financeReviewCases)
+          .where(where);
+        return { reviews, total: count?.total ?? 0 };
+      },
+      { accessMode: "read only", isolationLevel: "repeatable read" },
+    );
+    return {
+      nextOffset: offset + reviews.length < total ? offset + reviews.length : null,
+      reviews: await Promise.all(
+        reviews.map(async (review) => {
+          const current = await ownedTransaction(userId, review.transactionId);
+          const suggestedCategory = review.suggestedCategoryId
+            ? categories.get(review.suggestedCategoryId)
+            : undefined;
+          return {
+            createdAt: review.createdAt.toISOString(),
+            revision: review.contextualRevision.toString(),
+            transactionRevision: current.contextualRevision.toString(),
+            id: review.id,
+            rationale: review.rationale,
+            reason: review.reason,
+            status: review.status,
+            suggestedCategory: suggestedCategory ? categoryValue(suggestedCategory) : null,
+            transaction: await enrichTransaction(current),
+          };
+        }),
+      ),
+      total,
+    };
+  }
+
   async function enrichTransaction(
     row: typeof financeTransactions.$inferSelect,
     executor: FinanceReadExecutor = db,
   ) {
-    const merchant = row.merchantId
-      ? (
-          await executor
-            .select()
-            .from(financeMerchants)
-            .where(eq(financeMerchants.id, row.merchantId))
-            .limit(1)
-        )[0]
-      : null;
-    const normalizedDisplayName = normalizedMerchant(row.merchant).replaceAll("-", " ");
-    const allocations = await executor
-      .select()
-      .from(financeTransactionAllocations)
-      .where(eq(financeTransactionAllocations.transactionId, row.id))
-      .orderBy(financeTransactionAllocations.allocationOrder);
-    return transaction(
-      row,
-      merchant?.displayName ?? titleCaseMerchant(normalizedDisplayName || row.merchant),
-      allocations.map(transactionAllocation),
-    );
+    const [value] = await enrichTransactions([row], executor);
+    return requireDatabaseRecord(value, "The financial transaction was not found.");
   }
 
   async function enrichTransactions(
     rows: Array<typeof financeTransactions.$inferSelect>,
     executor: FinanceReadExecutor = db,
   ): Promise<FinanceTransaction[]> {
+    const timestamped = rows.find((item) => item.transactionDate.includes("T"));
+    const timezone = timestamped ? await planningTimezone(timestamped.userId, executor) : null;
     const merchantIds = [
       ...new Set(rows.map((item) => item.merchantId).filter(Boolean)),
     ] as string[];
@@ -2717,7 +2735,9 @@ export function createFinanceService({
     return rows.map((item) => {
       const normalizedDisplayName = normalizedMerchant(item.merchant).replaceAll("-", " ");
       return transaction(
-        item,
+        timezone
+          ? { ...item, transactionDate: financeSpendingLocalDate(item.transactionDate, timezone) }
+          : item,
         (item.merchantId ? merchantNames.get(item.merchantId) : null) ??
           titleCaseMerchant(normalizedDisplayName || item.merchant),
         allocationsByTransaction.get(item.id) ?? [],
@@ -2725,116 +2745,13 @@ export function createFinanceService({
     });
   }
 
-  /**
-   * Spent per budget line: expenses count, refunds and reversals subtract, card payments that
-   * settle observed card purchases do not count. Pending charges count only when asked for.
-   */
-  async function budgetProjection(
-    userId: string,
-    month: string,
-    { includePending = false }: { includePending?: boolean } = {},
-  ) {
-    const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
-    const [budgets, allocations, transactions] = await Promise.all([
-      db
-        .select()
-        .from(financeBudgets)
-        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
-        .orderBy(financeBudgets.category),
-      db
-        .select({
-          allocation: financeTransactionAllocations,
-          category: financeCategories,
-          transaction: financeTransactions,
-        })
-        .from(financeTransactionAllocations)
-        .innerJoin(
-          financeTransactions,
-          eq(financeTransactions.id, financeTransactionAllocations.transactionId),
-        )
-        .innerJoin(
-          financeCategories,
-          eq(financeCategories.id, financeTransactionAllocations.categoryId),
-        )
-        .where(
-          and(
-            eq(financeTransactionAllocations.userId, userId),
-            eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, `${month}-01`),
-            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-          ),
-        ),
-      db
-        .select()
-        .from(financeTransactions)
-        .where(
-          and(
-            eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, `${month}-01`),
-            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-          ),
-        ),
-    ]);
-    const allocationTransactionIds = new Set(allocations.map((item) => item.transaction.id));
-    const reimbursement = await reimbursementProjection(
-      userId,
-      allocations.map((item) => item.allocation.id),
-    );
-    return budgets.map((item) => {
-      const transactionIds = new Set<string>();
-      const allocationSpent = allocations
-        .filter(
-          ({ allocation, category }) =>
-            allocation.state === "active" && category.name === item.category,
-        )
-        .reduce((sum, { allocation, transaction }) => {
-          const personalAmount =
-            allocation.treatment === "personal"
-              ? allocation.amount
-              : Math.max(
-                  0,
-                  allocation.amount - (reimbursement.excludedByAllocation.get(allocation.id) ?? 0),
-                );
-          if (
-            personalAmount > 0 &&
-            budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
-          )
-            transactionIds.add(transaction.id);
-          return (
-            sum +
-            (budgetImpact(transaction, includePending, settled.has(transaction.id)) < 0
-              ? -personalAmount
-              : budgetImpact(transaction, includePending, settled.has(transaction.id)) > 0
-                ? personalAmount
-                : 0)
-          );
-        }, 0);
-      const legacySpent = transactions
-        .filter(
-          (transaction) =>
-            !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
-        )
-        .reduce((sum, transaction) => {
-          const impact = budgetImpact(transaction, includePending, settled.has(transaction.id));
-          if (impact !== 0) transactionIds.add(transaction.id);
-          return sum + impact;
-        }, 0);
-      const spent = allocationSpent + legacySpent;
-      return {
-        transactionIds: [...transactionIds],
-        budget: budget(item),
-        remaining: (item.limit - spent) / 100,
-        spent: spent / 100,
-      };
-    });
-  }
-
   async function listTransactionsPage(
     userId: string,
     query: TransactionListQuery,
-    executor: FinanceReadExecutor = db,
+    executor: SourceAdmissionTransaction,
   ) {
     const conditions = [eq(financeTransactions.userId, userId)];
+    let shares: Map<string, number> | undefined;
     if (query.budgetId) {
       const [selected] = await executor
         .select()
@@ -2842,36 +2759,38 @@ export function createFinanceService({
         .where(and(eq(financeBudgets.id, query.budgetId), eq(financeBudgets.userId, userId)))
         .limit(1);
       if (!selected) throw new AppError("not_found", "Budget not found.");
-      const projection = (await budgetProjection(userId, selected.month)).find(
-        (item) => item.budget.id === selected.id,
-      );
-      const ids = projection?.transactionIds ?? [];
+      const projection = (
+        await categoryBudgetStatus(db, executor, userId, now(), selected.month, { drillDown: true })
+      ).find((item) => item.budget.id === selected.id);
+      shares = projection?.contributions;
+      const ids = [...(shares?.keys() ?? [])];
       conditions.push(ids.length ? inArray(financeTransactions.id, ids) : sql`false`);
     }
     const sortBy = query.sortBy ?? "date";
     const sortDirection = query.sortDirection ?? "desc";
-    if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
-    if (query.categoryId) conditions.push(eq(financeTransactions.categoryId, query.categoryId));
+    for (const condition of transactionFilterConditions(query)) conditions.push(condition);
+    const displayName = sql<string>`coalesce((select ${financeMerchants.displayName} from ${financeMerchants} where ${financeMerchants.id}=${financeTransactions.merchantId} and ${financeMerchants.userId}=${financeTransactions.userId}), ${financeTransactions.merchant})`;
     if (query.search) {
       const literal = `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
       const match = or(
         ilike(financeTransactions.merchant, literal),
+        ilike(displayName, literal),
         ilike(financeTransactions.notes, literal),
       );
       if (match) conditions.push(match);
     }
-    if (query.from) conditions.push(gte(financeTransactions.transactionDate, query.from));
-    if (query.to) conditions.push(lte(financeTransactions.transactionDate, query.to));
+    if (query.from) conditions.push(gte(ownerPostingDay(userId), query.from));
+    if (query.to) conditions.push(lte(ownerPostingDay(userId), query.to));
     if (query.pending !== undefined)
       conditions.push(eq(financeTransactions.pending, query.pending));
     if (query.review === "needs_review") conditions.push(eq(financeTransactions.needsReview, true));
     if (query.review === "resolved") conditions.push(eq(financeTransactions.needsReview, false));
     const sortColumn =
       sortBy === "amount"
-        ? financeTransactions.amount
+        ? sql`${financeTransactions.amount}`
         : sortBy === "merchant"
-          ? financeTransactions.merchant
-          : financeTransactions.transactionDate;
+          ? displayName
+          : ownerPostingDay(userId);
     if (query.cursor) {
       const cursor = decodeTransactionCursor(query.cursor);
       if (cursor.sortBy !== sortBy || cursor.direction !== sortDirection) {
@@ -2890,7 +2809,11 @@ export function createFinanceService({
       if (paginationCondition) conditions.push(paginationCondition);
     }
     const rows = await executor
-      .select()
+      .select({
+        row: ownerTransactionColumns(userId),
+        displayName,
+        manualEntry: manualEntryReceipt,
+      })
       .from(financeTransactions)
       .where(and(...conditions))
       .orderBy(
@@ -2900,12 +2823,37 @@ export function createFinanceService({
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
-    const items = await enrichTransactions(page, executor);
+    const items = await enrichTransactions(
+      page.map((entry) => entry.row),
+      executor,
+    );
+    items.forEach((item, index) => {
+      item.manualEntry = page[index]?.manualEntry === true;
+      const share = shares?.get(item.id);
+      if (share !== undefined) item.matchingCategoryAmount = Math.abs(share) / 100;
+    });
+    if (query.categoryId && !query.budgetId)
+      for (const item of items) {
+        item.matchingCategoryAmount = item.allocations?.length
+          ? item.allocations.reduce(
+              (sum, allocation) =>
+                sum +
+                (allocation.state === "active" && allocation.categoryId === query.categoryId
+                  ? toCents(allocation.amount)
+                  : 0),
+              0,
+            ) / 100
+          : item.amount;
+      }
     return {
       items,
       nextCursor:
         rows.length > query.limit && last
-          ? encodeTransactionCursor(last, sortBy, sortDirection)
+          ? encodeTransactionCursor(
+              { ...last.row, merchant: last.displayName },
+              sortBy,
+              sortDirection,
+            )
           : null,
     };
   }
@@ -2944,6 +2892,20 @@ export function createFinanceService({
     return next;
   }
 
+  const categoryPromptReasons = ["low_confidence", "unknown_merchant", "one_time"] as const;
+  const categoryPromptCodes = [
+    "category_ambiguity",
+    "merchant_identity",
+    "missing_provenance",
+  ] as const;
+  const isCategoryPrompt = (reason: string) =>
+    categoryPromptReasons.some((value) => value === reason);
+  const canRefreshCategory = (review: typeof financeReviewCases.$inferSelect) =>
+    isCategoryPrompt(review.reason) &&
+    review.economicEventId === null &&
+    categoryPromptCodes.some((code) => code === review.reasonCode) &&
+    review.status === "open" &&
+    review.humanAction.state === "absent";
   async function putInReview(
     transactionId: string,
     userId: string,
@@ -2970,14 +2932,23 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
-          // A card-purpose question is its own case; never repurpose it.
-          ne(financeReviewCases.reason, cardPurposeReviewReason),
+          // Match the question as well as its parent. A transaction can
+          // need a provider correction, a receipt and a category at once.
+          isCategoryPrompt(reason)
+            ? and(
+                inArray(financeReviewCases.reason, categoryPromptReasons),
+                inArray(financeReviewCases.reasonCode, categoryPromptCodes),
+                isNull(financeReviewCases.economicEventId),
+              )
+            : eq(financeReviewCases.reason, reason),
         ),
       )
       .orderBy(desc(financeReviewCases.updatedAt))
       .limit(1);
-    const [existing] = await (reviewPolicy ? existingQuery.for("update") : existingQuery);
+    const [existing] = await existingQuery.for("update");
     if (existing) {
+      if (existing.status === "deferred" || existing.humanAction.state !== "absent")
+        return existing;
       if (
         existing.reason === reason &&
         existing.suggestedCategoryId === suggestedCategoryId &&
@@ -3132,6 +3103,23 @@ export function createFinanceService({
       .onConflictDoNothing();
   }
 
+  type LearnedRule = Pick<
+    typeof financeCategoryRules.$inferInsert,
+    "category" | "merchantNormalized" | "userId"
+  >;
+  type RuleBatch = {
+    snapshot: Awaited<ReturnType<typeof loadRulePreviews>>;
+    pending: LearnedRule[];
+  };
+  async function learnCategoryRule(tx: FinanceWriteExecutor, rule: LearnedRule) {
+    await tx
+      .insert(financeCategoryRules)
+      .values(rule)
+      .onConflictDoUpdate({
+        set: { category: rule.category, updatedAt: nextRuleVersion, rationale: null, evidence: {} },
+        target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
+      });
+  }
   async function applyCategorization(
     decision: ApplyFinanceCategorizationsInput["decisions"][number],
     context: MutationContext,
@@ -3143,6 +3131,7 @@ export function createFinanceService({
       reconciliationStatus?: "confirmed" | "not_applicable";
       requiredReviewId?: string;
       reviewedExecution?: boolean;
+      ruleBatch?: RuleBatch;
     } = {},
     executor?: FinanceActionWriteExecutor,
   ) {
@@ -3418,9 +3407,9 @@ export function createFinanceService({
       return { applied: false, replayed, threshold, transaction: beforeValue };
     }
     const apply = async (tx: FinanceActionWriteExecutor) => {
+      await lockReimbursementTopology(tx, context.principal.userId);
       if (options.reviewedExecution)
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
-      await lockReimbursementTopology(tx, context.principal.userId);
       await assertMaintenanceClaim(tx, context);
       const [current] = await tx
         .select()
@@ -3436,6 +3425,15 @@ export function createFinanceService({
       if (!current || current.updatedAt.toISOString() !== decision.expectedTransactionUpdatedAt) {
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
+      if (options.direction === "transfer") {
+        await assertTransferLegsAvailable(tx, context.principal.userId, [
+          current.id,
+          ...(batchScope?.transferCounterpart
+            ? [batchScope.transferCounterpart.transactionId]
+            : []),
+        ]);
+      }
+      await checkEditRevision(tx, current, decision);
       if (options.requiredReviewId) {
         const [requiredReview] = await tx
           .select({ status: financeReviewCases.status })
@@ -3443,6 +3441,7 @@ export function createFinanceService({
           .where(
             and(
               eq(financeReviewCases.id, options.requiredReviewId),
+              eq(financeReviewCases.transactionId, before.id),
               eq(financeReviewCases.userId, context.principal.userId),
             ),
           )
@@ -3514,26 +3513,35 @@ export function createFinanceService({
           "Pending transactions cannot create permanent categorization evidence.",
         );
       }
+      if (decision.learnMerchant === "always")
+        await confirmRule(
+          tx,
+          current.userId,
+          { operation: "create", merchant: current.merchant, category: category.name },
+          decision.rulePreviewRevision,
+          options.ruleBatch?.snapshot,
+        );
       if (!current.pending) {
-        await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
+        await assertSimpleClassification(tx, current, now);
       }
-      const outstandingReviews = batchScope
-        ? await tx
-            .select({ id: financeReviewCases.id })
-            .from(financeReviewCases)
-            .where(
-              and(
-                eq(financeReviewCases.userId, context.principal.userId),
-                eq(financeReviewCases.transactionId, before.id),
-                inArray(financeReviewCases.status, ["deferred", "open"]),
-              ),
-            )
-            .orderBy(financeReviewCases.id)
-            .for("update")
-        : [];
-      const preserveReviewFlag = outstandingReviews.some(
-        (review) => review.id !== batchScope?.reviewId,
-      );
+      // A decision about one review must not clear other evidence on the same transaction.
+      const targetReviewId = options.requiredReviewId;
+      const outstandingReviews =
+        batchScope || targetReviewId
+          ? await tx
+              .select({ id: financeReviewCases.id })
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.userId, context.principal.userId),
+                  eq(financeReviewCases.transactionId, before.id),
+                  inArray(financeReviewCases.status, ["deferred", "open"]),
+                ),
+              )
+              .orderBy(financeReviewCases.id)
+              .for("update")
+          : [];
+      const preserveReviewFlag = outstandingReviews.some((review) => review.id !== targetReviewId);
       const [updated] = await tx
         .update(financeTransactions)
         .set({
@@ -3599,26 +3607,22 @@ export function createFinanceService({
           and(
             eq(financeReviewCases.transactionId, before.id),
             eq(financeReviewCases.userId, context.principal.userId),
-            batchScope
-              ? batchScope.reviewId
-                ? eq(financeReviewCases.id, batchScope.reviewId)
-                : sql`false`
-              : undefined,
+            targetReviewId
+              ? eq(financeReviewCases.id, targetReviewId)
+              : batchScope
+                ? sql`false`
+                : undefined,
             inArray(financeReviewCases.status, ["deferred", "open"]),
           ),
         );
       if (!current.pending && decision.learnMerchant === "always") {
-        await tx
-          .insert(financeCategoryRules)
-          .values({
-            category: category.name,
-            merchantNormalized: normalizedMerchant(before.merchant),
-            userId: context.principal.userId,
-          })
-          .onConflictDoUpdate({
-            set: { category: category.name, updatedAt: now() },
-            target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
-          });
+        const rule = {
+          category: category.name,
+          merchantNormalized: normalizedMerchant(before.merchant),
+          userId: context.principal.userId,
+        };
+        if (options.ruleBatch) options.ruleBatch.pending.push(rule);
+        else await learnCategoryRule(tx, rule);
       }
       const after = await enrichTransaction(updated, tx);
       await tx.insert(auditEvents).values(
@@ -3648,63 +3652,6 @@ export function createFinanceService({
     };
     const value = executor ? await apply(executor) : await db.transaction(apply);
     return { applied: true, replayed: false, threshold, transaction: value };
-  }
-
-  /**
-   * Allocation lifecycle changes use this guard before replacing an active
-   * breakdown. Reimbursements are locked before the dependent allocations and
-   * their matches, so callers never fall through to a raw foreign-key error.
-   * Reconciliation/cancellation remains the only way to retire that ledger
-   * evidence.
-   */
-  async function assertAllocationsMayBeReplaced(
-    tx: FinanceActionWriteExecutor,
-    userId: string,
-    transactionId: string,
-  ) {
-    const allocationRows = await tx
-      .select({ id: financeTransactionAllocations.id })
-      .from(financeTransactionAllocations)
-      .where(
-        and(
-          eq(financeTransactionAllocations.userId, userId),
-          eq(financeTransactionAllocations.transactionId, transactionId),
-          eq(financeTransactionAllocations.state, "active"),
-        ),
-      )
-      .orderBy(financeTransactionAllocations.id);
-    const allocationIds = allocationRows.map((item) => item.id);
-    if (!allocationIds.length) return;
-    const cases = await tx
-      .select({ id: financeReimbursements.id })
-      .from(financeReimbursements)
-      .where(
-        and(
-          eq(financeReimbursements.userId, userId),
-          inArray(financeReimbursements.allocationId, allocationIds),
-        ),
-      )
-      .orderBy(financeReimbursements.id)
-      .for("update");
-    if (!cases.length) return;
-    await tx
-      .select({ id: financeReimbursementMatches.id })
-      .from(financeReimbursementMatches)
-      .where(
-        and(
-          eq(financeReimbursementMatches.userId, userId),
-          inArray(
-            financeReimbursementMatches.reimbursementId,
-            cases.map((item) => item.id),
-          ),
-        ),
-      )
-      .orderBy(financeReimbursementMatches.id)
-      .for("update");
-    throw new AppError(
-      "conflict",
-      "This transaction has reimbursement evidence. Cancel or adjust the reimbursement before replacing its categorization or breakdown.",
-    );
   }
 
   async function assertAccountMayBeDeleted(
@@ -3767,14 +3714,17 @@ export function createFinanceService({
     }
   }
 
-  async function planningDate(userId: string, executor: FinanceReadExecutor = db) {
+  async function planningTimezone(userId: string, executor: FinanceReadExecutor = db) {
     const [user] = await executor
       .select({ planningTimezone: users.planningTimezone })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
     if (!user) throw new AppError("not_found", "The user was not found.");
-    return localDateToIso(localDateAt(now(), user.planningTimezone));
+    return user.planningTimezone;
+  }
+  async function planningDate(userId: string, executor: FinanceReadExecutor = db) {
+    return localDateToIso(localDateAt(now(), await planningTimezone(userId, executor)));
   }
 
   const profileValue = (row: typeof financeProfiles.$inferSelect): FinanceProfile => ({
@@ -3808,7 +3758,7 @@ export function createFinanceService({
     id: row.id,
     lastObservedDate: row.lastObservedDate,
     nextExpectedDate: row.nextExpectedDate,
-    payer: row.payer,
+    payer: payrollSourceLabel(row),
     source: row.source,
     status: row.status,
   });
@@ -3929,61 +3879,283 @@ export function createFinanceService({
   }
   async function refreshCashflowIntelligence(
     userId: string,
-    executor: FinanceWriteExecutor = db,
+    executor: FinanceActionWriteExecutor = db,
     context?: MutationContext,
-  ) {
+  ): Promise<void> {
+    // Keep eligibility, credit reservations and the resulting schedule in one
+    // transaction, including standalone sync, backfill and refresh requests.
+    if (executor === db)
+      return db.transaction((tx) => refreshCashflowIntelligence(userId, tx, context));
+    await lockReimbursementTopology(executor, userId);
+    // Dates drive both schedule arithmetic and grouping. Normalize the read only,
+    // including the original charge used as a month-end anchor.
+    const timezone = await planningTimezone(userId, executor);
+    const today = financeSpendingLocalDate(now().toISOString(), timezone);
+    const postingDay = financePostingDay(timezone);
     const transactions = await executor
-      .select()
+      .select({ ...getTableColumns(financeTransactions), transactionDate: postingDay })
       .from(financeTransactions)
-      .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
-      .orderBy(asc(financeTransactions.transactionDate));
-    const today = now().toISOString().slice(0, 10);
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.pending, false),
+          lte(postingDay, today),
+        ),
+      )
+      .orderBy(asc(postingDay), asc(financeTransactions.id));
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
+    const payrollAccounts = new Set(
+      (
+        await executor
+          .select({ id: financeAccounts.id })
+          .from(financeAccounts)
+          .where(
+            and(
+              eq(financeAccounts.userId, userId),
+              eq(financeAccounts.currencyCode, "USD"),
+              eq(financeAccounts.kind, "cash"),
+              eq(financeAccounts.includeInPlanning, true),
+              inArray(financeAccounts.status, ["connected", "manual"]),
+            ),
+          )
+      ).map((row) => row.id),
+    );
+    const reservedCredits = await reservedLedgerTransactions(
+      executor,
+      userId,
+      transactions.filter((row) => row.direction === "income").map((row) => row.id),
+    );
+    type PaySource = typeof financeIncomeStreams.$inferSelect;
+    const knownPay = await executor
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, userId));
+    const storedPayers = new Set(knownPay.map((row) => row.payer));
+    const payrollKey = (label: string, accountId: string) =>
+      `${payrollDescriptor(label)}:${accountId}`;
+    const sourceKey = (row: PaySource) =>
+      row.accountId ? payrollKey(payrollSourceLabel(row), row.accountId) : row.payer;
+    const bySource = new Map<string, PaySource[]>();
+    for (const stream of knownPay) {
+      const key = sourceKey(stream);
+      bySource.set(key, [...(bySource.get(key) ?? []), stream]);
+    }
+    const needsPayReview = async (row: PaySource) => {
+      if (row.status !== "active") return;
+      const [saved] = await executor
+        .update(financeIncomeStreams)
+        .set({
+          status: "needs_review",
+          scheduleCarry: null,
+          revision: sql`${financeIncomeStreams.revision}+1`,
+          updatedAt: now(),
+        })
+        .where(
+          and(
+            eq(financeIncomeStreams.userId, userId),
+            eq(financeIncomeStreams.id, row.id),
+            eq(financeIncomeStreams.revision, row.revision),
+          ),
+        )
+        .returning();
+      if (saved && context?.maintenance)
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.income_stream_refreshed",
+            before: { status: row.status },
+            after: {
+              status: saved.status,
+              ...maintenanceAuditAttribution(context, financeIncomeStreamSourceValue(row)),
+            },
+            entityId: row.id,
+            entityType: "finance_income_stream",
+            ...context,
+          }),
+        );
+    };
+    const disqualified = new Map<string, Set<string>>();
+    const billKey = (merchant: string, accountId: string | null) =>
+      JSON.stringify([normalizedMerchant(merchant), accountId]);
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     for (const item of transactions) {
-      if (item.direction === "income" && item.category !== "OTHER") {
-        const key = normalizedMerchant(item.merchant);
-        incomeByPayer.set(key, [...(incomeByPayer.get(key) ?? []), item]);
+      if (
+        item.direction === "income" &&
+        payrollAccounts.has(item.accountId) &&
+        item.currencyCode === "USD" &&
+        !reservedCredits.has(item.id) &&
+        item.reconciliationStatus === "not_applicable" &&
+        item.providerDirection !== "expense" &&
+        ![item.providerCategory, item.providerCategoryDetailed].some((value) =>
+          /^(?:TRANSFER|REFUND|REVERSAL|LOAN_PAYMENTS)(?:_|$)/.test(value ?? ""),
+        ) &&
+        normalizedMerchant(item.merchant) &&
+        item.amount > 0 &&
+        !/^(?:OTHER|TRANSFERS?|REFUNDS?|REVERSALS?)$/i.test(item.category ?? "") &&
+        !item.transferGroupId &&
+        !isCardPayment(item.merchant) &&
+        !/\b(?:refund|reimbursement|bonus)\b/i.test(item.merchant)
+      ) {
+        // Split deposits and identical processor labels on different accounts must each
+        // reach review. A bank description alone cannot identify the person's job.
+        const key = payrollKey(item.merchant, item.accountId);
+        const deposits = incomeByPayer.get(key) ?? [];
+        deposits.push(item);
+        incomeByPayer.set(key, deposits);
+      } else if (item.direction === "income" || item.providerDirection === "income") {
+        const key = payrollKey(item.merchant, item.accountId);
+        const dates = disqualified.get(key) ?? new Set<string>();
+        dates.add(item.transactionDate);
+        disqualified.set(key, dates);
       }
       if (item.direction === "expense") {
-        const key = normalizedMerchant(item.merchant);
+        const key = billKey(item.merchant, item.accountId);
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
-    for (const [payer, rows] of incomeByPayer) {
-      const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
-      if (!cadence || !["weekly", "biweekly", "monthly"].includes(cadence.cadence)) continue;
-      const amounts = rows.map((row) => row.amount);
-      const expectedAmount = Math.round(
-        amounts.reduce((total, amount) => total + amount, 0) / amounts.length,
-      );
-      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
-      const last = rows.at(-1);
+    // A manual source additionally requires the exact original punctuation.
+    const exactName = (name: string) =>
+      name.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
+    const depositsForStream = (row: PaySource) => {
+      const deposits = incomeByPayer.get(sourceKey(row)) ?? [];
+      if (!row.payer.startsWith("manual:")) return deposits;
+      const name = exactName(row.displayName);
+      return deposits.filter((deposit) => exactName(deposit.merchant) === name);
+    };
+    // A later receipt match or correction may disqualify the deposit that
+    // advanced an existing source. Do not keep using its successor silently.
+    const disputed = new Set<string>();
+    for (const row of knownPay) {
+      const key = sourceKey(row);
+      const eligible = depositsForStream(row);
+      if (
+        row.status === "active" &&
+        row.lastObservedDate &&
+        disqualified.has(key) &&
+        ((disqualified.get(key)?.has(row.lastObservedDate) &&
+          !eligible.some((item) => item.transactionDate === row.lastObservedDate)) ||
+          (row.source === "inferred" &&
+            new Set(eligible.map((item) => item.transactionDate)).size < 3))
+      ) {
+        await needsPayReview(row);
+        disputed.add(key);
+      }
+    }
+    const latestForStream = (stream: PaySource) => depositsForStream(stream).at(-1);
+    for (const [payer, deposits] of incomeByPayer) {
+      if (disputed.has(payer)) continue;
+      const matches = bySource.get(payer) ?? [];
+      if (!matches.length) {
+        // A previous inferred key may still occupy this storage slot. When both
+        // stored labels lost the reference, never infer a second active stream.
+        // The same number may arrive with and without the old # or * prefix.
+        if (
+          storedPayers.has(payer) ||
+          deposits.some((deposit) => {
+            const legacy = `${normalizedMerchant(deposit.merchant)}:${deposit.accountId}`;
+            return (
+              legacy !== payer &&
+              bySource.get(legacy)?.some((source) => !source.payer.startsWith("manual:"))
+            );
+          })
+        )
+          continue;
+      }
+      const existing = matches.filter((row) => row.status !== "paused");
+      // Two user-confirmed jobs with the same descriptor are not proof that
+      // either one received this deposit. Never advance both, pick the newest
+      // arbitrarily, or create a third inferred payer.
+      if (existing.length > 1) {
+        for (const row of existing) await needsPayReview(row);
+        continue;
+      }
+      if (matches.length && !existing.length) continue;
+      const reviewed = existing[0];
+      const history = reviewed ? depositsForStream(reviewed) : deposits;
+      const last = history.at(-1);
       if (!last) continue;
-      const confidence = cadence.regular && rows.length >= 4 ? 9700 : 8200;
-      const existing = await executor
-        .select()
-        .from(financeIncomeStreams)
-        .where(and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.payer, payer)))
-        .limit(1);
+      const advancement =
+        reviewed?.setupPayReviewedAt && reviewed.accountId === last.accountId
+          ? observedPayAdvance(reviewed, history)
+          : null;
+      if (reviewed && advancement?.state === "ambiguous") {
+        await needsPayReview(reviewed);
+        continue;
+      }
+      if (reviewed && advancement) {
+        const [saved] = await executor
+          .update(financeIncomeStreams)
+          .set({
+            ...advancement.values,
+            revision: sql`${financeIncomeStreams.revision} + 1`,
+            updatedAt: now(),
+          })
+          .where(
+            and(
+              eq(financeIncomeStreams.id, reviewed.id),
+              eq(financeIncomeStreams.revision, reviewed.revision),
+            ),
+          )
+          .returning();
+        if (saved && context?.maintenance) {
+          const source = await financeTransactionSource(userId, advancement.receipt, executor);
+          await executor.insert(auditEvents).values(
+            auditValues({
+              action: "finance.income_stream_refreshed",
+              before: { nextExpectedDate: reviewed.nextExpectedDate },
+              after: {
+                nextExpectedDate: saved.nextExpectedDate,
+                ...maintenanceAuditAttribution(context, source),
+              },
+              entityId: reviewed.id,
+              entityType: "finance_income_stream",
+              ...context,
+            }),
+          );
+        }
+        continue;
+      }
+      const rows = history.slice(-6);
+      const depositDates = [...new Set(rows.map((row) => row.transactionDate))];
+      const cadence = payCadenceFromDates(depositDates);
+      if (!cadence || !["weekly", "biweekly", "monthly", "semimonthly"].includes(cadence.cadence))
+        continue;
+      const amounts = rows.map((row) => row.amount).sort((a, b) => a - b);
+      const upper = amounts[Math.floor(amounts.length / 2)];
+      const lower = amounts[Math.ceil(amounts.length / 2) - 1];
+      if (upper === undefined || lower === undefined) continue;
+      const expectedAmount = Math.round((upper + lower) / 2);
+      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
+      const confidence =
+        cadence.regular &&
+        depositDates.length >= 4 &&
+        depositDates.length === rows.length &&
+        amounts.every((amount) => Math.abs(amount - expectedAmount) <= tolerance)
+          ? 9700
+          : 8200;
       if (!existing[0] || existing[0].source === "inferred") {
         const values = {
           accountId: last.accountId,
           amountTolerance: tolerance,
-          cadence: cadence.cadence as "weekly" | "biweekly" | "monthly",
+          cadence: cadence.cadence as "weekly" | "biweekly" | "monthly" | "semimonthly",
+          payCalendarDays: cadence.days,
+          sourceCurrencyCode: last.currencyCode,
           confidence,
           displayName: titleCaseMerchant(last.merchant),
           expectedAmount,
           lastObservedDate: last.transactionDate,
-          nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
-          payer,
+          nextExpectedDate:
+            nextPayCalendarDate(last.transactionDate, cadence.cadence, cadence.days) ??
+            dateAfter(last.transactionDate, cadence.average),
+          payer: existing[0]?.payer ?? payer,
           source: "inferred" as const,
           status: confidence >= 9500 ? ("active" as const) : ("needs_review" as const),
         };
         const unchanged =
           existing[0] &&
-          Object.entries(values).every(
-            ([key, value]) => existing[0]?.[key as keyof typeof values] === value,
+          Object.entries(values).every(([key, value]) =>
+            key === "payCalendarDays"
+              ? JSON.stringify(existing[0]?.payCalendarDays) === JSON.stringify(value)
+              : existing[0]?.[key as keyof typeof values] === value,
           );
         const [saved] = existing[0]
           ? unchanged
@@ -3992,10 +4164,17 @@ export function createFinanceService({
                 .update(financeIncomeStreams)
                 .set({
                   ...values,
+                  scheduleCarry: carrySchedule(existing[0], values, true),
                   revision: sql`${financeIncomeStreams.revision} + 1`,
                   updatedAt: now(),
                 })
-                .where(eq(financeIncomeStreams.id, existing[0].id))
+                .where(
+                  and(
+                    eq(financeIncomeStreams.id, existing[0].id),
+                    eq(financeIncomeStreams.source, "inferred"),
+                    eq(financeIncomeStreams.revision, existing[0].revision),
+                  ),
+                )
                 .returning()
           : await executor
               .insert(financeIncomeStreams)
@@ -4060,15 +4239,58 @@ export function createFinanceService({
       .select()
       .from(financeRecurringObligations)
       .where(eq(financeRecurringObligations.userId, userId));
-    for (const [merchant, rows] of expensesByMerchant) {
+    const observedBills = await advanceConfirmedBills(
+      db,
+      executor,
+      userId,
+      today,
+      now,
+      knownObligations,
+      transactions,
+    );
+    if (context?.maintenance) {
+      for (const { before, saved, receipt } of observedBills) {
+        const source = await financeTransactionSource(userId, receipt, executor);
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.recurring_refreshed",
+            before: { nextExpectedDate: before.nextExpectedDate },
+            after: {
+              nextExpectedDate: saved.nextExpectedDate,
+              ...maintenanceAuditAttribution(context, source),
+            },
+            entityId: saved.id,
+            entityType: "finance_recurring_obligation",
+            ...context,
+          }),
+        );
+      }
+    }
+    const observedReceipts = new Map(
+      observedBills.map(({ saved, receipt }) => [saved.id, receipt]),
+    );
+    const latestForBill = (bill: typeof financeRecurringObligations.$inferSelect) =>
+      observedReceipts.get(bill.id) ??
+      expensesByMerchant
+        .get(billKey(bill.merchant, bill.accountId))
+        ?.findLast(
+          (row) =>
+            !bill.anchorTransactionId ||
+            (row.currencyCode === bill.sourceCurrencyCode &&
+              Math.abs(row.amount - bill.expectedAmount) <= bill.amountTolerance),
+        );
+    for (const rows of expensesByMerchant.values()) {
+      const merchant = normalizedMerchant(rows.at(-1)?.merchant ?? "");
+      if (!merchant) continue;
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
       if (!cadence || cadence.cadence === "irregular") continue;
       const lastRow = rows.at(-1);
       const matches = knownObligations
         .filter(
           (row) =>
-            normalizedMerchant(row.merchant) === merchant ||
-            Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
+            row.accountId === lastRow?.accountId &&
+            (normalizedMerchant(row.merchant) === merchant ||
+              Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
         // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
@@ -4095,15 +4317,24 @@ export function createFinanceService({
       );
       if (withdrawn.length || everyday) {
         for (const row of withdrawn) {
-          await executor
+          const [saved] = await executor
             .update(financeRecurringObligations)
             .set({
               status: "cancelled",
               revision: sql`${financeRecurringObligations.revision} + 1`,
               updatedAt: now(),
             })
-            .where(eq(financeRecurringObligations.id, row.id));
-          if (context?.maintenance && lastRow) {
+            .where(
+              and(
+                eq(financeRecurringObligations.id, row.id),
+                eq(financeRecurringObligations.userId, userId),
+                eq(financeRecurringObligations.revision, row.revision),
+                eq(financeRecurringObligations.source, "inferred"),
+                eq(financeRecurringObligations.status, "needs_review"),
+              ),
+            )
+            .returning({ id: financeRecurringObligations.id });
+          if (saved && context?.maintenance && lastRow) {
             const source = await financeTransactionSource(userId, lastRow, executor);
             await executor.insert(auditEvents).values(
               auditValues({
@@ -4181,10 +4412,17 @@ export function createFinanceService({
                 .update(financeRecurringObligations)
                 .set({
                   ...values,
+                  scheduleCarry: carrySchedule(existing[0], values, true),
                   revision: sql`${financeRecurringObligations.revision} + 1`,
                   updatedAt: now(),
                 })
-                .where(eq(financeRecurringObligations.id, existing[0].id))
+                .where(
+                  and(
+                    eq(financeRecurringObligations.id, existing[0].id),
+                    eq(financeRecurringObligations.revision, existing[0].revision),
+                    eq(financeRecurringObligations.source, "inferred"),
+                  ),
+                )
                 .returning()
           : await executor
               .insert(financeRecurringObligations)
@@ -4291,9 +4529,9 @@ export function createFinanceService({
             (item) => item.id === beforeAlert.recurringObligationId,
           );
           const sourceTransaction = stream
-            ? incomeByPayer.get(stream.payer)?.at(-1)
+            ? latestForStream(stream)
             : obligation
-              ? expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
+              ? latestForBill(obligation)
               : undefined;
           const source = sourceTransaction
             ? await financeTransactionSource(userId, sourceTransaction, executor)
@@ -4350,10 +4588,10 @@ export function createFinanceService({
           },
           executor,
           context,
-          incomeByPayer.get(stream.payer)?.at(-1)
+          latestForStream(stream)
             ? await financeTransactionSource(
                 userId,
-                incomeByPayer.get(stream.payer)?.at(-1) as typeof financeTransactions.$inferSelect,
+                latestForStream(stream) as typeof financeTransactions.$inferSelect,
                 executor,
               )
             : financeIncomeStreamSourceValue(stream),
@@ -4378,17 +4616,57 @@ export function createFinanceService({
           },
           executor,
           context,
-          expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
+          latestForBill(obligation)
             ? await financeTransactionSource(
                 userId,
-                expensesByMerchant
-                  .get(normalizedMerchant(obligation.merchant))
-                  ?.at(-1) as typeof financeTransactions.$inferSelect,
+                latestForBill(obligation) as typeof financeTransactions.$inferSelect,
                 executor,
               )
             : financeRecurringObligationSourceValue(obligation),
         );
     }
+  }
+  async function prepareProviderTransaction(
+    remote: PlaidTransactionSnapshot,
+    userId: string,
+  ): Promise<PreparedFinanceProviderTransaction> {
+    const merchant = remote.merchantName ?? remote.name;
+    const learned = await learnedCategory(userId, merchant);
+    const automatic = learned ? categorization(merchant, learned) : null;
+    const providerCategory = remote.personalFinanceCategory;
+    const inferred =
+      automatic ??
+      (providerCategory?.primary
+        ? {
+            category: providerCategory.primary,
+            confidence: (() => {
+              const confidence = providerConfidence(providerCategory.confidenceLevel);
+              return confidence === null ? null : Math.round(confidence * 10_000);
+            })(),
+            needsReview: providerNeedsReview(providerCategory.confidenceLevel),
+          }
+        : categorization(merchant));
+    const isTransfer = isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category);
+    return {
+      category: isTransfer ? transferCategory : inferred.category,
+      categoryConfidence: inferred.confidence,
+      categorySource: automatic ? "rule" : providerCategory?.primary ? "provider" : null,
+      isTransfer,
+      merchant,
+      needsReview: inferred.needsReview,
+      remote,
+    };
+  }
+  async function resolveProviderProjectionLookups(
+    executor: Parameters<typeof merchantFor>[3],
+    userId: string,
+    prepared: PreparedFinanceProviderTransaction,
+  ) {
+    const merchant = await merchantFor(userId, prepared.merchant, "provider", executor);
+    const category = prepared.category
+      ? await categoryForName(userId, prepared.category, executor)
+      : null;
+    return { categoryId: category?.id ?? null, merchantId: merchant.id };
   }
   const providerItemSync = createFinanceProviderItemSyncService({
     assertMaintenanceClaim,
@@ -4397,47 +4675,22 @@ export function createFinanceService({
     ...(log ? { log } : {}),
     now,
     ...(plaid ? { plaid } : {}),
-    async prepareTransaction(remote, userId) {
-      const merchant = remote.merchantName ?? remote.name;
-      const learned = await learnedCategory(userId, merchant);
-      const automatic = learned ? categorization(merchant, learned) : null;
-      const providerCategory = remote.personalFinanceCategory;
-      const inferred = isRentMerchant(merchant)
-        ? categorization(merchant)
-        : (automatic ??
-          (providerCategory?.primary
-            ? {
-                category: providerCategory.primary,
-                confidence: (() => {
-                  const confidence = providerConfidence(providerCategory.confidenceLevel);
-                  return confidence === null ? null : Math.round(confidence * 10_000);
-                })(),
-                needsReview: providerNeedsReview(providerCategory.confidenceLevel),
-              }
-            : categorization(merchant)));
-      const isTransfer =
-        !isRentMerchant(merchant) &&
-        (isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category));
-      return {
-        category: isTransfer ? transferCategory : inferred.category,
-        categoryConfidence: inferred.confidence,
-        categorySource: automatic ? "rule" : providerCategory?.primary ? "provider" : null,
-        isTransfer,
-        merchant,
-        needsReview: inferred.needsReview,
-        remote,
-      };
-    },
-    async resolveProjectionLookups(executor, userId, prepared) {
-      const merchant = await merchantFor(userId, prepared.merchant, "provider", executor);
-      const category = prepared.category
-        ? await categoryForName(userId, prepared.category, executor)
-        : null;
-      return { categoryId: category?.id ?? null, merchantId: merchant.id };
-    },
+    prepareTransaction: prepareProviderTransaction,
+    resolveProjectionLookups: resolveProviderProjectionLookups,
     resolveScopeAccountId: maintenanceScopeAccountId,
   });
+  const accountRepairs = createFinanceAccountRepairService({
+    db,
+    now,
+    readWindow: (input) => providerItems.readTransactionWindow(input, plaid),
+    prepareTransaction: prepareProviderTransaction,
+    resolveProjectionLookups: resolveProviderProjectionLookups,
+    admitSourceFacts: (facts, sourceHash, context, tx) =>
+      canonicalLedger.admitProviderSourceFacts(facts, sourceHash, context, tx),
+  });
+  const ledgerDiagnostics = createFinanceDiagnosticsService({ db, now });
   return {
+    accountRepairs,
     /** Transaction-action orchestration: replay first; provider read outside locks; one guarded commit. */
     async runProviderSourceAdmission(
       rawInput: SourceInput,
@@ -4531,20 +4784,7 @@ export function createFinanceService({
                 entityType: "finance_source_admission",
                 entityId: receipt.id,
                 action: "finance.source_facts_admitted",
-                before: {
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.before,
-                  })),
-                },
-                after: {
-                  sourceHash,
-                  responseHash: sourceDigest(response),
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.after,
-                  })),
-                },
+                ...sourceAuditSnapshots(response),
               });
               await sourceAuthority(tx, context);
               return response;
@@ -4587,39 +4827,45 @@ export function createFinanceService({
       return providerTransactionEvidence.read(principal, input, sessionTokenHash);
     },
     async reviewReceipt(
-      userId: string,
+      principal: Principal,
       transactionId: string,
       input: FinanceReceiptReviewInput,
     ): Promise<FinanceReceiptReview> {
+      const userId = principal.userId;
       const row = await ownedTransaction(userId, transactionId);
       const transaction = await enrichTransaction(row);
       const question = `What did you buy or pay for at ${transaction.merchant}?`;
-      if (!input.searchMail || !searchReceiptCandidates) {
-        return {
-          evidence: {
-            confidence: 0,
-            matches: [],
-            nextAction: "ask_person",
-            question,
-            status: input.searchMail ? "mail_disabled" : "not_requested",
-          },
-          transaction,
-        };
-      }
+      const empty = (
+        status: "not_requested" | "mail_disabled" | "unavailable",
+      ): FinanceReceiptReview => ({
+        evidence: { confidence: 0, matches: [], nextAction: "ask_person", question, status },
+        transaction,
+      });
+      if (!input.searchMail) return empty("not_requested");
+      const mailAccountIds = input.mailAccountIds ?? [];
+      const allowed = () => receiptAccess(db, principal, mailAccountIds, now);
+      if (!(await allowed())) return empty("mail_disabled");
+      const currencyCode = financePlanningEvidenceCurrencySchema.safeParse(row.currencyCode).data;
+      if (!searchReceiptCandidates || !currencyCode || !row.merchant.trim())
+        return empty("unavailable");
       const start = new Date(`${transaction.date}T00:00:00.000Z`);
       start.setUTCDate(start.getUTCDate() - input.windowDays);
       try {
         const matches = await searchReceiptCandidates(userId, {
-          amount: transaction.amount,
+          amountCents: Math.abs(row.amount),
+          currencyCode,
+          mailAccountIds,
           from: start.toISOString().slice(0, 10),
           merchant: transaction.merchant,
           to: transaction.date,
         });
+        if (!(await allowed())) return empty("mail_disabled");
         const status =
           matches.length === 1 ? "matched" : matches.length > 1 ? "conflicting" : "no_match";
         return {
           evidence: {
-            confidence: matches.length === 1 ? 0.92 : matches.length > 1 ? 0.55 : 0,
+            // Text matches require review. They carry no calibrated confidence.
+            confidence: 0,
             matches,
             nextAction: status === "matched" ? "review_evidence" : "ask_person",
             question,
@@ -4627,7 +4873,8 @@ export function createFinanceService({
           },
           transaction,
         };
-      } catch {
+      } catch (error) {
+        if (error instanceof AppError && error.code === "forbidden") throw error;
         log?.({
           durationMs: 0,
           event: "finance_receipt_mail_search_failed",
@@ -4636,19 +4883,11 @@ export function createFinanceService({
           requestId: randomUUID(),
           status: 503,
         });
-        return {
-          evidence: {
-            confidence: 0,
-            matches: [],
-            nextAction: "ask_person",
-            question,
-            status: "mail_disabled",
-          },
-          transaction,
-        };
+        return empty("unavailable");
       }
     },
     getFinanceAccountConnection: canonicalAccounts.getConnection,
+    listRecoverableFinanceConnections: accountHandoff.listRecoverable,
     listFinanceAccounts: canonicalAccounts.list,
     listFinanceBudgetBuckets: budgetBuckets.list,
     mutateFinanceBudgetBucket: budgetBuckets.mutate,
@@ -4657,6 +4896,14 @@ export function createFinanceService({
     previewFinanceAccountDuplicate: canonicalAccounts.previewDuplicate,
     resolveFinanceAccountDuplicate: canonicalAccounts.resolveDuplicate,
     getFinanceTransaction: canonicalLedger.getTransaction,
+    async getSpendingTransactions(userId: string, ids: string[], tx: FinanceReadExecutor) {
+      if (!ids.length) return [];
+      const rows = await tx
+        .select()
+        .from(financeTransactions)
+        .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
+      return enrichTransactions(rows, tx);
+    },
     removeFinanceTransaction: canonicalLedger.removeTransaction,
     splitFinanceTransaction: canonicalLedger.splitTransaction,
     classifyFinanceTransactions: canonicalLedger.classifyTransactions,
@@ -4671,7 +4918,7 @@ export function createFinanceService({
         throw new AppError("forbidden", "An exact Finance batch is required.");
       await requireWorkspaceExecution(executor, context.principal, "finances", now());
       return restoreFinanceBatchEffect(executor, before, after, context, now(), (id) =>
-        assertAllocationsMayBeReplaced(executor, context.principal.userId, id),
+        assertAllocationsMayBeReplaced(executor, context.principal.userId, id, now),
       );
     },
     async applyVerifiedTransferPair(
@@ -4682,14 +4929,16 @@ export function createFinanceService({
       if (!context.financeReviewBatchScope || !executor)
         throw new AppError("forbidden", "An exact Finance batch is required.");
       const decision = financeTransferPairDecisionSchema.parse(raw);
+      const owner =
+        context.principal.actorType === "user" &&
+        context.principal.actorId === context.principal.userId;
       if (
-        context.principal.actorType !== "user" ||
-        context.principal.actorId !== context.principal.userId ||
+        (!owner && context.principal.actorType !== "agent") ||
         !context.financeReviewBatchScope.ownerConfirmedTransferPair
       )
         throw new AppError(
           "forbidden",
-          "A matching candidate is not proof of an internal transfer. Ask the owner to confirm both displayed legs.",
+          "A matching candidate is not proof of an internal transfer. Confirm both displayed legs from an exact batch.",
         );
       await requireWorkspaceExecution(executor, context.principal, "finances", now());
       const proof = await readTransferPairEvidence(
@@ -5030,60 +5279,54 @@ export function createFinanceService({
       if (!user) throw new AppError("not_found", "The user was not found.");
       const localDate = localDateAt(snapshotTime, user.planningTimezone);
       const month = `${localDate.year}-${String(localDate.month).padStart(2, "0")}`;
-      const [
-        accountRows,
-        profile,
-        incomeStreams,
-        recurring,
-        alerts,
-        ledgerHealth,
-        budgets,
-        reviews,
-        automationSettings,
-        [guidance],
-      ] = await Promise.all([
-        db
-          .select()
-          .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
-          .orderBy(financeAccounts.institution, financeAccounts.name),
-        this.getProfile(userId),
-        this.listIncomeStreams(userId),
-        this.listRecurringObligations(userId),
-        this.listAlerts(userId),
-        this.getLedgerHealth(userId),
-        this.getBudgetStatus(userId, month),
-        db
-          .select({ reason: financeReviewCases.reason })
-          .from(financeReviewCases)
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
+      // Configuration loads each section in its own bounded transaction. Guided setup
+      // shares one PostgreSQL client within that section, so finish each read in turn.
+      const accountRows = await db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId))
+        .orderBy(financeAccounts.institution, financeAccounts.name);
+      const profile = await this.getProfile(userId);
+      const incomeStreams = await this.listIncomeStreams(userId);
+      const recurring = await this.listRecurringObligations(userId);
+      const alerts = await this.listAlerts(userId);
+      const ledgerHealth = await this.getLedgerHealth(userId);
+      // Guidance describes saved limits only. Unavailable spending evidence
+      // must still block actuals, without blocking access to source recovery.
+      const budgets = await db
+        .select({ limit: financeBudgets.limit })
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
+      const reviews = await db
+        .select({ reason: financeReviewCases.reason })
+        .from(financeReviewCases)
+        .where(
+          and(
+            eq(financeReviewCases.userId, userId),
+            inArray(financeReviewCases.status, ["deferred", "open"]),
+          ),
+        );
+      const automationSettings = await this.getAutomationSettings(userId);
+      const [guidance] = await db
+        .select({
+          approvedGuidance: domainProfileApprovals,
+          guidanceProfile: domainProfiles,
+        })
+        .from(domainProfiles)
+        .leftJoin(
+          domainProfileApprovals,
+          and(
+            eq(domainProfileApprovals.profileId, domainProfiles.id),
+            eq(domainProfileApprovals.userId, domainProfiles.userId),
+            eq(domainProfileApprovals.domain, domainProfiles.domain),
+            or(
+              eq(domainProfileApprovals.approvedByUserId, userId),
+              eq(domainProfileApprovals.approvalSource, "agent_self_approval"),
             ),
           ),
-        this.getAutomationSettings(userId),
-        db
-          .select({
-            approvedGuidance: domainProfileApprovals,
-            guidanceProfile: domainProfiles,
-          })
-          .from(domainProfiles)
-          .leftJoin(
-            domainProfileApprovals,
-            and(
-              eq(domainProfileApprovals.profileId, domainProfiles.id),
-              eq(domainProfileApprovals.userId, domainProfiles.userId),
-              eq(domainProfileApprovals.domain, domainProfiles.domain),
-              or(
-                eq(domainProfileApprovals.approvedByUserId, userId),
-                eq(domainProfileApprovals.approvalSource, "agent_self_approval"),
-              ),
-            ),
-          )
-          .where(and(eq(domainProfiles.userId, userId), eq(domainProfiles.domain, "finances")))
-          .limit(1),
-      ]);
+        )
+        .where(and(eq(domainProfiles.userId, userId), eq(domainProfiles.domain, "finances")))
+        .limit(1);
       const guidanceProfile = guidance?.guidanceProfile;
       const approvedGuidance = guidance?.approvedGuidance;
       const approvedProfile = approvedProfileFrom(approvedGuidance);
@@ -5138,7 +5381,7 @@ export function createFinanceService({
         budgetSummary: {
           count: budgets.length,
           month,
-          planned: budgets.reduce((sum, item) => sum + item.budget.limit, 0),
+          planned: budgets.reduce((sum, item) => sum + item.limit, 0) / 100,
         },
         cashflowSummary: {
           financialProfileConfigured: profile !== null,
@@ -5238,19 +5481,41 @@ export function createFinanceService({
       await executor.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`finance-income:${context.principal.userId}`}, 0))`,
       );
-      const before = await this.getProfile(context.principal.userId, undefined, executor);
+      const profiles = await executor
+        .select()
+        .from(financeProfiles)
+        .where(eq(financeProfiles.userId, context.principal.userId));
+      const active = selectEffectiveRecord(
+        profiles,
+        await planningDate(context.principal.userId, executor),
+      );
+      const before = active ? profileValue(active) : null;
+      const target = profiles.find((row) => row.effectiveDate === input.effectiveDate);
+      // A new future profile can be based on the current one. Once it exists,
+      // only the version actually viewed for that date may replace it.
+      const expected = target ? target.updatedAt.toISOString() : (before?.updatedAt ?? null);
       if (
         input.expectedUpdatedAt !== undefined &&
-        input.expectedUpdatedAt !== (before?.updatedAt ?? null)
+        (input.expectedUpdatedAt !== expected ||
+          (active && input.effectiveDate < active.effectiveDate))
       ) {
         throw new AppError(
           "conflict",
           "Your payroll details changed. Reload before saving your edit.",
         );
       }
+      // This millisecond-resolution token also decides which profile a client
+      // displays after saving. Advance it even for a same-tick correction.
+      const updatedAt = new Date(
+        profiles.reduce(
+          (stamp, row) => Math.max(stamp, row.updatedAt.getTime() + 1),
+          now().getTime(),
+        ),
+      );
       const [row] = await executor
         .insert(financeProfiles)
         .values({
+          updatedAt,
           effectiveDate: input.effectiveDate,
           dependents: input.dependents ?? null,
           employer: input.employer,
@@ -5280,21 +5545,21 @@ export function createFinanceService({
             expectedNetPay: input.expectedNetPay === null ? null : toCents(input.expectedNetPay),
             grossAnnualIncome:
               input.grossAnnualIncome === null ? null : toCents(input.grossAnnualIncome),
-            dependents: input.dependents ?? null,
-            householdSize: input.householdSize ?? null,
-            housingStatus: input.housingStatus ?? null,
-            investmentRiskCapacity: input.investmentRiskCapacity ?? null,
-            investmentRiskWillingness: input.investmentRiskWillingness ?? null,
+            dependents: input.dependents,
+            householdSize: input.householdSize,
+            housingStatus: input.housingStatus,
+            investmentRiskCapacity: input.investmentRiskCapacity,
+            investmentRiskWillingness: input.investmentRiskWillingness,
             monthlyHousingCost:
-              input.monthlyHousingCost === null || input.monthlyHousingCost === undefined
-                ? null
+              input.monthlyHousingCost == null
+                ? input.monthlyHousingCost
                 : toCents(input.monthlyHousingCost),
             nextPayday: input.nextPayday,
             payAccountId: input.payAccountId,
             payFrequency: input.payFrequency,
             role: input.role,
-            reserveTargetMonths: input.reserveTargetMonths ?? null,
-            updatedAt: now(),
+            reserveTargetMonths: input.reserveTargetMonths,
+            updatedAt: sql`greatest(${financeProfiles.updatedAt} + interval '1 millisecond', excluded.updated_at)`,
           },
           target: [financeProfiles.userId, financeProfiles.effectiveDate],
         })
@@ -5388,28 +5653,57 @@ export function createFinanceService({
       input: UpdateFinanceIncomeStreamInput,
       context: MutationContext,
       executor: FinanceWriteExecutor = db,
-    ) {
-      const [before] = await executor
+    ): Promise<FinanceIncomeStream> {
+      if (executor === db)
+        return db.transaction((tx) => this.updateIncomeStream(id, input, context, tx));
+      const userId = context.principal.userId;
+      // Same row order as setup. Two simultaneous resumes must see one
+      // another even when they update different sources for the same job.
+      const streams = await executor
         .select()
         .from(financeIncomeStreams)
+        .where(eq(financeIncomeStreams.userId, userId))
+        .orderBy(financeIncomeStreams.id)
+        .for("update");
+      const before = streams.find((row) => row.id === id);
+      if (!before) throw new AppError("not_found", "The income stream was not found.");
+      if (before.revision !== input.expectedRevision)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
+      if (input.status === "active" && streams.some((row) => row.payrollTransition)) {
+        resolvePayrollLinks(
+          streams,
+          { pay: [{ id, revision: before.revision, keep: true }] },
+          await planningDate(userId, executor),
+        );
+      }
+      const [row] = await executor
+        .update(financeIncomeStreams)
+        .set({
+          source: context.principal.actorType === "user" ? "user" : before.source,
+          status: input.status,
+          scheduleCarry: carrySchedule(before, { status: input.status }),
+          ...(context.principal.actorType === "user" && input.status === "active"
+            ? { setupPayReviewedAt: now(), payrollJobId: before.payrollJobId ?? before.id }
+            : {}),
+          revision: sql`${financeIncomeStreams.revision} + 1`,
+          updatedAt: now(),
+        })
         .where(
           and(
             eq(financeIncomeStreams.id, id),
             eq(financeIncomeStreams.userId, context.principal.userId),
+            eq(financeIncomeStreams.revision, input.expectedRevision),
           ),
         )
-        .limit(1);
-      if (!before) throw new AppError("not_found", "The income stream was not found.");
-      const [row] = await executor
-        .update(financeIncomeStreams)
-        .set({
-          source: "user",
-          status: input.status,
-          revision: sql`${financeIncomeStreams.revision} + 1`,
-          updatedAt: now(),
-        })
-        .where(eq(financeIncomeStreams.id, id))
         .returning();
+      if (!row)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       const value = incomeStreamValue(
         requireDatabaseRecord(row, "The income stream could not be updated."),
       );
@@ -5458,6 +5752,11 @@ export function createFinanceService({
         )
         .limit(1);
       if (!before) throw new AppError("not_found", "The recurring payment was not found.");
+      if (before.revision !== input.expectedRevision)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       if (before.status === input.status) return recurringValue(before);
       const [row] = await executor
         .update(financeRecurringObligations)
@@ -5467,8 +5766,19 @@ export function createFinanceService({
           revision: sql`${financeRecurringObligations.revision} + 1`,
           updatedAt: now(),
         })
-        .where(eq(financeRecurringObligations.id, id))
+        .where(
+          and(
+            eq(financeRecurringObligations.id, id),
+            eq(financeRecurringObligations.userId, context.principal.userId),
+            eq(financeRecurringObligations.revision, input.expectedRevision),
+          ),
+        )
         .returning();
+      if (!row)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       const value = recurringValue(
         requireDatabaseRecord(row, "The recurring payment could not be updated."),
       );
@@ -5543,108 +5853,32 @@ export function createFinanceService({
       );
       return value;
     },
-    /**
-     * What Safe to spend rests on: the spending accounts, the horizon (the saved next payday,
-     * else the earliest expected pay), and the forecast's lowest balance through it. The
-     * Finances page and the Finances glance both read this, so they never disagree.
-     */
-    async getSafeToSpendBasis(userId: string) {
-      const asOf = now();
-      const [profile, accounts, streams, obligations] = await Promise.all([
-        this.getProfile(userId, asOf.toISOString().slice(0, 10)),
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db
-          .select()
-          .from(financeIncomeStreams)
-          .where(
-            and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.status, "active")),
-          ),
-        db
-          .select()
-          .from(financeRecurringObligations)
-          .where(
-            and(
-              eq(financeRecurringObligations.userId, userId),
-              eq(financeRecurringObligations.status, "active"),
-            ),
-          ),
-      ]);
-      // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
-      // of planning are not money to spend before payday.
-      const split = classifyFinanceSpendingAccounts(
-        accounts.map((account) => ({
-          id: account.id,
-          name: account.name,
-          kind: account.kind,
-          provider: account.provider,
-          providerSubtype: account.providerSubtype,
-          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          includeInPlanning: account.includeInPlanning,
-        })),
-      );
-      const spending = new Set(split.spendingIds);
-      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
-      const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
-      const horizon =
-        profile?.nextPayday ??
-        streams
-          .map((stream) => stream.nextExpectedDate)
-          .filter((date): date is string => Boolean(date))
-          .sort()[0] ??
-        null;
-      const obligationEvents = obligations.map((obligation) => ({
-        amount: obligation.expectedAmount,
-        date: obligation.nextExpectedDate,
-        kind: "obligation" as const,
-      }));
-      const forecast = forecastCashflow({
-        asOf: asOf.toISOString(),
-        cash,
-        horizon,
-        income: streams.map((stream) => ({
-          amount: stream.expectedAmount,
-          date: stream.nextExpectedDate,
-          kind: "income" as const,
-        })),
-        obligations: obligationEvents,
-      });
-      const today = asOf.toISOString().slice(0, 10);
-      return {
-        asOf,
-        horizon,
-        split,
-        accounts,
-        spendingAccounts,
-        forecast,
-        obligationsBeforeHorizon: obligationEvents.filter(
-          (event) =>
-            event.date !== null &&
-            event.date >= today &&
-            (horizon === null || event.date <= horizon),
-        ).length,
-      };
+    async getSafeToSpendBasis(userId: string, executor?: FinanceReadExecutor, at = now()) {
+      const read = (tx: FinanceReadExecutor) => readPaydayBasis(db, tx, userId, at);
+      return executor
+        ? read(executor)
+        : db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
-      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
+      const { asOf, split, forecast, horizon, left } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
-        lowestProjectedBalance: forecast.lowestBalance / 100,
-        lowestProjectedDate: forecast.lowestDate,
+        untilDate: horizon,
+        ...(left.verdict.state === "unknown" ? { unavailableReason: left.verdict.reason } : {}),
+        lowestProjectedBalance: forecast ? forecast.lowestBalance / 100 : null,
+        lowestProjectedDate: forecast?.lowestDate ?? null,
         projectedBalanceAtNextPayday:
-          forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
-        // Posted expenses have already changed the synchronized cash balance;
-        // expected reimbursements are not forecast income, so subtracting their
-        // outstanding amount here would count the same outflow twice.
-        safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
-        upcomingIncome: forecast.upcomingIncome / 100,
-        upcomingObligations: forecast.upcomingObligations / 100,
+          forecast?.projectedBalance == null ? null : forecast.projectedBalance / 100,
+        safeToSpend: forecast ? Math.max(0, forecast.lowestBalance) / 100 : null,
+        upcomingIncome: forecast ? forecast.upcomingIncome / 100 : null,
+        upcomingObligations: forecast ? forecast.upcomingObligations / 100 : null,
         spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
       };
     },
     async refreshCashflowInsights(
       userId: string,
       context?: MutationContext,
-      executor: FinanceWriteExecutor = db,
+      executor: FinanceActionWriteExecutor = db,
     ) {
       await refreshCashflowIntelligence(userId, executor);
       if (context) {
@@ -5669,7 +5903,9 @@ export function createFinanceService({
       for (const userId of userIds) await refreshCashflowIntelligence(userId);
       return { processed: userIds.length };
     },
-    async createPlaidLinkToken(userId: string, accountId?: string, client?: "ios") {
+    async createPlaidLinkToken(principal: Principal, accountId?: string, client?: "ios") {
+      requireLinkSession(principal);
+      const { userId } = principal;
       let accessToken: string | undefined;
       if (accountId) {
         const item = await providerItems.resolveItemForAccount(userId, accountId);
@@ -5692,7 +5928,10 @@ export function createFinanceService({
           );
         accessToken = credentials.accessToken;
       }
-      return getPlaid().createLinkToken({
+      const provider = getPlaid();
+      if (!encryptionKey)
+        throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
+      const linkToken = await provider.createLinkToken({
         ...(accessToken ? { accessToken } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
@@ -5704,6 +5943,12 @@ export function createFinanceService({
         transactions: { daysRequested: 730 },
         userId,
       });
+      return {
+        linkToken,
+        intentId: accountId
+          ? null
+          : await issueDirectLinkIntent(db, principal, now(), linkToken, encryptionKey),
+      };
     },
     async completePlaidReconnect(
       accountId: string,
@@ -5802,6 +6047,8 @@ export function createFinanceService({
               "The selected account is unavailable in this bank authorization.",
             );
           await requireFinanceExecution(tx, context, now());
+          // Reconnect clears errors on all attached siblings before their next sync.
+          await rememberLegacyGaps(tx, lockedItem.id, accounts, now());
           const reset = {
             nextSyncAt: now(),
             syncState: "stale" as const,
@@ -5867,33 +6114,40 @@ export function createFinanceService({
       context: MutationContext,
     ): Promise<FinanceAccount[]> {
       const plaid = getPlaid();
-      if (input.metadata) {
-        const duplicateIds = await providerItems.findDuplicateAccounts(
-          context.principal.userId,
-          input.metadata.accounts.map((account) => ({
-            ...account,
-            institutionId: input.metadata?.institutionId,
-          })),
-        );
-        if (duplicateIds.length > 0)
-          throw new AppError(
-            "conflict",
-            "These bank accounts are already connected. Review existing accounts before reconnecting.",
-            {
-              reason: "duplicate_bank_accounts",
-              accountIds: duplicateIds,
-            },
-          );
-      }
       const authorization = await loadFinanceAuthorization({ db, ...context });
       await requireFinanceExecution(db, authorization, now());
       if (!encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
-      const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
-      const connectionId = await accountHandoff.retainExchange(
-        { accessToken, itemId, institution: input.institution ?? "Plaid" },
-        authorization,
-      );
+      const connectionId = input.intentId;
+      const claim = await claimDirectLink(db, context.principal, input, now, plaid, encryptionKey);
+      if (claim === "claimed") {
+        try {
+          if (input.metadata) {
+            const duplicateIds = await providerItems.findDuplicateAccounts(
+              context.principal.userId,
+              input.metadata.accounts.map((account) => ({
+                ...account,
+                institutionId: input.metadata?.institutionId,
+              })),
+            );
+            if (duplicateIds.length > 0) throw new DirectLinkDuplicateError(duplicateIds);
+          }
+          const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
+          await accountHandoff.retainExchange(
+            connectionId,
+            { accessToken, itemId, institution: input.institution ?? "Plaid" },
+            authorization,
+          );
+        } catch (error) {
+          await failDirectLink(db, connectionId, context.principal.userId, now(), error);
+          if (error instanceof AppError) throw error;
+          throw new AppError(
+            "service_unavailable",
+            "Could not confirm bank authorization. Check Accounts before starting a new connection.",
+            { recovery: "restart_connection" },
+          );
+        }
+      }
       try {
         const completed = await accountHandoff.complete(connectionId, authorization);
         const rows = await db
@@ -5907,20 +6161,10 @@ export function createFinanceService({
           );
         return serializeAccounts(rows);
       } catch (error) {
-        throw new AppError(
-          error instanceof AppError ? error.code : "service_unavailable",
-          error instanceof AppError
-            ? error.message
-            : "Bank authorization was retained securely. Retry completion to save its accounts.",
-          {
-            ...(error instanceof AppError &&
-            typeof error.details === "object" &&
-            error.details !== null
-              ? error.details
-              : {}),
-            connectionId,
-            recovery: "complete_connection",
-          },
+        throw await accountHandoff.directRecoveryError(
+          connectionId,
+          context.principal.userId,
+          error,
         );
       }
     },
@@ -6059,6 +6303,7 @@ export function createFinanceService({
       return providerItemSync.syncDueItemsForUser(userId, scope, context, onProgress);
     },
     async syncDuePlaidAccounts(): Promise<FinanceSyncBatchResult> {
+      await accountHandoff.expireAbandoned();
       await this.initializeSyncHealth();
       return providerItemSync.syncDueItems();
     },
@@ -6105,6 +6350,7 @@ export function createFinanceService({
           await guardFinanceExecutionTransaction(tx, userId, {
             runIds: [claim.runId],
           });
+          await lockReimbursementTopology(tx, userId);
           if (context.financeExecution)
             await assertFinanceDerivedCompletionClaim(tx, userId, claim.runId, {
               claimId: claim.claimId,
@@ -6507,30 +6753,38 @@ export function createFinanceService({
         `Found ${rules.length} deterministic categorization rules.`,
       );
     },
-    async manageFinanceRule(
-      input: {
-        category?: string | undefined;
-        idempotencyKey: string;
-        merchant?: string | undefined;
-        operation: "create" | "update" | "remove";
-        ruleId?: string | undefined;
-      },
-      context: FinanceMutationContext,
-    ) {
+    async previewFinanceRule(userId: string, input: PreviewFinanceRuleInput) {
+      return db.transaction((tx) => previewRule(tx, userId, input), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      });
+    },
+    async manageFinanceRule(input: ManageFinanceRuleInput, context: FinanceMutationContext) {
       return executeFinanceIdempotently(
         db,
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.rule.manage",
           payload: input,
         },
         async (tx) => {
+          await confirmRule(tx, context.userId, input, input.rulePreviewRevision);
           const auditContext = legacyMutationContext(context);
           if (input.operation === "create") {
             if (!input.category || !input.merchant)
               throw new AppError("invalid_request", "A merchant and category are required.");
             const normalized = normalizedMerchant(input.merchant);
+            const [oldRule] = await tx
+              .select()
+              .from(financeCategoryRules)
+              .where(
+                and(
+                  eq(financeCategoryRules.userId, context.userId),
+                  eq(financeCategoryRules.merchantNormalized, normalized),
+                ),
+              );
             const [saved] = await tx
               .insert(financeCategoryRules)
               .values({
@@ -6539,7 +6793,12 @@ export function createFinanceService({
                 userId: context.userId,
               })
               .onConflictDoUpdate({
-                set: { category: input.category, updatedAt: now() },
+                set: {
+                  category: input.category,
+                  updatedAt: nextRuleVersion,
+                  rationale: null,
+                  evidence: {},
+                },
                 target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
               })
               .returning();
@@ -6553,7 +6812,13 @@ export function createFinanceService({
                   id: saved.id,
                   updatedAt: saved.updatedAt.toISOString(),
                 },
-                before: null,
+                before: oldRule
+                  ? {
+                      id: oldRule.id,
+                      category: oldRule.category,
+                      updatedAt: oldRule.updatedAt.toISOString(),
+                    }
+                  : null,
                 entityId: saved.id,
                 entityType: "finance_category_rule",
                 ...auditContext,
@@ -6598,7 +6863,9 @@ export function createFinanceService({
               merchantNormalized: input.merchant
                 ? normalizedMerchant(input.merchant)
                 : before.merchantNormalized,
-              updatedAt: now(),
+              updatedAt: nextRuleVersion,
+              rationale: null,
+              evidence: {},
             })
             .where(eq(financeCategoryRules.id, before.id))
             .returning();
@@ -6702,7 +6969,10 @@ export function createFinanceService({
               );
             const item = await this.updateIncomeStream(
               input.itemId,
-              { status: input.operation === "pause" ? "paused" : "active" },
+              {
+                expectedRevision: input.expectedRevision,
+                status: input.operation === "pause" ? "paused" : "active",
+              },
               auditContext,
               tx,
             );
@@ -6714,6 +6984,7 @@ export function createFinanceService({
           const item = await this.updateRecurringObligation(
             input.itemId,
             {
+              expectedRevision: input.expectedRevision,
               status:
                 input.operation === "cancel"
                   ? "cancelled"
@@ -6748,48 +7019,27 @@ export function createFinanceService({
     },
     async getBudgetStatus(
       userId: string,
-      month = now().toISOString().slice(0, 7),
+      month?: string,
       options: { includePending?: boolean } = {},
     ) {
-      return (await budgetProjection(userId, month, options)).map(
-        ({ transactionIds: _ids, ...status }) => status,
+      return db.transaction(
+        async (tx) =>
+          (await categoryBudgetStatus(db, tx, userId, now(), month, options)).map(
+            ({ contributions: _shares, ...status }) => status,
+          ),
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
     async listTransactions(userId: string, query: TransactionListQuery) {
-      return listTransactionsPage(userId, query);
+      return db.transaction((tx) => listTransactionsPage(userId, query, tx), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      });
     },
     async listReviewQueue(userId: string, limit = 50, id?: string): Promise<FinanceReviewCase[]> {
-      const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
-      const reviews = await db
-        .select()
-        .from(financeReviewCases)
-        .where(
-          and(
-            eq(financeReviewCases.userId, userId),
-            id ? eq(financeReviewCases.id, id) : undefined,
-            inArray(financeReviewCases.status, ["deferred", "open"]),
-          ),
-        )
-        .orderBy(desc(financeReviewCases.updatedAt))
-        .limit(limit);
-      return Promise.all(
-        reviews.map(async (review) => {
-          const current = await ownedTransaction(userId, review.transactionId);
-          const suggestedCategory = review.suggestedCategoryId
-            ? categories.get(review.suggestedCategoryId)
-            : undefined;
-          return {
-            createdAt: review.createdAt.toISOString(),
-            id: review.id,
-            rationale: review.rationale,
-            reason: review.reason,
-            status: review.status,
-            suggestedCategory: suggestedCategory ? categoryValue(suggestedCategory) : null,
-            transaction: await enrichTransaction(current),
-          };
-        }),
-      );
+      return (await listReviewQueuePage(userId, { id, limit })).reviews;
     },
+    listReviewQueuePage,
     async qualifyBatchCategorization(raw: unknown, userId: string, executor: FinanceReadExecutor) {
       const decision = financeReviewBatchDecisionSchema.parse(raw);
       if (decision.kind !== "categorization") return false;
@@ -7843,6 +8093,17 @@ export function createFinanceService({
       // result wrapper convert one writer error into a returned `failed` item
       // would terminalize the review after a partial ledger mutation.
       if (executor) {
+        // One approval can include two purchases at the same merchant. Resolve
+        // the rule against the locked pre-write history, never the first edit
+        // made by this very batch. Each target still checks its own token.
+        let ruleBatch: RuleBatch | undefined;
+        if (input.decisions.some((row) => row.learnMerchant === "always")) {
+          await lockReimbursementTopology(executor, context.principal.userId);
+          ruleBatch = {
+            snapshot: await loadRulePreviews(executor, context.principal.userId),
+            pending: [],
+          };
+        }
         const results: FinanceCategorizationApplyResult[] = [];
         for (const decision of input.decisions) {
           const result = await applyCategorization(
@@ -7850,7 +8111,7 @@ export function createFinanceService({
             context,
             context.principal.actorType === "user" ? "user" : "agent",
             "confirmed",
-            {},
+            ruleBatch ? { ruleBatch } : {},
             executor,
           );
           results.push({
@@ -7860,6 +8121,9 @@ export function createFinanceService({
             transactionId: decision.transactionId,
           });
         }
+        // A new rule would otherwise change a later purchase’s proposal
+        // from transaction evidence to a merchant rule mid-approval.
+        for (const rule of ruleBatch?.pending ?? []) await learnCategoryRule(executor, rule);
         return results;
       }
       return mapWithConcurrency(input.decisions, 4, async (decision) => {
@@ -8016,9 +8280,11 @@ export function createFinanceService({
         scope.type === "target" && scope.entityType === "finance_review_case"
           ? (reviewsBefore.find((review) => review.id === scope.id)?.transactionId ?? null)
           : null;
+      const timezone = await planningTimezone(userId);
       const inScope = (row: typeof financeTransactions.$inferSelect) => {
-        if (scope.type === "window") {
-          return row.transactionDate >= scope.start && row.transactionDate <= scope.end;
+        if (scope.type === "window" && timezone) {
+          const day = financeSpendingLocalDate(row.transactionDate, timezone);
+          return day >= scope.start && day <= scope.end;
         }
         if (scope.type !== "target") return true;
         if (scope.entityType === "finance_transaction") return row.id === scope.id;
@@ -8028,100 +8294,130 @@ export function createFinanceService({
       };
       const rows = (
         await db
-          .select()
+          .select(ownerTransactionColumns(userId))
           .from(financeTransactions)
           .where(eq(financeTransactions.userId, userId))
           .orderBy(financeTransactions.id)
       ).filter(inScope);
-      const openByTransaction = new Map(
-        reviewsBefore.map((review) => [review.transactionId, review]),
-      );
-      const duplicateGroups = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
-      for (const row of rows.filter((item) => !item.pending && item.direction !== "transfer")) {
-        const key = [
-          row.accountId,
-          row.transactionDate,
-          normalizedMerchant(row.merchant),
-          row.amount,
-          row.direction,
-        ].join(":");
-        const group = duplicateGroups.get(key) ?? [];
-        group.push(row);
-        duplicateGroups.set(key, group);
+      const openByTransaction = new Map<string, typeof reviewsBefore>();
+      for (const review of reviewsBefore) {
+        const entries = openByTransaction.get(review.transactionId) ?? [];
+        entries.push(review);
+        openByTransaction.set(review.transactionId, entries);
       }
-      const duplicateTransactionIds = new Set<string>();
-      for (const group of duplicateGroups.values()) {
-        if (group.length < 2) continue;
-        for (const row of group) duplicateTransactionIds.add(row.id);
-        const existingDuplicate = group
-          .map((row) => openByTransaction.get(row.id))
-          .find((review) => review?.reason === "possible_duplicate");
-        if (existingDuplicate) continue;
-        const candidate = group.find((row) => !openByTransaction.has(row.id)) ?? group[0];
-        if (!candidate) continue;
-        const source = await financeTransactionSource(userId, candidate);
+      const accounts = await db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      // Discovery is advisory. Revalidate live legs, links and the exact
+      // question generations under the same owner lock as human decisions.
+      // A maintenance run must not reopen something answered mid-scan.
+      const refresh = async (group: typeof rows, duplicate: boolean) => {
         await onProgress?.();
-        const review = context?.maintenance
-          ? await db.transaction(async (tx) => {
-              await assertMaintenanceClaim(tx, context);
-              return putInReview(
-                candidate.id,
-                userId,
-                "possible_duplicate",
-                null,
-                "Another posted transaction has the same account, date, merchant, amount, and direction.",
-                tx,
-                context,
-                source,
-              );
-            })
-          : await putInReview(
+        const ids = group.map((row) => row.id);
+        const observed = group.flatMap((row) => openByTransaction.get(row.id) ?? []);
+        const review = await db.transaction(async (tx) => {
+          await lockReimbursementTopology(tx, userId);
+          await assertMaintenanceClaim(tx, context);
+          const current = await tx
+            .select(ownerTransactionColumns(userId))
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                sql`${financeTransactions.id} = ANY(${sql.param(ids)}::uuid[])`,
+              ),
+            )
+            .orderBy(financeTransactions.id)
+            .for("update");
+          const revisions = new Map(group.map((row) => [row.id, row.contextualRevision]));
+          if (
+            current.length !== ids.length ||
+            current.some((row) => revisions.get(row.id) !== row.contextualRevision || row.pending)
+          )
+            return;
+          const active = await tx
+            .select()
+            .from(financeReviewCases)
+            .where(
+              and(
+                eq(financeReviewCases.userId, userId),
+                sql`${financeReviewCases.transactionId} = ANY(${sql.param(ids)}::uuid[])`,
+                inArray(financeReviewCases.status, ["deferred", "open"]),
+              ),
+            )
+            .orderBy(financeReviewCases.id)
+            .for("update");
+          const seen = new Map(observed.map((row) => [row.id, row]));
+          if (
+            active.length !== observed.length ||
+            active.some(
+              (row) =>
+                seen.get(row.id)?.contextualRevision !== row.contextualRevision ||
+                seen.get(row.id)?.actionRevision !== row.actionRevision,
+            )
+          )
+            return;
+          if (duplicate) {
+            if (active.some((row) => row.reason === "possible_duplicate")) return;
+            const [remaining] = await possibleDuplicatePostings(tx, userId, current, accounts);
+            const candidate = remaining?.find((row) => !openByTransaction.has(row.id));
+            if (!candidate) return;
+            return putInReview(
               candidate.id,
               userId,
               "possible_duplicate",
               null,
               "Another posted transaction has the same account, date, merchant, amount, and direction.",
+              tx,
+              context,
+              await financeTransactionSource(userId, candidate, tx),
             );
-        openByTransaction.set(candidate.id, review);
-      }
-      for (const row of rows.filter(
-        (item) => item.needsReview && !item.pending && !duplicateTransactionIds.has(item.id),
-      )) {
-        const existing = openByTransaction.get(row.id);
-        if (existing?.reason === "possible_transfer" || existing?.reason === "possible_duplicate") {
+          }
+          const row = current[0];
+          if (!row?.needsReview || (active.length && !active.some(canRefreshCategory))) return;
+          const source = await financeTransactionSource(userId, row, tx);
+          const proposal = await categorizationProposal(
+            userId,
+            await enrichTransaction(row, tx),
+            source,
+            tx,
+          );
+          return putInReview(
+            row.id,
+            userId,
+            proposal.suggestedCategory ? "low_confidence" : "unknown_merchant",
+            proposal.suggestedCategory?.id ?? null,
+            proposal.rationale,
+            tx,
+            context,
+            source,
+            "preserve_open_context_rationale",
+          );
+        });
+        if (review && !openByTransaction.has(review.transactionId))
+          openByTransaction.set(review.transactionId, [review]);
+      };
+      const duplicateTransactionIds = new Set<string>();
+      for (const group of await possibleDuplicatePostings(db, userId, rows, accounts)) {
+        for (const row of group) duplicateTransactionIds.add(row.id);
+        if (
+          group.some((row) =>
+            openByTransaction.get(row.id)?.some((review) => review.reason === "possible_duplicate"),
+          )
+        )
           continue;
-        }
-        const proposal = await categorizationProposal(userId, await enrichTransaction(row));
-        const reason = proposal.suggestedCategory ? "low_confidence" : "unknown_merchant";
-        const source = await financeTransactionSource(userId, row);
-        await onProgress?.();
-        const review = context?.maintenance
-          ? await db.transaction(async (tx) => {
-              await assertMaintenanceClaim(tx, context);
-              return putInReview(
-                row.id,
-                userId,
-                reason,
-                proposal.suggestedCategory?.id ?? null,
-                proposal.rationale,
-                tx,
-                context,
-                source,
-              );
-            })
-          : await putInReview(
-              row.id,
-              userId,
-              reason,
-              proposal.suggestedCategory?.id ?? null,
-              proposal.rationale,
-            );
-        openByTransaction.set(row.id, review);
+        if (group.some((row) => !openByTransaction.has(row.id))) await refresh(group, true);
       }
-      const trailingHistoryStart = new Date(now());
+      for (const row of rows) {
+        if (!row.needsReview || row.pending || duplicateTransactionIds.has(row.id)) continue;
+        const existing = openByTransaction.get(row.id);
+        if (!existing || existing.some(canRefreshCategory)) await refresh([row], false);
+      }
+      const today = financeSpendingLocalDate(now().toISOString(), timezone);
+      const trailingHistoryStart = new Date(today);
       trailingHistoryStart.setUTCFullYear(trailingHistoryStart.getUTCFullYear() - 1);
       const [
-        accounts,
         budgets,
         allocations,
         reimbursementRows,
@@ -8129,7 +8425,6 @@ export function createFinanceService({
         obligations,
         trailingHistory,
       ] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
         db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
         db
           .select()
@@ -8157,14 +8452,11 @@ export function createFinanceService({
               eq(financeTransactions.userId, userId),
               eq(financeTransactions.direction, "expense"),
               eq(financeTransactions.pending, false),
-              gte(
-                financeTransactions.transactionDate,
-                trailingHistoryStart.toISOString().slice(0, 10),
-              ),
-              lte(financeTransactions.transactionDate, now().toISOString().slice(0, 10)),
+              gte(financePostingDay(timezone), trailingHistoryStart.toISOString().slice(0, 10)),
+              lte(financePostingDay(timezone), today),
             ),
           )
-          .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+          .orderBy(desc(financePostingDay(timezone)), desc(financeTransactions.id))
           .limit(500),
       ]);
       const accountById = new Map(accounts.map((account) => [account.id, account]));
@@ -8174,23 +8466,7 @@ export function createFinanceService({
         items.push(allocation);
         allocationsByTransaction.set(allocation.transactionId, items);
       }
-      const reimbursementByAllocation = new Map<string, number>();
-      const coveredReimbursementAllocationIds = new Set<string>();
-      for (const reimbursement of reimbursementRows) {
-        if (
-          ["expected", "partially_received", "overdue", "needs_input"].includes(
-            reimbursement.status,
-          )
-        )
-          coveredReimbursementAllocationIds.add(reimbursement.allocationId);
-        if (reimbursement.status === "cancelled" || reimbursement.status === "received") continue;
-        reimbursementByAllocation.set(
-          reimbursement.allocationId,
-          (reimbursementByAllocation.get(reimbursement.allocationId) ?? 0) +
-            Math.max(0, reimbursement.expectedAmount - reimbursement.receivedAmount),
-        );
-      }
-      const currentMonth = now().toISOString().slice(0, 7);
+      const currentMonth = today.slice(0, 7);
       const budgetByCategory = new Map(
         budgets
           .filter((budget) => budget.month === currentMonth)
@@ -8204,20 +8480,26 @@ export function createFinanceService({
         (item) =>
           !item.pending &&
           item.direction === "expense" &&
-          item.transactionDate <= now().toISOString().slice(0, 10),
+          financeSpendingLocalDate(item.transactionDate, timezone) <= today,
+      );
+      const reservedExpenses = await reservedLedgerTransactions(
+        db,
+        userId,
+        postedExpenses.map((row) => row.id),
       );
       for (const row of postedExpenses) {
         if (openByTransaction.has(row.id)) continue;
         const activeAllocations = (allocationsByTransaction.get(row.id) ?? []).filter(
           (allocation) => allocation.state === "active",
         );
-        // A recorded case already owns the reimbursement decision for its
-        // allocation. Its adjustment/cancellation is an explicit ledger
-        // operation, never another anomaly question that could duplicate it.
+        // Include settled, partially paid cancelled and older-generation
+        // claims as well as active ledger links. An answer replaces the entire
+        // allocation, so only ask when one exact allocation can be replaced.
         if (
-          activeAllocations.some((allocation) =>
-            coveredReimbursementAllocationIds.has(allocation.id),
-          )
+          reservedExpenses.has(row.id) ||
+          row.transferGroupId ||
+          activeAllocations.length !== 1 ||
+          activeAllocations[0]?.amount !== row.amount
         )
           continue;
         const source = sourceFor(row);
@@ -8225,10 +8507,6 @@ export function createFinanceService({
         const recurring = obligations.find(
           (obligation) =>
             normalizedMerchant(obligation.merchant) === normalizedMerchant(row.merchant),
-        );
-        const reimbursementExpectedCents = (allocationsByTransaction.get(row.id) ?? []).reduce(
-          (sum, allocation) => sum + (reimbursementByAllocation.get(allocation.id) ?? 0),
-          0,
         );
         const anomaly = detectFinanceAnomalies({
           budgetMaterialityCents: Math.round(
@@ -8250,7 +8528,8 @@ export function createFinanceService({
               (item) =>
                 item.accountId === row.accountId &&
                 item.id !== row.id &&
-                item.transactionDate < row.transactionDate,
+                financeSpendingLocalDate(item.transactionDate, timezone) <
+                  financeSpendingLocalDate(row.transactionDate, timezone),
             )
             .flatMap((item) => {
               const historySource = sourceFor(item);
@@ -8259,7 +8538,7 @@ export function createFinanceService({
                     {
                       amountCents: item.amount,
                       category: item.category,
-                      date: item.transactionDate,
+                      date: financeSpendingLocalDate(item.transactionDate, timezone),
                       id: item.id,
                       merchant: item.merchant,
                       sourceRef: historySource,
@@ -8267,11 +8546,11 @@ export function createFinanceService({
                   ]
                 : [];
             }),
-          reimbursementExpectedCents,
+          reimbursementExpectedCents: 0,
           transaction: {
             amountCents: row.amount,
             category: row.category,
-            date: row.transactionDate,
+            date: financeSpendingLocalDate(row.transactionDate, timezone),
             id: row.id,
             merchant: row.merchant,
             sourceRef: source,
@@ -8291,65 +8570,47 @@ export function createFinanceService({
           context,
         );
       }
-      const matchedByCredit = matchedReimbursementCentsByCredit(reimbursementMatches);
+
       const outstanding = reimbursementRows.filter(
         (reimbursement) =>
           reimbursement.status !== "cancelled" &&
           reimbursement.status !== "received" &&
           reimbursement.expectedAmount > reimbursement.receivedAmount,
       );
-      const plausibleCreditIds = new Set(
+      const { compatible } = await receiptEligibility(
+        db,
+        userId,
+        outstanding.map((item) => item.allocationId),
+        rows.filter((item) => item.direction === "income").map((item) => item.id),
+      );
+      const plausibleCredits = new Map(
         selectPlausibleReimbursementCredits({
+          compatible,
           credits: rows
             .filter((item) => item.direction === "income")
             .map((item) => ({
               amount: item.amount,
               category: item.category,
-              date: item.transactionDate,
+              date: financeSpendingLocalDate(item.transactionDate, timezone),
               id: item.id,
               merchant: item.merchant,
               pending: item.pending,
             })),
           matches: reimbursementMatches,
           reimbursements: reimbursementRows,
-        }).map((candidate) => candidate.transactionId),
+        }).map((candidate) => [candidate.transactionId, candidate]),
       );
-      for (const credit of rows.filter(
-        (item) =>
-          item.direction === "income" &&
-          !openByTransaction.has(item.id) &&
-          plausibleCreditIds.has(item.id),
-      )) {
-        const unmatchedAmount = credit.amount - (matchedByCredit.get(credit.id) ?? 0);
+      for (const credit of rows) {
+        const candidate = plausibleCredits.get(credit.id);
         if (
-          unmatchedAmount <= 0 ||
+          !candidate ||
+          openByTransaction.has(credit.id) ||
           isProviderTransfer(credit.category) ||
-          /\b(?:salary|payroll|paycheck)\b/i.test(credit.merchant) ||
           isIncomeCategory(credit.category) ||
           isRefundOrReversal(credit)
         )
           continue;
-        const descriptor = /\b(?:venmo|paypal|zelle|cash ?app|reimburs|repay|split)\b/i.test(
-          credit.merchant,
-        );
-        if (!descriptor) continue;
-        const plausible = outstanding.filter((reimbursement) => {
-          const anchor =
-            reimbursement.dueDate ?? reimbursement.createdAt.toISOString().slice(0, 10);
-          const distance = Math.abs(
-            new Date(`${credit.transactionDate}T00:00:00Z`).getTime() -
-              new Date(`${anchor}T00:00:00Z`).getTime(),
-          );
-          const payerEvidence = reimbursement.payer
-            ? credit.merchant.toLocaleLowerCase().includes(reimbursement.payer.toLocaleLowerCase())
-            : false;
-          return (
-            distance <= 45 * 86_400_000 &&
-            (payerEvidence ||
-              unmatchedAmount <= reimbursement.expectedAmount - reimbursement.receivedAmount)
-          );
-        });
-        if (plausible.length === 0) continue;
+        const { reimbursementIds, remainingAmount: unmatchedAmount } = candidate;
         const source = sourceFor(credit);
         if (!source) continue;
         await putReimbursementQuestion(
@@ -8357,19 +8618,27 @@ export function createFinanceService({
           userId,
           "credit_match",
           source,
-          `This incoming payment has ${plausible.length} plausible outstanding reimbursement candidate${plausible.length === 1 ? "" : "s"}. Match only supported cents; combined credits may settle more than one case.`,
+          `This incoming payment has ${reimbursementIds.length} plausible outstanding reimbursement candidate${reimbursementIds.length === 1 ? "" : "s"}. Match only supported cents; combined credits may settle more than one case.`,
           {
-            reimbursementIds: plausible.map((item) => item.id),
+            reimbursementIds,
             transactionId: credit.id,
             unmatchedAmount,
           },
           context,
         );
       }
-      const scopedReviews = [...openByTransaction.values()].filter((review) => {
-        const row = rows.find((item) => item.id === review.transactionId);
-        return row !== undefined;
-      });
+      const scopedIds = new Set(rows.map((row) => row.id));
+      const scopedReviews = (
+        await db
+          .select({ id: financeReviewCases.id, transactionId: financeReviewCases.transactionId })
+          .from(financeReviewCases)
+          .where(
+            and(
+              eq(financeReviewCases.userId, userId),
+              inArray(financeReviewCases.status, ["open", "deferred"]),
+            ),
+          )
+      ).filter((review) => scopedIds.has(review.transactionId));
       const beforeIds = new Set(reviewsBefore.map((review) => review.id));
       return {
         created: scopedReviews.filter((review) => !beforeIds.has(review.id)).length,
@@ -8519,9 +8788,9 @@ export function createFinanceService({
               "The internal Finance batch scope does not match the saved breakdown review.",
             );
           const approve = async (tx: FinanceActionWriteExecutor) => {
+            await lockReimbursementTopology(tx, context.principal.userId);
             if (reviewedExecution)
               await requireWorkspaceExecution(tx, context.principal, "finances", now());
-            await lockReimbursementTopology(tx, context.principal.userId);
             await assertMaintenanceClaim(tx, context);
             const [parent] = await tx
               .select()
@@ -8539,6 +8808,7 @@ export function createFinanceService({
                 "conflict",
                 "The transaction changed while its saved breakdown was being reviewed.",
               );
+            await checkEditRevision(tx, parent, input);
             const reviews = await tx
               .select()
               .from(financeReviewCases)
@@ -8703,8 +8973,10 @@ export function createFinanceService({
         {
           categoryId,
           confidence: context.principal.actorType === "agent" ? (input.confidence ?? 0) : 1,
+          expectedEditRevision: input.expectedEditRevision,
           expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
           learnMerchant: input.learnMerchant,
+          rulePreviewRevision: input.rulePreviewRevision,
           rationale:
             input.rationale ??
             (context.principal.actorType === "user"
@@ -8843,8 +9115,46 @@ export function createFinanceService({
         throw new Error("Finance learning completion accounting is inconsistent.");
       return { processed: completed };
     },
+    async recoverFinanceCreation(
+      intent: FinanceCreationIntent,
+      context: FinanceMutationContext,
+    ): Promise<FinanceCreationReceipt> {
+      requireFinanceMutation(context);
+      if (
+        context.actorType !== "user" ||
+        context.actorId !== context.userId ||
+        intent.expectedOwnerId !== context.userId
+      )
+        throw new AppError("forbidden", "Only the account owner can check an earlier creation.");
+      return db.transaction(async (tx) => {
+        // Wait for a writer that already acquired the key. A missing record is
+        // still ambiguous, so a retry must use this key even after a reload.
+        await tx.execute(financeMutationLock(context.userId, intent.idempotencyKey));
+        const row = await tx.query.financeMutationRecords.findFirst({
+          where: and(
+            eq(financeMutationRecords.userId, context.userId),
+            eq(financeMutationRecords.actorId, context.actorId),
+            eq(financeMutationRecords.actorType, "user"),
+            eq(financeMutationRecords.operation, `finance.${intent.kind}.create`),
+            eq(financeMutationRecords.idempotencyKey, intent.idempotencyKey),
+          ),
+        });
+        if (!row) return { state: "unknown" } as const;
+        if (row.status === "failed") return { state: "failed" } as const;
+        if (row.status !== "completed") return { state: "pending" } as const;
+        const id = idSchema.parse(row.response?.id);
+        const table = intent.kind === "account" ? financeAccounts : financeTransactions;
+        const [live] = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(and(eq(table.userId, context.userId), eq(table.id, id)))
+          .limit(1);
+        return live ? ({ state: "completed", id } as const) : ({ state: "removed" } as const);
+      });
+    },
     async createAccount(input: CreateFinanceAccountInput, context: MutationContext) {
-      const row = await db.transaction(async (tx) => {
+      checkCreationOwner(input, context);
+      const write = async (tx: SourceAdmissionTransaction) => {
         await ensureCategories(context.principal.userId, tx);
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const created = requireDatabaseRecord(
@@ -8861,7 +9171,7 @@ export function createFinanceService({
                 ownershipShareBps: 10_000,
                 ownershipType: "individual",
                 provider: input.provider,
-                status: input.provider === "manual" ? "manual" : "needs_reauth",
+                status: input.provider === "plaid" ? "needs_reauth" : "manual",
                 syncState: input.provider === "manual" ? "current" : "stale",
                 userId: context.principal.userId,
               })
@@ -8879,9 +9189,17 @@ export function createFinanceService({
             ...context,
           }),
         );
-        return created;
-      });
-      return account(row);
+        return account(created);
+      };
+      if (input.idempotencyKey)
+        return createOnce(
+          { kind: "account", idempotencyKey: input.idempotencyKey },
+          input,
+          context,
+          write,
+          async (id) => account(await ownedAccount(context.principal.userId, id)),
+        );
+      return db.transaction(write);
     },
     async createBudget(
       input: CreateFinanceBudgetInput,
@@ -8906,6 +9224,17 @@ export function createFinanceService({
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${`finance-budget-buckets:${context.principal.userId}`}, 0))`,
           );
+        const candidates = await tx
+          .select({ id: financeCategories.id, name: financeCategories.name })
+          .from(financeCategories)
+          .where(
+            and(
+              eq(financeCategories.userId, context.principal.userId),
+              sql`lower(${financeCategories.name}) = lower(${input.category})`,
+            ),
+          )
+          .limit(2);
+        const category = candidates.length === 1 ? candidates[0] : undefined;
         let categoryName = input.category;
         if (input.bucketId) {
           const [bucket] = await tx
@@ -8919,16 +9248,6 @@ export function createFinanceService({
             )
             .limit(1);
           if (!bucket) throw new AppError("not_found", "The budget bucket was not found.");
-          const [category] = await tx
-            .select({ id: financeCategories.id, name: financeCategories.name })
-            .from(financeCategories)
-            .where(
-              and(
-                eq(financeCategories.userId, context.principal.userId),
-                sql`lower(${financeCategories.name}) = lower(${input.category})`,
-              ),
-            )
-            .limit(1);
           if (!category) throw new AppError("not_found", "The budget category was not found.");
           categoryName = category.name;
           const [membership] = await tx
@@ -8970,7 +9289,11 @@ export function createFinanceService({
           (before
             ? await tx
                 .update(financeBudgets)
-                .set({ limit: toCents(input.limit), updatedAt: now() })
+                .set({
+                  categoryId: before.categoryId ?? category?.id ?? null,
+                  limit: toCents(input.limit),
+                  updatedAt: now(),
+                })
                 .where(eq(financeBudgets.id, before.id))
                 .returning()
             : await tx
@@ -8978,6 +9301,7 @@ export function createFinanceService({
                 .values({
                   bucketId: input.bucketId,
                   category: categoryName,
+                  categoryId: category?.id ?? null,
                   limit: toCents(input.limit),
                   month: input.month,
                   userId: context.principal.userId,
@@ -9087,21 +9411,30 @@ export function createFinanceService({
               eq(financeRecurringObligations.status, "active"),
             ),
           );
+        const [canonicalIncome] = await tx
+          .select()
+          .from(financeProfileVersions)
+          .where(eq(financeProfileVersions.userId, context.principal.userId))
+          .orderBy(desc(financeProfileVersions.version))
+          .limit(1)
+          .for("update");
         const capacity = reliableMonthlyCapacity({
-          expectedNetPay:
-            effectiveProfile?.expectedNetPay == null ? null : effectiveProfile.expectedNetPay / 100,
-          expectedNetPayFrequency: effectiveProfile?.payFrequency ?? null,
-          grossAnnualIncome:
-            effectiveProfile?.grossAnnualIncome == null
-              ? null
-              : effectiveProfile.grossAnnualIncome / 100,
+          expectedNetPay: profileMonthlyNet(canonicalIncome, effectiveProfile),
+          expectedNetPayFrequency: "monthly",
+          grossAnnualIncome: null,
           observedMonthlyIncome: null,
           recurring: obligations.map((item) => ({
             amount: item.amount / 100,
             cadence: item.cadence,
           })),
         });
-        const total = input.allocations.reduce((sum, allocation) => sum + allocation.limit, 0);
+        const { total } = monthlyBudgetImpact(
+          input.month,
+          input.replace,
+          input.allocations,
+          categoryRows,
+          currentBudgets,
+        );
         if (capacity !== null && total > capacity && !input.acknowledgeOverAllocation) {
           throw new AppError(
             "invalid_request",
@@ -9152,12 +9485,13 @@ export function createFinanceService({
             .insert(financeBudgets)
             .values({
               category: category.name,
+              categoryId: category.id,
               limit: toCents(allocation.limit),
               month: input.month,
               userId: context.principal.userId,
             })
             .onConflictDoUpdate({
-              set: { limit: toCents(allocation.limit), updatedAt: now() },
+              set: { categoryId: category.id, limit: toCents(allocation.limit), updatedAt: now() },
               target: [financeBudgets.userId, financeBudgets.category, financeBudgets.month],
             });
         }
@@ -9202,8 +9536,12 @@ export function createFinanceService({
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ) {
+      checkCreationOwner(input, context);
       const write = async (tx: FinanceActionWriteExecutor) => {
-        await ownedAccount(context.principal.userId, input.accountId, tx);
+        await lockReimbursementTopology(tx, context.principal.userId);
+        const target = await ownedAccount(context.principal.userId, input.accountId, tx);
+        if (target.provider !== "manual")
+          throw new AppError("invalid_request", "Choose a manual account for this entry.");
         const automatic =
           input.category === null
             ? await automaticCategorization(context.principal.userId, input.merchant, tx)
@@ -9239,6 +9577,7 @@ export function createFinanceService({
               .values({
                 accountId: input.accountId,
                 amount: toCents(input.amount),
+                currencyCode: target.currencyCode,
                 category: automatic.category,
                 categoryId: categoryRecord?.id ?? null,
                 categoryConfidence: automatic.confidence,
@@ -9294,28 +9633,54 @@ export function createFinanceService({
         await refreshCashflowIntelligence(context.principal.userId, tx);
         return enrichTransaction(created, tx);
       };
+      if (!executor && input.idempotencyKey)
+        return createOnce(
+          { kind: "transaction", idempotencyKey: input.idempotencyKey },
+          input,
+          context,
+          write,
+          async (id) => enrichTransaction(await ownedTransaction(context.principal.userId, id)),
+        );
       return executor ? write(executor) : db.transaction(write);
+    },
+    async previewCsv(userId: string, input: FinanceCsvImportInput) {
+      return db.transaction(
+        async (tx) => (await prepareFinanceImport(tx, userId, input, false)).summary,
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
     async importCsv(
       input: FinanceCsvImportInput,
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ) {
-      let records: ReturnType<typeof parseFinanceCsv>;
-      try {
-        records = parseFinanceCsv(input.provider, input.csv);
-      } catch (error) {
-        throw new AppError("invalid_request", financeCsvImportErrorMessage(error));
-      }
       const write = async (tx: FinanceActionWriteExecutor) => {
-        const destination = await ownedAccount(context.principal.userId, input.accountId, tx);
-        if (destination.provider !== input.provider) {
-          throw new AppError(
-            "invalid_request",
-            `Choose a ${input.provider} account before importing that export.`,
-          );
-        }
+        await lockReimbursementTopology(tx, context.principal.userId);
+        const { destination, records, repairs, summary } = await prepareFinanceImport(
+          tx,
+          context.principal.userId,
+          input,
+          true,
+        );
         let imported = 0;
+        for (const repair of repairs) {
+          const [updated] = await tx
+            .update(financeTransactions)
+            .set({ providerDirection: repair.direction, updatedAt: now() })
+            .where(
+              and(
+                eq(financeTransactions.userId, context.principal.userId),
+                eq(financeTransactions.accountId, destination.id),
+                eq(financeTransactions.id, repair.id),
+                eq(financeTransactions.contextualRevision, repair.revision),
+                isNull(financeTransactions.providerDirection),
+                eq(financeTransactions.direction, "transfer"),
+              ),
+            )
+            .returning({ id: financeTransactions.id });
+          if (!updated)
+            throw new AppError("conflict", "Transfer evidence changed. Preview this file again.");
+        }
         for (const record of records) {
           const automatic = await automaticCategorization(
             context.principal.userId,
@@ -9331,19 +9696,19 @@ export function createFinanceService({
           const categoryRecord = automatic.category
             ? await categoryForName(context.principal.userId, automatic.category, tx)
             : null;
-          const providerTransactionId = createHash("sha256")
-            .update(`${input.provider}:${record.externalId}`)
-            .digest("hex");
+          const providerTransactionId = record.providerTransactionId;
           const [created] = await tx
             .insert(financeTransactions)
             .values({
               accountId: destination.id,
               amount: toCents(record.amount),
+              currencyCode: record.currencyCode,
               category: automatic.category,
               categoryId: categoryRecord?.id ?? null,
               categoryConfidence: automatic.confidence,
               categorySource: automatic.category ? "rule" : null,
               direction: record.direction,
+              providerDirection: record.providerDirection ?? null,
               merchant: record.merchant,
               merchantId: merchantRecord.id,
               needsReview: automatic.needsReview,
@@ -9356,13 +9721,30 @@ export function createFinanceService({
               target: [financeTransactions.accountId, financeTransactions.providerTransactionId],
             })
             .returning({ id: financeTransactions.id });
-          if (created) imported += 1;
+          if (!created)
+            throw new AppError(
+              "conflict",
+              "An imported transaction ID already exists outside this date range. Review the original entry.",
+            );
+          imported += 1;
         }
-        const result = { imported, skipped: records.length - imported };
+        const result = {
+          imported,
+          skipped: summary.duplicates + summary.unsupported + summary.ambiguous,
+          ...(repairs.length ? { directionRepairs: repairs.length } : {}),
+          ...(summary.unsupported ? { unsupported: summary.unsupported } : {}),
+          ...(summary.ambiguous ? { ambiguous: summary.ambiguous } : {}),
+        };
         await tx.insert(auditEvents).values(
           auditValues({
             action: "finance.csv_imported",
-            after: { ...result, provider: input.provider },
+            after: {
+              ...result,
+              provider: input.provider,
+              ...(repairs.length
+                ? { repairs: repairs.map(({ id, direction }) => ({ id, direction })) }
+                : {}),
+            },
             before: null,
             entityId: destination.id,
             entityType: "finance_account",
@@ -9534,7 +9916,7 @@ export function createFinanceService({
           );
         }
         const ownedTransactions = await tx
-          .select({ id: financeTransactions.id })
+          .select({ id: financeTransactions.id, group: financeTransactions.transferGroupId })
           .from(financeTransactions)
           .where(
             and(
@@ -9546,10 +9928,19 @@ export function createFinanceService({
           .for("update");
         await assertCashflowAccountMayBeDeleted(tx, context.principal.userId, before.id);
         await assertAccountMayBeDeleted(tx, context.principal.userId, before.id);
+        const deleting = new Set(ownedTransactions.map((row) => row.id));
+        const deletedAt = now();
         for (let offset = 0; offset < ownedTransactions.length; offset += 1_000) {
-          const transactionIds = ownedTransactions
-            .slice(offset, offset + 1_000)
-            .map((item) => item.id);
+          const chunk = ownedTransactions.slice(offset, offset + 1_000);
+          const transactionIds = chunk.map((item) => item.id);
+          // A cascading account delete cannot follow JSON relationship legs.
+          // Retire the full event and release survivors before removing the rows.
+          await retireSettlementLinks(tx, context.principal.userId, chunk, deletedAt, {
+            deleting,
+            actorId: context.principal.actorId,
+            actorType: context.principal.actorType,
+            requestId: context.requestId,
+          });
           const linkedAttention = await tx
             .select()
             .from(attentionItems)
@@ -9604,6 +9995,7 @@ export function createFinanceService({
           }
         }
         await tx.delete(financeAccounts).where(eq(financeAccounts.id, before.id));
+        await pruneFinanceConnectionMembership(tx, before, now());
         if (providerItem && linkedAccounts.length === 1) {
           await tx.delete(financeProviderItems).where(eq(financeProviderItems.id, providerItem.id));
         }
@@ -9623,327 +10015,299 @@ export function createFinanceService({
       userId: string,
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
-      const today = now().toISOString().slice(0, 10);
-      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
-      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
-      const months = new Set(dates.map((date) => date.slice(0, 7)));
-      const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
-      const settled = await settledCardPayments(userId, startDate, today);
-      const [budgets, transactions] = await Promise.all([
-        db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, startDate),
-              lte(financeTransactions.transactionDate, today),
-            ),
-          ),
-      ]);
-      const allocationRows = transactions.length
-        ? await db
+      return db.transaction(
+        async (tx) => {
+          const asOf = now().toISOString();
+          const [owner] = await tx
+            .select({ timezone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          if (!owner) throw new AppError("not_found", "The user was not found.");
+          const today = financeSpendingLocalDate(asOf, owner.timezone);
+          const { checkInDay } = await readFinanceRolloverSettings(tx, userId);
+          const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
+          const months = new Set(dates.map((date) => date.slice(0, 7)));
+          const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
+          const budgets = await tx
             .select()
-            .from(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.userId, userId),
-                inArray(
-                  financeTransactionAllocations.transactionId,
-                  transactions.map((transaction) => transaction.id),
-                ),
-              ),
-            )
-        : [];
-      const activeAllocations = activeAllocationsByTransaction(allocationRows);
-      const reimbursement = await reimbursementProjection(
-        userId,
-        allocationRows.map((item) => item.id),
-      );
-      const budgetByMonth = new Map<string, number>();
-      for (const item of budgets) {
-        if (!months.has(item.month)) continue;
-        budgetByMonth.set(item.month, (budgetByMonth.get(item.month) ?? 0) + item.limit);
-      }
-      const spendingByDate = new Map<string, number>();
-      for (const item of transactions) {
-        const impact = personalBudgetImpact(
-          item,
-          activeAllocations,
-          false,
-          reimbursement.excludedByAllocation,
-          reimbursement.matchedByCredit,
-          settled.has(item.id),
-        );
-        if (impact === 0) continue;
-        spendingByDate.set(
-          item.transactionDate,
-          (spendingByDate.get(item.transactionDate) ?? 0) + impact,
-        );
-      }
-      const visibleDates = new Set(dates);
-      const cumulativeSpendingByMonth = new Map<string, number>();
-      const cellsByDate = new Map<string, FinanceBudgetPace["cells"][number]>();
-      for (let date = startDate; date <= today; date = dateAfter(date, 1)) {
-        const month = date.slice(0, 7);
-        const budget = budgetByMonth.get(month) ?? 0;
-        const spent = (cumulativeSpendingByMonth.get(month) ?? 0) + (spendingByDate.get(date) ?? 0);
-        cumulativeSpendingByMonth.set(month, spent);
-        if (!visibleDates.has(date)) continue;
-        const dayOfMonth = Number(date.slice(-2));
-        const planned = Math.round((budget * dayOfMonth) / daysInCalendarMonth(month));
-        const variance = spent - planned;
-        const tolerance = Math.max(100, Math.round(planned * 0.05));
-        cellsByDate.set(date, {
-          date,
-          planned: planned / 100,
-          spent: Math.max(0, spent) / 100,
-          status:
-            budget === 0 || !spendingByDate.has(date)
-              ? ("blank" as const)
-              : variance > tolerance
-                ? ("behind" as const)
-                : variance < -tolerance
-                  ? ("ahead" as const)
-                  : ("neutral" as const),
-        });
-      }
-      return {
-        asOf: today,
-        cells: dates.map(
-          (date) =>
-            cellsByDate.get(date) ?? {
+            .from(financeBudgets)
+            .where(eq(financeBudgets.userId, userId));
+          const scope = {
+            from: startDate,
+            through: today,
+            timezone: owner.timezone,
+            accountIds: null,
+            categoryIds: null,
+            basis: "personal_cost" as const,
+            includePending: false,
+            subtractRefunds: true,
+          };
+          const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, scope);
+          const projection = projectFinanceSpending(evidence, scope);
+          const budgetByMonth = new Map<string, number>();
+          for (const item of budgets) {
+            if (!months.has(item.month)) continue;
+            budgetByMonth.set(item.month, (budgetByMonth.get(item.month) ?? 0) + item.limit);
+          }
+          const spendingByDate = new Map<string, number>();
+          for (const item of projection.contributions) {
+            spendingByDate.set(item.date, (spendingByDate.get(item.date) ?? 0) + item.netCents);
+          }
+          const visibleDates = new Set(dates);
+          const cumulativeSpendingByMonth = new Map<string, number>();
+          const cellsByDate = new Map<string, FinanceBudgetPace["cells"][number]>();
+          for (let date = startDate; date <= today; date = dateAfter(date, 1)) {
+            const month = date.slice(0, 7);
+            const budget = budgetByMonth.get(month) ?? 0;
+            const spent =
+              (cumulativeSpendingByMonth.get(month) ?? 0) + (spendingByDate.get(date) ?? 0);
+            cumulativeSpendingByMonth.set(month, spent);
+            if (!visibleDates.has(date)) continue;
+            const dayOfMonth = Number(date.slice(-2));
+            const planned = Math.round((budget * dayOfMonth) / daysInCalendarMonth(month));
+            const variance = spent - planned;
+            const tolerance = Math.max(100, Math.round(planned * 0.05));
+            cellsByDate.set(date, {
               date,
-              planned: 0,
-              spent: 0,
-              status: "blank" as const,
-            },
-        ),
-        period,
-      };
+              planned: planned / 100,
+              spent: Math.max(0, spent) / 100,
+              status:
+                budget === 0 || !spendingByDate.has(date)
+                  ? ("blank" as const)
+                  : variance > tolerance
+                    ? ("behind" as const)
+                    : variance < -tolerance
+                      ? ("ahead" as const)
+                      : ("neutral" as const),
+            });
+          }
+          return {
+            asOf: today,
+            cells: dates.map(
+              (date) =>
+                cellsByDate.get(date) ?? {
+                  date,
+                  planned: 0,
+                  spent: 0,
+                  status: "blank" as const,
+                },
+            ),
+            period,
+            coverage: projection.coverage,
+            qualifications: projection.qualifications,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
     async listOverview(
       userId: string,
       requestedMonth?: string,
       accountIds?: string[],
     ): Promise<FinanceOverview> {
-      const month = requestedMonth ?? now().toISOString().slice(0, 7);
-      const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
-      const [accounts, budgets, transactions, monthlyTransactions] = await Promise.all([
-        db
-          .select()
-          .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
-          .orderBy(desc(financeAccounts.createdAt)),
-        db
-          .select()
-          .from(financeBudgets)
-          .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
-          .orderBy(financeBudgets.category),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          )
-          .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.createdAt))
-          .limit(200),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          ),
-      ]);
-      const allocationRows = monthlyTransactions.length
-        ? await db
+      return db.transaction(
+        async (tx) => {
+          const asOf = now();
+          const [owner] = await tx
+            .select({ timezone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          if (!owner) throw new AppError("not_found", "The user was not found.");
+          const month =
+            requestedMonth ??
+            financeSpendingLocalDate(asOf.toISOString(), owner.timezone).slice(0, 7);
+          const scope = {
+            from: month + "-01",
+            through: dateAfter(nextMonth(month) + "-01", -1),
+            timezone: owner.timezone,
+            accountIds: accountIds ?? null,
+            categoryIds: null,
+            basis: "personal_cost" as const,
+            includePending: true,
+            subtractRefunds: true,
+          };
+          const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf.toISOString(), scope);
+          const projection = projectFinanceSpending(evidence, scope);
+          const budgets = await tx
             .select()
-            .from(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.userId, userId),
-                inArray(
-                  financeTransactionAllocations.transactionId,
-                  monthlyTransactions.map((transaction) => transaction.id),
-                ),
-              ),
-            )
-        : [];
-      const activeAllocations = activeAllocationsByTransaction(allocationRows);
-      const reimbursement = await reimbursementProjection(
-        userId,
-        allocationRows.map((item) => item.id),
-      );
-      const scopedTransactions = accountIds
-        ? monthlyTransactions.filter((item) => accountIds.includes(item.accountId))
-        : monthlyTransactions;
-      const spending = scopedTransactions.reduce(
-        (sum, item) =>
-          sum +
-          personalBudgetImpact(
-            item,
-            activeAllocations,
-            false,
-            reimbursement.excludedByAllocation,
-            reimbursement.matchedByCredit,
-            settled.has(item.id),
-          ),
-        0,
-      );
-      const pendingSpend = scopedTransactions.reduce(
-        (sum, item) =>
-          item.pending
-            ? sum +
-              Math.max(
+            .from(financeBudgets)
+            .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
+            .orderBy(financeBudgets.category);
+          const posted = projection.contributions.filter((item) => !item.pending);
+          const monthly = evidence.transactions
+            .filter((item) => {
+              const day = financeSpendingLocalDate(item.transactionDate, scope.timezone);
+              return (
+                day >= scope.from &&
+                day <= scope.through &&
+                (!accountIds || accountIds.includes(item.accountId))
+              );
+            })
+            .sort(
+              (a, b) =>
+                b.transactionDate.localeCompare(a.transactionDate) ||
+                b.createdAt.getTime() - a.createdAt.getTime() ||
+                a.id.localeCompare(b.id),
+            );
+          return {
+            accounts: await serializeFinanceAccountRows(tx, evidence.accounts, asOf),
+            budgets: budgets.map(budget),
+            reviewCount: monthly.filter((row) => row.needsReview).length,
+            spendingThisMonth: posted.reduce((sum, row) => sum + row.netCents, 0) / 100,
+            refundCreditsThisMonth:
+              posted.reduce((sum, row) => sum + row.refundAdjustmentCents, 0) / 100,
+            pendingSpendThisMonth:
+              projection.contributions.reduce(
+                (sum, row) => sum + (row.pending ? row.netCents : 0),
                 0,
-                personalBudgetImpact(
-                  item,
-                  activeAllocations,
-                  true,
-                  reimbursement.excludedByAllocation,
-                  reimbursement.matchedByCredit,
-                  settled.has(item.id),
-                ),
-              )
-            : sum,
-        0,
+              ) / 100,
+            coverage: projection.coverage,
+            qualifications: projection.qualifications,
+            transactions: await enrichTransactions(monthly.slice(0, 200), tx),
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
-      const refunds = scopedTransactions.reduce(
-        (sum, item) =>
-          isRefundOrReversal(item) && !isCreditCardPaymentMovement(item, settled.has(item.id))
-            ? sum - (reimbursement.matchedByCredit.get(item.id) ?? 0) + item.amount
-            : sum,
-        0,
-      );
-      return {
-        accounts: await serializeAccounts(accounts),
-        budgets: budgets.map(budget),
-        reviewCount: scopedTransactions.filter((item) => item.needsReview).length,
-        pendingSpendThisMonth: pendingSpend / 100,
-        refundCreditsThisMonth: refunds / 100,
-        spendingThisMonth: spending / 100,
-        transactions: await enrichTransactions(transactions),
-      };
     },
     async getWealthSummary(userId: string): Promise<FinanceWealthSummary> {
-      const nowDate = now();
-      const trailingStart = new Date(nowDate);
-      trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
-      const [accounts, budgets, income, matches, profile] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db
-          .select()
-          .from(financeBudgets)
-          .where(
-            and(
-              eq(financeBudgets.userId, userId),
-              eq(financeBudgets.month, nowDate.toISOString().slice(0, 7)),
-            ),
-          ),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, trailingStart.toISOString().slice(0, 10)),
-            ),
-          ),
-        db
-          .select({
-            amount: financeReimbursementMatches.amount,
-            creditTransactionId: financeReimbursementMatches.creditTransactionId,
-          })
-          .from(financeReimbursementMatches)
-          .where(eq(financeReimbursementMatches.userId, userId)),
-        this.getProfile(userId, nowDate.toISOString().slice(0, 10)),
-      ]);
-      const { accountSemantics, totals } = summarizeFinanceAccounts(
-        await serializeAccounts(accounts),
-        financeProviderDuplicateGroups(accounts),
+      return db.transaction(
+        async (tx) => {
+          const nowDate = now();
+          const through = await planningDate(userId, tx);
+          const month = through.slice(0, 7);
+          const trailingStart = new Date(through);
+          trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
+          const accounts = await tx
+            .select()
+            .from(financeAccounts)
+            .where(eq(financeAccounts.userId, userId));
+          const budgets = await tx
+            .select()
+            .from(financeBudgets)
+            .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
+          const income = await tx
+            .select()
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                gt(ownerPostingDay(userId), trailingStart.toISOString().slice(0, 10)),
+                lte(ownerPostingDay(userId), through),
+                eq(financeTransactions.pending, false),
+                eq(financeTransactions.direction, "income"),
+              ),
+            );
+          const matches = await tx
+            .select({
+              amount: financeReimbursementMatches.amount,
+              creditTransactionId: financeReimbursementMatches.creditTransactionId,
+            })
+            .from(financeReimbursementMatches)
+            .where(eq(financeReimbursementMatches.userId, userId));
+          const profile = await this.getProfile(userId, through, tx);
+          const [canonical] = await tx
+            .select()
+            .from(financeProfileVersions)
+            .where(eq(financeProfileVersions.userId, userId))
+            .orderBy(desc(financeProfileVersions.version))
+            .limit(1);
+          const approved = await selectApplicableBudgetVersion(tx, userId, month);
+          const { accountSemantics, totals } = summarizeFinanceAccounts(
+            await serializeFinanceAccountRows(tx, accounts, nowDate),
+            financeProviderDuplicateGroups(accounts),
+          );
+          const matchedCredit = matchedReimbursementCentsByCredit(matches);
+          const observedAnnualIncome =
+            observedNetDeposits(accounts, income, matchedCredit).reduce(
+              (sum, item) => sum + item.amount,
+              0,
+            ) / 100;
+          const statedAnnualIncome = profile?.grossAnnualIncome ?? null;
+          const annualIncome = statedAnnualIncome ?? observedAnnualIncome;
+          const incomeBasis =
+            statedAnnualIncome !== null ? "stated" : annualIncome > 0 ? "observed" : "none";
+          const plannedThisMonth = approved
+            ? approved.allocatedTotal / 100
+            : budgets.reduce((sum, item) => sum + item.limit, 0) / 100;
+          const monthlyIncome = profileMonthlyNet(
+            canonical,
+            profile
+              ? {
+                  expectedNetPay:
+                    profile.expectedNetPay === null ? null : toCents(profile.expectedNetPay),
+                  payFrequency: profile.payFrequency,
+                }
+              : undefined,
+          );
+          return {
+            ...totals,
+            accountSemantics,
+            annualIncome,
+            incomeBasis,
+            monthlyIncome,
+            plannedThisMonth,
+            monthlyPlanRemaining:
+              monthlyIncome === null
+                ? null
+                : Math.round((monthlyIncome - plannedThisMonth) * 100) / 100,
+            observedAnnualIncome,
+            statedAnnualIncome,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
-      const matchedCredit = matchedReimbursementCentsByCredit(matches);
-      const observedAnnualIncome =
-        income
-          .filter((item) => item.direction === "income" && isIncomeCategory(item.category))
-          .reduce(
-            (sum, item) => sum + Math.max(0, item.amount - (matchedCredit.get(item.id) ?? 0)),
-            0,
-          ) / 100;
-      const statedAnnualIncome = profile?.grossAnnualIncome ?? null;
-      const annualIncome = statedAnnualIncome ?? observedAnnualIncome;
-      const incomeBasis =
-        statedAnnualIncome !== null ? "stated" : annualIncome > 0 ? "observed" : "none";
-      const plannedThisMonth = budgets.reduce((sum, item) => sum + item.limit, 0) / 100;
-      const monthlyIncome = annualIncome / 12;
-      return {
-        ...totals,
-        accountSemantics,
-        annualIncome,
-        incomeBasis,
-        monthlyIncome,
-        plannedThisMonth,
-        monthlyPlanRemaining: annualIncome > 0 ? monthlyIncome - plannedThisMonth : null,
-        netWorth: totals.cash + totals.investments + totals.otherAssets - totals.debt,
-        observedAnnualIncome,
-        statedAnnualIncome,
-      };
     },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
-      const [accounts, transactions, reviews] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId)),
-        db
-          .select()
-          .from(financeReviewCases)
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
-            ),
-          ),
-      ]);
-      const synchronizedAccounts = await serializeAccounts(accounts);
-      const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
-      const duplicateKeys = new Map<string, number>();
-      for (const item of transactions) {
-        if (item.direction === "transfer" || /^(mta|venmo)$/i.test(item.merchant)) continue;
-        const key = [
-          item.accountId,
-          item.transactionDate,
-          normalizedMerchant(item.merchant),
-          item.amount,
-          item.direction,
-        ].join(":");
-        duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
-      }
+      const health = await db.transaction(
+        async (tx) => {
+          // A repeatable-read transaction owns one PostgreSQL connection.
+          const accounts = await tx
+            .select()
+            .from(financeAccounts)
+            .where(eq(financeAccounts.userId, userId));
+          const transactions = await tx
+            .select(ownerTransactionColumns(userId))
+            .from(financeTransactions)
+            .where(eq(financeTransactions.userId, userId));
+          const reviews = await tx
+            .select()
+            .from(financeReviewCases)
+            .where(
+              and(
+                eq(financeReviewCases.userId, userId),
+                inArray(financeReviewCases.status, ["deferred", "open"]),
+              ),
+            );
+          const synchronizedAccounts = await serializeFinanceAccountRows(tx, accounts, now());
+          const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
+          return {
+            asOf: now().toISOString(),
+            balanceOnlyAccounts: accounts.filter(
+              (account) => !transactions.some((item) => item.accountId === account.id),
+            ).length,
+            candidateTransfers: transactions.filter(
+              (item) => item.reconciliationStatus === "candidate",
+            ).length,
+            missingProvenance: transactions.filter(
+              (item) => item.category !== null && item.categorySource === null,
+            ).length,
+            pendingTransactions: transactions.filter((item) => item.pending).length,
+            possibleDuplicates: (
+              await possibleDuplicatePostings(tx, userId, transactions, accounts)
+            ).length,
+            staleAccounts: synchronizedAccounts.filter(
+              (account) =>
+                account.status === "connected" &&
+                (!account.lastSyncedAt || new Date(account.lastSyncedAt).getTime() < cutoff),
+            ).length,
+            unresolvedReviews: reviews.length,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
       return {
-        asOf: now().toISOString(),
-        balanceOnlyAccounts: accounts.filter(
-          (account) => !transactions.some((item) => item.accountId === account.id),
-        ).length,
-        candidateTransfers: transactions.filter((item) => item.reconciliationStatus === "candidate")
-          .length,
-        missingProvenance: transactions.filter(
-          (item) => item.category !== null && item.categorySource === null,
-        ).length,
-        pendingTransactions: transactions.filter((item) => item.pending).length,
-        possibleDuplicates: [...duplicateKeys.values()].filter((count) => count > 1).length,
-        staleAccounts: synchronizedAccounts.filter(
-          (account) =>
-            account.status === "connected" &&
-            (!account.lastSyncedAt || new Date(account.lastSyncedAt).getTime() < cutoff),
-        ).length,
-        unresolvedReviews: reviews.length,
+        ...health,
+        repairSuggestions: await ledgerDiagnostics.repairSuggestions(userId),
       };
     },
     async setTransactionBreakdown(
@@ -9975,57 +10339,14 @@ export function createFinanceService({
         if (before.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt) {
           throw new AppError("conflict", "The transaction changed before its breakdown was saved.");
         }
-        if (before.pending) {
-          throw new AppError(
-            "invalid_request",
-            "Pending transactions cannot receive a final breakdown.",
-          );
-        }
-        const categoryIds = [...new Set(input.allocations.map((item) => item.categoryId))];
-        const categories = await tx
-          .select()
-          .from(financeCategories)
-          .where(
-            and(
-              eq(financeCategories.userId, context.principal.userId),
-              inArray(financeCategories.id, categoryIds),
-            ),
-          )
-          .orderBy(financeCategories.id)
-          .for("update");
-        if (categories.length !== categoryIds.length) {
-          throw new AppError(
-            "not_found",
-            "Every transaction allocation category must belong to you.",
-          );
-        }
-        const amounts = input.allocations.map((item) => toCents(item.amount));
-        if (amounts.reduce((sum, amount) => sum + amount, 0) !== before.amount) {
-          throw new AppError(
-            "invalid_request",
-            "Transaction allocation amounts must sum exactly to the transaction amount.",
-          );
-        }
-        await assertAllocationsMayBeReplaced(tx, context.principal.userId, before.id);
-        const existingAllocations = await tx
-          .select({
-            categoryId: financeTransactionAllocations.categoryId,
-            state: financeTransactionAllocations.state,
-            treatment: financeTransactionAllocations.treatment,
-          })
-          .from(financeTransactionAllocations)
-          .where(eq(financeTransactionAllocations.transactionId, before.id))
-          .orderBy(financeTransactionAllocations.allocationOrder)
-          .for("update");
-        await tx
-          .delete(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.transactionId, before.id),
-              eq(financeTransactionAllocations.state, "active"),
-            ),
-          );
-        const categoryById = new Map(categories.map((category) => [category.id, category]));
+        await checkEditRevision(tx, before, input);
+        const { existingAllocations, categoryById, save } = await prepareBreakdown(
+          tx,
+          before,
+          input,
+          context.principal.actorType === "agent" ? "agent" : "user",
+          now,
+        );
         let priorFutureRule: typeof financeCategoryRules.$inferSelect | null = null;
         let futureRuleEvidence: Record<string, unknown> | null = null;
         if (input.futureRule) {
@@ -10094,6 +10415,12 @@ export function createFinanceService({
               "This merchant history is not eligible for a reusable category rule. Save the breakdown as one-off instead.",
             );
           }
+          await confirmRule(
+            tx,
+            before.userId,
+            { operation: "create", merchant: before.merchant, category: futureCategory.name },
+            input.futureRule.rulePreviewRevision,
+          );
           priorFutureRule =
             (
               await tx
@@ -10121,36 +10448,7 @@ export function createFinanceService({
             sourceTransactionId: before.id,
           };
         }
-        await tx.insert(financeTransactionAllocations).values(
-          input.allocations.map((allocation, allocationOrder) => ({
-            allocationOrder,
-            amount: amounts[allocationOrder] ?? 0,
-            categoryId: allocation.categoryId,
-            rationale: allocation.rationale,
-            transactionId: before.id,
-            treatment: allocation.treatment ?? "personal",
-            userId: context.principal.userId,
-          })),
-        );
-        const single = input.allocations.length === 1 ? input.allocations[0] : undefined;
-        const [updated] = await tx
-          .update(financeTransactions)
-          .set({
-            category: single ? (categoryById.get(single.categoryId)?.name ?? null) : null,
-            categoryConfidence: 10_000,
-            categoryDecidedAt: now(),
-            categoryId: single?.categoryId ?? null,
-            categoryRationale: input.rationale,
-            categorySource: context.principal.actorType === "user" ? "user" : "agent",
-            needsReview: false,
-            updatedAt: now(),
-          })
-          .where(eq(financeTransactions.id, before.id))
-          .returning();
-        const saved = requireDatabaseRecord(
-          updated,
-          "The transaction breakdown could not be saved.",
-        );
+        const { saved } = await save();
         if (input.futureRule) {
           const category = categoryById.get(input.futureRule.categoryId);
           if (!category) throw new AppError("not_found", "The future rule category was not found.");
@@ -10168,7 +10466,7 @@ export function createFinanceService({
                 category: category.name,
                 evidence: futureRuleEvidence ?? {},
                 rationale: input.futureRule.rationale,
-                updatedAt: now(),
+                updatedAt: nextRuleVersion,
               },
               target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
             });
@@ -10399,13 +10697,17 @@ export function createFinanceService({
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transactions.import",
           payload: input,
         },
         async (tx) => {
           const { idempotencyKey: _idempotencyKey, ...legacyInput } = input;
           const data = await this.importCsv(legacyInput, legacyMutationContext(context), tx);
-          return canonicalResult(data, `${data.imported} transactions imported.`);
+          return canonicalResult(
+            data,
+            `${data.imported} transactions imported. ${data.skipped} skipped.`,
+          );
         },
       );
     },
@@ -10419,6 +10721,7 @@ export function createFinanceService({
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transaction.update",
           payload: { id, ...input },
         },
@@ -10516,7 +10819,10 @@ export function createFinanceService({
             .from(financeAccounts)
             .where(eq(financeAccounts.id, before.accountId))
             .limit(1);
-          if (source?.provider !== "manual")
+          if (
+            source?.provider !== "manual" &&
+            !(await hasManualEntryReceipt(tx, before.id, before.userId))
+          )
             throw new AppError("invalid_request", "Dates on synced transactions can't be changed.");
           if (before.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt)
             throw new AppError("conflict", "The transaction changed; reload it before editing.");
@@ -10561,8 +10867,10 @@ export function createFinanceService({
             {
               categoryId: category.id,
               confidence: input.confidence,
+              expectedEditRevision: input.expectedEditRevision,
               expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
               learnMerchant: input.learnMerchant ? "always" : "suggest",
+              rulePreviewRevision: input.rulePreviewRevision,
               rationale: input.rationale,
               transactionId: before.id,
             },
@@ -10580,7 +10888,7 @@ export function createFinanceService({
             .returning();
           if (!noted)
             throw new AppError("conflict", "The transaction changed while updating its note.");
-          return transaction(noted);
+          return enrichTransaction(noted, tx);
         }
         const categoryRecord =
           input.category === undefined || input.category === null
@@ -10598,20 +10906,22 @@ export function createFinanceService({
           .for("update")
           .limit(1);
         if (!current) throw new AppError("not_found", "The transaction was not found.");
-        if (
-          (context.financeReviewedExecution || input.date !== undefined) &&
-          input.expectedTransactionUpdatedAt !== undefined &&
-          current.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt
-        )
-          throw new AppError("conflict", "The transaction changed; reload it before editing.");
+        await checkEditRevision(tx, current, input);
         if (current.pending && input.category !== undefined && input.learnMerchant === true) {
           throw new AppError(
             "invalid_request",
             "Pending transactions cannot create permanent categorization evidence.",
           );
         }
+        if (input.category && input.learnMerchant === true)
+          await confirmRule(
+            tx,
+            current.userId,
+            { operation: "create", merchant: current.merchant, category: input.category },
+            input.rulePreviewRevision,
+          );
         if (input.category !== undefined && !current.pending) {
-          await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
+          await assertSimpleClassification(tx, current, now);
         }
         if (input.category !== undefined) {
           await tx
@@ -10660,7 +10970,7 @@ export function createFinanceService({
                       ? "agent"
                       : "user",
                 needsReview: input.category === undefined ? undefined : input.category === null,
-                updatedAt: now(),
+                updatedAt: new Date(Math.max(now().getTime(), current.updatedAt.getTime() + 1)),
               })
               .where(eq(financeTransactions.id, before.id))
               .returning()
@@ -10722,16 +11032,7 @@ export function createFinanceService({
           }),
         );
         if (input.category !== undefined) {
-          if (input.category === null && !current.pending) {
-            await tx
-              .delete(financeCategoryRules)
-              .where(
-                and(
-                  eq(financeCategoryRules.userId, context.principal.userId),
-                  eq(financeCategoryRules.merchantNormalized, normalizedMerchant(current.merchant)),
-                ),
-              );
-          } else if (input.category !== null && !current.pending) {
+          if (input.category !== null && !current.pending) {
             await tx.insert(financeClassificationDecisions).values({
               categoryId: categoryRecord?.id ?? null,
               categoryName: input.category,
@@ -10757,17 +11058,11 @@ export function createFinanceService({
               );
           }
           if (!current.pending && input.category !== null && input.learnMerchant === true) {
-            await tx
-              .insert(financeCategoryRules)
-              .values({
-                category: input.category,
-                merchantNormalized: normalizedMerchant(current.merchant),
-                userId: context.principal.userId,
-              })
-              .onConflictDoUpdate({
-                set: { category: input.category, updatedAt: now() },
-                target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
-              });
+            await learnCategoryRule(tx, {
+              category: input.category,
+              merchantNormalized: normalizedMerchant(current.merchant),
+              userId: context.principal.userId,
+            });
           }
         }
         if (dateChange) await refreshCashflowIntelligence(context.principal.userId, tx);

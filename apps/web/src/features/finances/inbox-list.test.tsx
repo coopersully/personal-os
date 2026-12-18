@@ -241,3 +241,22 @@ it("discloses failed, empty and truncated nearby activity", async () => {
   );
   expect(screen.getByText(/10 currency unavailable · expense · Pending/)).toBeVisible();
 });
+
+it("describes items without transaction context from their prompt or a generic title", async () => {
+  const prompted = item("1");
+  delete prompted.context;
+  const bare = item("2");
+  delete bare.context;
+  delete bare.prompt;
+  mount([prompted, bare]);
+  expect(screen.getByText("Where did this money go?")).toBeVisible();
+  expect(screen.getByText("Review financial activity")).toBeVisible();
+  expect(screen.getAllByText("Open for available source details")).toHaveLength(2);
+  expect(screen.getAllByText("$99.00")).toHaveLength(2);
+  const reviews = screen.getAllByRole("button", { name: "Review item" });
+  expect(reviews).toHaveLength(2);
+  await userEvent.click(reviews[0] as HTMLElement);
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});

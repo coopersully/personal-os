@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
-import { DemoConversation } from "../texting/demo-conversation";
+import { DemoChatReviews, DemoConversation } from "../texting/demo-conversation";
 import { decisionMutationKey } from "./decision-mutation";
 import { DemoDecisions } from "./demo-decisions";
 
@@ -63,6 +63,8 @@ const h = vi.hoisted(() => ({
   deferWorkspaceDecision: vi.fn(),
   getManagedMailState: vi.fn(),
   getFinanceInbox: vi.fn(),
+  getFinanceReviewHistoryItem: vi.fn(),
+  answerFinanceReview: vi.fn(),
   getFinanceCategories: vi.fn(),
   listMailRules: vi.fn(),
   declineMailRule: vi.fn(),
@@ -363,4 +365,183 @@ it("locks the matching card across views while its write is pending", async () =
     await pending;
   });
   await waitFor(() => expect(accept).toBeEnabled());
+});
+
+it("reveals the single pending proposal on demand and verifies its answer against the schedule", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getFinanceInbox.mockResolvedValue({ outcome: "completed", data: [] });
+  h.listScheduleProposals.mockImplementation(async (workspace: string) =>
+    workspace === "calendar" ? [calendar] : [],
+  );
+  h.getScheduleProposal.mockResolvedValue({ ...calendar, status: "accepted" });
+  mount(<DemoChatReviews userId={user} timeZone="UTC" />);
+  const tab = await screen.findByRole("button", {
+    name: "1 item needs your decision",
+    expanded: false,
+  });
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+  fireEvent.click(tab);
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  h.listScheduleProposals.mockResolvedValue([]);
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  await waitFor(() =>
+    expect(h.answerScheduleProposal).toHaveBeenCalledExactlyOnceWith(
+      "calendar",
+      calendar.id,
+      "accept",
+    ),
+  );
+  await waitFor(() => expect(tab).not.toBeInTheDocument());
+  expect(h.getScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id);
+  expect(screen.queryByRole("region", { name: "Manager decision request" })).toBeNull();
+});
+it("retries only chat history after a confirmed decision and failed history write", async () => {
+  h.postManagerMessage.mockRejectedValueOnce(Error("offline"));
+  h.getFinanceReviewHistoryItem.mockResolvedValue({
+    ...finance,
+    status: "resolved",
+    resolution: { ...finance.proposedResolution, answer: "Use Subscriptions" },
+  });
+  const error = vi.spyOn(toast, "error");
+  try {
+    mount(<DemoConversation userId={user} timeZone="UTC" />);
+    await screen.findByRole("button", { name: "4 items need your decision" });
+    await screen.findByText("Local demo · Claude");
+    typeReply("yes");
+    pressEnter();
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("Couldn’t add your choice to the chat history."),
+    );
+    expect(h.postManagerMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ recordOnly: true }),
+    );
+    await waitFor(() => expect(h.answerFinanceReview).toHaveBeenCalledOnce());
+    pressEnter();
+    await waitFor(() => expect(draftInput()).toHaveValue(""));
+    expect(h.postManagerMessage.mock.calls[1]).toEqual(h.postManagerMessage.mock.calls[0]);
+    expect(h.answerFinanceReview).toHaveBeenCalledOnce();
+  } finally {
+    error.mockRestore();
+  }
+});
+it("keeps an unconfirmed reminder in the decision list and reports one error", async () => {
+  h.deferWorkspaceDecision.mockRejectedValueOnce(Error("offline"));
+  const error = vi.spyOn(toast, "error");
+  try {
+    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="tasks" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remind me tomorrow" }));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("confirm the reminder"),
+        expect.anything(),
+      ),
+    );
+    expect(h.deferWorkspaceDecision).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Draft weekly product update/)).toBeVisible();
+    expect(screen.queryByText(/confirm the reminder/)).toBeNull();
+  } finally {
+    error.mockRestore();
+  }
+});
+it.each(["roadmap", "unknown"])("filters the decision list by %s", async (term) => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/decisions?q=" + term]}>
+        <DemoDecisions userId={user} timeZone="UTC" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByText(term === "roadmap" ? /Roadmap check-in/ : "No matching decisions."),
+  ).toBeVisible();
+  expect(screen.queryByText(/Draft weekly product update/)).toBeNull();
+});
+it("drops blank managed replies from chat, preserving the meaningful one", async () => {
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [
+      { state: "open", threadId: "one", version: 1, title: "  ", sourceSender: " " },
+      { state: "open", threadId: "two", version: 2, title: "", sourceSender: "Newsletter" },
+      { state: "closed", threadId: "old", version: 2, title: "Old", sourceSender: "Old" },
+    ],
+  });
+  const updated = vi.fn();
+  mount(
+    <DemoDecisions userId={user} workspace="mail" chat stack timeZone="UTC" onDecision={updated} />,
+  );
+  expect(await screen.findByRole("button", { name: "Reply in Mail" })).toBeVisible();
+  expect(updated).toHaveBeenLastCalledWith("mail", 2);
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByRole("heading", { name: "Turn on Fixture newsletters?" }),
+  ).toBeVisible();
+});
+
+it.each([
+  ["applied", "success"],
+  ["stale", "info"],
+  ["unconfirmed", "error"],
+] as const)("reports a %s finance decision through one Sonner toast", async (outcome, tone) => {
+  h.answerFinanceReview.mockResolvedValue({});
+  if (outcome === "applied")
+    h.getFinanceReviewHistoryItem.mockResolvedValue({
+      ...finance,
+      status: "resolved",
+      resolution: { ...finance.proposedResolution, answer: "Use Subscriptions" },
+    });
+  else if (outcome === "stale")
+    h.getFinanceReviewHistoryItem.mockResolvedValue({ ...finance, revision: "2" });
+  else h.getFinanceReviewHistoryItem.mockRejectedValue(Error("offline"));
+  const spy = vi.spyOn(toast, tone);
+  try {
+    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="finances" stack />);
+    const accept = await screen.findByRole("button", { name: "Accept" });
+    await waitFor(() => expect(accept).toBeEnabled());
+    fireEvent.click(accept);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const [message] = spy.mock.calls.at(-1) ?? [];
+    if (outcome === "stale")
+      expect(message).toBe("The decision changed. Check the latest proposal.");
+    else if (outcome === "unconfirmed")
+      expect(message).toBe("Couldn’t confirm this decision. You can retry.");
+    else expect(typeof message).toBe("string");
+    expect(screen.queryByText(String(message))).toBeNull();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("treats a missing managed Mail route as no replies but reports other Mail failures", async () => {
+  h.getManagedMailState.mockRejectedValueOnce({ status: 404 });
+  const first = mount(<DemoDecisions userId={user} timeZone="UTC" workspace="mail" />);
+  await screen.findByText(/Fixture newsletters/);
+  expect(screen.queryByText("Some workspace decisions are unavailable.")).toBeNull();
+  first.unmount();
+  h.getManagedMailState.mockRejectedValueOnce(Error("down"));
+  mount(<DemoDecisions userId={user} timeZone="UTC" workspace="mail" />);
+  expect(await screen.findByText("Some workspace decisions are unavailable.")).toBeVisible();
+});
+
+it("hides another workspace's outage and shows a rule without a description", async () => {
+  h.listMailRules.mockResolvedValue([{ ...rule, description: null }]);
+  h.listScheduleProposals.mockImplementation(async (workspace: string) => {
+    if (workspace === "calendar") throw Error("down");
+    return [task];
+  });
+  mount(<DemoDecisions userId={user} timeZone="UTC" workspace="mail" />);
+  expect(await screen.findByText(/Turn on Fixture newsletters\?/)).toBeVisible();
+  expect(screen.queryByText("Some workspace decisions are unavailable.")).toBeNull();
+});
+
+it("moves the stack to the next card after deferring one", async () => {
+  mount(<DemoDecisions userId={user} timeZone="UTC" stack />);
+  expect(await screen.findByText("1 of 4")).toBeVisible();
+  h.listDecisionDeferrals.mockResolvedValue({
+    date: "2026-12-06",
+    deferred: [{ workspace: "finances", id: finance.id, revision: "1" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  expect(
+    await screen.findByRole("heading", { name: "Turn on Fixture newsletters?" }),
+  ).toBeVisible();
+  expect(await screen.findByText("1 of 3")).toBeVisible();
 });

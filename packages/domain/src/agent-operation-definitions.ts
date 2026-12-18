@@ -1,8 +1,11 @@
 import type { AgentCapability, AgentWorkspace } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
+import { coordinatorHostScopes, isCoordinatorHostScopeSet } from "./workspace-agents.js";
 
 export type AgentOperationDefinition = {
   legacyHumanOnly?: boolean;
+  /** The two shared host tools have a separate exact-grant variant. */
+  coordinatorVariant?: AgentOperationDefinition;
   /** Granular material-reading selection for global domains outside the four workspaces. */
   connectionReadScopes?: readonly AccessScope[];
   /** OR alternatives only for bounded supporting reads; never applies to mutations. */
@@ -20,6 +23,7 @@ export function agentOperationConnectionSelected(
   definition: AgentOperationDefinition,
   scopes: ReadonlySet<AccessScope>,
 ) {
+  if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])) return true;
   return (definition.connectionReadScopes ?? []).every((scope) => scopes.has(scope));
 }
 export function agentOperationRequiredCapabilities(
@@ -35,6 +39,27 @@ export function agentOperationRequiredCapabilities(
     return [alternatives.find((capability) => policy.capabilities[capability]) ?? fallback];
   return definition.capabilities;
 }
+
+const mailHostOperation = {
+  readOnly: false,
+  legacyScopes: ["mail:read", "mail:write"],
+  scopeMatch: "all",
+  capabilities: ["routines"],
+  workspace: "mail",
+  supportingRead: false,
+  risk: "ordinary",
+} as const satisfies AgentOperationDefinition;
+
+const workspaceHostOperation = {
+  ...mailHostOperation,
+  connectionReadScopes: mailHostOperation.legacyScopes,
+  coordinatorVariant: {
+    ...mailHostOperation,
+    workspace: null,
+    legacyScopes: coordinatorHostScopes,
+    connectionReadScopes: coordinatorHostScopes,
+  },
+} as const satisfies AgentOperationDefinition;
 
 /** API-owned classification. New operations require explicit review; missing names fail closed. */
 export const agentOperationDefinitions = {
@@ -2357,7 +2382,10 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  register_managed_mail_host: {
+  register_workspace_agent: workspaceHostOperation,
+  load_workspace_instructions: workspaceHostOperation,
+  register_managed_mail_host: mailHostOperation,
+  process_workspace_chat: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],
     scopeMatch: "all",
@@ -2375,15 +2403,7 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  load_mail_host_instructions: {
-    readOnly: false,
-    legacyScopes: ["mail:read", "mail:write"],
-    scopeMatch: "all",
-    capabilities: ["routines"],
-    workspace: "mail",
-    supportingRead: false,
-    risk: "ordinary",
-  },
+  load_mail_host_instructions: mailHostOperation,
   publish_mail_inbox_status: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],
@@ -2643,6 +2663,87 @@ export const agentOperationDefinitions = {
     scopeMatch: "all",
     capabilities: ["records"],
     workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  request_finance_account_repair: {
+    readOnly: false,
+    legacyScopes: ["finances:read", "finances:write"],
+    scopeMatch: "all",
+    capabilities: ["external"],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  get_finance_account_repair: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  apply_finance_account_repair: {
+    readOnly: false,
+    legacyScopes: ["finances:read", "finances:write", "finances:execute"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  explain_finance_upkeep_blocker: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  find_finance_leftover_accounts: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  find_finance_missing_source_facts: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  find_finance_stale_balances: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  get_finance_connection_health: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  get_activity_volume: {
+    readOnly: true,
+    legacyScopes: ["audit:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: null,
     supportingRead: false,
     risk: "ordinary",
   },
@@ -3286,6 +3387,15 @@ export const agentOperationDefinitions = {
     risk: "ordinary",
   },
   answer_finance_review: {
+    readOnly: false,
+    legacyScopes: ["finances:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  undo_finance_review_answer: {
     readOnly: false,
     legacyScopes: ["finances:write"],
     scopeMatch: "all",

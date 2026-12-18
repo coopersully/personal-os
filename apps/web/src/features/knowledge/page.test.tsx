@@ -2595,3 +2595,152 @@ it("explains each documented tag refusal in product copy", async () => {
   await expectToastOnly("Couldn’t undo this merge. Try again.");
   expect(document.body.textContent).not.toMatch(/mutation key|was not found/);
 });
+
+it("reports a failed or already-undone tag unmerge and loading tag states", async () => {
+  vi.mocked(api.listKnowledgeTags).mockResolvedValue({
+    tags: tagIndex.tags,
+    aliases: [{ alias: "kin", name: "family", mergeId }],
+  });
+  vi.mocked(api.unmergeKnowledgeTags)
+    .mockRejectedValueOnce(new ApiClientError({ status: 500, code: "internal", message: "Down" }))
+    .mockRejectedValueOnce(conflict())
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "Merge already undone." }),
+    );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Manage tags" }));
+  const dialog = await screen.findByRole("dialog", { name: "Manage tags" });
+  const undo = await within(dialog).findByRole("button", { name: "Undo merge of kin" });
+  fireEvent.click(undo);
+  await expectToastOnly("Couldn’t undo this merge. Try again.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Undo merge of kin" }));
+  await waitFor(() => expect(api.unmergeKnowledgeTags).toHaveBeenCalledTimes(2));
+  fireEvent.click(
+    await within(dialog).findByRole("button", { name: "Undo merge of kin" }, { timeout: 3000 }),
+  );
+  await expectToastOnly("This merge was already undone.");
+});
+
+it("shows tag loading and omits the merged list when tags cannot load", async () => {
+  let fail!: (error: Error) => void;
+  vi.mocked(api.listKnowledgeTags).mockReturnValue(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Manage tags" }));
+  const dialog = await screen.findByRole("dialog", { name: "Manage tags" });
+  expect(within(dialog).getByLabelText("Loading tags")).toBeInTheDocument();
+  await act(async () => fail(new Error("offline")));
+  await waitFor(() =>
+    expect(within(dialog).queryByLabelText("Loading tags")).not.toBeInTheDocument(),
+  );
+  expect(within(dialog).queryByText("No merged tags yet.")).not.toBeInTheDocument();
+});
+
+it("renders nothing for an owner other than the signed-in account", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["me"], { id: agentId });
+  const { container } = renderWithFeedback(<MemoryPage ownerId={owner} />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  expect(container.querySelector('[role="tab"]')).toBeNull();
+  expect(api.searchKnowledge).not.toHaveBeenCalled();
+});
+
+it("keeps the unfiltered list when an empty search is submitted", async () => {
+  mount();
+  await screen.findByRole("button", { name: rowName });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(api.searchKnowledge).toHaveBeenLastCalledWith({});
+  expect(screen.getByLabelText("Search memory")).toHaveValue("");
+});
+
+it("keeps the review open when the latest memory fails to load for another reason", async () => {
+  vi.mocked(api.updateKnowledge).mockRejectedValue(conflict());
+  vi.mocked(api.getKnowledge)
+    .mockResolvedValueOnce(record)
+    .mockRejectedValue(new Error("network down"));
+  mount();
+  await openEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  await expectToastOnly("Couldn’t load the latest memory.");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+it("shows a long memory title as its own heading in the detail", async () => {
+  const subject = "Someone with a very long descriptive name".repeat(2);
+  const note: KnowledgeRecord = {
+    ...record,
+    content: {
+      kind: "preference",
+      value: { subject, key: "communication_style", value: { type: "string", value: "concise" } },
+    },
+  };
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([note]));
+  vi.mocked(api.getKnowledge).mockResolvedValue(note);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Communication style/i }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByRole("heading", {
+      level: 3,
+      name: `${subject} · Communication style`,
+    }),
+  ).toBeInTheDocument();
+});
+
+it("says a newly added memory is unavailable when the save cannot be read back", async () => {
+  vi.mocked(api.saveKnowledge).mockResolvedValue({
+    receiptId: operationId,
+    recordId: id,
+    outcome: "forgotten",
+  } as never);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  const editor = await screen.findByRole("dialog", { name: "Add memory" });
+  fireEvent.change(within(editor).getByLabelText("Fact"), { target: { value: "home_city" } });
+  fireEvent.change(within(editor).getByLabelText("Value", { exact: true }), {
+    target: { value: "Austin" },
+  });
+  fireEvent.change(within(editor).getByLabelText("Tags"), { target: { value: "home" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Save memory" }));
+  const unavailable = await expectToastOnly("This memory is unavailable.");
+  expect(unavailable.closest("[data-sonner-toast]")).toHaveAttribute("data-type", "info");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("reviews a conflicting widen as a change to every workspace", async () => {
+  const restricted = { ...record, scope: { workspace: "mail" as const } };
+  const latest = { ...restricted, revision: 4 };
+  vi.mocked(api.getKnowledge).mockResolvedValueOnce(restricted).mockResolvedValue(latest);
+  vi.mocked(api.updateKnowledge).mockRejectedValue(conflict());
+  mount();
+  const detail = await openRecord();
+  fireEvent.click(await within(detail).findByRole("button", { name: "Change workspace" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Workspace" }), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save workspace" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  await screen.findByRole("button", { name: "Keep editing the workspace" });
+  expect(
+    within(screen.getByRole("region", { name: "Submitted change" })).getByText("All workspaces"),
+  ).toBeVisible();
+});
+
+it("shows a loading state while the conflicting memory is read", async () => {
+  const mine: KnowledgeRecord = { ...record, conflictRecordIds: [linkedId] };
+  vi.mocked(api.getKnowledge).mockImplementation(({ id: requested }) =>
+    requested === linkedId ? new Promise(() => {}) : Promise.resolve(mine),
+  );
+  mount();
+  const detail = await openRecord();
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  expect(await within(panel).findByLabelText("Loading the other memory")).toBeInTheDocument();
+});

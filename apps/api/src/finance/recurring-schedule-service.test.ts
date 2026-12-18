@@ -97,14 +97,10 @@ it("does not let an agent turn a balance statement into financial authority", as
 });
 
 // Unit boundary: execute the existing callback; receipts/rollback and row locks need PG proof.
-const boundary = vi.hoisted(() => ({ execute: vi.fn(), lock: vi.fn() }));
+const boundary = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock("./context.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context.js")>()),
   executeFinanceIdempotently: boundary.execute,
-}));
-vi.mock("../finance-reimbursement-locks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../finance-reimbursement-locks.js")>()),
-  lockReimbursementTopology: boundary.lock,
 }));
 const sourceId = "f2000000-0000-4000-8000-000000000002";
 const versionId = "f2000000-0000-4000-8000-000000000003";
@@ -212,7 +208,6 @@ function harness(options: { reads?: unknown[][]; updateRows?: unknown[]; save?: 
       work: (tx: unknown) => Promise<unknown>,
     ) => work(tx),
   );
-  boundary.lock.mockResolvedValue(undefined);
   const database = {
     selectDistinctOn: vi.fn(() => chain(reads.shift() ?? [])),
   } as unknown as Database;
@@ -285,14 +280,13 @@ it.each([
   );
   for (const predicate of ownerQueries)
     expect(new PgDialect().sqlToQuery(predicate.query).params).toContain(id);
-  expect(boundary.lock).toHaveBeenCalledWith(f.tx, id);
   expect(boundary.execute).toHaveBeenLastCalledWith(
     expect.anything(),
     human,
     expect.objectContaining({
       operation: "finance.recurring.schedule.confirm",
       idempotencyKey: input.idempotencyKey,
-      lockIdentities: [`finance-reimbursement-topology:${id}`],
+      lockLedgerTopology: true,
     }),
     expect.any(Function),
   );

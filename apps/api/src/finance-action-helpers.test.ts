@@ -10,7 +10,7 @@ import {
 describe("Finance action deterministic helpers", () => {
   it("normalizes a merchant rule key without keeping checkout suffixes", () => {
     expect(normalizedMerchantRuleKey("ACME*1234 #18")).toBe("acme");
-    expect(normalizedMerchantRuleKey("Café & Market 20261234")).toBe("caf market");
+    expect(normalizedMerchantRuleKey("Café & Market 20261234")).toBe("café market 20261234");
   });
 
   it("rejects stored actions that cannot be resumed", () => {
@@ -81,6 +81,12 @@ describe("Finance action deterministic helpers", () => {
     expect(semanticTargetKeys("merchant", { id: "merchant", targetMerchantId: "ignored" })).toEqual(
       ["merchant:merchant"],
     );
+    // An owner-scoped bucket mutation without a resolved owner still serializes on one key.
+    expect(semanticTargetKeys("budget_plan", {})).toEqual(["finance-budget-buckets:"]);
+    // Malformed provider source admissions name no transaction targets to lock.
+    expect(
+      semanticTargetKeys("transaction", { operation: "admit_source_facts", targets: "invalid" }),
+    ).toEqual([]);
   });
 
   it("reports only material profile changes without exposing private values", () => {

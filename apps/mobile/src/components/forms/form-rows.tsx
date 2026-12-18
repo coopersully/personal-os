@@ -2,7 +2,6 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { Children, useState } from "react";
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -12,6 +11,7 @@ import {
 } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { Icon, type IconName } from "../icons";
+import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
 import { formBlock, formRow } from "./form-row";
@@ -382,16 +382,13 @@ export function Field({
 export function FormBody({ children }: PropsWithChildren) {
   const t = useTheme();
   return (
-    <ScrollView
-      automaticallyAdjustKeyboardInsets
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
+    <KeyboardScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ flex: 1, backgroundColor: t.canvas }}
       contentContainerStyle={{ padding: spacing.page, paddingBottom: 112 }}
     >
       {children}
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 export const styles = StyleSheet.create({

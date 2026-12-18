@@ -67,13 +67,13 @@ const accounts = [
 function Location() {
   return <output aria-label="Location">{useLocation().search}</output>;
 }
-function setup(initial = "/finances/accounts", ownerId = "owner-a") {
+function setup(initial = "/finances/accounts", ownerId = "owner-a", records = accounts) {
   const onEdit = vi.fn();
   const view = render(
     <MemoryRouter initialEntries={[initial]}>
       <TooltipProvider>
         <FinanceAccountsView
-          accounts={accounts}
+          accounts={records}
           ownerId={ownerId}
           duplicateGroups={[]}
           onEdit={onEdit}
@@ -95,6 +95,23 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+it("orders accounts by natural name by default and keeps an explicit balance sort", () => {
+  const records = [
+    account("Card 10", { balance: 400 }),
+    account("card 2"),
+    account("Alpha", { balance: 200 }),
+  ];
+  const names = () =>
+    within(screen.getByRole("table", { name: "Accounts" }))
+      .getAllByRole("button", { name: /^Open account / })
+      .map((button) => button.getAttribute("aria-label"));
+  const view = setup("/finances/accounts", "owner-a", records);
+  expect(names()).toEqual(["Open account Alpha", "Open account card 2", "Open account Card 10"]);
+  view.unmount();
+  setup("/finances/accounts?accountSort=balance", "owner-a", records);
+  expect(names()).toEqual(["Open account Card 10", "Open account Alpha", "Open account card 2"]);
+  expect(records[0]?.name).toBe("Card 10");
+});
 it("shows credit cards first in a carousel and exposes every account in the standard view", () => {
   const { onEdit } = setup();
   const cards = screen.getByRole("region", { name: "Cards" });
@@ -175,4 +192,139 @@ it("exposes edit and transaction commands without an overflow menu", () => {
   expect(
     within(actions).getByRole("link", { name: "Transactions for Everyday checking" }),
   ).toHaveAttribute("href", "/finances/transactions?accountId=Everyday%20checking");
+});
+
+it("filters on multiple institutions and keeps planning and search when they are cleared", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  try {
+    const user = userEvent.setup();
+    setup("/finances/accounts?planning=included&accountSearch=card");
+    const location = screen.getByLabelText("Location");
+    await user.click(screen.getByRole("button", { name: /^Institution:/ }));
+    const field = screen.getByRole("combobox", { name: "Search Institution" });
+    await user.type(field, "brokerage{Shift>}{Enter}{/Shift}");
+    expect(location).toHaveTextContent("institution=Example+Brokerage");
+    await user.type(field, "bank{Enter}");
+    expect(location).toHaveTextContent("institution=Example+Brokerage&institution=Example+Bank");
+    expect(screen.getByRole("button", { name: "Institution: 2 selected" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Institution:/ }));
+    await user.click(screen.getByRole("option", { name: "Example Bank" }));
+    expect(location).not.toHaveTextContent("institution=Example+Bank");
+    await user.click(screen.getByRole("option", { name: "All institutions" }));
+    expect(location).toHaveTextContent("?planning=included&accountSearch=card");
+    expect(location).not.toHaveTextContent("institution=");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+function renderView(
+  initial: string,
+  props: Partial<React.ComponentProps<typeof FinanceAccountsView>> = {},
+) {
+  // An earlier test unstubs every global, so restore the carousel's observer here.
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const onEdit = vi.fn();
+  render(
+    <MemoryRouter initialEntries={[initial]}>
+      <TooltipProvider>
+        <FinanceAccountsView
+          accounts={accounts}
+          duplicateGroups={[]}
+          onEdit={onEdit}
+          attentionAction={() => null}
+          {...props}
+        />
+        <Location />
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+  return { onEdit };
+}
+const rowOrder = () =>
+  screen
+    .getAllByRole("button", { name: /^Open account / })
+    .map((row) => row.getAttribute("aria-label")?.replace("Open account ", ""));
+
+it.each([
+  ["institution", ["Debit card", "Everyday checking", "Manual loan", "Travel card", "Retirement"]],
+  ["type", ["Everyday checking", "Travel card", "Debit card", "Manual loan", "Retirement"]],
+])("sorts accounts by %s with the name as a tiebreaker", (sort, expected) => {
+  renderView(`/finances/accounts?accountSort=${sort}`);
+  expect(rowOrder()).toEqual(expected);
+});
+
+it("sorts balances by currency then size and keeps unknown balances last", () => {
+  renderView("/finances/accounts?accountSort=balance", {
+    accounts: [
+      account("Unknown a", { balance: null }),
+      account("Small", { balance: 5 }),
+      account("Euro", { balance: 900, currencyCode: "EUR" }),
+      account("Large", { balance: 500 }),
+      account("Unknown b", { balance: null }),
+      account("Large twin", { balance: 500 }),
+    ],
+  });
+  expect(rowOrder()).toEqual(["Euro", "Large", "Large twin", "Small", "Unknown a", "Unknown b"]);
+});
+
+it("narrows to accounts needing attention and offers duplicate comparison", () => {
+  const onCompareDuplicates = vi.fn();
+  renderView("/finances/accounts?accountState=attention", {
+    accounts: [
+      ...accounts,
+      account("Old checking", { status: "needs_reauth" }),
+      account("Synced savings", {
+        synchronization: {
+          ...account("template").synchronization,
+          message: "Last sync took longer",
+        },
+      }),
+    ],
+    duplicateGroups: [{ accountIds: ["Everyday checking", "Synced savings"] }],
+    onCompareDuplicates,
+  });
+  expect(rowOrder()).toEqual(["Everyday checking", "Old checking", "Synced savings"]);
+  const table = screen.getByRole("table", { name: "Accounts" });
+  expect(within(table).getAllByText("Needs attention").length).toBeGreaterThan(0);
+  expect(within(table).getByText("Reconnect required")).toBeVisible();
+  expect(within(table).getByText("Possible duplicate of Synced savings")).toBeVisible();
+  expect(within(table).getByText("Last sync took longer")).toBeVisible();
+  fireEvent.click(
+    within(table).getByRole("button", { name: "Compare duplicates for Everyday checking" }),
+  );
+  expect(onCompareDuplicates).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "Everyday checking" }),
+  );
+  expect(
+    within(table).queryByRole("button", { name: "Compare duplicates for Old checking" }),
+  ).toBeNull();
+});
+
+it("narrows to manually tracked accounts and clears the search from the address", () => {
+  renderView("/finances/accounts?accountState=manual&accountSearch=loan");
+  expect(rowOrder()).toEqual(["Manual loan"]);
+  expect(screen.getByText("Manually tracked", { selector: '[data-slot="badge"]' })).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox", { name: "Search accounts" }), {
+    target: { value: "" },
+  });
+  expect(screen.getByLabelText("Location")).toHaveTextContent("?accountState=manual");
+  expect(screen.getByLabelText("Location")).not.toHaveTextContent("accountSearch");
+});
+
+it("keeps table customization for a signed-out view in memory only for this owner", async () => {
+  renderView("/finances/accounts");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Table actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Table Options" }));
+  await user.click(screen.getByRole("switch", { name: "Wrap long text" }));
+  expect(localStorage.getItem("nohmi:data-view:finance-accounts:owner-a")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Wrap long text" })).toBeChecked();
 });

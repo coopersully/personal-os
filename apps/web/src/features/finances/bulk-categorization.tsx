@@ -28,7 +28,9 @@ const limit = 100;
 export function useFinanceBulkSelection(transactions: FinanceTransaction[], disabled = false) {
   const pageCheckboxId = useId();
   const pending = useIsMutating({ mutationKey }) > 0;
-  const version = JSON.stringify(transactions.map(({ id, updatedAt }) => [id, updatedAt]));
+  const version = JSON.stringify(
+    transactions.map(({ id, updatedAt, editRevision }) => [id, updatedAt, editRevision]),
+  );
   const [snapshot, setSnapshot] = useState({ version, ids: [] as string[] });
   if (snapshot.version !== version) setSnapshot({ version, ids: [] });
   const selectedIds = snapshot.version === version ? snapshot.ids : [];
@@ -160,6 +162,7 @@ export function FinanceBulkCategorization({
         const response = await api.applyFinanceCategorizations({
           decisions: records.map((item) => ({
             transactionId: item.id,
+            expectedEditRevision: item.editRevision,
             expectedTransactionUpdatedAt: item.updatedAt,
             categoryId: category.id,
             confidence: 1,

@@ -22,9 +22,11 @@ import type {
   MailSenderDecision,
   MailSenderScreening,
   MailSetupContext,
+  MailSummaryCursor,
   MailSummaryQuery,
   MailThread,
   MailThreadSummary,
+  MailWaitingSenders,
   PreviewMailRuleInput,
   ReconcileMailDraftInput,
   SendMailDraftInput,
@@ -61,6 +63,15 @@ export type MailApiClient = {
   answerMailLearning(input: AnswerMailLearningInput): Promise<MailLearning>;
   getMailSenderScreening(): Promise<MailSenderScreening>;
   listScreenedMailSenders(): Promise<MailScreenedSender[]>;
+  /** Every new sender the card is waiting on, newest first. */
+  listWaitingMailSenders(query?: {
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  }): Promise<MailWaitingSenders>;
+  /** Several card answers applied together or not at all. */
+  screenMailSenders(
+    items: Array<{ address: string; decision: MailSenderDecision | null }>,
+  ): Promise<{ items: Array<{ address: string; decision: MailSenderDecision | null }> }>;
   /** Lets a sender in, screens them out, or (null) clears the answer. */
   screenMailSender(
     address: string,
@@ -88,7 +99,8 @@ export type MailApiClient = {
   listMailboxes(): Promise<Mailbox[]>;
   /** Body-free list rows; the only Mail thread read a client may cache. */
   listMailThreadSummaries(query?: Partial<MailSummaryQuery>): Promise<MailThreadSummary[]>;
-  listMailThreads(query?: Partial<MailListQuery>): Promise<MailThread[]>;
+  /** A full page continues after its last row: pass that row's receivedAt and id. */
+  listMailThreads(query?: Partial<MailListQuery> & MailSummaryCursor): Promise<MailThread[]>;
   snoozeMailThread(id: string, until: string): Promise<void>;
   /** Ends a snooze; a conversation that is not snoozed is left as it is. */
   unsnoozeMailThread(id: string): Promise<void>;
@@ -259,6 +271,22 @@ export function createMailApiClient(
         "/v1/mail/senders/screened",
       );
       return response.senders;
+    },
+    async listWaitingMailSenders(query = {}) {
+      const search = new URLSearchParams();
+      if (query.cursor) search.set("cursor", query.cursor);
+      if (query.limit !== undefined) search.set("limit", String(query.limit));
+      const suffix = search.toString() ? `?${search}` : "";
+      return request<MailWaitingSenders>(`/v1/mail/senders/waiting${suffix}`);
+    },
+    async screenMailSenders(items) {
+      const response = await request<{
+        result: { items: Array<{ address: string; decision: MailSenderDecision | null }> };
+      }>("/v1/mail/senders/screen-batch", {
+        body: JSON.stringify({ items }),
+        method: "PUT",
+      });
+      return response.result;
     },
     async screenMailSender(address, decision) {
       const response = await request<{

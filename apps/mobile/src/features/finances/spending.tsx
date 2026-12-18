@@ -12,17 +12,19 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
-import { Action, Actions } from "../../components/forms/form-rows";
+import { EnumChoice } from "../../components/forms/enum-choice";
+import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
+import { useManualCreation } from "./manual-creation";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { SpendingChart } from "./spending-chart";
-import { spendingBasisLine, useSpendingPreferences } from "./spending-data";
+import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
 import {
   customRangeProblem,
   type SpendingPeriod,
@@ -37,11 +39,12 @@ import {
   SpendingRhythm,
   SpendingTrends,
 } from "./spending-views";
+import { StatementCoverage } from "./statement-coverage";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { ExportTransactions } from "./transaction-export";
 import {
+  activeFilters,
   defaultTransactionView,
-  reviewLabel,
   sortSummary,
   TransactionFilters,
   transactionViewQuery,
@@ -129,7 +132,12 @@ export function Transactions({
     ["categories"],
     (api) => api.getFinanceCategories(),
     // A budget-scoped list has no category filter, so it reads categories only to categorize.
-    !reference && (categorizing || (!budgetId && (filtering || view.categoryId !== null))),
+    !reference && (categorizing || (!budgetId && (filtering || view.categoryIds.length > 0))),
+  );
+  const accounts = useFinanceRead(
+    ["accounts", "filter-names"],
+    async (api) => (await api.listFinanceAccounts()).accounts,
+    !reference && !accountId && (filtering || view.accountIds.length > 0),
   );
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
@@ -146,7 +154,7 @@ export function Transactions({
 
   async function reloadTransactions(announce: boolean) {
     setReload("reloading");
-    const id = announce ? toast.loading("Reloading transactions…") : undefined;
+    const id = announce ? actionToast("Reloading transactions…").loading() : undefined;
     // Everything derived from these records is stale; this list's own reload is the one awaited.
     void client.invalidateQueries({ queryKey: ["finances", owner], refetchType: "none" });
     void client.refetchQueries({
@@ -158,11 +166,10 @@ export function Transactions({
     setReload(result.isError ? "failed" : "current");
     // The automatic reload is silent when it works and raises one error when it does not.
     if (result.isError)
-      toast.error(
-        "Transactions could not reload. Reload again before selecting.",
+      actionToast("Transactions could not reload. Reload again before selecting.").error(
         id === undefined ? undefined : { id },
       );
-    else if (id !== undefined) toast.success("Transactions reloaded", { id });
+    else if (id !== undefined) actionToast("Transactions reloaded").success({ id });
   }
   const bulk = useBulkCategorize(() => {
     setSelection(null);
@@ -173,13 +180,23 @@ export function Transactions({
       if (!current) return current;
       if (current.includes(id)) return current.filter((value) => value !== id);
       if (current.length >= selectionLimit) {
-        toast.info(`Select up to ${selectionLimit} transactions at a time.`);
+        actionToast(`Select up to ${selectionLimit} transactions at a time.`).info();
         return current;
       }
       return [...current, id];
     });
-  const activeCategory = categories.data?.find((item) => item.id === view.categoryId);
-  const activeCount = (view.categoryId && !budgetId ? 1 : 0) + (view.review === "all" ? 0 : 1);
+  const chips = activeFilters(
+    view,
+    {
+      account: (id) => accounts.data?.find((item) => item.id === id)?.name ?? "Account",
+      category: (id) => {
+        const category = categories.data?.find((item) => item.id === id);
+        return category ? categoryLabel(category.name) : "Category";
+      },
+    },
+    !budgetId,
+  );
+  const activeCount = chips.length;
   const sorted = view.sortBy !== "date" || view.sortDirection !== "desc";
   const accent = workspaceColor(t, "finances");
   return (
@@ -205,22 +222,15 @@ export function Transactions({
           )}
           {(activeCount > 0 || sorted) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {view.categoryId && !budgetId && (
+              {chips.map((chip) => (
                 <FilterChip
+                  key={chip.key}
                   selected
                   color={accent}
-                  label={`Category: ${activeCategory ? categoryLabel(activeCategory.name) : "selected"}`}
-                  onPress={() => setView({ ...view, categoryId: null })}
+                  label={chip.label}
+                  onPress={() => setView({ ...view, ...chip.clear })}
                 />
-              )}
-              {view.review !== "all" && (
-                <FilterChip
-                  selected
-                  color={accent}
-                  label={reviewLabel(view.review)}
-                  onPress={() => setView({ ...view, review: "all" })}
-                />
-              )}
+              ))}
               {sorted && (
                 <FilterChip
                   selected
@@ -285,7 +295,9 @@ export function Transactions({
             <TransactionFilters
               view={view}
               categories={categories}
+              accounts={accounts}
               withCategory={!budgetId}
+              withAccounts={!accountId}
               onChange={setView}
               onClose={() => setFiltering(false)}
             />
@@ -361,6 +373,10 @@ export function Transactions({
                     selection ? (chosen ? "Selected" : "Not selected") : null,
                     formatLocalDate(item.date),
                     categoryLabel(item.category),
+                    item.matchingCategoryAmount === undefined
+                      ? null
+                      : "Category share " +
+                        recordAmount(item.matchingCategoryAmount, item.currencyCode),
                     item.pending ? "Pending" : null,
                     item.needsReview ? "Needs review" : null,
                   ]
@@ -392,9 +408,9 @@ export function Transactions({
 }
 const periodLabels = {
   today: "Today",
-  week: "Week",
-  month: "Month",
-  custom: "Custom",
+  week: "This week",
+  month: "This month",
+  custom: "Custom dates",
 } as const satisfies Record<SpendingPeriod, string>;
 const periods = Object.keys(periodLabels) as SpendingPeriod[];
 const viewLabels = { list: "List", trends: "Trends", rhythm: "Rhythm" } as const;
@@ -404,7 +420,12 @@ const isPeriod = (value: unknown): value is SpendingPeriod =>
   periods.includes(value as SpendingPeriod);
 
 export function FinanceSpendingScreen() {
-  const { timezone } = useFinance();
+  const { origin } = useLocalSearchParams<{ origin?: string }>();
+  return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
+}
+function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
+  const { timezone: ownerTimezone } = useFinance();
+  const timezone = origin?.scope.timezone ?? ownerTimezone;
   const [mode, setMode] = useState<"Summary" | "Transactions">("Summary");
   // Null follows the saved default view and period; a choice here lasts for this visit only.
   const [chosenView, setView] = useState<SpendingView | null>(null);
@@ -428,7 +449,17 @@ export function FinanceSpendingScreen() {
     if (routeMode === "Summary" || routeMode === "Transactions") setMode(routeMode);
   }, [routePeriod, routeMode]);
   const preferences = useSpendingPreferences();
-  const saved = preferences.data;
+  const saved =
+    preferences.data && origin
+      ? {
+          ...preferences.data,
+          ...origin.scope,
+          includeUncategorized: origin.includeUncategorized,
+          grouping: origin.grouping,
+          period: "month" as const,
+          view: "list" as const,
+        }
+      : preferences.data;
   const period = chosen ?? saved?.period ?? "week";
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");
   const today = timezone ? spendingToday(timezone) : null;
@@ -437,7 +468,9 @@ export function FinanceSpendingScreen() {
     period === "custom" && dates ? customRangeProblem(dates.from, dates.through) : null;
   const range =
     today && saved && !problem
-      ? spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
+      ? origin && period === "month"
+        ? { from: origin.scope.from, through: origin.scope.through }
+        : spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
       : null;
   // Transactions keeps its list on the last usable range; only the fields show the correction.
   // Without the saved preferences nothing is listed, so their loading or retry stays in view.
@@ -448,8 +481,8 @@ export function FinanceSpendingScreen() {
       ? {
           ...range,
           timezone,
-          accountIds: null,
-          categoryIds: null,
+          accountIds: saved.accountIds,
+          categoryIds: origin?.scope.categoryIds ?? null,
           basis: saved.basis,
           includePending: saved.includePending,
           subtractRefunds: saved.subtractRefunds,
@@ -464,7 +497,7 @@ export function FinanceSpendingScreen() {
     scope && saved
       ? {
           scope: comparison?.current ?? scope,
-          grouping: "auto",
+          grouping: saved.grouping,
           includeUncategorized: saved.includeUncategorized,
         }
       : null;
@@ -485,6 +518,7 @@ export function FinanceSpendingScreen() {
     },
     !!previousRequest,
   );
+  const allGroups = query.data?.effectiveGrouping === "buckets" ? "All buckets" : "All categories";
   const revision = query.data?.referenceRevision;
   const open: OpenSpendingEvidence | undefined =
     request && revision
@@ -500,13 +534,12 @@ export function FinanceSpendingScreen() {
             },
           })
       : undefined;
-  const add = () => router.push("/finance-transaction-edit");
+  const { canAddTransaction } = useManualCreation();
+  const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
-  const addAction = (
+  const addAction = add && (
     <SettingsAccentProvider workspace="finances">
-      <Actions inset={false}>
-        <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
-      </Actions>
+      <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
     </SettingsAccentProvider>
   );
   // Preferences come first: without them there is no honest period or basis to read.
@@ -517,24 +550,42 @@ export function FinanceSpendingScreen() {
       : null;
   return (
     <FinanceScreen title="Spending" tabBar>
-      <Segments
-        value={mode}
-        options={["Summary", "Transactions"]}
-        onChange={(next) => {
-          setMode(next);
-          router.setParams({ mode: next });
-        }}
-      />
-      <Segments
-        value={periodLabels[period]}
-        options={periods.map((item) => periodLabels[item])}
-        onChange={(next) => {
-          const value = periods.find((item) => periodLabels[item] === next) ?? "week";
-          setChosen(value);
-          router.setParams({ period: value });
-          setEvidence(null);
-        }}
-      />
+      {origin && (
+        <FinanceRow
+          title="Use saved Spending settings"
+          onPress={() => router.setParams({ origin: undefined, period: undefined })}
+        />
+      )}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Segments
+            value={mode}
+            options={["Summary", "Transactions"]}
+            onChange={(next) => {
+              setMode(next);
+              router.setParams({ mode: next });
+            }}
+          />
+        </View>
+        {!(mode === "Transactions" && listed) && addAction}
+      </View>
+      {/* The period is a menu: one choice that frames everything below it. */}
+      <SettingsAccentProvider workspace="finances">
+        <Group>
+          <EnumChoice
+            label="Period"
+            icon="calendar"
+            value={period}
+            options={periods.map((item) => ({ value: item, label: periodLabels[item] }))}
+            onChange={(next) => {
+              const value = isPeriod(next) ? next : "week";
+              setChosen(value);
+              router.setParams({ period: value });
+              setEvidence(null);
+            }}
+          />
+        </Group>
+      </SettingsAccentProvider>
       {period === "custom" && dates && (
         <CustomRange
           from={dates.from}
@@ -560,71 +611,68 @@ export function FinanceSpendingScreen() {
       )}
       {mode === "Transactions" && listed ? (
         <Transactions from={listed.from} through={listed.through} onAdd={add} />
-      ) : (
-        <>
-          {addAction}
-          {waiting ? (
-            <ReadState query={waiting}>{null}</ReadState>
-          ) : mode === "Summary" && !problem ? (
-            <ReadState query={query}>
-              {query.data && saved && request && (
+      ) : waiting ? (
+        <ReadState query={waiting}>{null}</ReadState>
+      ) : mode === "Summary" && !problem ? (
+        <ReadState query={query}>
+          {query.data && saved && request && (
+            <>
+              <Metric
+                accent
+                label={
+                  request.scope.from === request.scope.through
+                    ? formatLocalDate(request.scope.from)
+                    : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
+                }
+                value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
+                hint={spendingBasisLine(saved)}
+              >
+                {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
+              </Metric>
+              <Copy secondary>
+                {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
+                {query.data.source.freshness === "unknown"
+                  ? "freshness not confirmed"
+                  : financeLabel(query.data.source.freshness)}
+                {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
+              </Copy>
+              {evidence ? (
                 <>
-                  <Metric
-                    accent
-                    label={
-                      request.scope.from === request.scope.through
-                        ? formatLocalDate(request.scope.from)
-                        : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
-                    }
-                    value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
-                    hint={spendingBasisLine(saved)}
-                  >
-                    {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
-                  </Metric>
-                  <Copy secondary>
-                    {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
-                    {query.data.source.freshness === "unknown"
-                      ? "freshness not confirmed"
-                      : financeLabel(query.data.source.freshness)}
-                    {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
-                  </Copy>
-                  {evidence ? (
-                    <>
-                      <FinanceRow
-                        title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
-                        icon="views"
-                        onPress={() => setEvidence(null)}
-                      />
-                      <Copy>{evidence.title}</Copy>
-                      <Transactions reference={evidence.reference} />
-                    </>
-                  ) : view === "Trends" ? (
-                    <SpendingTrends
-                      dashboard={query.data}
-                      previous={previous}
-                      comparisonLabel={comparison?.label ?? "Previous period"}
-                      onOpen={open}
-                    />
-                  ) : view === "Rhythm" ? (
-                    <SpendingRhythm
-                      dashboard={query.data}
-                      weekStartsOn={saved.weekStartsOn}
-                      onOpen={open}
-                    />
-                  ) : (
-                    <SpendingList
-                      dashboard={query.data}
-                      from={request.scope.from}
-                      through={request.scope.through}
-                      onOpen={open}
-                    />
-                  )}
+                  <FinanceRow
+                    title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
+                    icon="views"
+                    onPress={() => setEvidence(null)}
+                  />
+                  <Copy>{evidence.title}</Copy>
+                  <Transactions reference={evidence.reference} />
                 </>
+              ) : view === "Trends" ? (
+                <SpendingTrends
+                  dashboard={query.data}
+                  previous={previous}
+                  comparisonLabel={comparison?.label ?? "Previous period"}
+                  onOpen={open}
+                />
+              ) : view === "Rhythm" ? (
+                <SpendingRhythm
+                  dashboard={query.data}
+                  weekStartsOn={saved.weekStartsOn}
+                  onOpen={open}
+                />
+              ) : (
+                <SpendingList
+                  key={JSON.stringify(request)}
+                  dashboard={query.data}
+                  from={request.scope.from}
+                  through={request.scope.through}
+                  onOpen={open}
+                />
               )}
-            </ReadState>
-          ) : null}
-        </>
-      )}
+            </>
+          )}
+        </ReadState>
+      ) : null}
+      {mode === "Summary" && <StatementCoverage />}
     </FinanceScreen>
   );
 }

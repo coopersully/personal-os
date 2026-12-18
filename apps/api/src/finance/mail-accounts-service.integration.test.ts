@@ -86,7 +86,11 @@ describe.sequential("Finance accounts found in Mail", () => {
    * linked credit union off the reviewed list, and a scripted gateway: each mailbox answers its
    * pages in order.
    */
-  async function fixture({ icloud = false, linkCreditUnion = true } = {}) {
+  async function fixture({
+    icloud = false,
+    linkCreditUnion = true,
+    gmailId = crypto.randomUUID(),
+  } = {}) {
     const db = database.db;
     let clock = start;
     const owner = required(
@@ -106,6 +110,7 @@ describe.sequential("Finance accounts found in Mail", () => {
       .insert(calendarAccounts)
       .values([
         {
+          id: gmailId,
           userId: owner.id,
           provider: "google" as const,
           label: "Personal",
@@ -239,7 +244,8 @@ describe.sequential("Finance accounts found in Mail", () => {
   }
 
   it("looks in the background, page by page, and keeps only the bank, kind, last four and a reference", async () => {
-    const f = await fixture();
+    // The mailbox UUID deliberately contains the same digits as the card below.
+    const f = await fixture({ gmailId: "99110000-0000-4000-8000-000000000000" });
     f.script(
       f.gmail.id,
       page(
@@ -334,7 +340,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     const [stored] = await database.db
       .select()
       .from(financeMailAccountFinds)
-      .where(eq(financeMailAccountFinds.findKey, "chase:9911"));
+      .where(eq(financeMailAccountFinds.id, required(midway.finds[0]).id));
     expect(stored).toMatchObject({ remoteThreadId: "thread-3", mailAccountId: f.gmail.id });
     expect(Object.keys(stored ?? {}).sort()).toEqual(
       [
@@ -360,8 +366,38 @@ describe.sequential("Finance accounts found in Mail", () => {
       .select()
       .from(financeMailScanRuns)
       .where(eq(financeMailScanRuns.userId, f.owner.id));
-    // The run keeps progress and a cursor, never what an email said.
-    expect(JSON.stringify(run)).not.toMatch(/9911|statement|Fwd/i);
+    // Reject extra fields (including message content) at every level of the saved run.
+    expect(run).toStrictEqual({
+      id: expect.any(String),
+      userId: f.owner.id,
+      status: "done",
+      found: 2,
+      passFailures: 0,
+      leaseClaimId: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: expect.any(Date),
+      startedAt: start,
+      finishedAt: expect.any(Date),
+      createdAt: start,
+      updatedAt: expect.any(Date),
+      mailboxes: [
+        {
+          mailAccountId: f.gmail.id,
+          provider: "google",
+          address: "owner@gmail.com",
+          state: "done",
+          examined: 240,
+          total: 240,
+          opened: 6,
+          openedByInstitution: { chase: 3, ally: 1, capital_one: 1 },
+          cursor: null,
+          failure: null,
+          attempts: 0,
+          notBefore: null,
+          capped: false,
+        },
+      ],
+    });
   });
 
   it("opens a body only from a known bank, a reviewed credit union or the owner's own linked bank", async () => {
@@ -523,7 +559,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     await f.service.runDueScans();
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
       state: "done",
-      mailboxes: [{ state: "done", examined: 100, total: 100 }],
+      mailboxes: [{ state: "done", examined: 100, capped: true }],
     });
   });
 
@@ -595,6 +631,27 @@ describe.sequential("Finance accounts found in Mail", () => {
     ).toBe(true);
   });
 
+  it("marks a final page capped when an otherwise eligible body exceeded its limit", async () => {
+    const f = await fixture();
+    f.script(f.gmail.id, (request) => {
+      for (let i = 0; i < 20; i++) expect(request.open(header("alerts@chase.com"))).toBe(true);
+      expect(request.open(header("alerts@chase.com"))).toBe(false);
+      return page(
+        Array.from({ length: 20 }, (_, i) =>
+          message(i + 1, "alerts@chase.com", "Payment due", "Card ending 1234"),
+        ),
+        null,
+        21,
+        21,
+      );
+    });
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      mailboxes: [{ state: "done", capped: true, examined: 21 }],
+    });
+  });
   it("opens at most twenty bodies per bank, so the budget reaches every sender", async () => {
     const f = await fixture();
     const chase = Array.from({ length: 20 }, (_, n) =>
@@ -621,7 +678,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect(f.requests).toHaveLength(2);
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
       state: "done",
-      mailboxes: [{ state: "done", examined: 200, total: 200, capped: false }],
+      mailboxes: [{ state: "done", examined: 200, total: 1200, capped: true }],
     });
   });
 
@@ -721,6 +778,35 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect(g.gateway.scanMailboxPage).toHaveBeenCalledTimes(5);
   });
 
+  it("distinguishes matching suffixes and missing digits and rejects obsolete evidence", async () => {
+    const f = await fixture();
+    const scan = async (...messages: MailSearchMessage[]) => {
+      f.script(f.gmail.id, page(messages, null));
+      await f.service.scanFinanceMailAccounts(f.context);
+      await f.service.runDueScans();
+      f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+      return (await f.service.getFinanceMailAccounts(f.owner.id)).finds;
+    };
+    const msg = (n: number, text: string) =>
+      message(n, "alerts@discover.com", "Statement", text, n);
+    const first = required((await scan(msg(1, "Card ending 7710")))[0]);
+    const next = required((await scan(msg(2, "Card ending 7710")))[0]);
+    expect(next).toMatchObject({ id: first.id, revision: first.revision + 1 });
+    const all = await scan(
+      msg(3, "Checking account ending in 7710"),
+      msg(4, "Savings"),
+      msg(5, "Savings"),
+    );
+    expect(all).toHaveLength(4);
+    expect(all.filter((a) => !a.last4)).toHaveLength(2);
+    await expect(
+      f.service.answerFinanceMailAccount(
+        next.id,
+        { revision: next.revision, answer: "closed" },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
   it("keeps an answer through later looks and offers Undo by taking it back", async () => {
     const f = await fixture();
     f.script(
@@ -802,5 +888,216 @@ describe.sequential("Finance accounts found in Mail", () => {
       state: "failed",
       mailboxes: [{ state: "failed", failure: "unavailable" }],
     });
+  });
+
+  it("ends a look done when one mailbox finished before the passes kept failing", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    f.script(f.gmail.id, page([], null, 40, 40));
+    await f.service.scanFinanceMailAccounts(f.context);
+    for (let n = 0; n < financeMailScanTiming.maxPassFailures; n += 1) {
+      f.script(icloud.id, () => {
+        throw new Error("The iCloud pass broke.");
+      });
+      await expect(f.service.runDueScans()).rejects.toThrow("iCloud pass broke");
+      f.advance(financeMailScanTiming.leaseMs + 1_000);
+    }
+    // The finished mailbox is read once and its result kept.
+    expect(f.requests.filter((row) => row.mailAccountId === f.gmail.id)).toHaveLength(1);
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      finishedAt: expect.any(String),
+      mailboxes: [
+        { provider: "google", state: "done", examined: 40, failure: null },
+        { provider: "icloud", state: "failed", failure: "unavailable" },
+      ],
+    });
+  });
+
+  it("holds back a mailbox on its own retry delay while the other keeps reading", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    const busy: MailboxScanOutcome = { ok: false, recovery: "retry", retryAfterMs: null };
+    f.script(f.gmail.id, busy, busy);
+    // The provider gives no estimate, so the total is what has been read so far.
+    f.script(
+      icloud.id,
+      page([], "i-2", 100, null),
+      page([], "i-3", 100, null),
+      page([], "i-4", 100, null),
+      page([], "i-5", 100, null),
+      page([], "i-6", 100, null),
+      page([], null, 100, null),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    const [first] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    expect(first?.mailboxes[0]).toMatchObject({
+      state: "running",
+      attempts: 1,
+      notBefore: new Date(start.getTime() + financeMailScanTiming.retryDelaysMs[0]).toISOString(),
+    });
+    expect(first?.mailboxes[1]).toMatchObject({ state: "running", examined: 200, total: 200 });
+
+    f.advance(financeMailScanTiming.passIntervalMs);
+    await f.service.runDueScans();
+    f.advance(financeMailScanTiming.passIntervalMs);
+    const before = f.requests.length;
+    await f.service.runDueScans();
+    // The held mailbox sat this pass out; only iCloud was read.
+    expect(f.requests.slice(before).map((row) => row.mailAccountId)).toEqual([
+      icloud.id,
+      icloud.id,
+    ]);
+    const [held] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    const resumeAt =
+      start.getTime() +
+      financeMailScanTiming.passIntervalMs +
+      financeMailScanTiming.retryDelaysMs[1];
+    expect(held).toMatchObject({ status: "queued" });
+    expect(held?.nextAttemptAt.getTime()).toBe(resumeAt);
+    expect(held?.mailboxes[0]).toMatchObject({
+      state: "running",
+      attempts: 2,
+      notBefore: new Date(resumeAt).toISOString(),
+    });
+    expect(held?.mailboxes[1]).toMatchObject({
+      state: "done",
+      examined: 600,
+      total: 600,
+      cursor: null,
+    });
+  });
+
+  it("ends only the unfinished mailboxes when Mail search goes away mid-look", async () => {
+    const f = await fixture({ icloud: true });
+    const icloud = required(f.icloud);
+    f.script(f.gmail.id, page([], null, 25, 25));
+    f.script(icloud.id, page([], "i-2", 100, 500), page([], "i-3", 100, 500));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    f.advance(financeMailScanTiming.passIntervalMs);
+    const unavailable = createFinanceMailAccountsService({
+      db: database.db,
+      now: () => new Date(start.getTime() + financeMailScanTiming.passIntervalMs),
+      gateway: {},
+    });
+    await expect(unavailable.runDueScans()).resolves.toEqual({ claimed: 1 });
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      mailboxes: [
+        { provider: "google", state: "done", examined: 25, failure: null },
+        { provider: "icloud", state: "failed", failure: "unavailable", examined: 200 },
+      ],
+    });
+  });
+
+  it("hides only a find whose linked account has the same last four and kind", async () => {
+    const f = await fixture();
+    await database.db.insert(financeAccounts).values({
+      userId: f.owner.id,
+      provider: "plaid",
+      status: "connected",
+      name: "Card",
+      institution: "Discover",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+      balance: 0,
+      currencyCode: "USD",
+      ownershipType: "individual",
+      ownershipShareBps: 10_000,
+      syncState: "current",
+    });
+    // A linked bank without digits on file cannot say which product a find is.
+    await database.db.insert(financeAccounts).values({
+      userId: f.owner.id,
+      provider: "plaid",
+      status: "connected",
+      name: "Rewards card",
+      institution: "Citi",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+      providerAccountMask: "6060",
+      balance: 0,
+      currencyCode: "USD",
+      ownershipType: "individual",
+      ownershipShareBps: 10_000,
+      syncState: "current",
+    });
+    f.script(
+      f.gmail.id,
+      page(
+        [
+          message(1, "alerts@discover.com", "Statement", "Card ending 7710"),
+          message(2, "alerts@citi.com", "Statement", "Card ending in 6060"),
+        ],
+        null,
+      ),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toEqual([
+      expect.objectContaining({ institution: "Discover", last4: "7710", kind: "credit_card" }),
+    ]);
+  });
+
+  it("lists the skipped mailbox and rotates the next batch", async () => {
+    const f = await fixture();
+    const extra = await database.db
+      .insert(calendarAccounts)
+      .values(
+        Array.from({ length: 20 }, (_, n) => ({
+          userId: f.owner.id,
+          provider: "google" as const,
+          label: `more${n}`,
+          email: `more${n}@example.org`,
+          mailEnabled: true,
+        })),
+      )
+      .returning();
+    const all = [f.gmail, ...extra];
+    f.gateway.listScannableMailboxes.mockResolvedValue(
+      all.map((row) => ({ mailAccountId: row.id, provider: "google", address: row.email ?? "" })),
+    );
+    for (const row of all) f.script(row.id, page([], null), page([], null));
+    const first = await f.service.scanFinanceMailAccounts(f.context);
+    expect(first.uncheckedMailboxes).toEqual(["more19@example.org"]);
+    await f.service.runDueScans();
+    f.advance(1000);
+    const second = await f.service.scanFinanceMailAccounts(f.context);
+    expect(second.scan?.mailboxes[0]?.address).toBe("more19@example.org");
+    await f.service.runDueScans();
+  });
+
+  it("drops results when the mailbox is disabled during a page", async () => {
+    const f = await fixture();
+    f.gateway.scanMailboxPage.mockImplementationOnce(async () => {
+      await database.db
+        .update(calendarAccounts)
+        .set({ mailEnabled: false })
+        .where(eq(calendarAccounts.id, f.gmail.id));
+      return page([message(1, "alerts@discover.com", "Statement", "Card ending 7710")], null);
+    });
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.service.runDueScans();
+    expect(await f.service.getFinanceMailAccounts(f.owner.id)).toMatchObject({
+      mailConnected: false,
+      finds: [],
+      scan: { mailboxes: [] },
+    });
+    expect(
+      await database.db
+        .select()
+        .from(financeMailAccountFinds)
+        .where(eq(financeMailAccountFinds.userId, f.owner.id)),
+    ).toHaveLength(0);
   });
 });

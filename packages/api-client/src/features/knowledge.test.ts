@@ -25,3 +25,19 @@ it("routes tag index, merge and unmerge through the authenticated transport", as
     body: JSON.stringify(undo),
   });
 });
+
+it("forwards history and export cursors only when the caller supplies them", async () => {
+  const failure = new Error("stop after request");
+  const request = vi.fn().mockRejectedValue(failure);
+  const api = createKnowledgeApiClient(request);
+  await expect(api.getKnowledgeHistory({ recordId: id } as never)).rejects.toBe(failure);
+  await expect(
+    api.getKnowledgeHistory({ recordId: id, purpose: "audit", cursor: "next" } as never),
+  ).rejects.toBe(failure);
+  await expect(api.exportKnowledge({ cursor: "page 2" })).rejects.toBe(failure);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    `/v1/knowledge/${id}/history`,
+    `/v1/knowledge/${id}/history?purpose=audit&cursor=next`,
+    "/v1/knowledge/export?cursor=page+2",
+  ]);
+});

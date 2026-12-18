@@ -308,6 +308,9 @@ describe("desktop preferences", () => {
     const finance = document.getElementById("widget-finances");
     const tasks = document.getElementById("widget-tasks");
     expect(finance).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "Finances" })).toHaveAccessibleDescription(
+      "Also shows money in the menu bar.",
+    );
     expect(tasks).not.toBeNull();
     await userEvent.click(finance as HTMLElement);
     await userEvent.click(tasks as HTMLElement);
@@ -534,6 +537,39 @@ describe("desktop preferences", () => {
     expect(toast.success).not.toHaveBeenCalled();
     const errorMessage = vi.mocked(toast.error).mock.calls.at(-1)?.[0];
     expect(screen.queryByText(String(errorMessage))).not.toBeInTheDocument();
+  });
+
+  it("waits for macOS to finish accepting a test notification that is still sending", async () => {
+    status.native.notificationPermission = "authorized";
+    status.native.testNotificationStatus = "sending";
+    mount({ section: "notifications" });
+    await openNotificationPermissions();
+    await userEvent.click(await screen.findByRole("button", { name: "Test notification" }));
+    expect(toast.success).not.toHaveBeenCalled();
+    status = { ...status, native: { ...status.native, testNotificationStatus: "accepted" } };
+    await waitFor(
+      () =>
+        expect(toast.success).toHaveBeenCalledWith(
+          "macOS accepted the test notification.",
+          expect.anything(),
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it("shows connection progress while a server switch is pending", async () => {
+    const pending = deferred<DesktopStatus>();
+    const original = mocks.invoke.getMockImplementation();
+    mocks.invoke.mockImplementation(async (command: string, args?: unknown) =>
+      command === "desktop_save_settings" ? pending.promise : original?.(command, args),
+    );
+    mount({ connectionOnly: true });
+    await screen.findByText("Recommended");
+    fireEvent.change(screen.getByLabelText("Custom API server"), {
+      target: { value: "https://custom.example.com" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Connect to server" }));
+    expect(await screen.findByRole("button", { name: "Connecting…" })).toBeDisabled();
   });
 
   it("opens macOS settings after denial and prevents tests until authorized", async () => {

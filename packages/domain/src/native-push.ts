@@ -32,7 +32,8 @@ export type NativePushEventDestination = {
     | "mail_summary"
     | "finance_chat"
     | "finance_attention"
-    | "finance_activity";
+    | "finance_activity"
+    | "today";
   detail?: NativePushEventDetail;
   audience: string;
 };

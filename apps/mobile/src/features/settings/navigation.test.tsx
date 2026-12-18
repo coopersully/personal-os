@@ -31,6 +31,7 @@ describe("native Settings navigation", () => {
     expect(searchSettings("account email", available).map((row) => row.id)).toEqual(["profile"]);
     expect(searchSettings("memory tags", available).map((row) => row.id)).toEqual(["memory"]);
     expect(searchSettings("conflicts", available).map((row) => row.id)).toEqual(["memory"]);
+    expect(searchSettings("appearance", available)).toEqual([]);
     expect(searchSettings("unmatched", available)).toEqual([]);
     expect(JSON.stringify(settingsDestinations)).toBe(before);
   });

@@ -217,3 +217,26 @@ it.each([
   expect(dialog.queryByText(/The result is unknown/)).not.toBeInTheDocument();
   expect(close).not.toHaveBeenCalled();
 });
+
+it("closes on Escape when idle", () => {
+  const { close } = show();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("stays open on Escape while a statement is saving", async () => {
+  let complete!: (value: { outcome: "completed" }) => void;
+  api.manageFinanceRecurringItem.mockReturnValue(
+    new Promise((resolve) => {
+      complete = resolve;
+    }),
+  );
+  const { close } = show();
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Save cost statement" }));
+  await waitFor(() => expect(api.manageFinanceRecurringItem).toHaveBeenCalled());
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => complete({ outcome: "completed" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+});

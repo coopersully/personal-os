@@ -178,3 +178,37 @@ it("does not reconnect a superseded relationship to unrelated uncertainty", () =
     ]),
   ).toEqual([]);
 });
+
+it("does not let evidence for unknown rows connect unrelated uncertainty", () => {
+  const evidence = input();
+  evidence.transactions[0] = {
+    ...transaction("purchase", "selected"),
+    pendingTransactionId: "provider-never-seen",
+  };
+  evidence.allocations = [
+    {
+      id: "ghost-allocation",
+      transactionId: "ghost-transaction",
+      categoryId: null,
+      amount: 100,
+      state: "active",
+      treatment: "reimbursable",
+    },
+  ];
+  evidence.reimbursements = [
+    {
+      id: "ghost-claim",
+      allocationId: "ghost-allocation",
+      expectedAmount: 50,
+      receivedAmount: 0,
+      status: "expected",
+    },
+  ];
+  evidence.matches = [{ reimbursementId: "ghost-claim", creditTransactionId: "other", amount: 50 }];
+  expect(
+    spendingQualificationsForScope(evidence, scope, [
+      { code: "unsupported_currency", sourceIds: ["other"] },
+      { code: "reimbursement_allocation_unresolved", sourceIds: ["ghost-claim"] },
+    ]),
+  ).toEqual([{ code: "reimbursement_allocation_unresolved", sourceIds: ["ghost-claim"] }]);
+});

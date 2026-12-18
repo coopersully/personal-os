@@ -274,3 +274,86 @@ it.each([
     }),
   );
 });
+
+it("falls back to a generic Sonner error when a save rejects without an Error", async () => {
+  api.updateAgentAccount.mockRejectedValueOnce("offline");
+  const { user } = open();
+  await user.click(await screen.findByRole("button", { name: "Edit agent account Cedar Fox" }));
+  await user.type(screen.getByLabelText("Account label"), " work");
+  await user.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Could not save the agent account.", {
+      id: "notice",
+    }),
+  );
+});
+
+it("dismisses a late save failure after an owner switch", async () => {
+  let reject!: (error: Error) => void;
+  api.updateAgentAccount.mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  const { cache, user } = open();
+  await user.click(await screen.findByRole("button", { name: "Edit agent account Cedar Fox" }));
+  await user.type(screen.getByLabelText("Display name"), " edited");
+  await user.click(screen.getByRole("button", { name: "Save account" }));
+  api.listAgentAccounts.mockResolvedValue({ accounts: [], connections: [] });
+  act(() => cache.setQueryData(["me"], { id: "owner-b" }));
+  await act(async () => reject(new Error("late failure")));
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.dismiss).toHaveBeenCalledWith("notice");
+});
+
+it("dismisses the notice when the owner changes while views refresh", async () => {
+  const { cache, user } = open();
+  await user.click(await screen.findByRole("button", { name: "Edit agent account Cedar Fox" }));
+  await user.type(screen.getByLabelText("Display name"), " edited");
+  const invalidate = cache.invalidateQueries.bind(cache);
+  vi.spyOn(cache, "invalidateQueries").mockImplementation(async (filters) => {
+    cache.setQueryData(["me"], { id: "owner-b" });
+    return invalidate(filters);
+  });
+  await user.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("notice"));
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("describes an inactive connection without an account and requires a choice", async () => {
+  api.listAgentAccounts.mockResolvedValue({
+    ...directory,
+    connections: [
+      {
+        ...directory.connections[0],
+        id: "orphan",
+        label: "Orphan connection",
+        agentAccountId: null,
+        active: false,
+      },
+    ],
+  });
+  const { user } = open();
+  expect(await screen.findByText("No agent account · Inactive connection")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Change account for Orphan connection" }));
+  const save = screen.getByRole("button", { name: "Save connection account" });
+  expect(save).toBeDisabled();
+  save.closest("div[role='dialog']")?.querySelector("form")?.requestSubmit();
+  expect(api.linkAgentAccountConnection).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Change connection account" })).toBeNull(),
+  );
+});
+
+it("ignores an unchanged account form submission and closes with Escape", async () => {
+  const { user } = open();
+  await user.click(await screen.findByRole("button", { name: "Edit agent account Cedar Fox" }));
+  screen.getByLabelText("Display name").closest("form")?.requestSubmit();
+  expect(api.updateAgentAccount).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Edit agent account" })).toBeNull(),
+  );
+});

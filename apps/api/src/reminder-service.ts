@@ -23,7 +23,7 @@ import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, lte, or, sql } f
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
-import { decodeCursor, encodeCursor } from "./pagination.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeAttentionItem, serializeReminder } from "./serialization.js";
 import type { Principal } from "./types.js";
 
@@ -328,14 +328,9 @@ export function createReminderService({ db, now }: ReminderServiceOptions) {
         }
       }
       if (query.cursor) {
-        const cursor = decodeCursor(query.cursor);
-        const cursorCondition = or(
-          lt(reminders.createdAt, cursor.createdAt),
-          and(eq(reminders.createdAt, cursor.createdAt), lt(reminders.id, cursor.id)),
+        conditions.push(
+          createdAtCursorCondition(reminders, reminders, decodeCursor(query.cursor), { userId }),
         );
-        if (cursorCondition) {
-          conditions.push(cursorCondition);
-        }
       }
       const records = await db
         .select()

@@ -5,6 +5,7 @@ import {
   type Database,
   type DatabaseClient,
   financeAccounts,
+  financeAgentActionReviews,
   financeCategories,
   financeCategoryRules,
   financeContextualAnswers,
@@ -13,16 +14,19 @@ import {
   financeProfileVersions,
   financeReviewArchives,
   financeReviewCases,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { financeProvenanceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createInboxService } from "./inbox-service.js";
+import { reviewedLegs } from "./link-evidence.test-support.js";
 
 describe.sequential("transaction-backed Finance Inbox", () => {
   let container: StartedPostgreSqlContainer;
@@ -48,6 +52,108 @@ describe.sequential("transaction-backed Finance Inbox", () => {
   afterAll(async () => {
     await database.close();
     await container.stop();
+  });
+
+  it("shares three slots across questions and ranked merchants, and promotes the backlog", async () => {
+    const [person] = await database.db
+      .insert(users)
+      .values({ displayName: "Questions", email: "limit@example.com", passwordHash: "unused" })
+      .returning();
+    if (!person) throw Error("Missing owner");
+    const userId = person.id;
+    const service = createInboxService({ db: database.db, now: () => new Date() });
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId, institution: "Bank", name: "Cash", provider: "manual" })
+      .returning();
+    if (!account) throw Error("Missing account");
+    for (const [merchant, amount] of [
+      ["Cafe #123", 400],
+      ["Cafe #456", 450],
+      ["Bakery", 700],
+      ["Books", 600],
+      ["Rail", 500],
+    ] as const) {
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
+          accountId: account.id,
+          userId,
+          amount,
+          direction: "expense",
+          merchant,
+          transactionDate: "2026-12-01",
+        })
+        .returning();
+      const [event] = await database.db
+        .insert(financeEconomicEvents)
+        .values({ userId, kind: "purchase", stableKey: merchant })
+        .returning();
+      if (!transaction || !event) throw Error("Missing purchase");
+      await service.upsertFinanceReview({
+        userId,
+        economicEventId: event.id,
+        transactionId: transaction.id,
+        evidence: { merchant },
+        impactAmount: amount,
+        reason: "merchant_identity",
+      });
+    }
+    const read = async () =>
+      (await service.getFinanceInbox(userId)).data.map((row) => row.context?.merchant);
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+    const [question] = await database.db
+      .insert(financeAgentActionReviews)
+      .values({
+        userId,
+        actionKind: "question",
+        requestingAgentId: "agent",
+        fingerprint: randomUUID(),
+        sourceRefs: [],
+        privatePayload: {},
+      })
+      .returning();
+    if (!question) throw Error("Missing question");
+    expect(await read()).toEqual(["Cafe #456", "Bakery"]);
+    expect((await service.getFinanceInbox(userId)).remainingWork.count).toBe(5);
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ status: "applied" })
+      .where(eq(financeAgentActionReviews.id, question.id));
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+
+    const [top] = (await service.getFinanceInbox(userId)).data;
+    if (!top) throw Error("Missing top merchant");
+    const authorize = (ownerId: string) =>
+      loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: "agent",
+          actorType: "agent",
+          scopes: new Set(["finances:write"]),
+          userId: ownerId,
+        },
+        requestId: randomUUID(),
+      });
+    const [other] = await database.db
+      .insert(users)
+      .values({ displayName: "Other", email: "other-limit@example.com", passwordHash: "unused" })
+      .returning();
+    if (!other) throw Error("Missing second owner");
+    const answer = {
+      answer: "I recognize this charge.",
+      idempotencyKey: randomUUID(),
+      resolution: { rationale: "Confirmed purchase.", type: "dismiss" as const },
+    };
+    await expect(
+      service.answerFinanceReview(top.id, answer, await authorize(other.id)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+    const result = await service.answerFinanceReview(top.id, answer, await authorize(userId));
+    // The remaining cafe charge no longer outranks Rail on its own.
+    expect(result.data.map((row) => row.context?.merchant)).toEqual(["Bakery", "Books", "Rail"]);
+    expect(result.remainingWork.count).toBe(4);
+    expect(await read()).toEqual(["Bakery", "Books", "Rail"]);
   });
 
   it("deduplicates repeated findings and returns one next question after an answer", async () => {
@@ -636,8 +742,23 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       service.answerFinanceReview(
         reviewId,
         {
+          answer: "Old answer",
+          expectedRevision: saved.revision,
+          expectedTransactionRevision: saved.context.revision,
+          idempotencyKey: "stale-review",
+          resolution: { categoryId: category.id, meaning: "Lunch", type: "classify_transaction" },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.answerFinanceReview(
+        reviewId,
+        {
           answer: "It was lunch.",
           idempotencyKey: "classify-1",
+          expectedRevision: refreshed?.revision,
+          expectedTransactionRevision: refreshed?.context?.revision,
           resolution: {
             categoryId: category.id,
             meaning: "Lunch",
@@ -742,7 +863,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       await vi.waitFor(
         async () => {
           const blocked = await database.pool.query(
-            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
+            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%finance_review_cases%' AND query ILIKE '%for update%') OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
           );
           expect(blocked.rows[0]?.count).toBe(2);
         },
@@ -843,6 +964,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "expense",
           merchant: "Expense",
           transactionDate: "2026-08-26",
@@ -851,6 +973,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "income",
           merchant: "Reimbursement",
           transactionDate: "2026-08-26",
@@ -930,10 +1053,33 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         context,
       ),
     ).rejects.toThrow("not found");
+    const pair = [reviewed.id, related.id];
+    const before = await reviewedLegs(database.db, userId, pair);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Revised credit" })
+      .where(eq(financeTransactions.id, related.id));
     await expect(
       service.answerFinanceReview(
         linkReview.id,
         {
+          answer: "It reimbursed the expense.",
+          idempotencyKey: "stale-credit",
+          expectedEdits: before,
+          resolution: {
+            relatedTransactionId: related.id,
+            relationship: "reimbursement",
+            type: "link_transactions",
+          },
+        },
+        context,
+      ),
+    ).rejects.toThrow("A transaction changed");
+    await expect(
+      service.answerFinanceReview(
+        linkReview.id,
+        {
+          expectedEdits: await reviewedLegs(database.db, userId, pair),
           answer: "It reimbursed the expense.",
           idempotencyKey: "link-answer",
           resolution: {
@@ -947,6 +1093,11 @@ describe.sequential("transaction-backed Finance Inbox", () => {
     ).resolves.toMatchObject({
       changes: [expect.objectContaining({ type: "finance_review_resolved" })],
     });
+    const [relationship] = await database.db
+      .select()
+      .from(financeTransactionRelationships)
+      .where(eq(financeTransactionRelationships.economicEventId, linkEvent.id));
+    expect(financeProvenanceSchema.safeParse(relationship?.provenance).success).toBe(true);
     await expect(
       service.answerFinanceReview(
         linkReview.id,
@@ -1022,6 +1173,132 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       dependents: 1,
       expectedMonthlyTakeHome: 500000,
       liquidReserves: 1000000,
+    });
+  });
+
+  it("retains every live answer in order and reports whether a related charge still exists", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Retained",
+        email: `retained-${randomUUID()}@example.com`,
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Retained owner was not created.");
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ institution: "Bank", name: "Checking", provider: "manual", userId: owner.id })
+      .returning();
+    if (!account) throw new Error("Retained account was not created.");
+    const [charge, related] = await database.db
+      .insert(financeTransactions)
+      .values([
+        {
+          accountId: account.id,
+          amount: 4200,
+          direction: "expense",
+          merchant: "Hardware store",
+          transactionDate: "2026-10-09",
+          userId: owner.id,
+        },
+        {
+          accountId: account.id,
+          amount: 4200,
+          direction: "income",
+          merchant: "Hardware store refund",
+          transactionDate: "2026-10-12",
+          userId: owner.id,
+        },
+      ])
+      .returning();
+    if (!charge || !related) throw new Error("Retained transactions were not created.");
+    const linkedId = randomUUID();
+    const goneId = randomUUID();
+    await database.db.insert(financeReviewCases).values([
+      {
+        id: linkedId,
+        userId: owner.id,
+        transactionId: charge.id,
+        stableKey: `retained:${linkedId}`,
+        status: "resolved",
+        reasonCode: "refund_or_reversal",
+        evidence: { source: "linked" },
+        impactAmount: 4200,
+        resolution: { type: "link_refund", relatedTransactionId: related.id },
+        resolvedAt: new Date("2026-10-13T10:00:00Z"),
+      },
+      {
+        id: goneId,
+        userId: owner.id,
+        transactionId: charge.id,
+        stableKey: `retained:${goneId}`,
+        status: "resolved",
+        reasonCode: "possible_duplicate",
+        evidence: { source: "gone" },
+        impactAmount: 4200,
+        resolution: { type: "link_duplicate", relatedTransactionId: randomUUID() },
+        resolvedAt: new Date("2026-10-13T11:00:00Z"),
+      },
+    ]);
+    const [question] = await database.db
+      .insert(financeContextualQuestions)
+      .values({
+        userId: owner.id,
+        subtype: "manual_transaction_purpose_v1",
+        reviewCaseId: linkedId,
+        transactionId: charge.id,
+        accountId: account.id,
+        accountRevision: account.contextualRevision,
+        transactionRevision: charge.contextualRevision,
+        reviewRevision: 1n,
+        prompt: "What was this for?",
+        merchant: "Hardware store",
+        amount: 4200,
+        transactionDate: "2026-10-09",
+        state: "answered",
+        workRevision: 3n,
+      })
+      .returning();
+    if (!question) throw new Error("Retained question was not created.");
+    const recordedAt = new Date("2026-10-10T09:00:00Z");
+    const answerIds = [randomUUID(), randomUUID()].sort();
+    await database.db.insert(financeContextualAnswers).values(
+      answerIds.map((id, index) => ({
+        id,
+        userId: owner.id,
+        questionId: question.id,
+        operationId: randomUUID(),
+        answeredWorkRevision: BigInt(index + 1),
+        answeredActionRevision: 1n,
+        resultingWorkRevision: BigInt(index + 2),
+        text: index === 0 ? "A new shelf" : "Returned it",
+        sourceKind: "app" as const,
+        actorType: "user" as const,
+        actorId: owner.id,
+        requestId: `retained-${index}`,
+        recordedAt,
+      })),
+    );
+    const service = createInboxService({ db: database.db, now: () => new Date() });
+    const linked = await service.getFinanceReviewHistoryItem(owner.id, linkedId);
+    expect(linked).toMatchObject({
+      archived: false,
+      relatedTransactionAvailable: true,
+      context: { merchant: "Hardware store" },
+      retainedQuestions: [{ id: question.id, prompt: "What was this for?", state: "answered" }],
+    });
+    // Answers recorded at the same instant keep a stable order by identity.
+    expect(linked.retainedAnswers.map((answer) => [answer.id, answer.text])).toEqual([
+      [answerIds[0], "A new shelf"],
+      [answerIds[1], "Returned it"],
+    ]);
+    expect(linked.retainedAnswers[0]?.recordedAt).toBe(recordedAt.toISOString());
+    await expect(service.getFinanceReviewHistoryItem(owner.id, goneId)).resolves.toMatchObject({
+      archived: false,
+      relatedTransactionAvailable: false,
+      retainedQuestions: [],
+      retainedAnswers: [],
     });
   });
 });

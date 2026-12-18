@@ -5,10 +5,7 @@ import {
   automationHostSchedules,
   type Database,
   financeAccounts,
-  financeBudgetStartPreviews,
-  financeBudgetVersions,
   financeContextRevisions,
-  financeContextualQuestions,
   financeConversationBatches,
   financeConversationBatchMessages,
   financeConversationCapabilities,
@@ -17,10 +14,6 @@ import {
   financeConversations,
   financeConversationTurnMessages,
   financeConversationTurns,
-  financeReviewBatchCorrections,
-  financeReviewBatchRuns,
-  financeReviewCases,
-  financeTransactions,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
@@ -41,6 +34,7 @@ import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { createFinanceAgentConversationService } from "./conversation-agent-service.js";
+import { validateFinanceContext as validateContext } from "./conversation-context.js";
 import {
   advanceConversationProof,
   type ConversationProof,
@@ -431,58 +425,6 @@ export function createFinanceConversationService({
       })
     );
   }
-  async function validateContext(
-    tx: Transaction,
-    userId: string,
-    input: FinanceConversationSendInput,
-  ) {
-    if (input.caseId) {
-      const [owned] = await tx
-        .select({ id: financeReviewCases.id })
-        .from(financeReviewCases)
-        .where(and(eq(financeReviewCases.userId, userId), eq(financeReviewCases.id, input.caseId)))
-        .for("share");
-      if (!owned) throw new AppError("not_found", "The Finance case was not found.");
-    }
-    for (const ref of input.recordRefs) {
-      if (ref.kind === "budget_plan") {
-        const [version] = await tx
-          .select({ id: financeBudgetVersions.id })
-          .from(financeBudgetVersions)
-          .where(
-            and(
-              eq(financeBudgetVersions.userId, userId),
-              eq(financeBudgetVersions.planId, ref.id),
-              eq(financeBudgetVersions.id, ref.budgetVersionId),
-            ),
-          )
-          .for("share");
-        if (!version)
-          throw new AppError("not_found", "A referenced Finance budget version was not found.");
-        continue;
-      }
-      const table =
-        ref.kind === "transaction"
-          ? financeTransactions
-          : ref.kind === "account"
-            ? financeAccounts
-            : ref.kind === "review_case"
-              ? financeReviewCases
-              : ref.kind === "review_batch"
-                ? financeReviewBatchRuns
-                : ref.kind === "budget_start_preview"
-                  ? financeBudgetStartPreviews
-                  : ref.kind === "review_batch_undo"
-                    ? financeReviewBatchCorrections
-                    : financeContextualQuestions;
-      const [owned] = await tx
-        .select({ id: table.id })
-        .from(table)
-        .where(and(eq(table.userId, userId), eq(table.id, ref.id)))
-        .for("share");
-      if (!owned) throw new AppError("not_found", "A referenced Finance record was not found.");
-    }
-  }
   async function ownedRun(tx: Transaction, principal: Principal, runId: string) {
     const [run] = await tx
       .select()
@@ -851,6 +793,21 @@ export function createFinanceConversationService({
         await guardFinanceExecutionTransaction(tx, userId, { hostSchedules: true });
         return readiness(tx, userId, scheduleId);
       });
+    },
+    // Scope retries to the owner's human messages, including those outside the latest page.
+    async messageReceipt(userId: string, key: string) {
+      const [row] = await db
+        .select()
+        .from(financeConversationMessages)
+        .where(
+          and(
+            eq(financeConversationMessages.userId, userId),
+            eq(financeConversationMessages.authorKind, "user"),
+            eq(financeConversationMessages.idempotencyKey, key),
+          ),
+        )
+        .limit(1);
+      return row ? messageValue(row) : null;
     },
     async send(principal: Principal, raw: FinanceConversationSendInput) {
       if (principal.actorType !== "user" || principal.actorId !== principal.userId)

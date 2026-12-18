@@ -18,7 +18,7 @@ import { and, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
-import { decodeCursor, encodeCursor } from "./pagination.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import {
   auditSnapshot,
   serializeTask,
@@ -533,12 +533,9 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
     ): Promise<{ items: TaskList[]; nextCursor: string | null }> {
       const conditions = [eq(taskLists.userId, userId), isNull(taskLists.deletedAt)];
       if (query.cursor) {
-        const cursor = decodeCursor(query.cursor);
-        const cursorCondition = or(
-          lt(taskLists.createdAt, cursor.createdAt),
-          and(eq(taskLists.createdAt, cursor.createdAt), lt(taskLists.id, cursor.id)),
+        conditions.push(
+          createdAtCursorCondition(taskLists, taskLists, decodeCursor(query.cursor), { userId }),
         );
-        if (cursorCondition) conditions.push(cursorCondition);
       }
       const rows = await db
         .select()

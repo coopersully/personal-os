@@ -308,9 +308,13 @@ Direct URLs, reloads, and links from compatibility pages can enter the shared ro
   (`font-urls.mjs`) and the same-origin `/v1`, `/health` and `/mcp` proxy in development
   (`dev-proxy.cjs`). Native platforms resolve the web host to an empty module, so the DOM UI
   never enters the iOS bundle.
-- `apps/mobile/scripts/sync-web-public.mjs` copies `apps/web/public` assets and the Geist font
-  files into the ignored `apps/mobile/public/`; `public/index.html` mirrors the web document
-  without Expo's react-native-web scroll reset.
+- `apps/mobile/scripts/sync-web-public.mjs` refreshes generated assets in `apps/mobile/public/`.
+  Put shared assets in `apps/web/public/`. Sync keeps the Expo `index.html` and records the
+  hashes of matching assets and installed fonts in the ignored `apps/mobile/.expo/web-public.json`.
+  It removes retired files only when they still match the previous record. Unrelated files,
+  edited copies and unknown leftovers from before tracking survive. A conflicting local file
+  stops sync. Review that file and move any local work outside the public directory before
+  retrying. Files kept in the public directory may be served or included in an export.
 
 Environment mapping: `import.meta.env.DEV`/`PROD`/`MODE` follow `NODE_ENV`; `VITE_<KEY>` becomes
 `EXPO_PUBLIC_<KEY>` (for example `EXPO_PUBLIC_API_BASE_URL`). An unmapped key fails the build.
@@ -645,6 +649,11 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   the shared screens on web. Trim unused chunks when remaining routes have moved.
 - The web UI runs on the Expo project's React version (19.3) in this target and on the web app's
   (19.2) under Vite until the cutover aligns them.
+- Both clients declare TanStack Query `^5.101.2` and resolve 5.101.2. Keep Expo on React
+  19.3.0 and TypeScript 6.0.3 for its native toolchain. Vite still resolves React 19.2.7 and
+  uses TypeScript 5.9.3. Changing the production renderer or moving the API and desktop tools
+  to TypeScript 6 needs separate validation. When Vite retires, verify those consumers and
+  consolidate React and TypeScript at the root.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
 - Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.

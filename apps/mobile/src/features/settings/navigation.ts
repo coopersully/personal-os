@@ -95,18 +95,18 @@ export const settingsDestinations = [
     keywords: "connections policy guidance execution",
   },
   {
-    id: "appearance",
-    label: "Appearance",
-    group: "App",
-    icon: "settings",
-    keywords: "theme dark light system",
-  },
-  {
     id: "notifications",
     label: "Notifications",
     group: "App",
     icon: "notification",
     keywords: "permission alerts reminders",
+  },
+  {
+    id: "widgets",
+    label: "Widgets & Siri",
+    group: "App",
+    icon: "grid",
+    keywords: "lock screen titles shortcuts automation briefing carplay alarm",
   },
   {
     id: "texting",

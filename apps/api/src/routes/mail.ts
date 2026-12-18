@@ -6,6 +6,7 @@ import {
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
+  listMailWaitingSendersQuerySchema,
   mailDraftListQuerySchema,
   mailGlanceQuerySchema,
   mailListQuerySchema,
@@ -15,6 +16,7 @@ import {
   previewMailRuleInputSchema,
   reconcileMailDraftInputSchema,
   screenMailSenderInputSchema,
+  screenMailSendersInputSchema,
   sendMailDraftInputSchema,
   undoMailRecapItemInputSchema,
   updateMailDraftInputSchema,
@@ -201,14 +203,18 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       threads: threads.map((thread) => mailThreadSummarySchema.parse(thread)),
     });
   });
-  app.get("/v1/mail/threads", async (context) =>
-    context.json({
-      threads: await mail.listThreads(
-        context.get("principal").userId,
-        mailListQuerySchema.parse(context.req.query()),
-      ),
-    }),
-  );
+  // Full pages continue after the last row's (receivedAt, id), as summaries do.
+  app.get("/v1/mail/threads", async (context) => {
+    const { beforeId, beforeReceivedAt, ...query } = mailSummaryQuerySchema.parse(
+      context.req.query(),
+    );
+    return context.json({
+      threads: await mail.listThreads(context.get("principal").userId, query, {
+        beforeId,
+        beforeReceivedAt,
+      }),
+    });
+  });
   app.get(
     "/v1/mail/messages/:id/attachments/:attachmentId",
     requireScope("mail:read"),
@@ -305,13 +311,30 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     context.header("Cache-Control", "no-store");
     return context.json({ screening: await mail.senderScreening(context.get("principal").userId) });
   });
+  app.get("/v1/mail/senders/waiting", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      await mail.waitingSenders(
+        context.get("principal").userId,
+        listMailWaitingSendersQuerySchema.parse(context.req.query()),
+      ),
+    );
+  });
   app.get("/v1/mail/senders/screened", requireScope("mail:read"), async (context) =>
     context.json({ senders: await mail.screenedSenders(context.get("principal").userId) }),
+  );
+  app.put("/v1/mail/senders/screen-batch", async (context) =>
+    context.json({
+      result: await mail.screenSenders(
+        mutationContext(context),
+        await parseBody(context, screenMailSendersInputSchema),
+      ),
+    }),
   );
   app.put("/v1/mail/senders/screen", async (context) =>
     context.json({
       result: await mail.screenSender(
-        context.get("principal").userId,
+        mutationContext(context),
         await parseBody(context, screenMailSenderInputSchema),
       ),
     }),

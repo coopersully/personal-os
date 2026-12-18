@@ -61,6 +61,10 @@ function fixture(): Parameters<typeof qualifyReimbursementPersonalCost>[0] {
     relationships: [],
   };
 }
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Fixture row missing.");
+  return value;
+}
 describe("qualifyReimbursementPersonalCost", () => {
   it("uses gross less actual received through canonical allocation arithmetic, never expected recovery", () => {
     expect(qualifyReimbursementPersonalCost(fixture())).toEqual({
@@ -269,6 +273,95 @@ describe("qualifyReimbursementPersonalCost", () => {
     expect(qualifyReimbursementPersonalCost(input)).toMatchObject({
       state: "unavailable",
       reason: "invalid_money",
+    });
+  });
+  it("rejects duplicate source rows as corrupt rather than picking one", () => {
+    const input = fixture();
+    input.transactions = [...input.transactions, required(input.transactions[0])];
+    expect(qualifyReimbursementPersonalCost(input)).toEqual({
+      state: "unavailable",
+      reason: "corrupt_match",
+    });
+  });
+  it.each([
+    ["transfer group", { transferGroupId: "group" }],
+    ["provider direction disagreement", { providerDirection: "income" }],
+  ])("treats an expense with a %s as an ambiguous relationship", (_label, change) => {
+    const input = fixture();
+    Object.assign(required(input.transactions[0]), change);
+    expect(qualifyReimbursementPersonalCost(input)).toEqual({
+      state: "unavailable",
+      reason: "ambiguous_relationship",
+    });
+  });
+  it("keeps a matching provider direction qualified", () => {
+    const input = fixture();
+    required(input.transactions[0]).providerDirection = "expense";
+    expect(qualifyReimbursementPersonalCost(input)).toMatchObject({ state: "qualified" });
+  });
+  it("refuses a case attached to a personal allocation", () => {
+    const input = fixture();
+    required(input.reimbursements[0]).allocationId = "personal";
+    expect(qualifyReimbursementPersonalCost(input)).toEqual({
+      state: "unavailable",
+      reason: "incomplete_allocations",
+    });
+  });
+  it("refuses a case with a non-positive expected amount", () => {
+    const input = fixture();
+    required(input.reimbursements[0]).expectedAmount = 0;
+    expect(qualifyReimbursementPersonalCost(input)).toEqual({
+      state: "unavailable",
+      reason: "corrupt_match",
+    });
+  });
+  it("refuses a receipt landing in a shared account", () => {
+    const input = fixture();
+    input.accounts = [
+      ...input.accounts,
+      { id: "joint", userId: "owner", ownershipType: "joint", ownershipShareBps: 5_000 },
+    ];
+    required(input.transactions[1]).accountId = "joint";
+    expect(qualifyReimbursementPersonalCost(input)).toEqual({
+      state: "unavailable",
+      reason: "unknown_ownership",
+    });
+  });
+  it("treats a shared credit's unresolved or corrupt other case as unavailable", () => {
+    const shared = (status: string, receivedAmount: number) => {
+      const input = fixture();
+      required(input.transactions[1]).amount = 5_001;
+      input.reimbursements = [
+        ...input.reimbursements,
+        {
+          id: "other",
+          userId: "owner",
+          allocationId: "elsewhere",
+          expectedAmount: 5,
+          receivedAmount,
+          status,
+        },
+      ];
+      input.matches = [
+        ...input.matches,
+        {
+          id: "other-match",
+          userId: "owner",
+          reimbursementId: "other",
+          creditTransactionId: "credit",
+          amount: 1,
+        },
+      ];
+      return qualifyReimbursementPersonalCost(input);
+    };
+    expect(shared("received", 1)).toMatchObject({ state: "qualified", amountCents: 15_000 });
+    expect(shared("needs_input", 1)).toEqual({
+      state: "unavailable",
+      reason: "unresolved_case",
+    });
+    expect(shared("partially_received", 2)).toEqual({
+      state: "unavailable",
+      reason: "corrupt_match",
     });
   });
 });

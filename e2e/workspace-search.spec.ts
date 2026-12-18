@@ -1055,12 +1055,16 @@ test("Finance consolidates route controls and remembers the cash flow view", asy
       }
     }
   }
-  await header.getByRole("button", { name: "Cash flow view" }).click();
-  await page.getByRole("menuitemradio", { name: "Income", exact: true }).click();
+  const picker = header.getByRole("button", { name: "Cash flow view" });
+  const income = page.getByRole("menuitemradio", { name: "Income", exact: true });
+  await picker.click();
+  await income.click();
   await expect(page).toHaveURL(/view=income/);
-  await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
+  await expect(picker).toHaveText("Income");
   await page.reload();
-  await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
+  await expect(picker).toHaveText("Income");
+  await picker.click();
+  await expect(income).toHaveAttribute("aria-checked", "true");
 });
 
 test("Finance creation dialogs preserve drafts and responsive controls", async ({

@@ -112,3 +112,47 @@ it("keeps mobile activity identities readable and filters bounded provider recor
   expect(await screen.findByText("1–10 of 50 records")).toBeInTheDocument();
   expect(screen.getAllByText("Connector")).toHaveLength(10);
 });
+
+it("explains an empty history without offering to clear filters", async () => {
+  mocks.activity.mockResolvedValue([]);
+  mount();
+  expect(await screen.findByText("No activity yet")).toBeInTheDocument();
+  expect(
+    screen.getByText("Changes made by you, agents, and connected services will appear here."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show all activity" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Sort/ })).not.toBeInTheDocument();
+});
+
+it("filters records by object type and clears the object filter", async () => {
+  vi.stubGlobal("innerWidth", 375);
+  const user = userEvent.setup();
+  mocks.activity.mockResolvedValue([
+    event(0),
+    event(1, { entityType: "task", action: "task.completed" }),
+    event(2, { entityType: "task", action: "task.created" }),
+  ]);
+  mount();
+  expect(await screen.findByText("1–3 of 3 records")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  const filters = screen.getByRole("dialog", { name: "Filters" });
+  within(filters).getByRole("button", { name: "Object: All Objects" }).focus();
+  await user.keyboard("{ArrowDown}");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Task" }));
+  fireEvent.click(within(filters).getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("1–2 of 2 records")).toBeInTheDocument();
+  await user.type(screen.getByRole("searchbox", { name: "Search activity" }), "zzzz");
+  expect(await screen.findByText("No matching activity")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Show all activity" }));
+  expect(await screen.findByText("1–3 of 3 records")).toBeInTheDocument();
+});
+
+it("closes an opened record with Escape", async () => {
+  const user = userEvent.setup();
+  mocks.activity.mockResolvedValue([event(0)]);
+  mount();
+  await user.click(await screen.findByRole("button", { name: /^Profile · changed/ }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});

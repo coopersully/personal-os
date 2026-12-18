@@ -6,7 +6,8 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import { inferFinanceAccountRole } from "@personal-os/domain";
-import { and, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
 /**
  * A card's purpose never changes how its charges are sorted. When a posted charge on a card with
@@ -208,7 +209,8 @@ export async function reconcileCardPurposeReviews(
   }
 
   if (!cards.size) return result;
-  const since = new Date(input.now.getTime() - cardPurposeLookbackDays * 86_400_000)
+  const today = await readFinancePlanningDate(executor, input.userId, input.now);
+  const since = new Date(Date.parse(today) - cardPurposeLookbackDays * 86_400_000)
     .toISOString()
     .slice(0, 10);
   // Skip a charge with any active review (its own question comes first) and one whose card
@@ -235,7 +237,8 @@ export async function reconcileCardPurposeReviews(
         eq(financeTransactions.direction, "expense"),
         isNull(financeTransactions.transferGroupId),
         isNotNull(financeTransactions.categoryId),
-        gte(financeTransactions.transactionDate, since),
+        gte(ownerPostingDay(input.userId), since),
+        lte(ownerPostingDay(input.userId), today),
         sql`NOT EXISTS (
           SELECT 1 FROM ${financeReviewCases} r
           WHERE r.user_id = ${financeTransactions.userId}

@@ -7,7 +7,7 @@ import WidgetKit
 // "late". Tapping a circle checks the item off without opening nohmi; tapping a row opens it, and
 // the header opens Today. An empty list is the success state: "clear for today".
 
-struct CompleteTodayItemIntent: AppIntent {
+struct CompleteChecklistItemIntent: AppIntent {
   static var title: LocalizedStringResource = "Check off"
   static var isDiscoverable = false
   @Parameter(title: "Item") var itemId: String
@@ -174,7 +174,7 @@ struct TodayChecklistRowView: View {
   var body: some View {
     HStack(spacing: 6) {
       if let generation {
-        Button(intent: CompleteTodayItemIntent(row.item, generation: generation)) {
+        Button(intent: CompleteChecklistItemIntent(row.item, generation: generation)) {
           Image(systemName: "circle").font(.body).foregroundStyle(tasksAccent)
         }
         .buttonStyle(.plain)

@@ -9,7 +9,7 @@ import { type FinanceGoalAssociation, planFinanceGoalMapping } from "./finance-m
 
 /** Internal read-only adapter. Caller must authorize Finance access before invoking.
  * A repeatable-read transaction keeps the dry run coherent with concurrent Finance edits.
- * Does not traverse or rewrite Knowledge/evidence: their Finance IDs remain valid.
+ * Does not rewrite references: Knowledge keeps canonical Goal IDs; Finance evidence keeps Finance IDs.
  */
 export async function readFinanceGoalMapping(
   db: Database,

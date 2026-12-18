@@ -108,24 +108,68 @@ it("keeps removed goals closed pending archive-aware migration and rejects owner
   expect(() => rollbackFinanceGoalMapping(rows, plan)).toThrow("owner");
 });
 
-it("preserves external references and money exactly through round trip", () => {
+it("resolves existing canonical references and Finance references before and after rollback", () => {
   const input = fixture();
-  const preserved = {
-    budgets: [{ goalId: "task-goal", total: 300 }],
-    balances: input.financeGoals.map((goal) => goal.currentAmount),
-    knowledge: [{ entityType: "finance_goal", entityId: "a" }],
-    evidence: [{ goalId: "b", sourceId: "statement" }],
-    allocations: input.allocations,
+  input.goals = [
+    {
+      id: "task-goal",
+      userId: "owner",
+      title: "Reserve",
+      description: null,
+      status: "active",
+      progress: 0,
+      targetDate: null,
+      createdAt: date,
+      updatedAt: date,
+    },
+  ];
+  input.associations = [
+    {
+      ownerId: "owner",
+      financeGoalId: "a",
+      goalId: "task-goal",
+      evidenceId: "owner-confirmed-association",
+    },
+  ];
+  const references = {
+    budget: { goalId: "task-goal", total: 300 },
+    knowledge: { goalId: "task-goal" },
+    evidence: { goalId: "a", sourceId: "statement" },
+    allocation: input.allocations[0],
   };
-  const before = structuredClone(preserved);
+  const before = structuredClone({ references, finance: input.financeGoals });
   const plan = planFinanceGoalMapping(input);
   const applied = applyFinanceGoalMapping(input.goals, plan);
-  rollbackFinanceGoalMapping(applied, plan);
-  expect(preserved).toEqual(before);
-  expect(plan.links.some((link) => link.financeGoalId === preserved.knowledge[0]!.entityId)).toBe(
-    true,
-  );
-  expect(plan.links.some((link) => link.financeGoalId === preserved.evidence[0]!.goalId)).toBe(
-    true,
-  );
+  const rolledBack = rollbackFinanceGoalMapping(applied, plan);
+  for (const canonicalRows of [input.goals, applied, rolledBack]) {
+    const resolveGoal = (id: string) =>
+      canonicalRows.find((row) => row.userId === input.ownerId && row.id === id);
+    expect(resolveGoal(references.budget.goalId)?.id).toBe("task-goal");
+    expect(resolveGoal(references.knowledge.goalId)?.id).toBe("task-goal");
+    const resolveFinance = (id: string | null | undefined) =>
+      input.financeGoals.find((row) => row.userId === input.ownerId && row.id === id);
+    expect(resolveFinance(references.evidence.goalId)?.id).toBe("a");
+    expect(resolveFinance(references.allocation?.goalId)?.id).toBe("a");
+  }
+  expect(plan.allocationLinks).toEqual([
+    { allocationId: "line", financeGoalId: "a", goalId: "task-goal" },
+  ]);
+  expect(rolledBack).toEqual(input.goals);
+  expect({ references, finance: input.financeGoals }).toEqual(before);
+});
+
+it("exposes the legacy Finance-only Goal lookup gap and resolves it after mapping", () => {
+  const input = fixture();
+  const allocation = input.allocations[0];
+  if (!allocation?.goalId) throw new Error("Fixture needs a Finance goal allocation");
+  // The existing Goal service / Knowledge lookup resolves goals by owner and ID.
+  const legacyLookup = (rows: FinanceGoalMappingInput["goals"], id: string) =>
+    rows.find((row) => row.userId === input.ownerId && row.id === id);
+  expect(legacyLookup(input.goals, allocation.goalId)).toBeUndefined();
+  const plan = planFinanceGoalMapping(input);
+  const canonical = applyFinanceGoalMapping(input.goals, plan);
+  expect(legacyLookup(canonical, allocation.goalId)?.id).toBe("a");
+  expect(
+    legacyLookup(rollbackFinanceGoalMapping(canonical, plan), allocation.goalId),
+  ).toBeUndefined();
 });

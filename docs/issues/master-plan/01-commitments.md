@@ -8,6 +8,10 @@
 
 ## C1 · Capture and import
 
+**Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
+
+**Before enabling imports**, Tasks must replace the fixture with a coordinated Drizzle migration after Finance facts, F8 and F3. Connect F8/I1 access checks and I6 receipts, then wire the API and iPhone bridge with account and source versions. Disable and drain the old onboarding copier before switching. Repeat the interruption and replay checks on device.
+
 - [ ] Persist source version, canonical task ID and per-run outcome beyond the create retry window. Interrupt and resume with identical titles across accounts and a conflicting local edit. The Apple copy imports open work only. Add recurrence explicitly afterward and keep existing Reminders working until parity.
 - [ ] Test “call Lee next Friday” in two time zones. Save before resolving ambiguity and let the person remove an interpretation. Change the source after initial copy. Verify no background mirroring and show the difference only on deliberate re-import.
 - [ ] **Tasks** extend quick capture on phone, desktop and keyboard. Accept a plain title immediately. Underline parsed dates, list, duration and recurrence for correction before saving. For “call Sam Friday” show the actual local date and allow removing the interpretation.

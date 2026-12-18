@@ -36,6 +36,8 @@ import {
   sessions,
   taskLists,
   taskProjects,
+  textingConnections,
+  textingConsentEvents,
   textMessages,
   users,
   waitlistEmailChallenges,
@@ -43,7 +45,7 @@ import {
 } from "@personal-os/database";
 import type { Task, TaskListQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -205,7 +207,10 @@ describe.sequential("Personal OS API", () => {
     const messages: EmailMessage[] = [];
     let rejectInvitation = true;
     const startVerification = vi.fn(async () => ({ sid: "VEexample", status: "pending" }));
+    const sendMessage = vi.fn();
+    const now = () => new Date("2026-07-13T12:00:00.000Z");
     const site = createApp({
+      now,
       config: { ...appConfig, ownerEmails: [owner], registrationMode: "invite" },
       db: database.db,
       email: {
@@ -217,7 +222,7 @@ describe.sequential("Personal OS API", () => {
       twilio: {
         startVerification,
         checkVerification: async (_sid, code) => (code === "123456" ? "approved" : "pending"),
-        sendMessage: vi.fn(),
+        sendMessage,
         getMessageOccurredAt: vi.fn(),
         validateWebhook: vi.fn(),
       },
@@ -245,7 +250,7 @@ describe.sequential("Personal OS API", () => {
         lastName: "Lee",
         email: address,
         intendedUse: "Projects",
-        verifiedAt: new Date(),
+        verifiedAt: now(),
       });
       expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(500);
       const failedUrl = messages.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
@@ -290,7 +295,7 @@ describe.sequential("Personal OS API", () => {
         lastName: "Liu",
         email: second,
         intendedUse: "Mail",
-        verifiedAt: new Date(),
+        verifiedAt: now(),
       });
       const { invitation: next } = await (
         await post("/v1/invitations", { email: second }, sessionToken)
@@ -316,11 +321,29 @@ describe.sequential("Personal OS API", () => {
           .valid,
       ).toBe(true);
       const saved = await database.db.query.users.findFirst({ where: eq(users.email, address) });
+      const fingerprint = textingPhoneFingerprint("+12025550133", appConfig.encryptionKey);
       expect(saved).toMatchObject({
-        verifiedPhoneFingerprint: textingPhoneFingerprint("+12025550133", appConfig.encryptionKey),
+        verifiedPhoneFingerprint: fingerprint,
         emailVerifiedAt: expect.any(Date),
       });
       if (!saved?.encryptedVerifiedPhone) throw new Error("Missing encrypted verified phone");
+      expect(
+        await database.db.query.textingConnections.findFirst({
+          where: or(
+            eq(textingConnections.userId, saved.id),
+            eq(textingConnections.phoneFingerprint, fingerprint),
+          ),
+        }),
+      ).toBeUndefined();
+      expect(
+        await database.db.query.textingConsentEvents.findFirst({
+          where: or(
+            eq(textingConsentEvents.userId, saved.id),
+            eq(textingConsentEvents.phoneFingerprint, fingerprint),
+          ),
+        }),
+      ).toBeUndefined();
+      expect(sendMessage).not.toHaveBeenCalled();
       expect(JSON.stringify(saved)).not.toContain("+12025550133");
       expect(decryptJson(saved.encryptedVerifiedPhone, appConfig.encryptionKey)).toEqual({
         e164: "+12025550133",

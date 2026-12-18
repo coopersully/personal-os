@@ -70,7 +70,11 @@ vi.mock("../../components/icons", () => ({}));
 vi.mock("react-native", () => ({}));
 vi.mock("../../theme", () => ({}));
 vi.mock("../../components/action-toast", () => ({
-  actionToast: () => ({ error: h.error, success: h.success, loading: h.loading }),
+  actionToast: (title: string) => ({
+    error: (detail: unknown) => h.error(title, detail),
+    success: (detail: unknown) => h.success(title, detail),
+    loading: h.loading,
+  }),
 }));
 afterEach(() => {
   cleanup();

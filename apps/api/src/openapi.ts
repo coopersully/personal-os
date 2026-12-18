@@ -1,4 +1,6 @@
 import {
+  addCalendarEventFromMailResultSchema,
+  addCalendarEventFromMailSchema,
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountSchema,
@@ -6,6 +8,9 @@ import {
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
+  calendarAgentEventSchema,
+  calendarConflictResultSchema,
+  calendarHostScopes,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
@@ -61,6 +66,7 @@ import {
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
+  surfaceCalendarConflictSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -187,6 +193,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           { io: "input" },
         ),
         RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        AddCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailSchema, { io: "input" }),
+        AddedCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailResultSchema),
+        CalendarAgentEvents: z.toJSONSchema(
+          z.object({ events: z.array(calendarAgentEventSchema) }),
+        ),
+        CalendarAgentEvent: z.toJSONSchema(z.object({ event: calendarAgentEventSchema })),
+        SurfaceCalendarConflict: z.toJSONSchema(surfaceCalendarConflictSchema, { io: "input" }),
+        CalendarConflictResult: z.toJSONSchema(calendarConflictResultSchema),
         CoordinatorInstructions: z.toJSONSchema(
           z.object({
             instructions: z.string(),
@@ -1569,7 +1583,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/workspaces/{workspace}/chat/turn": {
         post: {
           ...workspaceOperation(
-            "Read or answer queued messages in a workspace's channel as its agent. Mail is served; other workspaces answer 404 until their channel moves here.",
+            "Read or answer queued messages in a workspace's channel as its agent. Mail (mail:read, mail:write) and Calendar (the Calendar agent's exact grant) are served; other workspaces answer 404 until their channel moves here.",
             "MailChatPending",
             ["mail:read", "mail:write"],
             "MailChatTurn",
@@ -1688,6 +1702,102 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "CoordinatorInstructions",
           [...coordinatorHostScopes],
           "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts": {
+        get: workspaceOperation(
+          "Read the Calendar agent's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external Calendar agent host (exact Calendar agent grant)",
+          "ManagedMailHost",
+          [...calendarHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the Calendar agent",
+          "CancelledManagedMailHost",
+          ["calendar:write"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh Calendar agent instructions",
+          "ManagedMailInstructions",
+          [...calendarHostScopes],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat": {
+        get: workspaceOperation(
+          "Owner reads the Calendar channel",
+          "MailChatPage",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat/messages": {
+        post: workspaceOperation(
+          "Owner writes to the Calendar channel",
+          "MailChatReceipt",
+          ["calendar:read"],
+          "MailChatInput",
+          201,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events": {
+        get: workspaceOperation(
+          "Read events the Calendar agent added from Mail, with Undo state",
+          "CalendarAgentEvents",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Calendar agent adds one event because a Mail message shows an agreed or given time",
+          "AddedCalendarEventFromMail",
+          [...calendarHostScopes],
+          "AddCalendarEventFromMail",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events/{id}/undo": {
+        post: workspaceOperation(
+          "Undo an event the Calendar agent added",
+          "CalendarAgentEvent",
+          ["calendar:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/conflicts": {
+        post: workspaceOperation(
+          "Calendar agent asks about a time clash once in the Calendar channel",
+          "CalendarConflictResult",
+          [...calendarHostScopes],
+          "SurfaceCalendarConflict",
           200,
           false,
         ),

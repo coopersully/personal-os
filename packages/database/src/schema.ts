@@ -8619,3 +8619,54 @@ export const financeChannelCopyProgress = pgTable(
   },
   (t) => [check("finance_channel_copy_singleton", sql`${t.singleton}`)],
 );
+
+/**
+ * Events the Calendar agent added because Mail showed an agreed or given time. One row per
+ * source Mail message keeps the once-per-message rule; Undo removes the event and keeps the row.
+ */
+export const calendarAgentEvents = pgTable(
+  "calendar_agent_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mailMessageId: uuid("mail_message_id").references(() => mailMessages.id, {
+      onDelete: "set null",
+    }),
+    mailThreadId: uuid("mail_thread_id").references(() => mailThreads.id, {
+      onDelete: "set null",
+    }),
+    eventId: uuid("event_id").references(() => calendarEvents.id, { onDelete: "set null" }),
+    hostScheduleId: uuid("host_schedule_id").references(() => automationHostSchedules.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    timezone: text("timezone").notNull(),
+    evidenceKind: text("evidence_kind").notNull(),
+    evidenceSummary: text("evidence_summary").notNull(),
+    /** SHA-256 of the accepted input, so a retry is recognized and a different one refused. */
+    inputFingerprint: text("input_fingerprint").notNull(),
+    status: text("status").$type<"pending" | "added" | "undone">().notNull().default("pending"),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("calendar_agent_events_message_idx").on(table.userId, table.mailMessageId),
+    index("calendar_agent_events_user_created_idx").on(table.userId, table.createdAt),
+    check(
+      "calendar_agent_events_status_check",
+      sql`${table.status} IN ('pending', 'added', 'undone')`,
+    ),
+    check(
+      "calendar_agent_events_evidence_kind_check",
+      sql`${table.evidenceKind} IN ('ticket', 'booking', 'registration', 'explicit_acceptance')`,
+    ),
+    check(
+      "calendar_agent_events_fingerprint_check",
+      sql`${table.inputFingerprint} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);

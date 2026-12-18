@@ -239,6 +239,13 @@
       "when": 1797540314688,
       "tag": "0228_workspace_agent_step_overlays",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797553214548,
+      "tag": "0231_calendar_agent_events",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,7 @@ type Offer = { key: string; label: string; open: () => void };
 
 /**
  * One row for each agent that isn't added yet, nohmi first (decided December 8). Only agents
- * nohmi can run today are offered: Tasks and Calendar agents aren't built yet.
+ * nohmi can run today are offered: the Tasks agent isn't built yet.
  */
 export function agentOffers(
   agents: TodaySetupAgents | undefined,
@@ -40,6 +40,12 @@ export function agentOffers(
       key: "finances",
       label: "Add the Finances agent",
       open: () => router.push("/finance-automations"),
+    });
+  if (!agents.calendar)
+    offers.push({
+      key: "calendar",
+      label: "Add the Calendar agent",
+      open: () => router.push("/calendar/agent"),
     });
   return offers;
 }

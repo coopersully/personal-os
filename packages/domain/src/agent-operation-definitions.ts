@@ -1,11 +1,18 @@
 import type { AgentCapability, AgentWorkspace } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
-import { coordinatorHostScopes, isCoordinatorHostScopeSet } from "./workspace-agents.js";
+import {
+  calendarHostScopes,
+  coordinatorHostScopes,
+  isCalendarHostScopeSet,
+  isCoordinatorHostScopeSet,
+} from "./workspace-agents.js";
 
 export type AgentOperationDefinition = {
   legacyHumanOnly?: boolean;
   /** The two shared host tools have a separate exact-grant variant. */
   coordinatorVariant?: AgentOperationDefinition;
+  /** The shared host tools' variant for the Calendar agent's exact grant. */
+  calendarVariant?: AgentOperationDefinition;
   /** Granular material-reading selection for global domains outside the four workspaces. */
   connectionReadScopes?: readonly AccessScope[];
   /** OR alternatives only for bounded supporting reads; never applies to mutations. */
@@ -24,6 +31,7 @@ export function agentOperationConnectionSelected(
   scopes: ReadonlySet<AccessScope>,
 ) {
   if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])) return true;
+  if (definition.calendarVariant && isCalendarHostScopeSet([...scopes])) return true;
   return (definition.connectionReadScopes ?? []).every((scope) => scopes.has(scope));
 }
 export function agentOperationRequiredCapabilities(
@@ -50,6 +58,13 @@ const mailHostOperation = {
   risk: "ordinary",
 } as const satisfies AgentOperationDefinition;
 
+const calendarHostOperation = {
+  ...mailHostOperation,
+  workspace: "calendar",
+  legacyScopes: calendarHostScopes,
+  connectionReadScopes: calendarHostScopes,
+} as const satisfies AgentOperationDefinition;
+
 const workspaceHostOperation = {
   ...mailHostOperation,
   connectionReadScopes: mailHostOperation.legacyScopes,
@@ -59,6 +74,18 @@ const workspaceHostOperation = {
     legacyScopes: coordinatorHostScopes,
     connectionReadScopes: coordinatorHostScopes,
   },
+  calendarVariant: calendarHostOperation,
+} as const satisfies AgentOperationDefinition;
+
+/** The Calendar agent's own writes: only on its exact grant and live registration. */
+const calendarAgentWrite = {
+  readOnly: false,
+  legacyScopes: ["calendar:read", "calendar:write", "mail:read"],
+  scopeMatch: "all",
+  capabilities: ["records"],
+  workspace: "calendar",
+  supportingRead: false,
+  risk: "ordinary",
 } as const satisfies AgentOperationDefinition;
 
 /** API-owned classification. New operations require explicit review; missing names fail closed. */
@@ -2121,6 +2148,26 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  add_calendar_event_from_mail: calendarAgentWrite,
+  surface_calendar_conflict: calendarAgentWrite,
+  list_calendar_agent_events: {
+    readOnly: true,
+    legacyScopes: ["calendar:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "calendar",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  undo_calendar_agent_event: {
+    readOnly: false,
+    legacyScopes: ["calendar:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "calendar",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   list_mailboxes: {
     readOnly: true,
     legacyScopes: ["mail:read"],
@@ -2393,6 +2440,7 @@ export const agentOperationDefinitions = {
     workspace: "mail",
     supportingRead: false,
     risk: "ordinary",
+    calendarVariant: calendarHostOperation,
   },
   process_mail_chat: {
     readOnly: false,

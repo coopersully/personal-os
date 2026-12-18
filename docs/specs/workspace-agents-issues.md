@@ -18,5 +18,5 @@ other agents now share.
 | 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Merged |
 | 7 | Finance instructions as steps behind the shared loader; the person turns steps off, rewords or adds them | #607, #614 | Merged: steps split (#607); editable steps on iPhone, API and MCP (#614); loader move next |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
-| 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |
+| 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | [branch `claude/automations-calendar`](../issues/pr-calendar-agent.md) | Draft; migration 0231 (journal idx 36); never merged without review |
 | 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | After the coordinator (Cooper, December 8) |

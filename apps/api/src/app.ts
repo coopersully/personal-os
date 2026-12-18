@@ -44,6 +44,10 @@ import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
 import { createAuthService } from "./auth-service.js";
 import { createAutomationHostService } from "./automation-host-service.js";
+import {
+  createCalendarAgentHostService,
+  createCalendarAgentService,
+} from "./calendar-agent-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
@@ -141,6 +145,7 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
@@ -166,7 +171,10 @@ import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
-import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import {
+  registerScheduleProposals,
+  scheduleProposalPreparer,
+} from "./routes/schedule-proposals.js";
 import { registerSharingRoutes } from "./routes/sharing.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
@@ -721,6 +729,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
+  const calendarAgentHosts = createCalendarAgentHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -1439,6 +1448,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/texting", authenticate);
   app.use("/v1/calendars/*", authenticate);
   app.use("/v1/calendars", authenticate);
+  // The Calendar agent and its channel (routes/calendar-agent.ts).
+  app.use(
+    "/v1/calendar/*",
+    async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      await next();
+    },
+    authenticate,
+  );
   app.use("/v1/events/*", authenticate);
   app.use("/v1/events", authenticate);
   app.use("/v1/mail/*", authenticate);
@@ -1826,6 +1844,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerManagedMailHostRoutes(app, managedMailHosts);
   registerWorkspaceAgentChatRoutes(app, {
     mail: { hosts: managedMailHosts, scope: "mail:write" },
+    calendar: { hosts: calendarAgentHosts, scope: "calendar:write" },
+  });
+  registerCalendarAgentRoutes(app, {
+    hosts: calendarAgentHosts,
+    agent: createCalendarAgentService({
+      db: dependencies.db,
+      calendar,
+      hosts: calendarAgentHosts,
+      prepareProposal: scheduleProposalPreparer({ db: dependencies.db, calendar, tasks }),
+    }),
+    mutationContext,
   });
   registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({

@@ -69,25 +69,15 @@ export async function listPendingScheduleProposals(
   return rows.map(presented);
 }
 
-export function registerScheduleProposals(
-  app: Hono<AppEnv>,
-  { db, calendar, tasks, now }: Dependencies,
-) {
-  const root = "/v1/decisions/schedule/:workspace";
-  const scope = (userId: string, workspace: "tasks" | "calendar", id: string) =>
-    and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
-  const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
-    const [record] = await db
-      .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
-      .from(proposals)
-      .where(scope(userId, w, id));
-    if (!record) throw new AppError("not_found", "Decision unavailable.");
-    return presented({
-      ...record.row,
-      status:
-        record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
-    });
-  };
+/**
+ * Check a proposal against its source as it is now and fill in what the person sees. Shared by
+ * the coordinator's route and the Calendar agent's clash decisions.
+ */
+export function scheduleProposalPreparer({
+  db,
+  calendar,
+  tasks,
+}: Pick<Dependencies, "db" | "calendar" | "tasks">) {
   async function prepare(userId: string, input: ScheduleProposalInput): Promise<ScheduleProposal> {
     if (input.workspace === "tasks") {
       const task = await tasks.get(input.sourceId, userId);
@@ -136,6 +126,29 @@ export function registerScheduleProposals(
       status: "pending",
     };
   }
+  return prepare;
+}
+
+export function registerScheduleProposals(
+  app: Hono<AppEnv>,
+  { db, calendar, tasks, now }: Dependencies,
+) {
+  const root = "/v1/decisions/schedule/:workspace";
+  const scope = (userId: string, workspace: "tasks" | "calendar", id: string) =>
+    and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
+  const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
+    const [record] = await db
+      .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
+      .from(proposals)
+      .where(scope(userId, w, id));
+    if (!record) throw new AppError("not_found", "Decision unavailable.");
+    return presented({
+      ...record.row,
+      status:
+        record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
+    });
+  };
+  const prepare = scheduleProposalPreparer({ db, calendar, tasks });
   app.use(root + "/*", async (c, next) => {
     const workspace = workspaces.parse(c.req.path.split("/")[4]);
     if (!c.get("principal").scopes.has(`${workspace}:read`))

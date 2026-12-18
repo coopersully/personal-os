@@ -56,7 +56,20 @@ export const coordinatorHostScopes = [
   "finances:read",
 ] as const;
 
+/**
+ * The Calendar agent owns fixed-time events and every time clash. It reads Mail for agreed or
+ * given times and Tasks and Reminders for times they hold, and writes only Calendar.
+ */
+export const calendarHostScopes = [
+  "calendar:read",
+  "calendar:write",
+  "mail:read",
+  "tasks:read",
+  "reminders:read",
+] as const;
+
 const mailScopeRule = { kind: "exact", scopes: managedMailHostScopes } as const;
+const calendarScopeRule = { kind: "exact", scopes: calendarHostScopes } as const;
 
 export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentDefinition>> = {
   finances: {
@@ -90,7 +103,10 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
       "events at a time that was agreed or given",
       "every time conflict between events, task slots and dates in Mail",
     ],
-    host: null,
+    host: {
+      scopes: calendarScopeRule,
+      triggers: ["recurring", "scheduled"],
+    },
   },
   coordinator: {
     key: "coordinator",
@@ -120,6 +136,10 @@ function matchesScopes(rule: HostScopeRule, scopes: readonly string[]) {
 
 export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
   return matchesScopes({ kind: "exact", scopes: coordinatorHostScopes }, scopes);
+}
+
+export function isCalendarHostScopeSet(scopes: readonly string[]) {
+  return matchesScopes(calendarScopeRule, scopes);
 }
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {

@@ -1,8 +1,10 @@
 import {
   type AccessScope,
   accessScopeSchema,
+  calendarHostScopes,
   coordinatorHostScopes,
   type FinancePresentationKind,
+  isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
 } from "@personal-os/domain";
 
@@ -26,6 +28,8 @@ export type PersonalOsToolPolicy = (typeof personalOsToolPolicies)[number];
 
 export type PersonalOsToolDefinition = {
   coordinatorVariant?: PersonalOsToolDefinition;
+  /** Shown instead on the Calendar agent's exact grant. */
+  calendarVariant?: PersonalOsToolDefinition;
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
@@ -108,18 +112,22 @@ function write(
   };
 }
 
+const calendarHostTool = write("calendar", calendarHostScopes);
 const workspaceHostTool = {
   ...write("mail", ["mail:read", "mail:write"]),
   coordinatorVariant: write("today", coordinatorHostScopes),
+  calendarVariant: calendarHostTool,
 };
 
 export function toolForScopes(
   definition: PersonalOsToolDefinition,
   scopes: ReadonlySet<AccessScope>,
 ) {
-  return definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])
-    ? definition.coordinatorVariant
-    : definition;
+  if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes]))
+    return definition.coordinatorVariant;
+  if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
+    return definition.calendarVariant;
+  return definition;
 }
 
 /**
@@ -496,6 +504,24 @@ export const personalOsToolCatalog = {
   }),
   restore_event: write("calendar", ["calendar:write"], { openWorld: true }),
   create_calendar_attention_item: write("calendar", ["calendar:write"]),
+  add_calendar_event_from_mail: write(
+    "calendar",
+    ["calendar:read", "calendar:write", "mail:read"],
+    {
+      policy: "approved_rule",
+    },
+  ),
+  surface_calendar_conflict: write("calendar", ["calendar:read", "calendar:write", "mail:read"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  list_calendar_agent_events: read("calendar", ["calendar:read"]),
+  undo_calendar_agent_event: write("calendar", ["calendar:write"], {
+    stage: "recover",
+    destructive: true,
+    idempotent: true,
+    openWorld: true,
+  }),
 
   list_mailboxes: read("mail", ["mail:read"]),
   get_mail_setup_context: read("mail", ["mail:read"], "context"),
@@ -532,7 +558,10 @@ export const personalOsToolCatalog = {
   register_workspace_agent: workspaceHostTool,
   load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
-  process_workspace_chat: write("mail", ["mail:read", "mail:write"]),
+  process_workspace_chat: {
+    ...write("mail", ["mail:read", "mail:write"]),
+    calendarVariant: calendarHostTool,
+  },
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {

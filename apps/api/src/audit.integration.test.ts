@@ -155,7 +155,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       userId: owner.id,
       actorId: owner.id,
       actorType: "user" as const,
-      requestId: "r",
+      requestId: `untrusted-${excluded}`,
       entityType: "finance_account",
       entityId: source,
       before: { nested: { parentAccountId: excluded } },
@@ -184,6 +184,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     expect(new Set(seen.map((e) => e.id)).size).toBe(51);
     expect(seen.every((e) => e.before === null && e.after === null)).toBe(true);
     expect(JSON.stringify(seen)).not.toContain(excluded);
+    expect(seen.every((row) => row.requestId === row.id)).toBe(true);
     expect(seen.every((e) => e.entityId === source && e.action.startsWith("finance.group"))).toBe(
       true,
     );
@@ -398,14 +399,12 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       .returning();
     if (!owner) throw new Error("Missing owner");
     const token = crypto.randomUUID();
-    await db
-      .insert(accessTokens)
-      .values({
-        userId: owner.id,
-        name: "Limited",
-        scopes: ["tasks:read"],
-        tokenHash: hashToken(token),
-      });
+    await db.insert(accessTokens).values({
+      userId: owner.id,
+      name: "Limited",
+      scopes: ["tasks:read"],
+      tokenHash: hashToken(token),
+    });
     const api = createApp({
       db,
       config: loadConfig({
@@ -420,7 +419,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     });
     for (const path of ["/v1/audit", "/v1/audit/volume"]) {
       const response = await api.request(`https://api.example.com${path}`, {
-        headers: { authorization: `Bearer ${token}` },
+        headers: { authorization: `Bearer ${token}`, "x-request-id": "untrusted-secret" },
       });
       expect(response.status).toBe(403);
     }
@@ -431,6 +430,8 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       receipts.every((row) => row.after?.outcome === "denied" && !("recordIds" in row.after)),
     ).toBe(true);
     expect(JSON.stringify(receipts)).not.toContain(token);
+    expect(JSON.stringify(receipts)).not.toContain("untrusted-secret");
+    expect(new Set(receipts.map((row) => row.requestId)).size).toBe(2);
   });
 
   it("persists empty and denied reads and withholds results during a recorder outage", async () => {

@@ -1569,11 +1569,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const requireActivity: MiddlewareHandler<AppEnv> = async (context, next) => {
     const principal = context.get("principal");
     if (!principal.scopes.has("audit:read"))
-      await audit.recordScopeDenial(
-        principal,
-        context.req.path === "/v1/audit/volume",
-        context.get("requestId"),
-      );
+      await audit.recordScopeDenial(principal, context.req.path === "/v1/audit/volume");
     return auditScope(context, next);
   };
   app.use("/v1/audit", authenticate, requireActivity);

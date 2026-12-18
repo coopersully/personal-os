@@ -85,13 +85,12 @@ export function createAuditService(
   }
 
   return {
-    async recordScopeDenial(principal: Principal, volume: boolean, requestId: string) {
+    async recordScopeDenial(principal: Principal, volume: boolean) {
       await recordDisclosure(db, principal, {
         operation: volume ? "activity.volume" : operation,
         outcome: "denied",
         cutoff: now(),
         scopeRevision: "denied",
-        intentId: requestId,
         recordIds: [],
         fields: [],
       });
@@ -127,6 +126,8 @@ export function createAuditService(
             .select({
               event: {
                 ...columns,
+                // Historic request IDs can contain arbitrary caller-controlled text.
+                requestId: activityAccess ? columns.id : columns.requestId,
                 before: activityAccess ? sql<null>`null` : columns.before,
                 after: activityAccess ? sql<null>`null` : columns.after,
               },

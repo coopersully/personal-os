@@ -201,9 +201,20 @@ remove the Finance branch of the step 2 overlap note and the outbox drain from `
 
 ### Step 2
 
-Run log (December 18, PostgreSQL 17.5 Testcontainers): see the PR body for the exact command and
-counts. Focused suite: the step 1 list below plus the unit fixtures for persistence, review and
-question mirrors, activity, attention, notifications, QA fixtures, maintenance and workspace chat.
+Run log (December 18, PostgreSQL 17.5 Testcontainers):
+
+- Focused suite (the step 1 command below plus `conversation-persistence`, `conversation-causality`,
+  `conversation-review-mirror`, `conversation-question-mirror`, `conversation-evidence`,
+  `activity-effects`, `attention-service`, `activity-notification-store`, both QA fixture suites,
+  `maintenance-service`, `workspace-chat`, `maintenance-tick` and `app` tests): 63 files, 714 tests
+  passed.
+- `CI=1 pnpm exec vitest run apps/api/src/finance apps/api/src/finance-*.test.ts`: 167 files; the
+  two unit fixtures that fake the message table (`conversation-service.test.ts`,
+  `review-action-service.test.ts`) were then routed through the store (44/44), and
+  `finance-service.guards.integration.test.ts` passed on rerun (timing flake, unrelated).
+- App, routes, texting, search and MCP Finance chat suites: 47 files, 445 tests passed.
+- `chat-messages.ts` coverage from its integration tests: 95.7% statements, 95.3% branches,
+  98.3% lines.
 `tsc --noEmit` passed for apps/api, apps/mcp, apps/mobile, integration, packages/database and
 packages/domain; Biome passed on changed files. Full `pnpm verify` and independent review are
 outstanding.

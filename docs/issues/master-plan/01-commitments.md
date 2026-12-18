@@ -18,6 +18,15 @@
 
 ## C2 · Complete the task editor and views
 
+**Web batch recovery · Tasks and commitments · December 18.** Four probes failed on
+`6455c5361`, including a revoked title in both the row and recovery after refresh failed.
+All 64 [action](../../../apps/web/src/features/tasks/workspace-actions.test.ts) and
+[workspace](../../../apps/web/src/features/tasks/workspace-page.test.tsx) checks passed on
+`0384f9b7b`. A mixed batch sent each revision once, removed inaccessible rows from scoped
+workspace pages and detail caches, and kept an authorized conflict selected for review.
+Session replacement stopped further writes and cleared recovery. Sonner handled action feedback.
+Other surfaces and caches, live membership changes, bulk move, defer, tag and Undo remain open.
+
 - [ ] Add optional subtasks or checklist items, attachments with ownership checks, energy and context, and typed links to mail, events and goals. Keep deadline and reserved time independent. A checklist toggle must not silently complete its parent.
 - [ ] Keep Today first and existing List and Project invariants under Lists and Projects. Represent saved filters, Someday, board, calendar, timeline and focus as subordinate modes within the four views. Keep one canonical task. Deep-link to a filtered row and restore filter, position and focus after editing.
 - [ ] Add bulk move, defer, tag, complete and restore with a selection count, exact revisions and per-item failures. Preview destructive scope, offer Undo for reversible effects and keep denied rows selected for repair.

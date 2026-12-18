@@ -1267,6 +1267,8 @@ describe.sequential("Finance status service", () => {
     const unprioritized = await service().getFinanceStatus(userId, { type: "all_outstanding" });
     expect(unprioritized.details.prioritizedGoals).toEqual([]);
     expect(unprioritized.details.missingFacts).toContain("goal_priority");
+    expect(unprioritized.details.questions).toHaveLength(3);
+    expect(unprioritized.details.missingFacts).toContain("household_size");
     expect(unprioritized.details.questions).toContainEqual(
       expect.objectContaining({ prompt: expect.stringContaining("goal") }),
     );
@@ -1352,8 +1354,16 @@ describe.sequential("Finance status service", () => {
       finances: {} as never,
       now: () => new Date(),
     });
+    // Questions page oldest first, so the older readable question leads.
     const first = await actions.listQuestionsPage(userId, 1);
-    expect(first).toEqual({
+    expect(first).toMatchObject({
+      nextAfter: kept?.id,
+      questions: [{ id: kept?.id }],
+      total: 2,
+      unreadable: [],
+    });
+    const second = await actions.listQuestionsPage(userId, 1, first.nextAfter ?? undefined);
+    expect(second).toEqual({
       nextAfter: question.id,
       questions: [],
       total: 2,
@@ -1361,8 +1371,6 @@ describe.sequential("Finance status service", () => {
         { createdAt: expect.any(String), id: question.id, invalidFields: expect.any(Array) },
       ],
     });
-    const second = await actions.listQuestionsPage(userId, 1, first.nextAfter ?? undefined);
-    expect(second).toMatchObject({ questions: [{ id: kept?.id }], total: 2, unreadable: [] });
     const last = await actions.listQuestionsPage(userId, 1, second.nextAfter ?? undefined);
     expect(last).toEqual({ nextAfter: null, questions: [], total: 2, unreadable: [] });
   });

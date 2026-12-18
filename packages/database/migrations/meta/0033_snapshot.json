@@ -1,6 +1,6 @@
 {
-  "id": "ddf882f4-2cb1-42ac-92c5-dc673680fab2",
-  "prevId": "aeb7d929-b03a-4fa6-84ea-c0fb57f0f9de",
+  "id": "50aac55f-5dbf-40c2-aaa0-cad1892ae31f",
+  "prevId": "fa097706-13c1-42b9-a125-bae0949ca951",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9416,6 +9416,44 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_channel_copy_progress": {
+      "name": "finance_channel_copy_progress",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "last_id": {
+          "name": "last_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "processed": {
+          "name": "processed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_copy_singleton": {
+          "name": "finance_channel_copy_singleton",
+          "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_classification_decisions": {
@@ -34443,39 +34481,34 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
+    "public.workspace_agent_step_overlays": {
+      "name": "workspace_agent_step_overlays",
       "schema": "",
       "columns": {
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": true,
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
           "notNull": true
         },
-        "first_name": {
-          "name": "first_name",
+        "workspace": {
+          "name": "workspace",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
+        "overlay": {
+          "name": "overlay",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
-        "phone": {
-          "name": "phone",
-          "type": "text",
+        "version": {
+          "name": "version",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 1
         },
         "created_at": {
           "name": "created_at",
@@ -34483,29 +34516,50 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "waitlist_entries_phone_unique": {
-          "name": "waitlist_entries_phone_unique",
-          "nullsNotDistinct": false,
+      "foreignKeys": {
+        "workspace_agent_step_overlays_user_id_users_id_fk": {
+          "name": "workspace_agent_step_overlays_user_id_users_id_fk",
+          "tableFrom": "workspace_agent_step_overlays",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_agent_step_overlays_user_id_workspace_pk": {
+          "name": "workspace_agent_step_overlays_user_id_workspace_pk",
           "columns": [
-            "phone"
+            "user_id",
+            "workspace"
           ]
         }
       },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "waitlist_phone_e164": {
-          "name": "waitlist_phone_e164",
-          "value": "\"waitlist_entries\".\"phone\" ~ '^[+][1-9][0-9]{1,14}$'"
+        "workspace_agent_step_overlays_workspace_check": {
+          "name": "workspace_agent_step_overlays_workspace_check",
+          "value": "\"workspace_agent_step_overlays\".\"workspace\" IN ('finances')"
         },
-        "waitlist_email_normalized": {
-          "name": "waitlist_email_normalized",
-          "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
+        "workspace_agent_step_overlays_version_check": {
+          "name": "workspace_agent_step_overlays_version_check",
+          "value": "\"workspace_agent_step_overlays\".\"version\" > 0"
         }
       },
       "isRLSEnabled": false

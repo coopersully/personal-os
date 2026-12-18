@@ -229,36 +229,50 @@
     {
       "idx": 32,
       "version": "7",
+      "when": 1797392437885,
+      "tag": "0227_finance_channel_copy",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797540314688,
+      "tag": "0228_workspace_agent_step_overlays",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
       "when": 1797544545445,
       "tag": "0220_waitlist_entries",
       "breakpoints": true
     },
     {
-      "idx": 33,
+      "idx": 35,
       "version": "7",
       "when": 1797544547937,
       "tag": "0221_waitlist_contact_identity",
       "breakpoints": true
     },
     {
-      "idx": 34,
+      "idx": 36,
       "version": "7",
       "when": 1797544549898,
       "tag": "0222_waitlist_verification",
       "breakpoints": true
     },
     {
-      "idx": 35,
+      "idx": 37,
       "version": "7",
       "when": 1797544551961,
       "tag": "0223_seal_invitation_phones",
       "breakpoints": true
     },
     {
-      "idx": 36,
+      "idx": 38,
       "version": "7",
       "when": 1797545941633,
-      "tag": "0228_knowledge_usage_events",
+      "tag": "0229_knowledge_usage_events",
       "breakpoints": true
     }
   ]

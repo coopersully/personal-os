@@ -55,6 +55,7 @@ import { createAgentAccountApi } from "./features/agent-accounts.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
+import { createCoordinatorApiClient } from "./features/coordinator.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
 import { createFinanceAttentionApi } from "./features/finance-attention.js";
@@ -265,6 +266,7 @@ export function createApiClient(options: ClientOptions) {
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
     ...createManagedMailApiClient(request),
+    ...createCoordinatorApiClient(request),
     ...createReminderApiClient(request, toQuery),
     ...createSharingApiClient(request),
     ...createTaskApiClient(request, toQuery),

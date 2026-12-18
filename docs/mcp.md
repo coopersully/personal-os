@@ -861,7 +861,11 @@ Capped lists report their totals. `get_finance_review_queue` and `list_attention
 `total` and `nextOffset`. `list_finance_questions` and `list_finance_action_reviews` return pending
 items with the pending `total` and page with `after`. `get_finance_status` lists pending questions
 whose stored form no longer reads in `details.unreadableQuestions`, with the fields that failed,
-and counts them as awaiting input instead of dropping them. `list_activity` pages to the oldest
+and counts them as awaiting input instead of dropping them. `get_finance_status` shows at most
+three interview `questions`, pending action questions first, while `work.awaitingInput` counts
+every one; `list_finance_questions` pages all pending questions oldest first. `get_finance_inbox`
+highlights up to three cases, one per merchant ranked by combined impact, in the slots pending
+questions leave; `remainingWork.count` is every open case and `get_finance_review_queue` pages them. `list_activity` pages to the oldest
 event with `nextCursor`. `read_text_conversation` pages older history with `beforeCursor`.
 
 Mail lists its items behind every count. `get_mail_status` shows the first 100 open questions and

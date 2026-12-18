@@ -8,6 +8,7 @@ import {
   authorizeCiOverride,
   eligibleRelease,
   healthDecision,
+  newestGreenAncestor,
   tick,
 } from "./continuous.mjs";
 import { privateFile, withLock, writePrivate } from "./safety.mjs";
@@ -169,6 +170,8 @@ test("stale main or maintenance arriving during build prevents the switch", asyn
     const f = fixture(t);
     let reads = 0;
     f.io.main = async () => (++reads === 1 || maintenance ? candidate : "e".repeat(40));
+    // A rewritten main no longer contains the candidate.
+    f.io.history = async (from, to) => !(from === candidate && to === "e".repeat(40));
     if (maintenance)
       f.io.build = async () => {
         writePrivate(join(f.root, "maintenance.json"), "{}");
@@ -337,11 +340,90 @@ test("a main change during backup safely resumes the untouched old release", asy
   const f = fixture(t);
   let reads = 0;
   f.io.main = async () => (++reads <= 2 ? candidate : "e".repeat(40));
+  f.io.history = async (from, to) => !(from === candidate && to === "e".repeat(40));
   await tick(f.configPath, f.io, 1_000_000);
   assert.deepEqual(f.calls, ["build", "stop", "drained", "backup", "start", "publish"]);
   assert.equal(JSON.parse(privateFile(f.configPath)).revision, old);
   assert.equal(f.state().phase, "idle");
   assert.equal(f.state().deployed, old);
+});
+
+test("main advancing past a candidate during build or backup keeps the release going", async (t) => {
+  const f = fixture(t);
+  let reads = 0;
+  f.io.main = async () => (++reads === 1 ? candidate : "e".repeat(40));
+  await tick(f.configPath, f.io, 1_000_000);
+  assert.deepEqual(f.calls, ["build", "stop", "drained", "backup", "start", "publish"]);
+  assert.equal(f.state().deployed, candidate);
+});
+
+test("busy main deploys the newest green descendant when its tip CI is not finished", async (t) => {
+  const f = fixture(t);
+  const tip = "f".repeat(40);
+  const seen = [];
+  f.io.main = async () => tip;
+  f.io.ci = async (sha) =>
+    sha === tip
+      ? [{ ...successfulRun, head_sha: tip, status: "in_progress", conclusion: null }]
+      : [successfulRun];
+  f.io.greenMain = async () => [candidate];
+  f.io.history = async (from, to) => {
+    seen.push([from, to]);
+    return true;
+  };
+  await tick(f.configPath, f.io, 1_000_000);
+  assert.equal(f.state().deployed, candidate);
+  assert.equal(JSON.parse(privateFile(f.configPath)).revision, candidate);
+  assert.ok(seen.some(([from, to]) => from === old && to === candidate));
+  assert.ok(seen.some(([from, to]) => from === candidate && to === tip));
+});
+
+test("the green fallback never downgrades, skips the tip and honours a later failed run", async () => {
+  const tip = "f".repeat(40),
+    older = "b".repeat(40);
+  const io = (overrides) => ({
+    greenMain: async () => [candidate],
+    history: async () => true,
+    ci: async () => [successfulRun],
+    ...overrides,
+  });
+  assert.equal(await newestGreenAncestor(io({}), old, tip), candidate);
+  // Not a descendant of the deployed release: never a downgrade.
+  assert.equal(
+    await newestGreenAncestor(io({ history: async (from) => from !== old }), old, tip),
+    null,
+  );
+  // No longer on main.
+  assert.equal(
+    await newestGreenAncestor(io({ history: async (from) => from === old }), old, tip),
+    null,
+  );
+  assert.equal(
+    await newestGreenAncestor(io({ greenMain: async () => [old, tip] }), old, tip),
+    null,
+  );
+  assert.equal(
+    await newestGreenAncestor(
+      io({ ci: async () => [successfulRun, { ...successfulRun, id: 21, conclusion: "failure" }] }),
+      old,
+      tip,
+    ),
+    null,
+  );
+  // Only the newest descendant is considered, bounding anonymous API use.
+  let checks = 0;
+  await newestGreenAncestor(
+    io({
+      greenMain: async () => [candidate, older],
+      ci: async () => {
+        checks++;
+        return [];
+      },
+    }),
+    old,
+    tip,
+  );
+  assert.equal(checks, 1);
 });
 
 test("maintenance during backup keeps the untouched old release intentionally stopped", async (t) => {
@@ -380,6 +462,7 @@ for (const resumingPrevious of [false, true]) {
     if (resumingPrevious) {
       let reads = 0;
       f.io.main = async () => (++reads <= 2 ? candidate : "e".repeat(40));
+      f.io.history = async (from, to) => !(from === candidate && to === "e".repeat(40));
     }
     await tick(f.configPath, f.io, 1_000_000);
     assert.equal(running, false);

@@ -1045,6 +1045,132 @@ describe.sequential("Finances glance", () => {
     },
   );
 
+  it.each(["income", "transfer"] as const)(
+    "keeps a reflected pending %s credit dated past payday out of available funds",
+    async (direction) => {
+      const db = database.db;
+      const person = await owner();
+      const account = await checking(person.id, { balance: 50_000 });
+      await payday(person.id, account.id);
+      const rent = await bill(person.id, account.id, "Rent", 45_000, "2026-12-08");
+      const finance = createFinanceService({ db, now });
+      const [income] = await db
+        .select()
+        .from(financeIncomeStreams)
+        .where(eq(financeIncomeStreams.accountId, account.id));
+      const today = "2026-12-07";
+      for (const schedule of [
+        {
+          source: { kind: "income", id: required(income).id },
+          cadence: "biweekly",
+          anchorLocalDate: "2026-12-11",
+          amountCents: 200_000,
+        },
+        {
+          source: { kind: "obligation", id: rent.id },
+          cadence: "monthly",
+          anchorLocalDate: "2026-12-08",
+          amountCents: 45_000,
+        },
+      ] as const) {
+        await finance.confirmFinanceRecurringSchedule(
+          {
+            ...schedule,
+            expectedSourceRevision: 1,
+            accountId: account.id,
+            timezone: "America/New_York",
+            effectiveFrom: today,
+            amountBasis: "fixed",
+            currencyCode: "USD",
+            semimonthlyDays: null,
+            supersedesId: null,
+            idempotencyKey: crypto.randomUUID(),
+          },
+          {
+            userId: person.id,
+            actorId: person.id,
+            actorType: "user",
+            canMutate: true,
+            canSelfApprove: false,
+            bypassEnabled: false,
+            requestId: crypto.randomUUID(),
+          },
+        );
+      }
+      const [credit] = await db
+        .insert(financeTransactions)
+        .values({
+          userId: person.id,
+          accountId: account.id,
+          merchant: "Pending credit",
+          pending: true,
+          category: "Other",
+          transactionDate: "2026-12-15",
+          currencyCode: "USD",
+          amount: 10_000,
+          direction,
+          providerDirection: "income",
+        })
+        .returning();
+      const [basis] = await db
+        .insert(financeCashBalanceBases)
+        .values({
+          userId: person.id,
+          actorUserId: person.id,
+          accountId: account.id,
+          basisRevision: 1,
+          accountContextualRevision: account.contextualRevision,
+          amountCents: 50_000,
+          kind: "current",
+          currencyCode: "USD",
+          asOf: lastSynced,
+          recordedAt: lastSynced,
+          validUntil: firstRead,
+        })
+        .returning();
+      await db.insert(financeBalanceInclusions).values({
+        userId: person.id,
+        basisId: required(basis).id,
+        transactionId: required(credit).id,
+        transactionContextualRevision: required(credit).contextualRevision,
+        reimbursementRelationshipRevision: required(credit).reimbursementRelationshipRevision,
+        reflection: "included",
+        recordedAt: lastSynced,
+      });
+
+      const position = await createFinancePositionService({ db, now }).readSnapshot(person.id, {
+        from: today,
+        through: today,
+        accountIds: [account.id],
+      });
+      expect(position.position.spendingCash?.cents).toBe(50_000);
+      expect(position.pendingReserve.cents).toBe(10_000);
+      expect((await readPaydayBasis(db, db, person.id, firstRead)).left.verdict).toMatchObject({
+        amountCents: -5_000,
+        pendingCents: 10_000,
+      });
+      const { projection } = await finance.getFinanceCashflowProjection(person.id, {
+        accountIds: [account.id],
+        from: today,
+        to: "2026-12-11",
+        selectedIncomeStreamId: required(income).id,
+      });
+      // A lone transfer leg cannot be presented as external income on the timeline.
+      if (direction === "transfer") {
+        expect(projection).toMatchObject({
+          status: "unavailable",
+          reasons: [{ code: "actual_review_required" }],
+        });
+      } else {
+        expect(projection).toMatchObject({
+          status: "estimated",
+          lowestIntradayBalance: { amountMinorUnits: -5_000, localDate: "2026-12-08" },
+          endingBalanceMinorUnits: 195_000,
+        });
+      }
+    },
+  );
+
   it("removes included future pending credits without reserving debits beyond payday", async () => {
     const { person, account } = await ready();
     const fields = {

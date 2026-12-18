@@ -42,7 +42,11 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
-import { replacedPendingTransactionIds, resolveFinanceSpendingEvidence } from "./recognition.js";
+import {
+  movementDirection,
+  replacedPendingTransactionIds,
+  resolveFinanceSpendingEvidence,
+} from "./recognition.js";
 import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
 import { financeScopedLedgerReadLimit, readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";
@@ -857,7 +861,10 @@ export function createFinanceBalanceBasisService({
             if (row.pending) {
               // A reviewed hold can reserve cash without ever qualifying as settlement.
               // Consume the bank amount once, not its category splits or expected matches.
-              const direction = row.direction === "income" ? "income" : "expense";
+              // A future credit can already inflate opening cash, even on a transfer leg.
+              // Only known outflows may be ignored beyond the payday horizon.
+              const direction = movementDirection(row);
+              if (!direction) return unavailable("actual_review_required");
               if (
                 direction === "expense" &&
                 row.transactionDate > paydayRow.localDate &&

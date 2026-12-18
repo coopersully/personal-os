@@ -89,7 +89,7 @@ Commitment and protection completeness are not established by an empty recurring
 a stated reserve target, or a missing record. They come only from `finance_person_facts` (one row
 per owner and fact, migration 0239). Each row records `source` (`person`, `agent` or `inferred`),
 `basis`, `evidence`, the recorder and `updatedAt`. `personFactInputs` reads it inside the position
-transaction: only a `person` value is verified; `agent` and `inferred` values are qualified with
+transaction: only a `person` value recorded by the matching authenticated owner is verified; `agent` and `inferred` values are qualified with
 `inferred_person_fact`. Each fact's single source reference is its row ID and revision, so a
 changed value changes the position revision. Without a row the producer returns
 `missing_commitments` or `missing_protection_policy` with null cents.
@@ -196,7 +196,7 @@ not a displayed bucket total or an older immutable comparison target. Known obse
 visible when history is incomplete, clearly labeled as observed budget remainder rather than usable
 cash. Missing current scope, coverage, freshness, recognition, producer revisions, commitments,
 protected floor or payday evidence withholds usable room. In particular, commitments and protection
-are verified only when the person or an agent set them; nohmi's inferred estimates stay qualified,
+are verified only when the authenticated owner confirms them; agent and inferred estimates stay qualified,
 and an empty recurring list never makes them verified zero.
 
 When compatible upstream funding and reservation facts are actually verified, the calculation caps

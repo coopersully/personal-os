@@ -17,6 +17,7 @@ import {
   type KnowledgeMutationInput,
   knowledgeContextPackSchema,
   knowledgeCoreSchema,
+  knowledgeDreamPageSchema,
   knowledgePageSchema,
   knowledgeReceiptSchema,
   knowledgeTagMergeSchema,
@@ -172,9 +173,11 @@ describe.sequential("registered memory lifecycle", () => {
           .map(({ name }) => name)
           .sort(),
       ).toEqual([
+        "dream_memories",
         "get_context_for_intent",
         "get_knowledge",
         "merge_knowledge_tags",
+        "record_memory_use",
         "save_knowledge",
         "search_user_knowledge",
         "update_knowledge",
@@ -472,6 +475,7 @@ describe.sequential("registered memory lifecycle", () => {
       expect(core.records).toEqual([
         {
           id: recordId,
+          revision: 1,
           text: "Meeting time: Mornings before ten",
           origin: "stated",
           ownerHeld: false,
@@ -485,6 +489,23 @@ describe.sequential("registered memory lifecycle", () => {
           { name: "scheduling", count: 1 },
         ]),
       );
+      // Agent B reports the exact revision from the core, even if the host retries.
+      const report = {
+        ...planning,
+        outcomeId: randomUUID(),
+        usedMemories: core.records.map(({ id, revision }) => ({ recordId: id, revision })),
+      };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await tool(sessionB.client, "record_memory_use", report)).toEqual({
+          outcomeId: report.outcomeId,
+          recorded: 1,
+        });
+      }
+      const dream = async () =>
+        knowledgeDreamPageSchema.parse(await tool(sessionB.client, "dream_memories", {}));
+      expect((await dream()).items).toMatchObject([
+        { id: recordId, revision: 1, usage: { surfaced30d: 1, appliedLifetime: 1 } },
+      ]);
       const byTag = knowledgePageSchema.parse(
         await tool(sessionB.client, "search_user_knowledge", { tags: ["scheduling"] }),
       );
@@ -510,6 +531,7 @@ describe.sequential("registered memory lifecycle", () => {
         await tool(sessionB.client, "search_user_knowledge", { tags: ["scheduling"] }),
       );
       expect(afterTrash.items).toEqual([]);
+      expect((await dream()).items).toEqual([]);
       const freshCore = knowledgeCoreSchema.parse(
         ((await tool(sessionB.client, "get_nohmi_context", {})) as { memory?: unknown }).memory,
       );

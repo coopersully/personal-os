@@ -1,5 +1,6 @@
 // Focused tests for the Expo web host's build tooling: `node --test apps/mobile/web-host/`.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -16,6 +17,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { syncPublicAssets, webPublicEntries } from "../scripts/sync-web-public.mjs";
 import { rewriteGeistFontUrls } from "./font-urls.mjs";
 
@@ -346,4 +348,44 @@ test("resync never follows a replaced folder or infers ownership after cache los
   await rm(join(source, "old.svg"));
   await syncPublicAssets(mobile);
   assert.equal(await readFile(join(destination, "old.svg"), "utf8"), "old");
+});
+
+test("both web shells remove signup secrets before starting the application", () => {
+  const script = readFileSync(web("public/signup-link.js"), "utf8");
+  for (const filename of [web("index.html"), join(workspace, "apps/mobile/public/index.html")]) {
+    const html = readFileSync(filename, "utf8");
+    assert.match(
+      html,
+      /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\/signup-link.js"><\/script>/,
+    );
+  }
+  const location = new URL("https://example.com/signup?next=%2Ftasks#inviteCode=abcd2345");
+  const window = {};
+  const history = {
+    state: { key: "entry" },
+    replaceState(state, _title, url) {
+      assert.equal(state, this.state);
+      location.href = new URL(url, location).href;
+    },
+  };
+  runInNewContext(script, { location, window, history, URLSearchParams });
+  assert.equal(location.href, "https://example.com/signup?next=%2Ftasks");
+  assert.equal(window.nohmiSignupCode, "ABCD2345");
+});
+
+test("signup links cannot carry a boot invitation past account recovery", () => {
+  const script = readFileSync(web("public/signup-link.js"), "utf8");
+  for (const action of ["verifyEmail", "resetPassword"]) {
+    const location = new URL(`https://example.com/signup/?${action}=test#inviteCode=abcd2345`);
+    const window = {};
+    const history = {
+      replaceState(_state, _title, url) {
+        location.href = new URL(url, location).href;
+      },
+    };
+    runInNewContext(script, { location, window, history, URLSearchParams });
+    assert.equal(location.hash, "");
+    assert.equal(location.search, `?${action}=test`);
+    assert.equal("nohmiSignupCode" in window, false);
+  }
 });

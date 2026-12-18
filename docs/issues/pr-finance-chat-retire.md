@@ -9,7 +9,7 @@ Finance channel and retires Finance's own chat tables. It follows
 ## Status
 
 Step 1 (PR #632) decoupled Finance writes from the channel with an outbox. Step 2 (this branch,
-migration `0231_finance_chat_on_channel`, journal idx 36, snapshot 0036) makes the shared Finance
+migration `0238_finance_chat_on_channel`, journal idx 48, snapshot 0048) makes the shared Finance
 channel the message store: every reader and writer moved, and nothing writes
 `finance_conversation_messages` any more. Only the gated contract drop remains.
 
@@ -32,7 +32,7 @@ channel the message store: every reader and writer moved, and nothing writes
   channel row cascades.
 - [x] `finance_chat_messages` view: channel content joined to its facts, exposing the archive's
   columns, so every reader keeps its query and the API/MCP shapes are unchanged.
-- [x] Migration 0231 copies every archived message into the channel under its own id (keeping rows
+- [x] Migration 0238 copies every archived message into the channel under its own id (keeping rows
   the history copy or outbox already delivered), fails closed with 23505 if an existing channel row
   differs, backfills the facts, delivers the outbox, and repoints the turn-message and
   batch-message foreign keys to the facts.
@@ -69,7 +69,7 @@ channel the message store: every reader and writer moved, and nothing writes
   result is already in the chat, so the approval audit records `messageId: null` as it did before
   this PR, never an id that is never stored.
 - [x] Turn and batch members now cascade from their facts. The test for owner deletion with batch
-  members showed it failed with 23503 (also on the pre-0231 archive keys: the message's NO ACTION
+  members showed it failed with 23503 (also on the pre-0238 archive keys: the message's NO ACTION
   check ran before the run → batch → member cascade). Facts are only removed with their channel row,
   so cascading loses no ledger record. Tests: owner deletion with turn and batch members, review-case
   deletion clearing the facts' case link, and an old-instance turn or batch member for an undrained
@@ -147,9 +147,9 @@ its own tables.
 ## Rollout (step 2)
 
 1. Confirm no held conflict first: `SELECT count(*) FROM finance_channel_outbox WHERE last_error_code = '23505';`
-   should be zero. A conflict makes 0231 fail closed (nothing applied, API does not start); resolve
+   should be zero. A conflict makes 0238 fail closed (nothing applied, API does not start); resolve
    it by inspecting both records and removing the stray channel row, then redeploy.
-2. Deploy with one migration-capable API instance after the encrypted pre-switch backup. 0231
+2. Deploy with one migration-capable API instance after the encrypted pre-switch backup. 0238
    copies and backfills one owner's chat history in the migration transaction; it is bounded by that
    history (thousands of rows at most) and replaces the remaining resumable history copy.
 3. Verify: `SELECT (SELECT count(*) FROM finance_conversation_messages) AS archive, (SELECT count(*) FROM finance_chat_message_facts) AS facts, (SELECT count(*) FROM finance_channel_outbox) AS outbox, (SELECT count(*) FROM finance_chat_deferred_posts) AS deferred;`
@@ -165,7 +165,7 @@ as a conflict; see the runbook below.
 
 ### Held overlap conflict (operator runbook)
 
-An outbox row held with `last_error_code = '23505'` after 0231 means the previous release wrote an
+An outbox row held with `last_error_code = '23505'` after 0238 means the previous release wrote an
 archive message that collides with a message this release already stored: same channel id with
 different content (step 1 case), or the same Finance idempotency key, sequence or source operation.
 Nothing is half-delivered: the channel row rolled back with the facts. In an authorized session:
@@ -191,11 +191,11 @@ Nothing is half-delivered: the channel row rolled back with the facts. In an aut
 
 ## Rollback (step 2)
 
-- Code rollback to the step 1 build is unsafe after 0231: the old build reads and writes only the
-  archive, so messages written since 0231 disappear from its Finance chat and its turn writes fail
+- Code rollback to the step 1 build is unsafe after 0238: the old build reads and writes only the
+  archive, so messages written since 0238 disappear from its Finance chat and its turn writes fail
   the repointed foreign keys. Roll forward instead. If a rollback is unavoidable, restore the
   pre-switch backup (an incident operation) and accept the loss of chat written since.
-- Do not edit or delete migration 0231; corrections are new forward migrations.
+- Do not edit or delete migration 0238; corrections are new forward migrations.
 
 ## Rollback (step 1)
 
@@ -256,9 +256,9 @@ Review-fix run log (December 18, PostgreSQL 17.5 Testcontainers):
   `review-action-service.test.ts`, the batch approval suites, `conversation-evidence-service`,
   the unit activity tests and `app.edges`: 70 files, 869 tests passed. `channel-outbox` now has
   8 tests (4 new); the overlap test fails with the previous `ON CONFLICT DO NOTHING` (reproduced).
-- The pre-0231 schema also fails owner deletion with a batch member (23503, reproduced in a
-  scratch test against migrations without 0231); 0231 now cascades members from their facts.
-- `drizzle-kit generate` reports no schema changes against snapshot 0036. `tsc --noEmit` passed
+- The pre-0238 schema also fails owner deletion with a batch member (23503, reproduced in a
+  scratch test against migrations without 0238); 0238 now cascades members from their facts.
+- `drizzle-kit generate` reports no schema changes against snapshot 0048. `tsc --noEmit` passed
   for apps/api, integration and packages/database; Biome passed on changed files.
 
 Run log (December 18, PostgreSQL 17.5 Testcontainers):

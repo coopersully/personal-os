@@ -112,6 +112,28 @@ final class NativeTests: XCTestCase {
     XCTAssertEqual(s.dueToday(s.reminders, now: now).map(\.id), ["early", "later"])
     XCTAssertEqual(s.overdue(s.reminders, now: now).map(\.id), ["previous"])
   }
+  func testTodayChecklistMergesKindsAndMarksOnlyMissedTaskDeadlinesLate() {
+    var s = snapshot()
+    s.tasks = [
+      item("task-today", "2026-09-08T18:00:00Z"), item("task-missed", "2026-09-06T17:00:00Z"),
+      item("task-done", "2026-09-08T12:00:00Z", completed: true), item("task-undated", nil),
+    ]
+    s.reminders = [
+      item("reminder-today", "2026-09-08T10:00:00Z"),
+      item("reminder-rolled", "2026-09-07T09:00:00Z"),
+    ]
+    let rows = s.todayChecklist(tasks: true, reminders: true, now: now)
+    XCTAssertEqual(
+      rows.map(\.id),
+      ["reminder:reminder-today", "task:task-today", "task:task-missed", "reminder:reminder-rolled"])
+    XCTAssertEqual(rows.filter(\.late).map(\.id), ["task:task-missed"])
+    XCTAssertEqual(
+      s.todayChecklist(tasks: false, reminders: true, now: now).map(\.id),
+      ["reminder:reminder-today", "reminder:reminder-rolled"])
+    s.tasks = []
+    s.reminders = []
+    XCTAssertTrue(s.todayChecklist(tasks: true, reminders: true, now: now).isEmpty)
+  }
   func testPlannerFiltersAndBounds() {
     var s = snapshot()
     var p = NotificationPreferences()
@@ -287,7 +309,7 @@ private final class ControlledNotificationScheduler {
 }
 
 extension NativeTests {
-  private func temporaryStore() throws -> (URL, WidgetSnapshotFileStore) {
+  func temporaryStore() throws -> (URL, WidgetSnapshotFileStore) {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     addTeardownBlock { try FileManager.default.removeItem(at: directory) }
@@ -655,6 +677,19 @@ extension NativeTests {
     XCTAssertNil(
       PendingNotificationPolicy.refreshed(request, snapshot: s, preferences: p, now: now))
   }
+  func testStaleReconciliationCannotRewriteManagedFallback() {
+    var s = snapshot(); s.stale = true
+    s.tasks = [item("t", "2026-09-08T17:00:00Z")]
+    var p = NotificationPreferences(); p.enabled = true
+    let content = UNMutableNotificationContent()
+    content.userInfo = ["serverUrl": s.serverUrl, "accountId": s.accountId,
+      "kind": "task", "id": "t", "occurrence": "2026-09-08T17:00:00Z"]
+    let request = UNNotificationRequest(identifier: "fallback", content: content,
+      trigger: UNTimeIntervalNotificationTrigger(timeInterval: 7, repeats: false))
+    XCTAssertNil(PendingNotificationPolicy.refreshed(request, snapshot: s, preferences: p,
+      now: now, managedIDs: ["fallback"]))
+    XCTAssertEqual((request.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval, 7)
+  }
   func testStaleMeetingPendingIsRemovedWhenQuietHoursOutlastMeeting() {
     var s = snapshot()
     s.stale = true
@@ -700,5 +735,44 @@ extension NativeTests {
     XCTAssertEqual(
       NotificationMaintenance.removableIdentifiers([manual, obsolete], keeping: { _ in false }),
       ["old-task"])
+  }
+}
+
+extension NativeTests {
+  @MainActor
+  func testOrdinaryHandoffRevokesAnInFlightPrivateSubmissionAfterPolicyChange() async {
+    let scheduler = ControlledNotificationScheduler()
+    let queue = NotificationDeliveryQueue(submit: scheduler.submit, remove: scheduler.remove)
+    let policy = NotificationHandoffPolicy()
+    var preferences = NotificationPreferences(); preferences.enabled = true; preferences.preview = true
+    policy.update(preferences)
+    let expected = policy.generation
+    let submitted = expectation(description: "Private handoff submitted")
+    scheduler.started = { _ in submitted.fulfill() }
+    queue.enqueue(request("private"), currency: { policy.generation == expected })
+    await fulfillment(of: [submitted], timeout: 2)
+    preferences.preview = false; preferences.tasks = false
+    policy.update(preferences)
+    scheduler.finish("private")
+    await queue.drain()
+    XCTAssertNil(scheduler.pending["same"])
+  }
+  @MainActor
+  func testActiveFallbackSurvivesOrdinaryReconcileButNotOwnerRevocation() async {
+    let scheduler = ControlledNotificationScheduler()
+    let queue = NotificationDeliveryQueue(submit: scheduler.submit, remove: scheduler.remove)
+    var ownerCurrent = true
+    let accepted = expectation(description: "Active fallback submitted")
+    scheduler.started = { _ in accepted.fulfill() }
+    queue.enqueue(request("active"), currency: { ownerCurrent })
+    await fulfillment(of: [accepted], timeout: 2)
+    queue.invalidate()
+    scheduler.finish("active")
+    await queue.drain()
+    XCTAssertEqual(scheduler.pending["same"], "active")
+    ownerCurrent = false
+    queue.enqueue(request("revoked"), currency: { ownerCurrent })
+    await queue.drain()
+    XCTAssertEqual(scheduler.pending["same"], "active")
   }
 }

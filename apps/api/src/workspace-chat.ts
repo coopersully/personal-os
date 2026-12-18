@@ -30,6 +30,19 @@ const calendarChannelRecordKinds = new Set([
   "schedule_proposal",
   "task",
 ]);
+/** Records a Tasks channel post may point at. */
+const tasksChannelRecordKinds = new Set([
+  "tasks_agent_item",
+  "task",
+  "mail_message",
+  "calendar_event",
+  "reminder",
+]);
+/** Only the Calendar and Tasks agent services post links here, after checking each is the owner's. */
+const agentChannelRecordKinds: Partial<Record<SpecialistWorkspace, ReadonlySet<string>>> = {
+  calendar: calendarChannelRecordKinds,
+  tasks: tasksChannelRecordKinds,
+};
 
 /** Which registered automation answered, in the words the person sees, such as "Mail agent on Codex". */
 export function answeredByLabel(schedule: Pick<AutomationHostSchedule, "label" | "hostSurface">) {
@@ -274,11 +287,7 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
       if (post.recordRefs.length) {
         if (workspace === "finances")
           await validateFinanceChannelLinks(tx, userId, post.recordRefs);
-        // Only the Calendar agent service posts here, after checking each record is the owner's.
-        else if (
-          workspace !== "calendar" ||
-          post.recordRefs.some((ref) => !calendarChannelRecordKinds.has(ref.kind))
-        )
+        else if (post.recordRefs.some((ref) => !agentChannelRecordKinds[workspace]?.has(ref.kind)))
           throw new AppError("invalid_request", "This channel does not support record links.");
       }
       const inserted = await tx

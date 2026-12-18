@@ -14,6 +14,12 @@ export const workspaceApiExceptions = {
     reason:
       "The tool reads the same queue through getFinanceReviewQueuePage, which adds total and nextOffset.",
   },
+  requestFinanceSync: {
+    kind: "owner_interaction",
+    reason:
+      "Only a human session signals that the owner opened Finances. Agents explicitly sync selected accounts through sync_finance_accounts.",
+    tool: "sync_finance_accounts",
+  },
   recoverFinanceCreation: {
     kind: "owner_interaction",
     reason:

@@ -16,7 +16,7 @@ if (!token) {
 }
 
 const api = createApiClient({ baseUrl: apiUrl, token });
-const context = await api.getPersonalOsContext();
+const context = await api.getPersonalOsContext({ omitMemory: true });
 
 serveStdio(() =>
   createPersonalOsMcpServer({

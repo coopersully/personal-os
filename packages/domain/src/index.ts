@@ -1,3 +1,5 @@
+export * from "./active-reminders.js";
+
 export * from "./agent-account.js";
 export * from "./assistant.js";
 export * from "./auth.js";
@@ -71,6 +73,7 @@ export * from "./task.js";
 export * from "./task-organization.js";
 export * from "./task-workspace.js";
 export * from "./task-workspace-url.js";
+export * from "./tasks-agent.js";
 export * from "./texting.js";
 export * from "./time.js";
 export * from "./today-dashboard.js";

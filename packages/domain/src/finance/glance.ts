@@ -161,6 +161,15 @@ export interface FinanceGlanceVerdictInput {
   /** Institutions of planning accounts whose connection needs the person to sign in again. */
   reconnectInstitutions: readonly string[];
   leftToSpend: Pick<FinanceLeftToSpend, "source" | "currencyCode" | "verdict">;
+  /** Spending accounts whose posted transactions do not explain the bank's balance change. */
+  unreconciledAccounts?: readonly string[];
+}
+
+/** Why a balance the ledger cannot explain withholds the amount, naming the account. */
+export function financeUnreconciledBalanceWords(accounts: readonly string[]): string {
+  return accounts.length === 1
+    ? `${accounts[0]}’s balance changed by more than its transactions explain`
+    : `${accounts.length} accounts’ balances changed by more than their transactions explain`;
 }
 
 export type FinanceGlanceVerdict = Pick<
@@ -208,7 +217,13 @@ export function projectFinanceGlanceVerdict(
   if (input.leftToSpend.source === "syncing")
     return cantTell("syncing", "nohmi is still syncing your accounts");
   const verdict = input.leftToSpend.verdict;
-  if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
+  if (verdict.state === "unknown")
+    return cantTell(
+      verdict.reason,
+      verdict.reason === "balance_review" && input.unreconciledAccounts?.length
+        ? financeUnreconciledBalanceWords(input.unreconciledAccounts)
+        : unknownReasons[verdict.reason],
+    );
   if (!financePlanningEvidenceCurrencySchema.safeParse(currencyCode).success)
     return cantTell("mixed_currency", unknownReasons.mixed_currency);
   const when = financeGlanceDayWords(verdict.untilDate, input.asOf);

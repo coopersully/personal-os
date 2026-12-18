@@ -282,6 +282,17 @@ export function createWorkspaceAgentHostService(
     ) {
       return db.transaction(async (tx) => work(tx, await boundHost(tx, principal, host, now())));
     },
+    /**
+     * Bind the agent's own live registration inside a transaction someone else opened, such as a
+     * Tasks change whose record must commit with it. Locks the registration row.
+     */
+    bind(
+      tx: Tx,
+      principal: Principal,
+      host: Pick<LoadWorkspaceAgentInstructionsInput, "scheduleId" | "expectedVersion">,
+    ) {
+      return boundHost(tx, principal, host, now());
+    },
     chatHistory(userId: string, before?: string) {
       return db.transaction(async (tx) => {
         const history = await workspaceChat(tx, userId, ownWorkspace()).history(before);

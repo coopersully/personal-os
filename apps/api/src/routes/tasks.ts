@@ -28,11 +28,14 @@ export function registerTaskRoutes({ app, mutationContext, tasks }: TaskRouteOpt
   const requireTasksAccess = requireFeatureAccess("tasks");
   const requireTasksRead = requireScope("tasks:read");
   app.use("/v1/tasks", requireTasksAccess);
-  app.use("/v1/tasks/*", (context, next) =>
-    context.req.method === "POST" && /^\/v1\/tasks\/[^/]+\/move\/preview$/u.test(context.req.path)
+  app.use("/v1/tasks/*", (context, next) => {
+    // The Tasks agent's routes under /v1/tasks/agent carry their own scope checks.
+    if (context.req.path.startsWith("/v1/tasks/agent/")) return next();
+    return context.req.method === "POST" &&
+      /^\/v1\/tasks\/[^/]+\/move\/preview$/u.test(context.req.path)
       ? requireTasksRead(context, next)
-      : requireTasksAccess(context, next),
-  );
+      : requireTasksAccess(context, next);
+  });
 
   app.get("/v1/tasks", async (context) =>
     context.json(
@@ -51,7 +54,11 @@ export function registerTaskRoutes({ app, mutationContext, tasks }: TaskRouteOpt
   });
   app.get("/v1/tasks/:id", async (context) =>
     context.json({
-      task: await tasks.get(context.req.param("id"), context.get("principal").userId),
+      task: await tasks.get(
+        context.req.param("id"),
+        context.get("principal").userId,
+        context.req.query("purpose") === "due-alert",
+      ),
     }),
   );
   app.patch("/v1/tasks/:id", async (context) =>

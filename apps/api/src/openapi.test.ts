@@ -121,6 +121,18 @@ describe("canonical Tasks OpenAPI surface", () => {
       "/v1/tasks/{id}/reopen": ["post"],
       "/v1/tasks/{id}/restore": ["post"],
       "/v1/tasks/{id}/trash": ["post"],
+      "/v1/tasks/agent/chat": ["get"],
+      "/v1/tasks/agent/chat/messages": ["post"],
+      "/v1/tasks/agent/close-outs": ["post"],
+      "/v1/tasks/agent/hosts": ["get", "post"],
+      "/v1/tasks/agent/hosts/instructions": ["post"],
+      "/v1/tasks/agent/hosts/{id}/cancel": ["post"],
+      "/v1/tasks/agent/items": ["get"],
+      "/v1/tasks/agent/items/{id}/answer": ["post"],
+      "/v1/tasks/agent/items/{id}/undo": ["post"],
+      "/v1/tasks/agent/stale": ["post"],
+      "/v1/tasks/agent/suggestions": ["post"],
+      "/v1/tasks/agent/week": ["get", "post"],
     });
   });
 
@@ -451,5 +463,43 @@ describe("new-sender screening in OpenAPI", () => {
     expect(waiting.parameters?.map(({ name }) => name).sort()).toEqual(["cursor", "limit"]);
     expect(waiting.responses?.[200]?.description).toContain("nextCursor");
     expect(taskOperation("/v1/mail/senders/screen-batch", "put").responses?.[200]).toBeDefined();
+  });
+});
+
+describe("waitlist and invitation phone OpenAPI surface", () => {
+  it("declares the request bodies clients need and the phone challenge response", () => {
+    const document = createOpenApiDocument("https://api.example.com");
+    const schemas = document.components.schemas as unknown as Record<string, JsonSchema>;
+    const intake = taskOperation("/v1/waitlist", "post").requestBody as {
+      content: Record<string, { schema: { $ref: string } }>;
+      required: boolean;
+    };
+    expect(intake.required).toBe(true);
+    expect(Object.keys(intake.content).sort()).toEqual([
+      "application/json",
+      "application/x-www-form-urlencoded",
+    ]);
+    expect(schemas.WaitlistRequest?.required?.sort()).toEqual([
+      "email",
+      "firstName",
+      "intendedUse",
+      "lastName",
+    ]);
+    expect(taskOperation("/v1/waitlist/confirm", "post").requestBody).toEqual({
+      content: {
+        "application/json": { schema: { $ref: "#/components/schemas/WaitlistConfirmation" } },
+      },
+      required: true,
+    });
+    expect(schemas.WaitlistConfirmation?.required).toEqual(["token"]);
+    const phone = taskOperation("/v1/auth/invitations/phone", "post");
+    expect(phone.requestBody?.content?.["application/json"]?.schema?.$ref).toBe(
+      "#/components/schemas/InvitationPhoneVerification",
+    );
+    expect(schemas.InvitationPhoneVerification?.required?.sort()).toEqual(["inviteCode", "phone"]);
+    expect(phone.responses?.[200]?.content?.["application/json"]?.schema?.$ref).toBe(
+      "#/components/schemas/InvitationPhoneChallenge",
+    );
+    expect(schemas.InvitationPhoneChallenge?.required).toEqual(["challenge"]);
   });
 });

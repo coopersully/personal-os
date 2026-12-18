@@ -626,7 +626,7 @@ function DataTableState<T>({
                   row.original,
                   <TableRow
                     key={row.id}
-                    className="cursor-pointer"
+                    className="cursor-pointer hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=selected]:bg-selection data-[state=selected]:text-selection-foreground"
                     aria-label={rowLabel(row.original)}
                     tabIndex={0}
                     onKeyDown={(event) => {

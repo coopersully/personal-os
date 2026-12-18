@@ -113,12 +113,46 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    email: text("email").primaryKey(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    phone: text("phone").unique(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    intendedUse: text("intended_use").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("waitlist_phone_e164", sql`${table.phone} ~ '^[+][1-9][0-9]{1,14}$'`),
+    check("waitlist_email_normalized", sql`${table.email} = lower(btrim(${table.email}))`),
+  ],
+);
+
+export const waitlistEmailChallenges = pgTable(
+  "waitlist_email_challenges",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    email: text("email").notNull(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    intendedUse: text("intended_use").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("waitlist_email_challenges_expiry").on(table.expiresAt)],
+);
+
 export const users = pgTable("users", {
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  // Transitional source for accounts created with migration 0222. Startup seals and clears it.
+  verifiedPhone: text("verified_phone").unique(),
+  encryptedVerifiedPhone: jsonb("encrypted_verified_phone").$type<EncryptedCredentials>(),
+  verifiedPhoneFingerprint: text("verified_phone_fingerprint").unique(),
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   setupStatus: text("setup_status").$type<AccountSetupStatus>().notNull().default("dismissed"),
@@ -630,6 +664,9 @@ export const invitations = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     codeHash: text("code_hash").notNull(),
     email: text("email"),
+    // Fixed at issuance: only an invitation emailed to an already-confirmed
+    // waitlist address may verify that address at redemption.
+    delivery: text("delivery").$type<"manual" | "waitlist_email">().notNull().default("manual"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -644,6 +681,7 @@ export const invitations = pgTable(
     uniqueIndex("invitations_code_hash_idx").on(table.codeHash),
     index("invitations_created_by_user_idx").on(table.createdByUserId),
     index("invitations_redeemable_idx").on(table.redeemedAt, table.expiresAt),
+    check("invitations_delivery_kind", sql`${table.delivery} in ('manual', 'waitlist_email')`),
   ],
 );
 
@@ -2503,6 +2541,22 @@ export const calendarReviews = pgTable(
   ],
 );
 
+export const activeReminderPreferences = pgTable(
+  "active_reminder_preferences",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    defaultActiveReminder: boolean("default_active_reminder").notNull().default(false),
+    // NULL inherits the legacy shared default until this account next saves.
+    defaultTaskActiveReminder: boolean("default_task_active_reminder"),
+    defaultReminderActiveReminder: boolean("default_reminder_active_reminder"),
+    revision: integer("revision").notNull(),
+    ...timestamps,
+  },
+  (table) => [check("active_reminder_preferences_revision_check", sql`${table.revision} > 0`)],
+);
+
 export const reminders = pgTable(
   "reminders",
   {
@@ -2510,6 +2564,7 @@ export const reminders = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    activeReminder: boolean("active_reminder").notNull().default(false),
     title: text("title").notNull(),
     notes: text("notes"),
     dueAt: timestamp("due_at", { withTimezone: true }),
@@ -2548,6 +2603,11 @@ export const reminders = pgTable(
     ...timestamps,
   },
   (table) => [
+    index("reminders_active_owner_due_idx")
+      .on(table.userId, table.dueAt, table.id)
+      .where(
+        sql`${table.activeReminder} = true AND ${table.completedAt} IS NULL AND ${table.deletedAt} IS NULL`,
+      ),
     index("reminders_user_due_idx").on(table.userId, table.completedAt, table.dueAt),
     index("reminders_task_assignee_idx")
       .on(table.assigneeUserId, table.taskLifecycle)
@@ -2777,6 +2837,13 @@ export const financeProviderItems = pgTable(
     syncClaimExpiresAt: timestamp("sync_claim_expires_at", { withTimezone: true }),
     lastSyncAttemptAt: timestamp("last_sync_attempt_at", { withTimezone: true }),
     nextSyncAt: timestamp("next_sync_at", { withTimezone: true }),
+    /**
+     * Latest database time a webhook or app open asked for a sync. A success whose claim started
+     * before this request leaves the Item due again instead of waiting the full poll interval.
+     */
+    syncRequestedAt: timestamp("sync_requested_at", { withTimezone: true }),
+    /** The webhook URL Plaid last confirmed for this Item; null until registered by a sync. */
+    webhookUrl: text("webhook_url"),
     syncError: text("sync_error"),
     syncErrorCode: text("sync_error_code"),
     syncErrorCategory: text("sync_error_category").$type<ConnectorFailureCategory>(),
@@ -2787,6 +2854,9 @@ export const financeProviderItems = pgTable(
   },
   (table) => [
     index("finance_provider_items_user_idx").on(table.userId),
+    index("finance_provider_items_provider_item_idx")
+      .on(table.provider, table.providerItemId)
+      .where(sql`${table.providerItemId} IS NOT NULL`),
     uniqueIndex("finance_provider_items_remote_identity_idx")
       .on(table.userId, table.provider, table.providerItemId)
       .where(sql`${table.providerItemId} IS NOT NULL`),
@@ -6679,6 +6749,77 @@ export const financesWorkspaceSettings = pgTable(
 );
 
 /**
+ * The balance a bank reported for an account on each successful sync, written in the same
+ * transaction that projects it. Snapshots let nohmi check that the transactions it holds explain
+ * the bank's own balance, and later score forecasts against what the balance actually did.
+ */
+export const financeBalanceSnapshots = pgTable(
+  "finance_balance_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    /** The owner's planning day when the balance was observed; the last one each day closes it. */
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    /** The bank's reported current balance in cents, unadjusted for ownership share. */
+    balanceCents: bigint("balance_cents", { mode: "number" }),
+    currencyCode: text("currency_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_balance_snapshots_account_observed_idx").on(
+      table.accountId,
+      table.observedAt,
+    ),
+    index("finance_balance_snapshots_user_account_day_idx").on(
+      table.userId,
+      table.accountId,
+      table.observedOn,
+    ),
+  ],
+);
+
+/**
+ * What a Safe to spend forecast predicted, recorded at most once per owner per planning day by
+ * Finance maintenance, and scored once its period has ended against the balance snapshots.
+ */
+export const financeForecastPredictions = pgTable(
+  "finance_forecast_predictions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordedOn: date("recorded_on", { mode: "string" }).notNull(),
+    untilDate: date("until_date", { mode: "string" }).notNull(),
+    /** The lowest projected spending balance through `untilDate`, in owned cents. */
+    predictedLowestCents: bigint("predicted_lowest_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    /** The spending accounts behind the forecast and the owner's share of each. */
+    accounts: jsonb("accounts").$type<{ accountId: string; shareBps: number }[]>().notNull(),
+    actualLowestCents: bigint("actual_lowest_cents", { mode: "number" }),
+    outcome: text("outcome").$type<"hit" | "miss" | "unmeasured">(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_forecast_predictions_user_day_idx").on(table.userId, table.recordedOn),
+    index("finance_forecast_predictions_unscored_idx")
+      .on(table.userId, table.untilDate)
+      .where(sql`${table.scoredAt} IS NULL`),
+    check(
+      "finance_forecast_predictions_outcome_check",
+      sql`(${table.outcome} IS NULL AND ${table.scoredAt} IS NULL) OR (${table.outcome} IN ('hit', 'miss', 'unmeasured') AND ${table.scoredAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
  * The last Finances glance verdict per person. A read that finds a different state records the
  * change here in the same transaction; a later widget refresh push keys off it.
  */
@@ -6887,7 +7028,7 @@ export const financeConversations = pgTable(
 );
 
 /**
- * Frozen archive of Finance chat before the shared channel became its message store (0231).
+ * Frozen archive of Finance chat before the shared channel became its message store (0238).
  * Nothing writes it; the contract migration drops it once the release is past rollback.
  */
 export const legacyFinanceConversationMessages = pgTable(
@@ -8228,6 +8369,49 @@ export const knowledgeRevisions = pgTable(
     }).onDelete("cascade"),
   ],
 );
+export const knowledgeUsageEvents = pgTable(
+  "knowledge_usage_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    kind: text("kind").$type<"surfaced" | "applied" | "corrected">().notNull(),
+    surface: text("surface").notNull(),
+    purpose: text("purpose").$type<import("@personal-os/domain").KnowledgePurpose>(),
+    outcomeKey: text("outcome_key"),
+    requestHash: text("request_hash"),
+    stale: boolean("stale").notNull().default(false),
+    requiredScopes: jsonb("required_scopes").$type<AccessScope[]>().notNull(),
+    sensitive: boolean("sensitive").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "knowledge_usage_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_usage_owner_record_time_idx").on(
+      table.userId,
+      table.recordId,
+      table.occurredAt,
+    ),
+    uniqueIndex("knowledge_usage_outcome_record_idx").on(
+      table.userId,
+      table.actorId,
+      table.surface,
+      table.outcomeKey,
+      table.recordId,
+    ),
+  ],
+);
+
 export const knowledgeSources = pgTable(
   "knowledge_sources",
   {
@@ -8693,7 +8877,7 @@ export const financeChatMessages = pgView("finance_chat_messages", {
   sourceOperationId: uuid("source_operation_id"),
   idempotencyKey: text("idempotency_key").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull(),
-  // Defined by migration 0231; drizzle-kit does not manage this view.
+  // Defined by migration 0238; drizzle-kit does not manage this view.
 }).existing();
 
 /**
@@ -8828,5 +9012,77 @@ export const calendarAgentEvents = pgTable(
       "calendar_agent_events_fingerprint_check",
       sql`${table.inputFingerprint} ~ '^[0-9a-f]{64}$'`,
     ),
+  ],
+);
+
+/**
+ * What the Tasks agent did or asks: to-dos found in Mail (cards the person answers), tasks it
+ * closed on evidence (with Undo), and stale-task questions. `dedupe_key` keeps each once: one
+ * card per Mail message, one close-out per task and evidence, one question per task revision,
+ * one plan per week.
+ */
+export const tasksAgentItems = pgTable(
+  "tasks_agent_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"suggestion" | "close_out" | "stale" | "week_plan">().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "closed" | "undone">()
+      .notNull()
+      .default("pending"),
+    /** Bumped by every answer and Undo, so a stale answer is refused. */
+    revision: integer("revision").notNull().default(1),
+    dedupeKey: text("dedupe_key").notNull(),
+    taskId: uuid("task_id").references(() => reminders.id, { onDelete: "set null" }),
+    /** The task revision the agent saw when it asked or closed. */
+    taskRevision: integer("task_revision"),
+    /** The task revision right after this item's own change, so Undo only reverses that. */
+    resultRevision: integer("result_revision"),
+    mailMessageId: uuid("mail_message_id").references(() => mailMessages.id, {
+      onDelete: "set null",
+    }),
+    mailThreadId: uuid("mail_thread_id").references(() => mailThreads.id, {
+      onDelete: "set null",
+    }),
+    hostScheduleId: uuid("host_schedule_id").references(() => automationHostSchedules.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    /** Kind-specific proposal: the task fields from Mail, the stale action, or the week's picks. */
+    proposal: jsonb("proposal").$type<Record<string, unknown>>().notNull().default({}),
+    /** What a yes replaced, such as the previous due date, so Undo can put it back. */
+    previous: jsonb("previous").$type<Record<string, unknown>>(),
+    evidenceKind: text("evidence_kind"),
+    evidenceId: uuid("evidence_id"),
+    evidenceSummary: text("evidence_summary"),
+    reason: text("reason"),
+    /** SHA-256 of the accepted input, so a retry is recognized and a different one refused. */
+    inputFingerprint: text("input_fingerprint").notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    /** The actor that answered; only they may undo the answer. */
+    answeredBy: text("answered_by"),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("tasks_agent_items_dedupe_idx").on(table.userId, table.dedupeKey),
+    index("tasks_agent_items_user_created_idx").on(table.userId, table.createdAt),
+    index("tasks_agent_items_task_idx").on(table.taskId),
+    check(
+      "tasks_agent_items_kind_check",
+      sql`${table.kind} IN ('suggestion', 'close_out', 'stale', 'week_plan')`,
+    ),
+    check(
+      "tasks_agent_items_status_check",
+      sql`${table.status} IN ('pending', 'accepted', 'declined', 'closed', 'undone')`,
+    ),
+    check(
+      "tasks_agent_items_evidence_kind_check",
+      sql`${table.evidenceKind} IS NULL OR ${table.evidenceKind} IN ('mail_message', 'calendar_event', 'reminder')`,
+    ),
+    check("tasks_agent_items_fingerprint_check", sql`${table.inputFingerprint} ~ '^[0-9a-f]{64}$'`),
   ],
 );

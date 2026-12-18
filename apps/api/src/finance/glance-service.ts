@@ -113,6 +113,7 @@ export function createFinanceGlanceService({
             setUp: Boolean(onboarding[0]?.completedAt) || facts.synced.length > 0,
             reconnectInstitutions,
             leftToSpend,
+            unreconciledAccounts: basis.unreconciledAccounts,
           });
           // One row per person: a different state moves the stored one to previous_state.
           const [changed] = await tx

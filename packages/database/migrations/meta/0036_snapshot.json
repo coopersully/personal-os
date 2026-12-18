@@ -1,5 +1,5 @@
 {
-  "id": "a0e6e78d-96a3-4583-9136-0d07efd72b55",
+  "id": "babdd8c8-4a1b-4476-9b1c-1b24fc7ea8b2",
   "prevId": "57a240be-fbbe-4498-8e66-d6bbc83f2d9a",
   "version": "7",
   "dialect": "postgresql",
@@ -9794,384 +9794,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.finance_chat_deferred_posts": {
-      "name": "finance_chat_deferred_posts",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_kind": {
-          "name": "author_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_refs": {
-          "name": "record_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_error_code": {
-          "name": "last_error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "finance_chat_deferred_posts_idempotency_idx": {
-          "name": "finance_chat_deferred_posts_idempotency_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "author_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_chat_deferred_posts_due_idx": {
-          "name": "finance_chat_deferred_posts_due_idx",
-          "columns": [
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_chat_deferred_posts_user_id_users_id_fk": {
-          "name": "finance_chat_deferred_posts_user_id_users_id_fk",
-          "tableFrom": "finance_chat_deferred_posts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_chat_deferred_posts_user_id_id_pk": {
-          "name": "finance_chat_deferred_posts_user_id_id_pk",
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_chat_deferred_posts_author_check": {
-          "name": "finance_chat_deferred_posts_author_check",
-          "value": "\"finance_chat_deferred_posts\".\"author_kind\" = 'agent'"
-        },
-        "finance_chat_deferred_posts_text_check": {
-          "name": "finance_chat_deferred_posts_text_check",
-          "value": "length(btrim(\"finance_chat_deferred_posts\".\"text\")) BETWEEN 1 AND 10000"
-        },
-        "finance_chat_deferred_posts_attempts_check": {
-          "name": "finance_chat_deferred_posts_attempts_check",
-          "value": "\"finance_chat_deferred_posts\".\"attempts\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.finance_chat_message_facts": {
-      "name": "finance_chat_message_facts",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace": {
-          "name": "workspace",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'finances'"
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_kind": {
-          "name": "author_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "case_owner_id": {
-          "name": "case_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_message_ids": {
-          "name": "source_message_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_operation_id": {
-          "name": "source_operation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "finance_chat_message_facts_sequence_idx": {
-          "name": "finance_chat_message_facts_sequence_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sequence",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_chat_message_facts_idempotency_idx": {
-          "name": "finance_chat_message_facts_idempotency_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "author_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_chat_message_facts_operation_idx": {
-          "name": "finance_chat_message_facts_operation_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_operation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_chat_message_facts_channel_fk": {
-          "name": "finance_chat_message_facts_channel_fk",
-          "tableFrom": "finance_chat_message_facts",
-          "tableTo": "workspace_chat_messages",
-          "columnsFrom": [
-            "user_id",
-            "workspace",
-            "id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "workspace",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_chat_message_facts_case_fk": {
-          "name": "finance_chat_message_facts_case_fk",
-          "tableFrom": "finance_chat_message_facts",
-          "tableTo": "finance_review_cases",
-          "columnsFrom": [
-            "case_owner_id",
-            "case_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_chat_message_facts_run_fk": {
-          "name": "finance_chat_message_facts_run_fk",
-          "tableFrom": "finance_chat_message_facts",
-          "tableTo": "workspace_maintenance_runs",
-          "columnsFrom": [
-            "run_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_chat_message_facts_user_id_id_pk": {
-          "name": "finance_chat_message_facts_user_id_id_pk",
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_chat_message_facts_workspace_check": {
-          "name": "finance_chat_message_facts_workspace_check",
-          "value": "\"finance_chat_message_facts\".\"workspace\" = 'finances'"
-        },
-        "finance_chat_message_facts_case_owner_check": {
-          "name": "finance_chat_message_facts_case_owner_check",
-          "value": "(\"finance_chat_message_facts\".\"case_id\" IS NULL AND \"finance_chat_message_facts\".\"case_owner_id\" IS NULL) OR (\"finance_chat_message_facts\".\"case_id\" IS NOT NULL AND \"finance_chat_message_facts\".\"case_owner_id\" IS NOT NULL AND \"finance_chat_message_facts\".\"case_owner_id\" = \"finance_chat_message_facts\".\"user_id\")"
-        },
-        "finance_chat_message_facts_sequence_check": {
-          "name": "finance_chat_message_facts_sequence_check",
-          "value": "\"finance_chat_message_facts\".\"sequence\" > 0"
-        },
-        "finance_chat_message_facts_author_check": {
-          "name": "finance_chat_message_facts_author_check",
-          "value": "\"finance_chat_message_facts\".\"author_kind\" IN ('user', 'agent')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.finance_classification_decisions": {
       "name": "finance_classification_decisions",
       "schema": "",
@@ -11301,7 +10923,7 @@
         "finance_conversation_batch_messages_message_fk": {
           "name": "finance_conversation_batch_messages_message_fk",
           "tableFrom": "finance_conversation_batch_messages",
-          "tableTo": "finance_chat_message_facts",
+          "tableTo": "finance_conversation_messages",
           "columnsFrom": [
             "user_id",
             "message_id"
@@ -11310,7 +10932,7 @@
             "user_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -11823,6 +11445,252 @@
       },
       "isRLSEnabled": false
     },
+    "public.finance_conversation_messages": {
+      "name": "finance_conversation_messages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_kind": {
+          "name": "author_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "case_owner_id": {
+          "name": "case_owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "record_refs": {
+          "name": "record_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "source_message_ids": {
+          "name": "source_message_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_operation_id": {
+          "name": "source_operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "finance_conversation_messages_owner_id_idx": {
+          "name": "finance_conversation_messages_owner_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_sequence_idx": {
+          "name": "finance_conversation_messages_sequence_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_idempotency_idx": {
+          "name": "finance_conversation_messages_idempotency_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "idempotency_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_operation_idx": {
+          "name": "finance_conversation_messages_operation_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_conversation_messages_user_id_users_id_fk": {
+          "name": "finance_conversation_messages_user_id_users_id_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_conversation_messages_case_fk": {
+          "name": "finance_conversation_messages_case_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "finance_review_cases",
+          "columnsFrom": [
+            "case_owner_id",
+            "case_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "finance_conversation_messages_run_fk": {
+          "name": "finance_conversation_messages_run_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "workspace_maintenance_runs",
+          "columnsFrom": [
+            "run_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_conversation_messages_case_owner_check": {
+          "name": "finance_conversation_messages_case_owner_check",
+          "value": "(\"finance_conversation_messages\".\"case_id\" IS NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NULL) OR (\"finance_conversation_messages\".\"case_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" = \"finance_conversation_messages\".\"user_id\")"
+        },
+        "finance_conversation_messages_sequence_check": {
+          "name": "finance_conversation_messages_sequence_check",
+          "value": "\"finance_conversation_messages\".\"sequence\" > 0"
+        },
+        "finance_conversation_messages_author_check": {
+          "name": "finance_conversation_messages_author_check",
+          "value": "\"finance_conversation_messages\".\"author_kind\" IN ('user', 'agent')"
+        },
+        "finance_conversation_messages_text_check": {
+          "name": "finance_conversation_messages_text_check",
+          "value": "length(btrim(\"finance_conversation_messages\".\"text\")) BETWEEN 1 AND 10000"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.finance_conversation_read_cursors": {
       "name": "finance_conversation_read_cursors",
       "schema": "",
@@ -11957,7 +11825,7 @@
         "finance_conversation_turn_messages_source_fk": {
           "name": "finance_conversation_turn_messages_source_fk",
           "tableFrom": "finance_conversation_turn_messages",
-          "tableTo": "finance_chat_message_facts",
+          "tableTo": "finance_conversation_messages",
           "columnsFrom": [
             "user_id",
             "message_id"
@@ -11966,13 +11834,13 @@
             "user_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "finance_conversation_turn_messages_reply_fk": {
           "name": "finance_conversation_turn_messages_reply_fk",
           "tableFrom": "finance_conversation_turn_messages",
-          "tableTo": "finance_chat_message_facts",
+          "tableTo": "finance_conversation_messages",
           "columnsFrom": [
             "user_id",
             "reply_message_id"
@@ -11981,7 +11849,7 @@
             "user_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -23717,252 +23585,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.finance_conversation_messages": {
-      "name": "finance_conversation_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_kind": {
-          "name": "author_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "case_owner_id": {
-          "name": "case_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "record_refs": {
-          "name": "record_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "source_message_ids": {
-          "name": "source_message_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_operation_id": {
-          "name": "source_operation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "finance_conversation_messages_owner_id_idx": {
-          "name": "finance_conversation_messages_owner_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_sequence_idx": {
-          "name": "finance_conversation_messages_sequence_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sequence",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_idempotency_idx": {
-          "name": "finance_conversation_messages_idempotency_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "author_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_operation_idx": {
-          "name": "finance_conversation_messages_operation_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_operation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_conversation_messages_user_id_users_id_fk": {
-          "name": "finance_conversation_messages_user_id_users_id_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_conversation_messages_case_fk": {
-          "name": "finance_conversation_messages_case_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "finance_review_cases",
-          "columnsFrom": [
-            "case_owner_id",
-            "case_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_conversation_messages_run_fk": {
-          "name": "finance_conversation_messages_run_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "workspace_maintenance_runs",
-          "columnsFrom": [
-            "run_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_conversation_messages_case_owner_check": {
-          "name": "finance_conversation_messages_case_owner_check",
-          "value": "(\"finance_conversation_messages\".\"case_id\" IS NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NULL) OR (\"finance_conversation_messages\".\"case_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" = \"finance_conversation_messages\".\"user_id\")"
-        },
-        "finance_conversation_messages_sequence_check": {
-          "name": "finance_conversation_messages_sequence_check",
-          "value": "\"finance_conversation_messages\".\"sequence\" > 0"
-        },
-        "finance_conversation_messages_author_check": {
-          "name": "finance_conversation_messages_author_check",
-          "value": "\"finance_conversation_messages\".\"author_kind\" IN ('user', 'agent')"
-        },
-        "finance_conversation_messages_text_check": {
-          "name": "finance_conversation_messages_text_check",
-          "value": "length(btrim(\"finance_conversation_messages\".\"text\")) BETWEEN 1 AND 10000"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.mail_calendar_commitment_intakes": {
       "name": "mail_calendar_commitment_intakes",
       "schema": "",
@@ -35197,6 +34819,56 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.waitlist_entries": {
+      "name": "waitlist_entries",
+      "schema": "",
+      "columns": {
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "first_name": {
+          "name": "first_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_name": {
+          "name": "last_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "intended_use": {
+          "name": "intended_use",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.workspace_agent_step_overlays": {
       "name": "workspace_agent_step_overlays",
       "schema": "",
@@ -36996,92 +36668,6 @@
       "name": "finance_active_transactions",
       "schema": "public",
       "isExisting": false,
-      "materialized": false
-    },
-    "public.finance_chat_messages": {
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_kind": {
-          "name": "author_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "case_owner_id": {
-          "name": "case_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "record_refs": {
-          "name": "record_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_message_ids": {
-          "name": "source_message_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_operation_id": {
-          "name": "source_operation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "name": "finance_chat_messages",
-      "schema": "public",
-      "isExisting": true,
       "materialized": false
     }
   },

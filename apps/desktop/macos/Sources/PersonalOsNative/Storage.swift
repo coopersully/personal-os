@@ -129,6 +129,10 @@ enum SharedSnapshotStore {
     try fileStore.write(snapshot.widgetSnapshot(workspaces: workspaces))
   }
   static func read() -> NativeSnapshot? { fileStore?.read() }
+  static func removeCompleted(_ completion: ChecklistCompletion) throws {
+    guard let fileStore else { throw NativeError.message("Widgets require App Group access") }
+    try fileStore.removeCompleted(completion)
+  }
   static func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     guard let fileStore else { throw NativeError.message("Widgets require App Group access") }
     try fileStore.removeCompleted(id: id, kind: kind, from: snapshot)
@@ -239,6 +243,24 @@ struct WidgetSnapshotFileStore {
       if next.financeIdentity == nil || previous?.financeIdentity != next.financeIdentity {
         FinanceGlanceCache(container: container).clear()
       }
+      // A failed poll or settings change can republish the host's pre-completion brief.
+      // Never carry the old rows themselves across a workspace or account change.
+      next.completedChecklistVersions = nil
+      if let previous, previous.identity == next.identity,
+        let completed = previous.completedChecklistVersions, !completed.isEmpty
+      {
+        var replayed = Set<String>()
+        func suppress(_ item: WorkItem, kind: String) -> Bool {
+          guard let version = item.completionVersion else { return false }
+          let key = ChecklistCompletion.fingerprint(kind: kind, id: item.id, version: version)
+          guard completed.contains(key) else { return false }
+          replayed.insert(key)
+          return true
+        }
+        next.tasks.removeAll { suppress($0, kind: "task") }
+        next.reminders.removeAll { suppress($0, kind: "reminder") }
+        next.completedChecklistVersions = replayed.isEmpty ? nil : replayed
+      }
       do {
         try writeUnlocked(next)
       } catch {
@@ -305,6 +327,24 @@ struct WidgetSnapshotFileStore {
       let snapshot = try? JSONDecoder().decode(NativeSnapshot.self, from: data), snapshot.schemaVersion == 1
     else { return nil }
     return snapshot
+  }
+  func removeCompleted(_ completion: ChecklistCompletion) throws {
+    try locked {
+      // Never remove a reopened row or a replacement account's row after a late response.
+      guard var latest = readUnlocked(), completion.matches(latest) else { return }
+      if completion.kind == "task" {
+        latest.tasks.removeAll { $0.id == completion.id }
+      } else if completion.kind == "reminder" {
+        latest.reminders.removeAll { $0.id == completion.id }
+      } else {
+        throw NativeError.message("Invalid completed widget item")
+      }
+      let key = ChecklistCompletion.fingerprint(
+        kind: completion.kind, id: completion.id, version: completion.version)
+      latest.completedChecklistVersions = (latest.completedChecklistVersions ?? []).union([key])
+      latest.applyBriefingCompletion(id: completion.id, kind: completion.kind)
+      try writeUnlocked(latest)
+    }
   }
   func removeCompleted(id: String, kind: String, from snapshot: NativeSnapshot) throws {
     try locked {

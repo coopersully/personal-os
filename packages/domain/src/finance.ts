@@ -3,10 +3,14 @@ export * from "./finance/configuration.js";
 import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeAccountRoleSchema } from "./finance/account-role.js";
+import { financeAccountReconciliationSchema } from "./finance/balance-reconciliation.js";
 import { maxFinanceStoredAmount } from "./finance/common.js";
+import { financeForecastScorecardSchema } from "./finance/forecast-scorecard.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
+export * from "./finance/balance-reconciliation.js";
+export * from "./finance/forecast-scorecard.js";
 export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
@@ -802,6 +806,8 @@ export const financeForecastSchema = z.object({
   lowestProjectedBalance: z.number().finite().nullable(),
   untilDate: z.iso.date().nullable().optional(),
   unavailableReason: z.string().optional(),
+  /** Spending accounts whose transactions do not explain their balance; withholds the amounts. */
+  unreconciledAccounts: z.array(z.string()).optional(),
   lowestProjectedDate: z.iso.date().nullable(),
   projectedBalanceAtNextPayday: z.number().finite().nullable(),
   safeToSpend: z.number().finite().nullable(),
@@ -1251,6 +1257,13 @@ export const financeLedgerHealthSchema = z.object({
   possibleDuplicates: z.number().int().nonnegative(),
   staleAccounts: z.number().int().nonnegative(),
   unresolvedReviews: z.number().int().nonnegative(),
+  /**
+   * Per included bank account: whether posted transactions explain the bank's balance change
+   * over the last 35 days. Absent on older servers.
+   */
+  balanceReconciliation: z.array(financeAccountReconciliationSchema).optional(),
+  /** How often past Safe to spend forecasts held up against later balances. Absent on older servers. */
+  forecastAccuracy: financeForecastScorecardSchema.optional(),
   /** Connected accounts whose ledger likely drifted from the bank; each can run Repair account. */
   repairSuggestions: z
     .array(
@@ -1261,6 +1274,8 @@ export const financeLedgerHealthSchema = z.object({
           "missing_source_facts",
           "stale_source",
           "history_gap",
+          /** Posted transactions do not explain the bank's balance change. */
+          "balance_mismatch",
           /** A repair is reading the bank, or its preview is waiting to be applied. */
           "repair_running",
           "repair_ready",
@@ -1865,6 +1880,6 @@ export * from "./finance/maintenance-execution.js";
 export * from "./finance/occurrence-match.js";
 export * from "./finance/onboarding-readiness.js";
 export * from "./finance/payday-projection.js";
-
 export * from "./finance/recurring-occurrences.js";
 export * from "./finance/recurring-schedule.js";
+export * from "./finance/sync-request.js";

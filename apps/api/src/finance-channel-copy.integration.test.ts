@@ -52,9 +52,9 @@ describe.sequential("Finance channel copy", () => {
        ($1,'finances',$3,'conflict'),($2,'finances',$4,'private'),($1,'mail',$4,'mail')`,
       [owner, other, id(4), id(2)],
     );
-    // These cases exercise the copy machinery as released before 0231 made the channel the store.
+    // These cases exercise the copy machinery as released before 0238 made the channel the store.
     const copyRelease = await migrationsWithout(migrations, "nohmi-finance-copy-release-", [
-      "0231_finance_chat_on_channel",
+      "0238_finance_chat_on_channel",
     ]);
     try {
       await migrateDatabase(database.db, copyRelease);
@@ -187,7 +187,7 @@ describe.sequential("Finance channel copy", () => {
     ).toEqual([{ body: "message 8", record_refs: [] }]);
   });
 
-  it("moves Finance chat onto the channel at 0231, failing closed on a conflicting record", async () => {
+  it("moves Finance chat onto the channel at 0238, failing closed on a conflicting record", async () => {
     const { pool } = database;
     const count = async (table: string) =>
       Number((await pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count);

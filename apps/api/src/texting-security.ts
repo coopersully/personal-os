@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { AppError } from "./errors.js";
 
+export function textingPhoneFingerprint(phone: string, encryptionKey: string): string {
+  return createHmac("sha256", encryptionKey).update(phone).digest("hex");
+}
+
 type Receipt = {
   actorId: string;
   connectionId: string;

@@ -18,6 +18,7 @@ import {
 import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { recordApplied, verifyCardUsageRetry } from "../knowledge/usage.js";
 import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
@@ -145,6 +146,7 @@ export function createFinanceAgentConversationService({
               "conflict",
               "This card identity already has different content. Read the saved message before retrying.",
             );
+          await verifyCardUsageRetry(tx, principal, existing.id, input.usedMemories, now());
           return present(existing);
         }
         for (const ref of input.recordRefs) {
@@ -191,6 +193,16 @@ export function createFinanceAgentConversationService({
           },
         ]);
         if (!message) throw new AppError("internal_error", "The Finance card was not saved.");
+        if (input.usedMemories)
+          await recordApplied(
+            tx,
+            principal,
+            now(),
+            "finance_card",
+            message.id,
+            "bookkeeping",
+            input.usedMemories,
+          );
         await tx.insert(auditEvents).values(
           auditValues({
             principal,

@@ -30,7 +30,7 @@ Migration `0115_finance_conversation_core` follows the immutable host-prompt and
 migrations. Owner deletion cascades private conversation state. Deleted source cases clear only the
 nullable live link, retaining immutable provenance. Shared migration history is append-only.
 
-Since migration `0231_finance_chat_on_channel`, the shared Finance channel
+Since migration `0238_finance_chat_on_channel`, the shared Finance channel
 (`workspace_chat_messages`, workspace `finances`) is the message store. Each Finance message's
 body, author, record links and time live on its channel row; `finance_chat_message_facts`, keyed by
 the same id, keeps the owner sequence, Finance idempotency key, reply sources, and run, operation

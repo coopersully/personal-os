@@ -258,6 +258,79 @@ describe("Calendar availability", () => {
     expect((await readCalendarAvailability(db, movedSlot)).coverage.complete).toBe(true);
   });
 
+  it.each([
+    {
+      name: "a detached occurrence before its series master",
+      extra: [
+        "RECURRENCE-ID:20260301T133000Z",
+        "END:VEVENT",
+        "BEGIN:VEVENT",
+        "UID:series",
+        "DTSTART:20260222T133000Z",
+        "DTEND:20260222T143000Z",
+        "RRULE:FREQ=WEEKLY",
+      ],
+    },
+    { name: "an RDATE-only series", extra: ["RDATE;VALUE=DATE-TIME:20260308T133000Z"] },
+    { name: "a folded RDATE property", extra: ["RDA", " TE:20260308T133000Z"] },
+  ])(
+    "withholds off-row slots for $name when the projected rule list is empty",
+    async ({ extra }) => {
+      const { db } = database;
+      const { event, request } = await fixture("icloud");
+      const data = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:series",
+        "DTSTART:20260301T153000Z",
+        "DTEND:20260301T163000Z",
+        ...extra,
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+      await db.insert(calendarEvents).values({
+        ...event,
+        startsAt: new Date("2026-03-01T15:30:00Z"),
+        endsAt: new Date("2026-03-01T16:30:00Z"),
+        recurrence: [],
+        raw: { data },
+      });
+      expect(await readCalendarAvailability(db, request)).toMatchObject({
+        conflicts: [],
+        windows: [],
+        coverage: { complete: false, reasons: ["recurrence_unresolved"] },
+      });
+    },
+  );
+
+  it("ignores time-zone rules and mentions of recurrence inside event prose", async () => {
+    const { db } = database;
+    const { event, request } = await fixture("icloud");
+    const data = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VTIMEZONE",
+      "TZID:America/New_York",
+      "BEGIN:DAYLIGHT",
+      "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+      "END:DAYLIGHT",
+      "END:VTIMEZONE",
+      "BEGIN:VEVENT",
+      "UID:single",
+      "SUMMARY:Discuss RDATE: Monday",
+      "DTSTART:20260308T133000Z",
+      "DTEND:20260308T143000Z",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    await db.insert(calendarEvents).values({ ...event, recurrence: [], raw: { data } });
+    expect(await readCalendarAvailability(db, request)).toMatchObject({
+      conflicts: [{ from: startsAt, to: endsAt }],
+      coverage: { complete: true, reasons: [] },
+    });
+  });
+
   it("repairs a hidden legacy Google time-off DATE before interpreting it in Tokyo", async () => {
     const { db } = database;
     const { event, request } = await fixture("google");

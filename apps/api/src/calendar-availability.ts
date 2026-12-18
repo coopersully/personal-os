@@ -85,6 +85,17 @@ export async function readCalendarAvailability(
     throw new AppError("invalid_request", "Choose a valid availability range.");
   // Allow one day each for legacy DATE drift and planning-zone conversion.
   const margin = 2 * 86_400_000;
+  // The connector projects only the first VEVENT and only its RRULE. A detached
+  // instance may come first, or an RDATE may be the entire recurrence set. Keep
+  // those documents in scope even if the projected event is outside the range
+  // or cancelled. Unfold content lines and ignore VTIMEZONE's own DST rules.
+  const unprojectedSeries = sql<boolean>`case when ${calendarEvents.provider} = 'icloud'
+    and ${calendarEvents.recurrence} = '[]'::jsonb then
+      regexp_replace(
+        regexp_replace(coalesce(${calendarEvents.raw} ->> 'data', ''), '\\r?\\n[ \\t]', '', 'g'),
+        '(^|[\\r\\n])BEGIN:VTIMEZONE[\\r\\n].*?[\\r\\n]END:VTIMEZONE', '', 'gis'
+      ) ~* '(^|[\\r\\n])(RECURRENCE-ID|RRULE|RDATE)[:;]'
+    else false end`;
   const rows = await db
     .select({
       zone: users.planningTimezone,
@@ -111,6 +122,7 @@ export async function readCalendarAvailability(
         provider: calendarEvents.provider,
         timezone: calendarEvents.timezone,
         recurrence: calendarEvents.recurrence,
+        unprojectedSeries,
         // Only retrieve the fields needed for DATE repair and iCloud exceptions.
         raw: sql<Record<string, unknown> | null>`case
           when ${calendarEvents.provider} = 'google' and ${calendarEvents.allDay}
@@ -142,22 +154,6 @@ export async function readCalendarAvailability(
         eq(calendarEvents.calendarId, calendars.id),
         eq(calendarEvents.userId, users.id),
         isNull(calendarEvents.deletedAt),
-        ne(calendarEvents.status, "cancelled"),
-        ne(calendarEvents.transparency, "free"),
-        or(eq(calendarEvents.allDay, false), eq(calendarEvents.eventType, "out_of_office")),
-        or(
-          and(lt(calendarEvents.startsAt, to), gt(calendarEvents.endsAt, from)),
-          and(
-            eq(calendarEvents.allDay, true),
-            lt(calendarEvents.startsAt, new Date(to.getTime() + margin)),
-            gt(calendarEvents.endsAt, new Date(from.getTime() - margin)),
-          ),
-          // An iCloud override can precede even the first nominal occurrence.
-          and(
-            or(lt(calendarEvents.startsAt, to), eq(calendarEvents.provider, "icloud")),
-            sql`${calendarEvents.recurrence} <> '[]'::jsonb`,
-          ),
-        ),
         excludeEventId
           ? and(
               ne(calendarEvents.id, excludeEventId),
@@ -167,11 +163,32 @@ export async function readCalendarAvailability(
               ),
             )
           : undefined,
-        sql`not exists (
-        select 1 from jsonb_array_elements(${calendarEvents.attendees}) attendee
-        where attendee->>'response' = 'declined'
-          and lower(trim(attendee->>'email')) = lower(trim(${calendarAccounts.email}))
-      )`,
+        or(
+          unprojectedSeries,
+          and(
+            ne(calendarEvents.status, "cancelled"),
+            ne(calendarEvents.transparency, "free"),
+            or(eq(calendarEvents.allDay, false), eq(calendarEvents.eventType, "out_of_office")),
+            or(
+              and(lt(calendarEvents.startsAt, to), gt(calendarEvents.endsAt, from)),
+              and(
+                eq(calendarEvents.allDay, true),
+                lt(calendarEvents.startsAt, new Date(to.getTime() + margin)),
+                gt(calendarEvents.endsAt, new Date(from.getTime() - margin)),
+              ),
+              // An iCloud override can precede even the first nominal occurrence.
+              and(
+                or(lt(calendarEvents.startsAt, to), eq(calendarEvents.provider, "icloud")),
+                sql`${calendarEvents.recurrence} <> '[]'::jsonb`,
+              ),
+            ),
+            sql`not exists (
+              select 1 from jsonb_array_elements(${calendarEvents.attendees}) attendee
+              where attendee->>'response' = 'declined'
+                and lower(trim(attendee->>'email')) = lower(trim(${calendarAccounts.email}))
+            )`,
+          ),
+        ),
       ),
     )
     .where(eq(users.id, userId));
@@ -210,6 +227,10 @@ export async function readCalendarAvailability(
       }
     }
     if (!event) continue;
+    if (event.unprojectedSeries) {
+      gaps.add("recurrence_unresolved");
+      continue;
+    }
     const busy = event.allDay ? allDay : timed;
     if (!event.recurrence.length) {
       const local = (date: Date) =>

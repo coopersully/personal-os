@@ -23,6 +23,7 @@ import {
   revisionIsCurrent,
 } from "./access.js";
 import type { createKnowledgeTagService } from "./tag-service.js";
+import { recordExposure } from "./usage.js";
 
 type KnowledgeTags = Pick<ReturnType<typeof createKnowledgeTagService>, "index">;
 type CoreCandidate = { revision: KnowledgeRevision; updatedAt: Date };
@@ -51,9 +52,10 @@ function coreEntry({ revision, updatedAt }: CoreCandidate): KnowledgeCoreEntry {
   );
   const readable = `${title}: ${text}`;
   if (Buffer.byteLength(readable, "utf8") > knowledgeCoreRecordMaxBytes)
-    return { id: snapshot.id, label: coreLabel(title) };
+    return { id: snapshot.id, revision: snapshot.revision, label: coreLabel(title) };
   return {
     id: snapshot.id,
+    revision: snapshot.revision,
     text: readable,
     tags: revision.tags,
     origin: metadata.origin,
@@ -120,7 +122,7 @@ export function createKnowledgeCoreService({
   const admission = createKnowledgeAccess(now);
 
   /** Core candidates and counts over the memory this caller may read, in one pass. */
-  function select(principal: Principal) {
+  function select(principal: Principal, index: TagCount[]) {
     return db.transaction(async (tx) => {
       const { at, authority } = await admission.admit(tx, principal, ["knowledge:read"], "read");
       const access = createKnowledgeAccess(() => at);
@@ -175,24 +177,31 @@ export function createKnowledgeCoreService({
           b.updatedAt.getTime() - a.updatedAt.getTime() ||
           a.revision.snapshot.id.localeCompare(b.revision.snapshot.id),
       );
-      return { counts, candidates };
+      const memory = packKnowledgeCore(index, candidates.map(coreEntry), counts);
+      const ids = new Set(memory.records.map((record) => record.id));
+      await recordExposure(
+        tx,
+        principal,
+        at,
+        "core",
+        candidates
+          .filter((candidate) => ids.has(candidate.revision.snapshot.id))
+          .map((candidate) => candidate.revision.snapshot),
+      );
+      return memory;
     });
   }
 
   return {
     async build(principal: Principal): Promise<KnowledgeCore> {
-      const [{ counts, candidates }, index] = await Promise.all([
-        select(principal),
-        // One more than the cap shows whether the index overflowed it. Tags only sensitive
-        // memory carries never load automatically. The index covers all memory the caller may
-        // read (R16), not only what the core would select: a tag on disputed, archived or
-        // expired memory is still worth reusing, so its count can exceed `counts.active`.
-        tags.index(principal, { limit: knowledgeCoreMaxTags + 1 }, { excludeSensitive: true }),
-      ]);
-      return packKnowledgeCore(
+      const index = await tags.index(
+        principal,
+        { limit: knowledgeCoreMaxTags + 1 },
+        { excludeSensitive: true },
+      );
+      return select(
+        principal,
         index.tags.map(({ name, count }) => ({ name, count })),
-        candidates.map(coreEntry),
-        counts,
       );
     },
   };

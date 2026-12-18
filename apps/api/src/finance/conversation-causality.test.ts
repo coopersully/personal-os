@@ -5,11 +5,11 @@ import {
   automationHostSchedules,
   type Database,
   executionPolicySettings,
+  financeChatMessages,
   financeContextualQuestions,
   financeConversationBatches,
   financeConversationBatchMessages,
   financeConversationCapabilities,
-  financeConversationMessages,
   type financeMaintenanceCandidateItems,
   financeReviewActionRequests,
   financeReviewCases,
@@ -89,7 +89,7 @@ async function fixture() {
     [executionPolicySettings, [{ reviewBypassEnabled: true }]],
     [financeConversationCapabilities, [{ generation: 1n, verifiedAt: at }]],
     [financeConversationBatches, [batch]],
-    [financeConversationMessages, [answer]],
+    [financeChatMessages, [answer]],
     [financeConversationBatchMessages, [{ id: answer.id }]],
     [financeReviewCases, [{ id: caseId, transactionId }]],
     [financeTransactions, [{ id: transactionId }]],
@@ -265,7 +265,7 @@ describe("server-validated Finance conversation causality", () => {
     "agent",
   ])("requires actual current delivered owner context: %s", async (variant) => {
     const f = await fixture();
-    if (variant === "missing") f.rows.set(financeConversationMessages, []);
+    if (variant === "missing") f.rows.set(financeChatMessages, []);
     if (variant === "late") f.answer.sequence = 11n;
     if (variant === "undelivered") f.rows.set(financeConversationBatchMessages, []);
     if (variant === "agent") f.answer.authorKind = "agent";
@@ -321,7 +321,7 @@ describe("server-validated Finance conversation causality", () => {
     }
     f.answer.sourceMessageIds = [question.id];
     f.answer.sourceOperationId = randomUUID();
-    f.rows.set(financeConversationMessages, [question, f.answer]);
+    f.rows.set(financeChatMessages, [question, f.answer]);
     f.claim.sourceMessageIds = [question.id, f.answer.id];
     f.rows.set(auditEvents, [{ id: randomUUID() }]);
     f.rows.set(financeReviewActionRequests, [{ id: randomUUID() }]);

@@ -15,6 +15,28 @@ import {
   requireDeliveredConversationAcknowledgment,
 } from "./conversation-service.js";
 
+// These unit fixtures fake one Finance message table; route the channel store through it.
+vi.mock("./chat-messages.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./chat-messages.js")>();
+  const { financeChatMessages: messages } = await import("@personal-os/database");
+  return {
+    ...actual,
+    insertFinanceChatMessages: async (
+      tx: {
+        insert: (table: unknown) => {
+          values: (value: unknown) => { returning: () => Promise<unknown[]> };
+        };
+      },
+      values: unknown[],
+    ) => {
+      const rows = [];
+      for (const value of values)
+        rows.push(...(await tx.insert(messages).values(value).returning()));
+      return rows;
+    },
+  };
+});
+
 const now = new Date("2026-10-18T20:00:00Z");
 const binding = {
   userId: "owner",

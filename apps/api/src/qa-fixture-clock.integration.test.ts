@@ -1,13 +1,14 @@
 import { resolve } from "node:path";
 import {
   createDatabaseClient,
+  financeChatMessages,
   financeIncomeStreams,
   financeTransactions,
   migrateDatabase,
   sessions,
 } from "@personal-os/database";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { createFinanceAccountService } from "./finance/account-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
@@ -40,10 +41,11 @@ it("catches up through DST/month rollover without duplicates, lost edits, sessio
       expect(account.accountMask).toMatch(/^\d{4}$/);
     }
 
-    const messages = await database.db.query.financeConversationMessages.findMany({
-      where: (row, { eq }) => eq(row.userId, owner),
-      orderBy: (row, { asc }) => [asc(row.sequence)],
-    });
+    const messages = await database.db
+      .select()
+      .from(financeChatMessages)
+      .where(eq(financeChatMessages.userId, owner))
+      .orderBy(asc(financeChatMessages.sequence));
     expect(messages.map((message) => message.authorKind)).toEqual([
       "user",
       "agent",

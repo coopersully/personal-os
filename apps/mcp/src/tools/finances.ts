@@ -1019,7 +1019,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     ],
     [
       "get_finance_ledger_health",
-      "Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, and missing provenance.",
+      "Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, missing provenance, whether posted transactions explain each bank balance, and how past Safe to spend forecasts held up.",
       () => api.getFinanceLedgerHealth(),
     ],
     [

@@ -57,7 +57,7 @@ enum NativePreference: String, CaseIterable {
   }
 }
 
-struct NotificationPreferences: Codable {
+struct NotificationPreferences: Codable, Equatable {
   var enabled = false
   var tasks = true
   var reminders = true
@@ -71,6 +71,61 @@ struct NotificationPreferences: Codable {
   var mailAccountIds: [String] = []
   var calendarIds: [String] = []
 }
+/// Device-local settings shared with the WidgetKit snapshot reader.
+struct ActiveReminderInteractions: Codable, Equatable {
+  var shake = true
+  var sensitivity = "medium"
+  var snapping = true
+  var guides = true
+  var autoLock = false
+  var sounds = true
+  var volume = 0.35
+  var reducedMotion = false
+  var returnCards = true
+  var startingDisplay: String = "pointer"
+  var anchor: String = "top-right"
+  var edgeSpacing: Double = 12
+  var rememberPositions: Bool = true
+  var magnet: String = "eager"
+  var arrivalVolume: Double = 1
+  var completionVolume: Double = 1
+  var interactionVolume: Double = 1
+  var textScale: String = "standard"
+  var titleLines: String = "one"
+  var respectFocus = false
+  var countdown: String = "minutes"
+  init() {}
+  enum CodingKeys: String, CodingKey {
+    case respectFocus, shake, sensitivity, snapping, guides, autoLock, sounds, volume,
+      reducedMotion, returnCards, startingDisplay, anchor, edgeSpacing, rememberPositions, magnet,
+      arrivalVolume, completionVolume, interactionVolume, textScale, titleLines, countdown
+  }
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    respectFocus = try values.decodeIfPresent(Bool.self, forKey: .respectFocus) ?? false
+    shake = try values.decodeIfPresent(Bool.self, forKey: .shake) ?? true
+    sensitivity = try values.decodeIfPresent(String.self, forKey: .sensitivity) ?? "medium"
+    snapping = try values.decodeIfPresent(Bool.self, forKey: .snapping) ?? true
+    guides = try values.decodeIfPresent(Bool.self, forKey: .guides) ?? true
+    autoLock = try values.decodeIfPresent(Bool.self, forKey: .autoLock) ?? false
+    sounds = try values.decodeIfPresent(Bool.self, forKey: .sounds) ?? true
+    volume = try values.decodeIfPresent(Double.self, forKey: .volume) ?? 0.35
+    reducedMotion = try values.decodeIfPresent(Bool.self, forKey: .reducedMotion) ?? false
+    returnCards = try values.decodeIfPresent(Bool.self, forKey: .returnCards) ?? true
+    startingDisplay = try values.decodeIfPresent(String.self, forKey: .startingDisplay) ?? "pointer"
+    anchor = try values.decodeIfPresent(String.self, forKey: .anchor) ?? "top-right"
+    edgeSpacing = try values.decodeIfPresent(Double.self, forKey: .edgeSpacing) ?? 12
+    rememberPositions = try values.decodeIfPresent(Bool.self, forKey: .rememberPositions) ?? true
+    magnet = try values.decodeIfPresent(String.self, forKey: .magnet) ?? "eager"
+    arrivalVolume = try values.decodeIfPresent(Double.self, forKey: .arrivalVolume) ?? 1
+    completionVolume = try values.decodeIfPresent(Double.self, forKey: .completionVolume) ?? 1
+    interactionVolume = try values.decodeIfPresent(Double.self, forKey: .interactionVolume) ?? 1
+    textScale = try values.decodeIfPresent(String.self, forKey: .textScale) ?? "standard"
+    titleLines = try values.decodeIfPresent(String.self, forKey: .titleLines) ?? "one"
+    countdown = try values.decodeIfPresent(String.self, forKey: .countdown) ?? "minutes"
+  }
+}
+
 struct NativeSettings: Codable {
   var serverUrl: String
   var launchAtLogin: Bool
@@ -89,6 +144,8 @@ struct NativeSettings: Codable {
   var petSleepAfterSeconds: Double? = nil
   var petWorkspaces: [String]
   var widgetWorkspaces: [String]?
+  var activeRemindersEnabled: Bool? = nil
+  var activeCardInteractions: ActiveReminderInteractions? = nil
   var notifications: NotificationPreferences
   /// The workspaces the widgets may show. The menu bar shows titles from every workspace except
   /// Finances, which follows financesVisible over these workspaces.
@@ -100,8 +157,13 @@ struct WorkItem: Codable, Identifiable {
   var dueAt: String?
   var status: String?
   var completedAt: String?
+  var scheduledAt: String? = nil
+  var revision: Int? = nil
+  var updatedAt: String? = nil
+  var lifecycle: String? = nil
+  var deletedAt: String? = nil
   var active: Bool {
-    completedAt == nil
+    completedAt == nil && deletedAt == nil && (lifecycle == nil || lifecycle == "open")
       && !["completed", "done", "cancelled", "canceled", "deleted", "archived"].contains(
         status ?? "")
   }
@@ -182,6 +244,8 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// Local to widget storage. Retain only versions the host is still replaying.
+  var completedChecklistVersions: Set<String>? = nil
   /// Issued by the App Group store for one uninterrupted period of opt-in.
   var financeGeneration: UUID? = nil
   var financeIdentity: String? {
@@ -227,22 +291,13 @@ struct NativeSnapshot: Codable {
     if !workspaces.contains("finances") { copy.financeSummary = nil }
     copy.financesVisible = Self.financesVisible(in: workspaces)
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
-    let today = calendar.startOfDay(for: now)
-    let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+    let day = calendar.dateInterval(of: .day, for: now)!
     func prioritized(_ items: [WorkItem]) -> [WorkItem] {
-      func rank(_ item: WorkItem) -> Int {
-        guard item.active, let due = parseDate(item.dueAt) else { return 3 }
-        return due >= today && due < tomorrow ? 0 : (due < today ? 1 : 2)
-      }
-      return items.sorted { left, right in
-        let a = rank(left)
-        let b = rank(right)
-        if a != b { return a < b }
-        return (left.dueAt ?? "", left.id) < (right.dueAt ?? "", right.id)
-      }
+      items.map { ($0, $0.checklistOrder(day: day)) }
+        .sorted { $0.1 < $1.1 }.prefix(100).map { $0.0 }
     }
-    copy.tasks = Array(prioritized(copy.tasks).prefix(100))
-    copy.reminders = Array(prioritized(copy.reminders).prefix(100))
+    copy.tasks = prioritized(copy.tasks)
+    copy.reminders = prioritized(copy.reminders)
     copy.events = Array(copy.events.prefix(100))
     copy.tasks = copy.tasks.map {
       var x = $0

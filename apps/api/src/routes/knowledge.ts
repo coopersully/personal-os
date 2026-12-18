@@ -1,5 +1,7 @@
 import {
   knowledgeContextPackSchema,
+  knowledgeDreamInputSchema,
+  knowledgeDreamPageSchema,
   knowledgeExportInputSchema,
   knowledgeHistoryInputSchema,
   knowledgeLifecycleInputSchema,
@@ -16,6 +18,7 @@ import {
   knowledgeTagMergeInputSchema,
   knowledgeTagMergeSchema,
   knowledgeTagUnmergeInputSchema,
+  recordMemoryUseSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -123,6 +126,23 @@ export function registerKnowledgeRoutes({
       parseKnowledgeResponse(
         knowledgePageSchema,
         await search.search(context.get("principal"), input),
+      ),
+    );
+  });
+  app.post("/v1/knowledge/usage", async (context) =>
+    context.json(
+      await contextService.recordUse(
+        context.get("principal"),
+        await parseBody(context, recordMemoryUseSchema),
+      ),
+    ),
+  );
+  app.post("/v1/knowledge/dream", async (context) => {
+    const input = await parseBody(context, knowledgeDreamInputSchema);
+    return context.json(
+      parseKnowledgeResponse(
+        knowledgeDreamPageSchema,
+        await contextService.dream(context.get("principal"), input),
       ),
     );
   });

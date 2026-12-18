@@ -1,4 +1,65 @@
+import { calendarHostScopes, tasksHostScopes } from "@personal-os/domain";
 import { availableToolNames, personalOsToolCatalog } from "./tool-catalog.js";
+
+describe("Tasks and Calendar agent exact grants", () => {
+  it("hides the general Task writes from the Tasks agent and keeps its own", () => {
+    const tools = availableToolNames(new Set(tasksHostScopes), false);
+    for (const general of [
+      "create_task",
+      "update_task",
+      "complete_task",
+      "reopen_task",
+      "cancel_task",
+      "trash_task",
+      "move_task",
+      "assign_task",
+      "create_task_list",
+      "create_task_project",
+      "answer_tasks_agent_item",
+    ])
+      expect(tools).not.toContain(general);
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        "suggest_task_from_mail",
+        "close_out_task",
+        "ask_about_stale_task",
+        "plan_week_tasks",
+        "undo_tasks_agent_item",
+        "list_tasks",
+        "get_task",
+        "register_workspace_agent",
+        "process_workspace_chat",
+      ]),
+    );
+    // A broader grant is not the Tasks agent; its general writes stay.
+    expect(availableToolNames(new Set([...tasksHostScopes, "mail:write"]), false)).toContain(
+      "create_task",
+    );
+  });
+
+  it("hides the general Calendar writes from the Calendar agent and keeps its own", () => {
+    const tools = availableToolNames(new Set(calendarHostScopes), false);
+    for (const general of [
+      "create_event",
+      "update_event",
+      "delete_event",
+      "restore_event",
+      "block_event",
+      "create_calendar",
+      "set_calendar_selection",
+    ])
+      expect(tools).not.toContain(general);
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        "add_calendar_event_from_mail",
+        "surface_calendar_conflict",
+        "undo_calendar_agent_event",
+        "list_events",
+        "preview_calendar_commitment",
+      ]),
+    );
+  });
+});
 
 describe("Finance maintenance MCP catalog", () => {
   it("declares the complete-workspace Finance intents with least-privilege metadata", () => {
@@ -116,8 +177,18 @@ it("exposes SMS work only with all Texting grants and removes it in read-only mo
 
 describe("knowledge scope discovery", () => {
   it("requires both write grants and makes only reads visible in read-only sessions", () => {
-    const reads = ["get_context_for_intent", "get_knowledge", "search_user_knowledge"];
-    const writes = ["merge_knowledge_tags", "save_knowledge", "update_knowledge"];
+    const reads = [
+      "dream_memories",
+      "get_context_for_intent",
+      "get_knowledge",
+      "search_user_knowledge",
+    ];
+    const writes = [
+      "merge_knowledge_tags",
+      "record_memory_use",
+      "save_knowledge",
+      "update_knowledge",
+    ];
     const knowledgeTools = (scopes: Parameters<typeof availableToolNames>[0], readOnly: boolean) =>
       availableToolNames(scopes, readOnly)
         .filter((name) => personalOsToolCatalog[name].domain === "knowledge")

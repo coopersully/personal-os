@@ -110,6 +110,9 @@ test("Activity separates transport evidence from financial history with keyboard
   const mutations: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
+    // Opening Finances asks the scheduler to sync stale Items. That request only changes
+    // scheduling metadata, never financial or notification history, so it is not a mutation here.
+    if (request.method() === "POST" && path === "/v1/finances/sync-requests") return;
     if (
       request.method() !== "GET" &&
       (path === "/v1/finances" ||

@@ -8,8 +8,8 @@ import {
   executionPolicySettings,
   financeAccounts,
   financeCategories,
+  financeChatMessages,
   financeClassificationDecisions,
-  financeConversationMessages,
   financeDecisionDeclines,
   financeMerchants,
   financeProviderItems,
@@ -39,6 +39,7 @@ import type { Principal } from "../types.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { createFinanceBatchApprovalService } from "./batch-approval-service.js";
 import { captureFinanceBatchEffect } from "./batch-effect-state.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { validateFinanceCompletionBatch } from "./completion-service.js";
 import { createFinanceReviewBatchService } from "./review-batch-service.js";
 
@@ -1374,15 +1375,17 @@ describe.sequential("durable Finance review batches", () => {
     ).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
   });
   async function publish(userId: string, kind: "review_batch" | "review_batch_undo", id: string) {
-    await database.db.insert(financeConversationMessages).values({
-      userId,
-      sequence: BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000)),
-      authorKind: "agent",
-      text: "Synthetic card",
-      recordRefs: [{ kind, id }],
-      idempotencyKey: randomUUID(),
-      createdAt: now(),
-    });
+    await insertFinanceChatMessages(database.db, [
+      {
+        userId,
+        sequence: BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000)),
+        authorKind: "agent",
+        text: "Synthetic card",
+        recordRefs: [{ kind, id }],
+        idempotencyKey: randomUUID(),
+        createdAt: now(),
+      },
+    ]);
   }
   const decisions = async (userId: string) =>
     (await readFinanceAttentionSnapshot(database.db, userId, now())).activeDecisionCount;
@@ -3246,8 +3249,8 @@ describe.sequential("durable Finance review batches", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.userId)),
     ).toEqual([
       expect.objectContaining({ text: "Batch finished: 12 changes applied.", authorKind: "agent" }),
     ]);
@@ -3466,8 +3469,8 @@ describe.sequential("durable Finance review batches", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.userId)),
     ).toEqual([]);
   });
   it("stops remaining owner-approved effects when the originating preparation grant is revoked", async () => {
@@ -3655,8 +3658,8 @@ describe.sequential("durable Finance review batches", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.userId)),
     ).toEqual([
       expect.objectContaining({ text: "Batch finished: 0 changes applied; 1 need another look." }),
     ]);

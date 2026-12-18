@@ -8,10 +8,10 @@ import {
   financeAgentActionReviews,
   financeCategories,
   financeCategoryRules,
+  financeChatMessages,
   financeContextRevisions,
   financeContexts,
   financeConversationBatchMessages,
-  financeConversationMessages,
   financeMutationRecords,
   financeSmsCompletions,
   financeTransactions,
@@ -22,6 +22,7 @@ import {
   textMessages,
   textReplyBindings,
   users,
+  workspaceChatMessages,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { defaultNotificationPreferences } from "@personal-os/domain";
@@ -195,7 +196,7 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
         transactionIds: [],
       },
     ]);
-    expect(await database.db.select().from(financeConversationMessages)).toMatchObject([
+    expect(await database.db.select().from(financeChatMessages)).toMatchObject([
       {
         userId: f.userId,
         authorKind: "user",
@@ -242,11 +243,11 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
     await dispatch()();
     expect(await database.db.select().from(financeContexts)).toHaveLength(1);
     expect(await database.db.select().from(financeSmsCompletions)).toHaveLength(1);
-    const messages = await database.db.select().from(financeConversationMessages);
+    const messages = await database.db.select().from(financeChatMessages);
     expect(messages).toHaveLength(1);
     expect(messages[0]?.sourceOperationId).toBe(f.claim.id);
     await expect(
-      database.db.update(financeConversationMessages).set({ text: "forged" }),
+      database.db.update(workspaceChatMessages).set({ body: "forged" }),
     ).rejects.toThrow();
   });
 
@@ -256,7 +257,7 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       sql`CREATE FUNCTION reject_test_sms_chat() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test Chat unavailable'; END; $$`,
     );
     await database.db.execute(
-      sql`CREATE TRIGGER reject_test_sms_chat BEFORE INSERT ON finance_conversation_messages FOR EACH ROW EXECUTE FUNCTION reject_test_sms_chat()`,
+      sql`CREATE TRIGGER reject_test_sms_chat BEFORE INSERT ON finance_chat_message_facts FOR EACH ROW EXECUTE FUNCTION reject_test_sms_chat()`,
     );
     try {
       await expect(dispatch()()).rejects.toThrow("reconciliation failed");
@@ -266,12 +267,12 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
     } finally {
       await database.db.execute(
-        sql`DROP TRIGGER reject_test_sms_chat ON finance_conversation_messages`,
+        sql`DROP TRIGGER reject_test_sms_chat ON finance_chat_message_facts`,
       );
       await database.db.execute(sql`DROP FUNCTION reject_test_sms_chat()`);
     }
     await dispatch()();
-    expect(await database.db.select().from(financeConversationMessages)).toHaveLength(1);
+    expect(await database.db.select().from(financeChatMessages)).toHaveLength(1);
   });
 
   it("keeps a late SMS outside the saved cutoff and includes it only in the next batch", async () => {
@@ -309,7 +310,7 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
     expect(await database.db.select().from(financeConversationBatchMessages)).toEqual([]);
     const second = await newRun();
     expect((await capture(second.id)).cutoffSequence).toBe("1");
-    const [message] = await database.db.select().from(financeConversationMessages);
+    const [message] = await database.db.select().from(financeChatMessages);
     expect(await database.db.select().from(financeConversationBatchMessages)).toMatchObject([
       { userId: f.userId, runId: second.id, messageId: message?.id },
     ]);
@@ -336,7 +337,7 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
     if (mode === "disabled") await dispatch(() => false)();
     else await dispatch()();
     expect(await database.db.select().from(financeContexts)).toHaveLength(0);
-    expect(await database.db.select().from(financeConversationMessages)).toHaveLength(0);
+    expect(await database.db.select().from(financeChatMessages)).toHaveLength(0);
     expect(await database.db.select().from(financeContextRevisions)).toHaveLength(0);
     expect(await database.db.select().from(financeSmsCompletions)).toHaveLength(0);
     const ack = acknowledge();

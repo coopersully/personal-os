@@ -54,8 +54,8 @@ describe.sequential("auth service edges", { timeout: 30_000 }, () => {
     const invitation = await auth.createInvitation(ownerId, { expiresInDays: 3 });
     expect(invitation.email).toBeNull();
     expect(invitation.expiresAt).toBe("2026-12-13T15:00:00.000Z");
-    expect(await auth.validateInvitationCode(invitation.code)).toBe(true);
-    expect(await auth.validateInvitationCode("not-a-real-code")).toBe(false);
+    expect(await auth.invitationDetails(invitation.code)).toEqual({ valid: true });
+    expect(await auth.invitationDetails("not-a-real-code")).toEqual({ valid: false });
   });
 
   it("keeps chosen workspaces when setup progresses without a new selection", async () => {

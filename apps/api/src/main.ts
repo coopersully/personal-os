@@ -14,6 +14,8 @@ import {
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
 
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+
 const config = loadConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl);
 const runtimeLifecycle = createRuntimeLifecycle();
@@ -22,6 +24,8 @@ const migrationsFolder =
   process.env.MIGRATIONS_DIR ?? resolve(currentDirectory, "../../../packages/database/migrations");
 
 await migrateDatabase(database.db, migrationsFolder);
+await sealLegacySignupPhones(database.db, config.encryptionKey);
+await purgeWaitlistChallenges(database.db, new Date());
 
 let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
@@ -55,6 +59,13 @@ runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
   await app.dispatchNativePush();
 });
 const scheduler = setInterval(() => {
+  runtimeLifecycle.startBackgroundTask("waitlist-expiry", async () => {
+    await purgeWaitlistChallenges(database.db, new Date()).catch(() => {
+      // Never log the error itself: a database error can echo stored contact details.
+      process.stderr.write("[personal-os] waitlist expiry purge failed\n");
+      throw new Error("Waitlist expiry purge failed.");
+    });
+  });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
@@ -178,9 +189,9 @@ async function dispatchFinanceChannelOutbox(): Promise<void> {
     );
     throw new Error("Finance channel outbox dispatch failed.");
   });
-  if (result.retried || result.conflicts)
+  if (result.retried || result.conflicts || result.rescheduled)
     process.stdout.write(
-      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts.\n`,
+      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts; ${result.posted} chat posts, ${result.rescheduled} rescheduled.\n`,
     );
 }
 

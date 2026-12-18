@@ -183,6 +183,7 @@ import {
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
   type FinanceSetupBudgetIntent,
+  type FinanceSyncRequestResult,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
   financeCreationReceiptSchema,
@@ -203,6 +204,7 @@ import {
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
   financeStatusSchema,
+  financeSyncRequestResultSchema,
 } from "@personal-os/domain";
 
 export type FinanceRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -1367,6 +1369,13 @@ export function createFinanceApi(request: FinanceRequest) {
       if (Boolean(accountId) !== (link.intentId === null))
         throw new Error("Bank sign-in did not match this request. Start again.");
       return link;
+    },
+    /** Asks for a background sync of stale connected accounts; it never waits for Plaid. */
+    async requestFinanceSync(): Promise<FinanceSyncRequestResult> {
+      const response = await request<{ result: unknown }>("/v1/finances/sync-requests", {
+        method: "POST",
+      });
+      return financeSyncRequestResultSchema.parse(response.result);
     },
     async getPlaidStatus(): Promise<{
       available: boolean;

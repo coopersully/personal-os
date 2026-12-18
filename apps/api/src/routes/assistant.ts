@@ -58,12 +58,16 @@ export function registerAssistantRoutes({
     // The context can carry the memory core; no cache may keep it.
     context.header("Cache-Control", "no-store");
     return context.json({
-      context: await assistant.getContext(context.get("principal"), {
-        requestId: context.get("requestId"),
-        method: context.req.method,
-        path: context.req.path,
-        status: 200,
-      }),
+      context: await assistant.getContext(
+        context.get("principal"),
+        {
+          requestId: context.get("requestId"),
+          method: context.req.method,
+          path: context.req.path,
+          status: 200,
+        },
+        context.req.header("X-Nohmi-Omit-Memory") !== "1",
+      ),
     });
   });
   app.get("/v1/assistant/setup-status", async (context) =>

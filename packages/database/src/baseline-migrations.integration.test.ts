@@ -58,9 +58,13 @@ describe.sequential("schema baseline migration", () => {
         // finance_glance_verdicts (0183), and friendships, project_invites and
         // project_members (0185), finance_account_gaps (0190), finance_plaid_link_intents (0197),
         // finance_account_repairs (0198), finance_channel_copy_progress (0227),
-        // workspace_agent_step_overlays (0228), finance_channel_outbox (0229) and
-        // calendar_agent_events (0230).
-      ).toEqual([{ count: 222 }]);
+        // workspace_agent_step_overlays (0228), finance_channel_outbox (0229),
+        // calendar_agent_events (0230), the two waitlist tables (0220, 0222),
+        // knowledge_usage_events (0231), active_reminder_preferences (0233),
+        // finance_balance_snapshots (0235) and finance_forecast_predictions (0236),
+        // tasks_agent_items (0237), and finance_chat_message_facts and
+        // finance_chat_deferred_posts (0238).
+      ).toEqual([{ count: 231 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
@@ -120,6 +124,95 @@ describe.sequential("schema baseline migration", () => {
     } finally {
       await client.close();
       await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("adds Dream after the existing ledger without changing evidence or inventing usage", async () => {
+    const client = await newDatabase("before_dream");
+    const folder = await mkdtemp(join(tmpdir(), "before-dream-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
+      const index = journal.entries.findIndex((entry) =>
+        entry.tag.endsWith("_knowledge_usage_events"),
+      );
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      const owner = randomUUID(),
+        record = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'dream@example.test','Owner','fixture')",
+        [owner],
+      );
+      await client.pool.query("INSERT INTO knowledge_records(user_id,id) VALUES($1,$2)", [
+        owner,
+        record,
+      ]);
+      const evidence = await client.pool.query(
+        "INSERT INTO knowledge_revisions(user_id,record_id,revision,snapshot) VALUES($1,$2,1,$3) RETURNING *",
+        [owner, record, { value: "preserved" }],
+      );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      expect((await client.pool.query(ledger)).rows.slice(0, index)).toEqual(before);
+      expect((await client.pool.query("SELECT * FROM knowledge_revisions")).rows).toEqual(
+        evidence.rows,
+      );
+      expect((await client.pool.query("SELECT * FROM knowledge_usage_events")).rows).toEqual([]);
+      await expect(
+        client.pool.query(
+          "INSERT INTO knowledge_usage_events(user_id,record_id,revision,actor_id,kind,surface,required_scopes,sensitive,occurred_at) VALUES($1,$2,1,$1,'surfaced','read','[]',false,now())",
+          [randomUUID(), record],
+        ),
+      ).rejects.toMatchObject({ code: "23503", constraint: "knowledge_usage_revision_fk" });
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves existing Plaid Items when adding fast sync and on repeated startup", async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "plaid-upgrade-"));
+    const client = await newDatabase("plaid_upgrade");
+    try {
+      await cp(current, scratch, { recursive: true });
+      const journal = join(scratch, "meta/_journal.json");
+      const history = JSON.parse(await readFile(journal, "utf8")) as { entries: { tag: string }[] };
+      const index = history.entries.findIndex((entry) =>
+        entry.tag.endsWith("_finance_provider_item_fast_sync"),
+      );
+      expect(index).toBeGreaterThan(0);
+      history.entries.splice(index);
+      await writeFile(journal, JSON.stringify(history));
+      await migrateDatabase(client.db, scratch);
+      const owner = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'upgrade@example.test','Fixture','fixture')",
+        [owner],
+      );
+      await client.pool.query(
+        `INSERT INTO finance_provider_items(user_id,provider,provider_item_id,encrypted_credentials,sync_cursor)
+        VALUES($1,'plaid','fixture','{}','preserved')`,
+        [owner],
+      );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      expect(
+        (
+          await client.pool.query(
+            "SELECT sync_cursor, sync_requested_at, webhook_url FROM finance_provider_items WHERE user_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ sync_cursor: "preserved", sync_requested_at: null, webhook_url: null }]);
+      expect((await client.pool.query(ledger)).rows).toHaveLength(await activeMigrationCount());
+    } finally {
+      await client.close();
+      await rm(scratch, { recursive: true, force: true });
     }
   });
 
@@ -198,6 +291,64 @@ describe.sequential("schema baseline migration", () => {
   });
 
   it.each([
+    0, 1, 2, 3, 4,
+  ])("upgrades main or a published waitlist prefix of %i without replay", async (count) => {
+    const client = await newDatabase(`signup_upgrade_${count}`);
+    const folder = await mkdtemp(join(tmpdir(), "signup-ledger-"));
+    try {
+      await cp(current, folder, {
+        recursive: true,
+        filter: (path) => !path.endsWith("_snapshot.json"),
+      });
+      const file = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(file, "utf8")) as {
+        entries: Array<{ idx: number; when: number; tag: string }>;
+      };
+      const times = [1796696652112, 1796696652138, 1796696848486, 1796697466190];
+      const start = journal.entries.findIndex(({ tag }) => tag === "0220_waitlist_entries");
+      expect(start).toBeGreaterThan(16);
+      const prefix = journal.entries
+        .slice(start, start + count)
+        .map((entry, index) => ({ ...entry, idx: 16 + index, when: times[index] ?? 0 }));
+      journal.entries = count
+        ? [...journal.entries.slice(0, 16), ...prefix]
+        : journal.entries.slice(0, start);
+      await writeFile(file, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      if (count) {
+        await client.pool.query(
+          "INSERT INTO waitlist_entries(email,first_name,last_name,phone,intended_use) VALUES('legacy@example.test','A','B','+12025550101','Calendar')",
+        );
+      }
+      const before = (await client.pool.query(ledger)).rows;
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      await client.pool.query(
+        "SELECT show_tasks_and_reminders FROM calendar_workspace_settings LIMIT 0",
+      );
+      await client.pool.query("SELECT verified_phone_fingerprint FROM users LIMIT 0");
+      if (count) {
+        expect((await client.pool.query("SELECT email FROM waitlist_entries")).rows).toEqual([
+          { email: "legacy@example.test" },
+        ]);
+        await client.pool.query(
+          "UPDATE drizzle.__drizzle_migrations SET hash = 'incorrect' WHERE created_at = $1",
+          [times[0]],
+        );
+        await expect(migrateDatabase(client.db, current)).rejects.toThrow(
+          /active migration history/,
+        );
+      }
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
     "baseline_complete",
     "baseline_reconciled",
   ] as const)("adopts %s without modifying prior rows or user data", async (name) => {
@@ -239,7 +390,14 @@ describe.sequential("schema baseline migration", () => {
       expect(after.slice(0, before.length)).toEqual(before);
       expect(
         (await client.pool.query("SELECT * FROM users WHERE email='baseline@example.test'")).rows,
-      ).toEqual(user.rows);
+      ).toEqual(
+        user.rows.map((row) => ({
+          ...row,
+          verified_phone: null,
+          encrypted_verified_phone: null,
+          verified_phone_fingerprint: null,
+        })),
+      );
     } finally {
       await client.close();
     }

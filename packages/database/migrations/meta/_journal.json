@@ -253,6 +253,97 @@
       "when": 1797557122457,
       "tag": "0230_calendar_agent_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797557122458,
+      "tag": "0220_waitlist_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797557122459,
+      "tag": "0221_waitlist_contact_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797557122460,
+      "tag": "0222_waitlist_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797557122461,
+      "tag": "0223_seal_invitation_phones",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797557122462,
+      "tag": "0224_invitation_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797557122463,
+      "tag": "0231_knowledge_usage_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797557122464,
+      "tag": "0232_finance_provider_item_fast_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797557122465,
+      "tag": "0233_active_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797557122466,
+      "tag": "0234_active_reminder_creation_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797557122467,
+      "tag": "0235_finance_balance_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797557122468,
+      "tag": "0236_finance_forecast_predictions",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797570954110,
+      "tag": "0237_tasks_agent_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797573664786,
+      "tag": "0238_finance_chat_on_channel",
+      "breakpoints": true
     }
   ]
 }

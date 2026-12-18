@@ -583,11 +583,12 @@ Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx
 every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). With
 `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` at export time, the browser opens every document in the
 Expo-native shell in `apps/mobile/src/features/shell`. It is off by default: turning it on failed
-browser acceptance because its sign-in screens lack the web policy links and registration
-history, and its header ignores the Mail reader layout
-([NOH-237](https://linear.app/nohmi/issue/NOH-237)). Without it every document uses the
-compatibility web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app
-always keeps the compatibility host. The measurements for this wave
+browser acceptance ([NOH-237](https://linear.app/nohmi/issue/NOH-237)). The sign-in screens now
+carry the web policy links, registration and setup are drawn by the shell with the web's history,
+and connector returns to `/setup` land there (see below). What still blocks the default is listed
+under "Before the shell becomes the default". Without it every document uses the compatibility
+web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
+compatibility host. The measurements for this wave
 (`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
@@ -595,13 +596,31 @@ always keeps the compatibility host. The measurements for this wave
   `Slot`. Expo Router is the only history owner.
 - **Session gates** (`gate.ts`, `browser-shell.tsx`): a cookie session with the iPhone session's
   surface (`browser-session.ts`), so features read `useAuth()` unchanged. Public web pages (`/`,
-  `/signup`, `/downloads`, `/dev/errors`) open without waiting for the account. Signed out, every
-  other location goes to `/login?next=…` through `signInHref`; a signed-in visit to a sign-in
-  screen returns to `navigationReturnTarget(next)` (an Expo route or a web page) or Today. An
-  unfinished account goes to `/setup`. Also: verify-email and reset-password screens, account
-  recovery for an unreachable account (and after a failed revalidation on focus), the themed
-  `AppToaster`, the document theme, and the signed-out reset (manager draft, recovery state and
-  web cache).
+  `/downloads`, `/dev/errors`) open without waiting for the account. Signed out, every other
+  location goes to `/login?next=…` through `signInHref`; a signed-in visit to a sign-in or
+  registration screen returns to `navigationReturnTarget(next)` (an Expo route or a web page) or
+  Today. An unfinished account goes to `/setup`. Also: verify-email and reset-password screens,
+  account recovery for an unreachable account (and after a failed revalidation on focus), the
+  themed `AppToaster`, the document theme, and the signed-out reset (manager draft, recovery
+  state and web cache).
+- **Signed-out screens** (`session-screens.tsx`, `registration.tsx`, `policy-links.tsx`): every
+  signed-out screen links to About, Docs, Support and the four policies, as the web `AuthFooter`
+  does; they open as documents. `/signup` redeems an invitation (code checked on leaving the
+  field and again before submitting, corrections beside the fields, one Sonner toast for
+  creating the account) and signs in as the new account through `session.register`. Moving
+  between `/login` and `/signup` pushes a history entry and keeps the query, so Back and the
+  return target work as on the web.
+- **Account setup** (`account-setup.tsx`, `setup-steps.ts`): `/setup` is drawn full screen by the
+  shell for any signed-in account, outside the workspace frame, and it never loads the web host.
+  It follows the web sequence (welcome, workspaces, email verification when Calendar or Mail
+  needs it, Google, Apple, Finances, ready), saves each step through `PATCH /v1/setup`, and leaves
+  only once the saved account says setup is complete or dismissed, so the gate never sends it
+  back. `?replay=1` from Settings replays it for a finished account, saving only the workspace
+  choice and keeping the tab-local cursor under the web key (`nohmi.setup-replay.<user>`). Google
+  authorization returns to `/setup`; the returned `connection_attempt` (re-read each second while
+  pending, up to 30 s) or `connection_result=restart_required` is reported in one Sonner toast,
+  and the parameters are dropped from the address. All feedback is Sonner; successful saves are
+  silent.
 - **Frame** (`shell-frame.tsx`): at 768 px and wider, a rail in iPhone workspace order with
   Messages and Settings, the workspace's page sidebar (the iPhone dock's pages, the Finance
   unread count, Mail Decisions once a steward is active), and the iPhone workspace header as the
@@ -630,6 +649,27 @@ always keeps the compatibility host. The measurements for this wave
 - **Renderer entry.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or web
   components with tooltips, get `RendererContext` from the light `@personal-os/web/renderer`
   entry (controlled router, `TooltipProvider` and the web CSS). It never imports `web-root`.
+
+#### Before the shell becomes the default
+
+The flag stays off until these are closed or explicitly accepted:
+
+- **Mail reader layout in the header** (NOH-237): not changed here. The web Mail page switches
+  its workspace between the list and the reader (`mail-workspace--reader`,
+  `apps/web/src/features/mail/mail.tsx` and `styles.css`), and the web chrome follows that state;
+  `shell-frame.tsx` draws the same app bar and sidebar whatever the Mail page shows. It needs the
+  Mail owner to define which header the reader gets at each width before the frame can follow it.
+- **Bank connection during setup**: Plaid Link exists in Expo only on iPhone
+  (`finances/plaid-link.ts`, `canLinkBank`), so the browser setup's Finances step lists connected
+  institutions and says to connect a bank from Finances later, where the web step opens Plaid
+  inline. A web Plaid Link for Expo (or the web button through a host export) closes this.
+- **Sign-in return label**: the web login shows "After login: <destination>" with a clear button
+  (`LoginDestination`); the Expo sign-in keeps the target but does not show it.
+- **Browser acceptance**: rerun `e2e/expo-native-shell.spec.ts` and
+  `e2e/release-host-journey.spec.ts` with the flag on, adding registration and setup journeys
+  (sign-in to `/signup` and back, register to setup, Google return to `/setup`), then remove the
+  web host's `/signup` and `/setup` paths with package 18's deletions (inventory, "Deletion and
+  retention").
 
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
 `PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in

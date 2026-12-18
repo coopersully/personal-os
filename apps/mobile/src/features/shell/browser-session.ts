@@ -1,6 +1,6 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
 import type { ClientTransport } from "@personal-os/client-features/session";
-import type { LoginInput, User } from "@personal-os/domain";
+import type { LoginInput, RegisterInput, User } from "@personal-os/domain";
 import type { createSession, SessionState } from "../auth/session";
 
 /** The browser's API origin: the configured base, or this page's origin when it is proxied. */
@@ -130,6 +130,13 @@ export function createBrowserSession(options: {
         }
         signedOut();
       }),
+    /** Redeems an invitation and signs in as the new account (the API sets the cookie). */
+    register: (input: RegisterInput) =>
+      exclusive(async () => {
+        accept(await client().register(input), true);
+      }),
+    /** Whether an invitation code can still be redeemed; reads, never redeems. */
+    validateInvitation: (inviteCode: string) => client().validateInvitation({ inviteCode }),
     recover: (email: string) => client().requestPasswordReset({ email }),
     /** Confirms an email verification link and signs in as its account. */
     confirmEmail: (token: string) =>

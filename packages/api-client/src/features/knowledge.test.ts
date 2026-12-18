@@ -41,3 +41,13 @@ it("forwards history and export cursors only when the caller supplies them", asy
     "/v1/knowledge/export?cursor=page+2",
   ]);
 });
+
+it("loads a validated dream review page through authenticated transport", async () => {
+  const page = { schemaVersion: 1, items: [], state: "available", epoch: 0, nextCursor: null };
+  const request = vi.fn().mockResolvedValue(page);
+  expect(await createKnowledgeApiClient(request).dreamMemories({ limit: 3 })).toEqual(page);
+  expect(request).toHaveBeenCalledWith("/v1/knowledge/dream", {
+    method: "POST",
+    body: JSON.stringify({ limit: 3 }),
+  });
+});

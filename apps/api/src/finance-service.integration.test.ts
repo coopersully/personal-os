@@ -49,6 +49,7 @@ import {
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -540,7 +541,7 @@ describe.sequential("finance service", () => {
       ),
     ).resolves.toMatchObject({ rows: [{ relation: null }] });
     const [upgradeUser] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Finance Upgrade",
         email: "finance-upgrade@example.com",
@@ -589,7 +590,7 @@ describe.sequential("finance service", () => {
       userId: upgradeUser.id,
     });
     const [secondUpgradeUser] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Second Finance Upgrade",
         email: "finance-upgrade-2@example.com",

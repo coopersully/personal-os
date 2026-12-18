@@ -3,6 +3,8 @@ import {
   type AgentMutationPolicy,
   type FeatureAccessPolicyId,
   featureAccessPolicies,
+  isCalendarHostScopeSet,
+  isTasksHostScopeSet,
 } from "@personal-os/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
@@ -65,8 +67,33 @@ export function requireFeatureAccess(feature: FeatureAccessPolicyId): Middleware
       throw new AppError("forbidden", `This token requires the ${scope} scope.`);
     }
     assertAgentMutationAllowed(context.get("principal").actorType, isRead, policy.mutationPolicy);
+    if (!isRead) refuseWorkspaceAgentGeneralWrite(context.get("principal"), feature);
     await next();
   };
+}
+
+/**
+ * The Tasks and Calendar agents hold their workspace's write scope only for their own tools: a
+ * card the person answers, or a recorded change with Undo. Those run through the agent's own
+ * routes and services; on its exact grant the general mutations of its workspace are refused, so
+ * it cannot add, change, cancel or delete around the yes/no cards.
+ */
+export function refuseWorkspaceAgentGeneralWrite(
+  principal: AppEnv["Variables"]["principal"],
+  feature: FeatureAccessPolicyId,
+): void {
+  if (principal.actorType !== "agent") return;
+  const scopes = [...principal.scopes];
+  if (feature === "tasks" && isTasksHostScopeSet(scopes))
+    throw new AppError(
+      "forbidden",
+      "The Tasks agent changes tasks only through its own cards and close-outs.",
+    );
+  if (feature === "calendar" && isCalendarHostScopeSet(scopes))
+    throw new AppError(
+      "forbidden",
+      "The Calendar agent changes Calendar only through its own events and conflict cards.",
+    );
 }
 
 /** Enforce the product's policy distinction without coupling domain contracts to Hono. */

@@ -16,9 +16,11 @@ import {
   mailThreads,
   managedMailDecisions,
   migrateDatabase,
-  users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  historicalMigrations,
+  historicalUsers,
+} from "@personal-os/database/historical-migrations.fixture";
 import type { ConnectedAccountHealth } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray } from "drizzle-orm";
@@ -142,7 +144,7 @@ describe.sequential("mail service", () => {
     ]);
     await migrateDatabase(database.db, temporaryMigrationsFolder);
     const [user] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Mail Test",
         email: "mail@example.com",

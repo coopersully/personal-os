@@ -2,10 +2,10 @@ import {
   accessTokens,
   auditEvents,
   type Database,
+  financeChatMessages,
   financeContextualQuestions,
   financeConversationBatches,
   financeConversationBatchMessages,
-  financeConversationMessages,
   type financeMaintenanceCandidateItems,
   financeReviewActionRequests,
   financeReviewCases,
@@ -128,11 +128,11 @@ export async function validateFinanceConversationClaim(
     throw new AppError("conflict", "Use the original fixed Finance message batch.");
   const messages = await tx
     .select()
-    .from(financeConversationMessages)
+    .from(financeChatMessages)
     .where(
       and(
-        eq(financeConversationMessages.userId, run.userId),
-        inArray(financeConversationMessages.id, claim.sourceMessageIds),
+        eq(financeChatMessages.userId, run.userId),
+        inArray(financeChatMessages.id, claim.sourceMessageIds),
       ),
     );
   if (

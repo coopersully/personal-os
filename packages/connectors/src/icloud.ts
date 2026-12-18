@@ -832,7 +832,21 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               totalCount: total,
               unreadCount: mailbox.status?.unseen ?? 0,
             });
-            if (total === 0) continue;
+            if (total === 0) {
+              // Keep the epoch even when the folder is empty. Its first delivery
+              // belongs to live sync, including a burst larger than one window.
+              nextMailboxes.set(mailbox.path, {
+                epoch: mailboxRevision,
+                fingerprint: null,
+                high: 0,
+                through: 0,
+                nextEnd: null,
+                backfillEnd: null,
+                uidNext: selectedMailbox.uidNext ?? 1,
+                total: 0,
+              });
+              continue;
+            }
             // CONDSTORE's HIGHESTMODSEQ moves on every flag change, so an equal fingerprint
             // proves nothing in this mailbox changed. Without it, refetch the recent window.
             // LIST and SELECT can straddle a mailbox rebuild; mod-sequences from another
@@ -862,7 +876,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               progress && (total > progress.total || (uidNext && uidNext > progress.uidNext));
             // Refresh arrivals before resuming older pages, even on a busy folder with
             // more than one window of new messages. The two checkpoints never replace each other.
-            const historical = Boolean(progress?.backfillEnd && !progress.nextEnd && !headChanged);
+            const historical = Boolean(
+              progress?.backfillEnd &&
+                !progress.nextEnd &&
+                (!headChanged || progress.resumeBackfill),
+            );
             const upper = historical ? progress?.backfillEnd : progress?.nextEnd;
             const end = Math.min(total, upper ?? total);
             const start = Math.max(1, end - 24);
@@ -1004,6 +1022,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               high,
               nextEnd,
               backfillEnd,
+              // Under constant traffic give history a turn once a live burst drains.
+              resumeBackfill: Boolean(backfillEnd && progress && !historical && !nextEnd),
               uidNext: refresh ? (uidNext ?? high + 1) : (progress?.uidNext ?? high + 1),
               total: refresh ? total : (progress?.total ?? total),
             });
@@ -1573,11 +1593,12 @@ export function rawHeaderValues(
 const mailboxProgress = z.object({
   epoch: z.string().min(1),
   fingerprint: z.string().nullable(),
-  high: z.int().positive(),
+  high: z.int().nonnegative(),
   through: z.int().nonnegative(),
   nextEnd: z.int().positive().nullable(),
   backfillEnd: z.int().positive().nullable(),
-  total: z.int().positive(),
+  total: z.int().nonnegative(),
+  resumeBackfill: z.boolean().optional(),
   uidNext: z.int().nonnegative(),
 });
 type MailboxProgress = z.infer<typeof mailboxProgress>;

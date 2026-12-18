@@ -1989,13 +1989,35 @@ describe("iCloud incremental Mail sync", () => {
     expect(arrivals).toHaveLength(26);
     expect(arrivals.every((thread) => !thread.historical)).toBe(true);
     expect(last.continuation).toBeDefined();
+    imap.mailbox.exists = 53;
+    base.state.uidNext = 54;
     const older = await sync(last.nextSyncToken);
     expect(older.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:1" }]);
+    expect(older.continuation).toBeDefined();
+    const caughtUp = await sync(older.nextSyncToken);
+    expect(
+      caughtUp.threads.some(
+        (thread) => !thread.historical && thread.remoteThreadId === "INBOX:100:53",
+      ),
+    ).toBe(true);
+    expect(caughtUp.continuation).toBeUndefined();
     imap.mailbox.uidValidity = 101n;
     const reset = await sync(last.nextSyncToken);
     expect(reset.threads).toHaveLength(25);
-    expect(reset.threads[0]?.remoteThreadId).toBe("INBOX:101:28");
+    expect(reset.threads[0]?.remoteThreadId).toBe("INBOX:101:29");
     expect(reset.continuation).toBeDefined();
+  });
+
+  it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {
+    const { imap } = changingImap();
+    const { value } = connector(davClient(), imap);
+    imap.mailbox.exists = 0;
+    const empty = await value.syncMail(credentials, null);
+    imap.mailbox.exists = 1;
+    const arrival = await value.syncMail(credentials, empty.nextSyncToken);
+    expect(arrival.threads).toHaveLength(1);
+    expect(arrival.threads[0]?.historical).toBeUndefined();
+    expect(arrival.continuation).toBeUndefined();
   });
 
   it("does not checkpoint an incomplete IMAP page", async () => {

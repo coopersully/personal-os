@@ -92,7 +92,8 @@ export function ItemReview({
     settled.current = true;
     router.replace(reviewExit(workspace, returnTo) as Href);
   };
-  const missing = !!query.data && !found;
+  // A cached page can predate a new item, so only a read made on this screen can say it is gone.
+  const missing = !!query.data && query.isFetchedAfterMount && !query.isFetching && !found;
   const unchecked = missing && query.data?.unavailable;
   useEffect(() => {
     if (!missing || settled.current) return;
@@ -423,6 +424,13 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
   );
 }
 
+/** Keeps the review behind the opened screen, and says so when the link had to be recovered. */
+function openAction(to: string) {
+  const result = dispatch(to);
+  router.push(result.href as Href);
+  if (result.notice) actionToast("Open link").error(result.notice);
+}
+
 /** Any other item opens the screen its owner named, unless that is the decisions already shown. */
 function ItemAction({
   item,
@@ -438,5 +446,5 @@ function ItemAction({
     normalizedPath(new URL(target, "https://nohmi.invalid").pathname) === `/${workspace}/decisions`
   )
     return null;
-  return <Button label={action.label} primary onPress={() => router.push(target as Href)} />;
+  return <Button label={action.label} primary onPress={() => openAction(action.to)} />;
 }

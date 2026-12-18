@@ -59,7 +59,8 @@ export function composeWorkspaceDecisions(sources: WorkspaceDecisionSources): Wo
     ...[...(sources.calendar ?? []), ...(sources.tasks ?? [])].map((schedule) => ({
       workspace: schedule.workspace,
       id: schedule.id,
-      revision: "1",
+      // Pre-versioned reads only had day-based deferrals for the initial revision.
+      revision: schedule.decisionRevision ?? "1",
       schedule,
     })),
   ];

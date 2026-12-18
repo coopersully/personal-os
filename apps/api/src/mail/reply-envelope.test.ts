@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  type MailDeliveryPort,
+  type MailDeliveryRecord,
+  pickupMailDelivery,
+} from "./delivery-confirmation.js";
+import {
   confirmReplyEnvelope,
   prepareReplyEnvelope,
   type ReplyApprovalPort,
@@ -247,5 +252,57 @@ describe("reply envelope preparation", () => {
       state: "held",
       reason: "invalid_recipient",
     });
+  });
+  it("integrates human Reply all approval with pickup and rechecks alias/grant evidence", async () => {
+    for (const change of ["none", "alias", "grant"] as const) {
+      const input = fixture();
+      const a = approval(input);
+      const accepted = await a.confirm();
+      if (accepted.state !== "confirmed") throw new Error("Missing approved reply");
+      let record: MailDeliveryRecord | null = {
+        confirmation: accepted.confirmation,
+        state: "confirmed",
+      };
+      if (input.identity.state !== "verified") throw new Error("Missing identity");
+      if (change === "alias") input.identity.aliasRevision = "changed";
+      if (change === "grant") input.identity.authorityRevision = "changed";
+      const snapshot = accepted.confirmation.snapshot;
+      const port: MailDeliveryPort = {
+        transact: async (_owner, _id, operation) => {
+          const next = operation(record, {
+            now: 100,
+            identity: input.identity,
+            parentAccessible: true,
+            draft: { ...input.draft, to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc },
+          });
+          record = next.record;
+          return next.result;
+        },
+      };
+      const picked = await pickupMailDelivery(port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "pickup",
+      });
+      if (change === "none") {
+        expect(picked).toMatchObject({
+          state: "submitted",
+          confirmation: {
+            snapshot: {
+              to: ["reply@example.com", "friend@example.com"],
+              cc: ["cc@example.com"],
+              bcc: [],
+            },
+          },
+        });
+        expect(
+          await pickupMailDelivery(port, {
+            ownerId: "owner",
+            confirmationId: "confirmation",
+            claimId: "again",
+          }),
+        ).toEqual({ state: "unavailable" });
+      } else expect(picked).toEqual({ state: "held", reason: "stale" });
+    }
   });
 });

@@ -113,6 +113,11 @@
 
 - **Final collision gate:** a new approval transition rejects every existing delivery identity, including byte-identical snapshot/IDs, because it has no independent handoff identity permitting reuse. Replays of an already consumed claim remain unavailable before insertion. The scoped PostgreSQL file passed 7 tests in 24.18 seconds with one worker; distinct-claim identical and different-content collisions both roll back consumption and preserve the original retained delivery. This supersedes the earlier identical-hash fixture tolerance and changes no production adapter.
 
+### M5/M6 staged delivery candidate mapping
+
+- **Local candidate:** `cooper/plan-mail-delivery-2b13a` starts at `69a330953`; it retains the production-free contracts and PostgreSQL rehearsals from the local Reply all work. PR #672 — Bind Mail pickup to the confirmed reply is represented by ancestor `2340ad9d7`; `delivery-confirmation.ts` is byte-identical. Only the integrated confirmed-pickup/alias/grant regression from combined `a9eb8d8bd` is included, without other combined ownership.
+- **Sibling isolation:** Today production preparation/projection and actual managed-send HTTP behavior are being rehearsed on a separate unpublished branch. Verified human HTTP middleware and generic execution fences remain authoritative; a service accepting a user ID alone is not evidence of an authority failure. No Today/UI/registry ownership or live wiring is added to this candidate. Existing simulated claims/identity/lock evidence remains distinct from real route and provider behavior. Publication remains held.
+
 ## M7 · Find and finish a batch
 
 - [ ] Extend M1 search with editable sender, filename, date, attachment and account filters. Translate supported typed operators to the same visible controls. Preview matching messages within a thread. Save sort and grouping without creating another mailbox. Distinguish incomplete coverage from no match.

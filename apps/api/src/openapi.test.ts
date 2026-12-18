@@ -503,3 +503,24 @@ describe("waitlist and invitation phone OpenAPI surface", () => {
     expect(schemas.InvitationPhoneChallenge?.required).toEqual(["challenge"]);
   });
 });
+
+describe("weekly review source selection OpenAPI contract", () => {
+  it("declares the optional human Tasks-only POST query without widening GET", () => {
+    const post = taskOperation("/v1/today/weekly-review", "post");
+    expect(post.parameters).toEqual([
+      {
+        in: "query",
+        name: "sources",
+        required: false,
+        schema: { type: "string", enum: ["tasks"] },
+      },
+    ]);
+    expect(post.description).toContain("Agents cannot select sources");
+    expect(post.description).toContain("existing saved week's response");
+    expect(post.responses?.[400]).toBeDefined();
+    expect(post.responses?.[403]).toBeDefined();
+    expect(
+      taskOperation("/v1/today/weekly-review", "get").parameters?.map(({ name }) => name),
+    ).toEqual(["periodStart"]);
+  });
+});

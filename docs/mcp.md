@@ -17,6 +17,25 @@ versioned `nohmi-setup` skill for optional setup guidance. Tool results include 
 metadata. The Mac production target is `https://nohmi-mcp.coopersully.me/mcp`. Reconnect
 clients after an origin change so discovery and audience-bound authorization use the new deployment.
 
+## Weekly review API sources
+
+`POST /v1/today/weekly-review` saves the latest completed Sunday–Saturday period in the
+account planning timezone. A signed-in person may explicitly choose `?sources=tasks`;
+this stores Tasks counts, source coverage and internal versioned references without reading
+Reminders, Goals or Finance. The typed client exposes `saveWeeklyReview("tasks")`.
+Only that single selection is accepted; invalid or repeated selections return 400. Agents
+cannot select sources (403); default saves retain the existing complete-source scope requirement.
+The MCP save tool continues to use that default and gains no source-selection authority.
+
+Saving a week again returns its original snapshot. A Tasks-only request also narrows the
+response when the original week was saved with all sources; it does not replace that saved
+week. Every reopening projects an explicit field allowlist through current source grants,
+including legacy snapshots. Coverage distinguishes `included`, `withheld` and `not_recorded`;
+a withheld or unrecorded source is null, never an invented zero. Internal reference IDs and
+revisions are not returned. The week and observation time remain available even when every
+source is withheld. Calendar and sensitive tracker integration remain pending their source
+adapters; this increment adds no such sources.
+
 ## Transports
 
 - `apps/mcp/dist/stdio.js` for local MCP hosts. Configure `PERSONAL_OS_API_URL`,

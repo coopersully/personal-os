@@ -1490,10 +1490,15 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
         post: {
           security,
+          description:
+            "A person may select sources=tasks to save only Tasks. Agents cannot select sources; default saves require all existing review source scopes. Selection also narrows an existing saved week's response. Other or repeated selections are invalid.",
+          parameters: [queryParameter("sources", { type: "string", enum: ["tasks"] })],
           responses: {
             200: {
               description: "Immutable snapshot for the latest completed Sunday–Saturday period",
             },
+            400: { description: "Invalid or repeated source selection" },
+            403: { description: "Source access denied or agent attempted source selection" },
           },
         },
       },

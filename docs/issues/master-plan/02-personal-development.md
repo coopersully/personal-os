@@ -33,6 +33,18 @@
 
 ## D4 · Reviews with evidence
 
+**Current increment · Habits and goals owner.** The weekly snapshot route now supports explicit
+human Tasks-only selection, internal versioned references, source coverage and allowlisted
+reopening of current and legacy snapshots. Default agent source requirements are preserved.
+No new sources or migration are introduced. API behavior is recorded in
+[Weekly review API sources](../../mcp.md#weekly-review-api-sources).
+
+- [x] Implement Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; add focused HTTP, typed-client and OpenAPI regressions.
+- [ ] Run candidate-focused verification: `pnpm vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts apps/api/src/openapi.test.ts --maxWorkers=1`. New OpenAPI contract evidence is pending the shared test slot; no runtime result is claimed here.
+- [ ] Complete independent acceptance and policy-complete frozen-candidate verification before merge; release evidence remains pending.
+- Dependencies: I1 scoped access, D2 observations and P1 Calendar coverage are required before extending the snapshot to those sources. Existing checklist items below remain open for the full D4 outcome.
+
+
 - [ ] Save a Tasks-only review with versioned references and coverage. On reopening rebuild permitted fields. Revoke Calendar and a sensitive tracker, then search for a distinctive answer with ritual history access. Filter before matching or counting. Reveal no answer, derived explanation, count or misleading zero.
 - [ ] Default to a weekly review and offer monthly and quarterly perspectives on the same observations. Distinguish a missed entry from a missed target. Test that the annual boundary and a mid-period target change preserve prior results.
 - [ ] Reconcile goals, habit targets and observation history with original entries using [I7–I8](05-personal-intelligence.md#i7--inspect-and-export-all-data). Export a corrected observation, a skipped cue and an unknown day. Detect a duplicate log and a retroactively applied target. A later target must leave the earlier review explainable.

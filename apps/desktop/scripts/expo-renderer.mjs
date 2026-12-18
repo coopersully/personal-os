@@ -57,6 +57,17 @@ export const rendererExportArgs = [
  * shell outside the native host's account and server boundary, and the release CSP
  * (`script-src 'self'`) refuses inline scripts, so every script must be a bundled file.
  */
+/** The attributes of one opening `<script …>` tag, by lowercase name; a bare attribute maps to "". */
+function scriptAttributes(tag) {
+  const attributes = new Map();
+  const body = tag.replace(/^<script/i, "").replace(/\/?>$/, "");
+  for (const [, name, double, single, bare] of body.matchAll(
+    /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
+  ))
+    attributes.set(name.toLowerCase(), (double ?? single ?? bare ?? "").trim());
+  return attributes;
+}
+
 export function assertDesktopExport(dist) {
   const index = join(dist, "index.html");
   if (!existsSync(index)) throw new Error(`No Expo web export at ${dist}.`);
@@ -66,9 +77,12 @@ export function assertDesktopExport(dist) {
   const html = readFileSync(index, "utf8");
   if (/register-pwa|serviceWorker|rel="manifest"/.test(html))
     problems.push("index.html registers the browser worker or manifest");
-  for (const [tag] of html.matchAll(/<script\b[^>]*>/gi))
-    if (!/\bsrc=/i.test(tag) && !/type=["']?application\/(?:ld\+)?json/i.test(tag))
+  for (const [tag] of html.matchAll(/<script\b[^>]*>/gi)) {
+    const attributes = scriptAttributes(tag);
+    const json = /^application\/(?:ld\+)?json$/i.test(attributes.get("type") ?? "");
+    if (!attributes.get("src") && !json)
       problems.push("index.html has an inline script the CSP refuses");
+  }
   const bundles = join(dist, "_expo/static/js/web");
   if (!existsSync(bundles) || readdirSync(bundles).every((name) => !name.endsWith(".js")))
     problems.push("the export has no web JavaScript bundle");

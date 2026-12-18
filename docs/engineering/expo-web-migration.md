@@ -739,8 +739,8 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | `/dev/*` pages | `/dev/errors` is a public web page in the web host; the Vite-only design library is not in the export |
 | Injected `VITE_*` globals | The web host's Metro `import.meta.env` bridge; `VITE_API_BASE_URL` still seeds the debug host's first server at Rust compile time |
 
-`src-tauri/tauri.vite.conf.json` restores the Vite renderer. `release.yml` passes it through
-`PERSONAL_OS_TAURI_CONFIG` to `macos/scripts/release.sh`, and `release-windows.yml` and the Windows
+`src-tauri/tauri.vite.conf.json` restores the Vite renderer. `macos/scripts/release.sh` uses it by
+default (`release.yml` also names it through `PERSONAL_OS_TAURI_CONFIG`, which overrides it), and `release-windows.yml` and the Windows
 leg of the CI desktop job use it, so signed releases and Windows stay on Vite until the cutover
 (phase 5) is approved. The CI desktop job on macOS builds the Expo export and checks it; the
 unsigned Intel package job packages it. `.github/scripts/ci-scope.mjs` now selects the desktop jobs

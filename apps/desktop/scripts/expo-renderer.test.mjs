@@ -98,6 +98,22 @@ test("an inline script, which the release CSP refuses, is rejected", () => {
     () => assertDesktopExport(exportDir({ html: "<HEAD><SCRIPT>window.x = 1</SCRIPT></HEAD>" })),
     /inline script/,
   );
+  // Look-alike attributes are not the real ones.
+  assert.throws(
+    () =>
+      assertDesktopExport(
+        exportDir({ html: '<script data-src="/a.js" data-type="application/json">x()</script>' }),
+      ),
+    /inline script/,
+  );
+  // Real external scripts and JSON data blocks stay allowed.
+  assert.doesNotThrow(() =>
+    assertDesktopExport(
+      exportDir({
+        html: '<script defer src="/_expo/a.js"></script><script type="application/ld+json">{}</script>',
+      }),
+    ),
+  );
 });
 
 async function browserAvailable() {

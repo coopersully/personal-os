@@ -99,27 +99,30 @@ export async function smokeExport(
 ) {
   const { chromium } = await import("@playwright/test");
   const server = await serveExport(dist);
-  const browser = await chromium.launch();
   const problems = [];
   try {
-    const page = await browser.newPage();
-    page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
-    page.on("console", (message) => {
-      if (message.type() === "error") problems.push(`console error: ${message.text()}`);
-    });
-    await page.addInitScript(installTauriHost);
-    await page.goto(`${server.origin}${path}`);
-    for (const text of expected) {
-      try {
-        await page.getByText(text, { exact: true }).first().waitFor({ timeout });
-      } catch {
-        const body = (await page.locator("body").innerText()).trim().slice(0, 200);
-        problems.push(`"${text}" never rendered at ${path}; body: ${JSON.stringify(body)}`);
-        break;
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+      page.on("console", (message) => {
+        if (message.type() === "error") problems.push(`console error: ${message.text()}`);
+      });
+      await page.addInitScript(installTauriHost);
+      await page.goto(`${server.origin}${path}`);
+      for (const text of expected) {
+        try {
+          await page.getByText(text, { exact: true }).first().waitFor({ timeout });
+        } catch {
+          const body = (await page.locator("body").innerText()).trim().slice(0, 200);
+          problems.push(`"${text}" never rendered at ${path}; body: ${JSON.stringify(body)}`);
+          break;
+        }
       }
+    } finally {
+      await browser.close();
     }
   } finally {
-    await browser.close();
     server.close();
   }
   return problems;

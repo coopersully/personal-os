@@ -2500,7 +2500,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           .from(financeRecurringObligations)
           .where(eq(financeRecurringObligations.userId, ownerId))
           .orderBy(financeRecurringObligations.id);
-      const obligations = await readObligations();
+      let obligations = await readObligations();
       const aliasRetained =
         subscription || sole || (source === "inferred" && status === "cancelled");
       if (canonical)
@@ -2528,6 +2528,36 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         );
       if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
       if (merged) {
+        const [targetSubscription] = await database.db
+          .insert(financeRecurringObligations)
+          .values({
+            ...inferred("target subscription", otherMerchant.merchantId),
+            kind: "subscription",
+            status: "active",
+            cadence: "yearly",
+            expectedAmount: 9_000,
+            nextExpectedDate: "2027-02-03",
+          })
+          .returning();
+        if (!targetSubscription) throw new Error("Target subscription fixture missing");
+        const readSchedules = () =>
+          database.db
+            .select({
+              id: financeRecurringObligations.id,
+              amount: financeRecurringObligations.expectedAmount,
+              nextDate: financeRecurringObligations.nextExpectedDate,
+            })
+            .from(financeRecurringObligations)
+            .where(
+              and(
+                eq(financeRecurringObligations.userId, ownerId),
+                eq(financeRecurringObligations.status, "active"),
+              ),
+            )
+            .orderBy(financeRecurringObligations.id);
+        const schedules = await readSchedules();
+        expect(schedules).toHaveLength(2);
+        obligations = await readObligations();
         if (!gymRow?.merchantId) throw new Error("Merge source fixture missing");
         await service.mergeMerchants(
           {
@@ -2555,9 +2585,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
             },
           );
           expect(await readObligations()).toEqual(obligations);
-          expect((await readObligations()).filter((row) => row.status === "active")).toHaveLength(
-            1,
-          );
+          expect(await readSchedules()).toEqual(schedules);
         }
       }
       if (!intact && (sole || (aliasRetained && !anchored)))
@@ -2580,7 +2608,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       ).resolves.toEqual({ refreshed: true });
       expect(await readObligations()).toEqual(obligations);
       if (subscription)
-        expect(obligations.filter((row) => row.status === "active")).toHaveLength(1);
+        expect(obligations.filter((row) => row.status === "active")).toHaveLength(merged ? 2 : 1);
       if (subscription && !merged) {
         const [template] = await database.db
           .select()

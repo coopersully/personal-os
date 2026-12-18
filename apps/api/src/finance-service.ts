@@ -4315,14 +4315,21 @@ export function createFinanceService({
                 normalizedMerchant(row.displayName) === merchant,
             )
           : [];
-      const hasDirectMerchantMatch = Boolean(
-        lastRow?.merchantId &&
-          knownObligations.some(
+      const directLiveMatches = lastRow?.merchantId
+        ? knownObligations.filter(
             (row) =>
               row.accountId === lastRow.accountId &&
-              row.merchantId === lastRow.merchantId &&
-              row.status !== "cancelled",
-          ),
+              row.status !== "cancelled" &&
+              (row.merchantId === lastRow.merchantId ||
+                normalizedMerchant(row.merchant) === merchant),
+          )
+        : [];
+      const hasDirectMerchantMatch = Boolean(
+        potentialAliasPeers.length === 1 &&
+          directLiveMatches.length === 1 &&
+          potentialAliasPeers[0]?.id === directLiveMatches[0]?.id &&
+          potentialAliasPeers[0]?.merchantId === lastRow?.merchantId &&
+          (!withdrawnKey?.merchantId || withdrawnKey.merchantId === lastRow?.merchantId),
       );
       if (
         !hasDirectMerchantMatch &&

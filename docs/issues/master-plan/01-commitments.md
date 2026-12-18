@@ -77,6 +77,13 @@
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · Reuse the shared agent’s suggestion, close-out and weekly pick records. Apply C6 across manual, imported and shared work.
 
+**Weekly picks · Tasks and commitments · December 18.** Calendar received three picks on
+`c193d15b4`, including reserved and reassigned work. Five focused [PostgreSQL and MCP tests](../../../integration/workspace-agent/tasks-agent.integration.test.ts)
+passed on `ca42519bb` (same changes rebased as `e5fa967c2`). Only the eligible pick remained.
+Revocation, a reopened prerequisite and a concurrent decline blocked the affected pick.
+Automatic holds remain off until C8 supplies live prerequisite revisions and P2 locks the task
+before creating proposals and runs `checkWeekPick` inside the hold transaction.
+
 - [ ] Use the existing Tasks agent items for suggestions and week picks. Preserve old links and answered states. Pass P4 an explicit week, pick and task revisions, C6 permissions, C8 readiness and unknown estimates. Reopen a prerequisite after preview and reject that reservation without disturbing the others.
 - [ ] Under the accepted workspace default, organize and merge verified duplicates reversibly. Preserve source links and show Undo. Require proof before closing work, a preview for uncertain matches and the person’s choice before cancellation or any deadline change.
 - [ ] Supply P9 with the actual deadline, chosen work day, duration and reservation as distinct inputs. For one task with a reminder, a clash and a due date, show the next useful action once. Restore the task after a move if completion is still due. A later reminder cannot displace an earlier hard cutoff.

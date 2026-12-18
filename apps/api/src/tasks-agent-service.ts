@@ -27,6 +27,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { eligibleWeekTasks, type PickPreview, type TaskReadiness } from "./task-eligibility.js";
 import type { createTaskService } from "./task-service.js";
 import {
   TASKS_AGENT_INSTRUCTION_VERSION,
@@ -116,9 +117,11 @@ export function createTasksAgentService({
   tasks,
   hosts,
   now,
+  readiness,
 }: {
   db: Database;
   tasks: Tasks;
+  readiness?: TaskReadiness;
   hosts: ReturnType<typeof createTasksAgentHostService>;
   now: () => Date;
 }) {
@@ -380,6 +383,7 @@ export function createTasksAgentService({
         and(
           eq(tasksAgentItems.userId, userId),
           eq(tasksAgentItems.kind, "week_plan"),
+          eq(tasksAgentItems.status, "accepted"),
           weekOf ? eq(tasksAgentItems.dedupeKey, `week:${weekOf}`) : undefined,
         ),
       )
@@ -388,26 +392,8 @@ export function createTasksAgentService({
     if (!row) return null;
     const picked = (row.proposal as Proposal).picks ?? [];
     const ids = picked.map((pick) => pick.taskId);
-    const found = ids.length
-      ? await db
-          .select({
-            id: reminders.id,
-            title: reminders.title,
-            dueAt: reminders.dueAt,
-            scheduledAt: reminders.scheduledAt,
-            estimateMinutes: reminders.estimateMinutes,
-          })
-          .from(reminders)
-          .where(
-            and(
-              inArray(reminders.id, ids),
-              eq(reminders.userId, userId),
-              eq(reminders.kind, "task"),
-              eq(reminders.taskLifecycle, "open"),
-              isNull(reminders.deletedAt),
-            ),
-          )
-      : [];
+    const week = row.dedupeKey.slice("week:".length);
+    const found = await eligibleWeekTasks(db, userId, week, ids, readiness);
     const open = new Map(found.map((task) => [task.id, task]));
     const [label] = row.hostScheduleId
       ? await db
@@ -416,7 +402,9 @@ export function createTasksAgentService({
           .where(eq(automationHostSchedules.id, row.hostScheduleId))
       : [];
     return {
-      weekOf: row.dedupeKey.slice("week:".length),
+      weekOf: week,
+      pickId: row.id,
+      pickRevision: row.revision,
       picks: picked.flatMap((pick) => {
         const task = open.get(pick.taskId);
         return task
@@ -426,7 +414,10 @@ export function createTasksAgentService({
                 title: task.title,
                 reason: pick.reason,
                 dueAt: task.dueAt?.toISOString() ?? null,
-                scheduledAt: task.scheduledAt?.toISOString() ?? null,
+                scheduledAt: null,
+                taskRevision: task.taskRevision,
+                readinessRevision: task.readinessRevision,
+                priority: task.priority,
                 estimateMinutes: task.estimateMinutes,
               },
             ]
@@ -681,24 +672,15 @@ export function createTasksAgentService({
       const digest = fingerprint({ weekOf: input.weekOf, picks: input.picks });
       const ids = input.picks.map((pick) => pick.taskId);
       await hosts.asHost(principal, input.host, async (tx, host) => {
-        const open = ids.length
-          ? await tx
-              .select({ id: reminders.id, title: reminders.title })
-              .from(reminders)
-              .where(
-                and(
-                  inArray(reminders.id, ids),
-                  eq(reminders.userId, userId),
-                  eq(reminders.kind, "task"),
-                  eq(reminders.taskLifecycle, "open"),
-                  isNull(reminders.deletedAt),
-                ),
-              )
-          : [];
+        const open = await eligibleWeekTasks(tx, userId, input.weekOf, ids, readiness);
         if (open.length !== ids.length)
-          throw new AppError("not_found", "One of the picked tasks wasn’t found or isn’t open.");
+          throw new AppError("not_found", "One of the picked tasks is unavailable for planning.");
         const dedupeKey = `week:${input.weekOf}`;
-        const existing = await byKey(tx, userId, dedupeKey);
+        const [existing] = await tx
+          .select()
+          .from(tasksAgentItems)
+          .where(and(eq(tasksAgentItems.userId, userId), eq(tasksAgentItems.dedupeKey, dedupeKey)))
+          .for("update");
         if (existing?.inputFingerprint === digest) return;
         const values = {
           proposal: { picks: input.picks },
@@ -720,19 +702,63 @@ export function createTasksAgentService({
             title: `Week of ${input.weekOf}`,
           });
         if (!open.length) return;
-        const titles = new Map(open.map((task) => [task.id, task.title]));
+        // The channel outlives Project access. Resolve shared titles only on a fresh week read.
+        const titles = new Map(
+          open.filter((task) => !task.assigneeUserId).map((task) => [task.id, task.title]),
+        );
         await postToChannel(tx, userId, {
           text: `For the week of ${day(`${input.weekOf}T12:00:00Z`, null)}: ${ids
-            .map((id) => `“${titles.get(id)}”`)
+            .map((id) => (titles.has(id) ? `“${titles.get(id)}”` : "a shared task"))
             .join(", ")}. Calendar will suggest when.`,
           idempotencyKey: `tasks-agent-week:${input.weekOf}:${digest}`,
-          recordRefs: ids.map((id) => ({ kind: "task", id })),
+          recordRefs: ids.filter((id) => titles.has(id)).map((id) => ({ kind: "task", id })),
         });
       });
       return (await weekPicks(userId, input.weekOf)) as WeekTaskPicks;
     },
 
     weekPicks,
+
+    /** Recheck the selected pick inside Calendar's hold transaction, never against the latest week. */
+    async checkWeekPick(tx: Tx, userId: string, weekOf: string, preview: PickPreview) {
+      // Interpret the requested local date as a weekday without the server's timezone.
+      if (
+        !readiness ||
+        preview.readinessRevision === null ||
+        weekOf !== preview.weekOf ||
+        new Date(`${weekOf}T00:00:00Z`).getUTCDay() !== 1
+      )
+        return false;
+      const [row] = await tx
+        .select({ proposal: tasksAgentItems.proposal })
+        .from(tasksAgentItems)
+        .where(
+          and(
+            eq(tasksAgentItems.userId, userId),
+            eq(tasksAgentItems.id, preview.pickId),
+            eq(tasksAgentItems.kind, "week_plan"),
+            eq(tasksAgentItems.status, "accepted"),
+            eq(tasksAgentItems.dedupeKey, `week:${weekOf}`),
+            eq(tasksAgentItems.revision, preview.pickRevision),
+          ),
+        )
+        .for("update");
+      if (!row || !(row.proposal as Proposal).picks?.some((pick) => pick.taskId === preview.taskId))
+        return false;
+      const [task] = await eligibleWeekTasks(
+        tx,
+        userId,
+        weekOf,
+        [preview.taskId],
+        readiness,
+        "reserve",
+      );
+      return (
+        task !== undefined &&
+        task.taskRevision === preview.taskRevision &&
+        task.readinessRevision === preview.readinessRevision
+      );
+    },
 
     /**
      * The person's yes or no on a card. Yes adds the task from Mail, drops (cancels) a stale task

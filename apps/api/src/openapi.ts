@@ -46,6 +46,7 @@ import {
   loadManagedMailHostSchema,
   mailInboxStatusSchema,
   mailMaintenanceRequestSchema,
+  mailSummaryQuerySchema,
   maintenanceRunStatusSchema,
   managedMailCalibrationCandidateSchema,
   managedMailDecisionSchema,
@@ -94,6 +95,7 @@ import {
   weeklyPreferenceSchema,
   weekTaskPicksSchema,
   workspaceChatTurnSchema,
+  workspaceSearchQuerySchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -165,6 +167,36 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
     },
   });
+  const privateMailRead = (description: string, schema: Record<string, unknown>) => ({
+    security,
+    "x-required-scopes": ["mail:read"],
+    requestBody: { required: true, content: { "application/json": { schema } } },
+    responses: {
+      200: {
+        description,
+        headers: { "Cache-Control": { schema: { type: "string", const: "no-store" } } },
+      },
+      400: { description: "Invalid Mail search" },
+      401: { description: "Authentication required" },
+      403: { description: "Mail read authorization required" },
+    },
+  });
+  const mailPageInput = z.toJSONSchema(mailSummaryQuerySchema, { io: "input" });
+  const mailPage = {
+    ...mailPageInput,
+    properties: {
+      ...mailPageInput.properties,
+      accountIds: { type: "string", description: "Comma-separated Mail account UUIDs" },
+      // The shared client retains the GET wire format for these fields in JSON.
+      limit: {
+        oneOf: [
+          mailPageInput.properties?.limit,
+          { type: "string", pattern: "^([1-9][0-9]?|1[0-9]{2}|200)$" },
+        ],
+      },
+    },
+    dependentRequired: { beforeId: ["beforeReceivedAt"], beforeReceivedAt: ["beforeId"] },
+  };
   const financeMaintenanceResultSchema = z.toJSONSchema(financeToolResultSchema, { io: "input" });
   return {
     components: {
@@ -2837,13 +2869,21 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 204: { description: "Exact confirmed draft submitted once" } },
         },
       },
+      "/v1/workspaces/mail/search": {
+        post: privateMailRead(
+          "Search synced Mail content and available reviews",
+          z.toJSONSchema(workspaceSearchQuerySchema, { io: "input" }),
+        ),
+      },
       "/v1/mail/thread-summaries": {
+        post: privateMailRead("Body-free mail conversation summaries", mailPage),
         get: {
           security,
           responses: { 200: { description: "Body-free mail conversation summaries" } },
         },
       },
       "/v1/mail/threads": {
+        post: privateMailRead("Unified mail conversations", mailPage),
         get: { security, responses: { 200: { description: "Unified mail conversations" } } },
       },
       "/v1/mail/threads/bulk": {

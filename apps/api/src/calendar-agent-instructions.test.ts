@@ -36,6 +36,9 @@ describe("Calendar agent pack", () => {
     expect(calendarAgentWorkflow).toContain(
       "Never create, change or close tasks, reminders or mail",
     );
+    // The Sunday plan reads the Tasks agent's picks and never schedules tasks itself.
+    expect(calendarAgentWorkflow).toContain("list_week_task_picks");
+    expect(calendarAgentWorkflow).toContain("Never create, change or schedule tasks yourself");
     expect(calendarAgentWorkflow).not.toMatch(/\bNohmi\b/);
   });
 

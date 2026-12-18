@@ -73,6 +73,10 @@ import {
   drainFinanceChannelOutbox,
   type FinanceChannelOutboxDrainResult,
 } from "./finance/channel-outbox.js";
+import {
+  type FinanceChatDeferredPostResult,
+  postDeferredFinanceChatMessages,
+} from "./finance/chat-messages.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import {
@@ -200,6 +204,7 @@ import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerTasksAgentRoutes } from "./routes/tasks-agent.js";
 import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
@@ -214,6 +219,7 @@ import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
+import { createTasksAgentHostService, createTasksAgentService } from "./tasks-agent-service.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
 import { createTextingAgentNotices } from "./texting-agent-notices.js";
 import { createTextingAgentService } from "./texting-agent-service.js";
@@ -260,7 +266,9 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
   dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
-  dispatchFinanceChannelOutbox: () => Promise<FinanceChannelOutboxDrainResult>;
+  dispatchFinanceChannelOutbox: () => Promise<
+    FinanceChannelOutboxDrainResult & FinanceChatDeferredPostResult
+  >;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -753,6 +761,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
   const calendarAgentHosts = createCalendarAgentHostService(dependencies.db, now);
+  const tasksAgentHosts = createTasksAgentHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -1936,6 +1945,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerWorkspaceAgentChatRoutes(app, {
     mail: { hosts: managedMailHosts, scope: "mail:write" },
     calendar: { hosts: calendarAgentHosts, scope: "calendar:write" },
+    tasks: { hosts: tasksAgentHosts, scope: "tasks:write" },
+  });
+  registerTasksAgentRoutes(app, {
+    hosts: tasksAgentHosts,
+    agent: createTasksAgentService({ db: dependencies.db, tasks, hosts: tasksAgentHosts, now }),
+    mutationContext,
   });
   registerCalendarAgentRoutes(app, {
     hosts: calendarAgentHosts,
@@ -2249,11 +2264,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async dispatchFinanceChannelOutbox() {
       const signal = dependencies.runtimeLifecycle?.signal;
-      return drainFinanceChannelOutbox({
+      // Deferred Finance chat posts (such as approved batch results) first, then any message an
+      // API instance from the previous release wrote to the archived Finance table.
+      const posts = await postDeferredFinanceChatMessages({
         db: dependencies.db,
         now,
         ...(signal ? { signal } : {}),
       });
+      const drained = await drainFinanceChannelOutbox({
+        db: dependencies.db,
+        now,
+        ...(signal ? { signal } : {}),
+      });
+      return { ...drained, ...posts };
     },
     async dispatchDueMailMaintenance() {
       const blocked = await mailMaintenance.resumeClearedBlocked(5);

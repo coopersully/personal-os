@@ -68,8 +68,21 @@ export const calendarHostScopes = [
   "reminders:read",
 ] as const;
 
+/**
+ * The Tasks agent owns to-dos and deadlines. It reads Mail, Calendar and Reminders for things to
+ * do and for evidence a task is done, and writes only Tasks. Mail never creates tasks.
+ */
+export const tasksHostScopes = [
+  "tasks:read",
+  "tasks:write",
+  "mail:read",
+  "calendar:read",
+  "reminders:read",
+] as const;
+
 const mailScopeRule = { kind: "exact", scopes: managedMailHostScopes } as const;
 const calendarScopeRule = { kind: "exact", scopes: calendarHostScopes } as const;
+const tasksScopeRule = { kind: "exact", scopes: tasksHostScopes } as const;
 
 export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentDefinition>> = {
   finances: {
@@ -94,7 +107,10 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
     key: "tasks",
     name: "tasks",
     owns: ["to-dos and deadlines found anywhere", "closing out tasks that evidence shows are done"],
-    host: null,
+    host: {
+      scopes: tasksScopeRule,
+      triggers: ["recurring", "scheduled"],
+    },
   },
   calendar: {
     key: "calendar",
@@ -140,6 +156,10 @@ export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
 
 export function isCalendarHostScopeSet(scopes: readonly string[]) {
   return matchesScopes(calendarScopeRule, scopes);
+}
+
+export function isTasksHostScopeSet(scopes: readonly string[]) {
+  return matchesScopes(tasksScopeRule, scopes);
 }
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {

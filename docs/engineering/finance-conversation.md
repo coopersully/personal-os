@@ -30,6 +30,19 @@ Migration `0115_finance_conversation_core` follows the immutable host-prompt and
 migrations. Owner deletion cascades private conversation state. Deleted source cases clear only the
 nullable live link, retaining immutable provenance. Shared migration history is append-only.
 
+Since migration `0238_finance_chat_on_channel`, the shared Finance channel
+(`workspace_chat_messages`, workspace `finances`) is the message store. Each Finance message's
+body, author, record links and time live on its channel row; `finance_chat_message_facts`, keyed by
+the same id, keeps the owner sequence, Finance idempotency key, reply sources, and run, operation
+and case links. Finance reads both through the `finance_chat_messages` view and writes both with
+`insertFinanceChatMessages` (`apps/api/src/finance/chat-messages.ts`) in its own transaction. Both
+are immutable (triggers), except that a deleted review case clears its link. An approved batch's
+result is queued in `finance_chat_deferred_posts` with the terminal approval state and posted in a
+separate short transaction, so channel contention never rolls that state back. Turns, batches,
+read cursors and the sequence allocator remain Finance-owned side tables keyed by message id;
+`finance_conversation_messages` is a frozen archive awaiting the contract drop
+([checklist](../issues/pr-finance-chat-retire.md)).
+
 Candidate settlement integrates committed financial-effect evidence with the guarded mutation
 transaction, as described below. A persisted reply alone is not proof that a financial action
 occurred, and it never supplies human budget approval. Other historical financial actions without

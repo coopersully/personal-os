@@ -4,7 +4,6 @@ import {
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
-  financeConversationMessages,
   financeMutationRecords,
   migrateDatabase,
   notificationAttemptItems,
@@ -21,6 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { encryptJson } from "../security.js";
 import { createFinanceActivityService } from "./activity-service.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 
 /** AUTHORED NOT_RUN: owning read adapter and real schema/keyset; no provider invocation. */
 describe.sequential("Finance Activity notification tenant and cursor persistence", () => {
@@ -254,16 +254,18 @@ describe.sequential("Finance Activity notification tenant and cursor persistence
       after: { answerId: randomUUID(), revision: "2", operationId, state: "accepted" },
       createdAt: sql`${stamp}::timestamptz`,
     });
-    await database.db.insert(financeConversationMessages).values({
-      userId: f.owner,
-      sequence: 1n,
-      authorKind: "user",
-      text: "Exact historical answer",
-      recordRefs: [{ kind: "contextual_question", id: questionId }],
-      sourceOperationId: operationId,
-      idempotencyKey: `answer:${operationId}`,
-      createdAt: sql`${stamp}::timestamptz`,
-    });
+    await insertFinanceChatMessages(database.db, [
+      {
+        userId: f.owner,
+        sequence: 1n,
+        authorKind: "user",
+        text: "Exact historical answer",
+        recordRefs: [{ kind: "contextual_question", id: questionId }],
+        sourceOperationId: operationId,
+        idempotencyKey: `answer:${operationId}`,
+        createdAt: new Date(stamp),
+      },
+    ]);
     await database.db.insert(financeMutationRecords).values({
       id: operationId,
       userId: f.owner,

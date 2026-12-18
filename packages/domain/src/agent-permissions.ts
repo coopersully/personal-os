@@ -119,7 +119,9 @@ export function resolveAgentPermission(
       ? (registered?.coordinatorVariant ?? registered)
       : action.workspace === "calendar"
         ? (registered?.calendarVariant ?? registered)
-        : registered;
+        : action.workspace === "tasks"
+          ? (registered?.tasksVariant ?? registered)
+          : registered;
   if (!policy.fullAccess) {
     if (policy.adoption === "legacy") return deny("legacy_policy");
     if (definition) {

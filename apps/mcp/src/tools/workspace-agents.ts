@@ -4,6 +4,7 @@ import {
   type AccessScope,
   isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
+  isTasksHostScopeSet,
   loadWorkspaceAgentInstructionsSchema,
   processWorkspaceChatSchema,
   registerManagedMailHostSchema,
@@ -20,8 +21,10 @@ export function registerWorkspaceAgentTools(
 ) {
   const coordinator = isCoordinatorHostScopeSet([...scopes]);
   const calendar = !coordinator && isCalendarHostScopeSet([...scopes]);
-  const hourly = coordinator || calendar;
-  const workspace = z.literal(coordinator ? "coordinator" : calendar ? "calendar" : "mail");
+  const tasks = !coordinator && !calendar && isTasksHostScopeSet([...scopes]);
+  const hourly = coordinator || calendar || tasks;
+  const own = calendar ? "calendar" : tasks ? "tasks" : "mail";
+  const workspace = z.literal(coordinator ? "coordinator" : own);
   const [codex, claude] = (
     hourly ? registerWorkspaceAgentHostSchema : registerManagedMailHostSchema
   ).options;
@@ -37,7 +40,9 @@ export function registerWorkspaceAgentTools(
         ? "Register the hourly coordinator on this exact connection. Pass workspace coordinator and the actual automation ID and cadence. Save the returned bootstrap as its prompt. Registration grants no new authority."
         : calendar
           ? "Register the hourly Calendar agent on this exact connection. Pass workspace calendar and the actual automation ID and cadence (Codex: 60-minute interval; Claude: 24 local times). Save the returned bootstrap as its prompt. Registration grants no new authority."
-          : "Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.",
+          : tasks
+            ? "Register the hourly Tasks agent on this exact connection. Pass workspace tasks and the actual automation ID and cadence (Codex: 60-minute interval; Claude: 24 local times). Save the returned bootstrap as its prompt. Registration grants no new authority."
+            : "Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.",
       inputSchema: registerSchema,
     },
     async ({ workspace: _workspace, ...input }) =>
@@ -45,7 +50,9 @@ export function registerWorkspaceAgentTools(
         ? apiResult(() => api.registerCoordinatorHost(input))
         : calendar
           ? apiResult(() => api.registerCalendarAgent(input))
-          : apiResult(() => api.registerManagedMailHost(input)),
+          : tasks
+            ? apiResult(() => api.registerTasksAgent(input))
+            : apiResult(() => api.registerManagedMailHost(input)),
   );
   server.registerTool(
     "load_workspace_instructions",
@@ -60,13 +67,15 @@ export function registerWorkspaceAgentTools(
         ? apiResult(() => api.loadCoordinatorInstructions(input))
         : calendar
           ? apiResult(() => api.loadCalendarAgentInstructions(input))
-          : apiResult(() => api.loadManagedMailHostInstructions(input)),
+          : tasks
+            ? apiResult(() => api.loadTasksAgentInstructions(input))
+            : apiResult(() => api.loadManagedMailHostInstructions(input)),
   );
   server.registerTool(
     "process_workspace_chat",
     {
       title: "Read or answer a workspace channel",
-      description: `Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (${calendar ? "calendar" : "mail"}); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.`,
+      description: `Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (${own}); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.`,
       inputSchema: processWorkspaceChatSchema,
     },
     async (input) => apiResult(() => api.workspaceChatTurn(input)),

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   financeBudgetAllocations,
   financeBudgetVersions,
-  financeConversationMessages,
   financeReviewBatchRuns,
   financeReviewCases,
   financeTransactions,
@@ -13,6 +12,7 @@ import {
   localDateAt,
   localDateToIso,
 } from "@personal-os/domain";
+import type { FinanceChatMessageInsert } from "../finance/chat-messages.js";
 
 /** Local demo only. No grants, live sources, execution or approval are seeded. */
 export function fixtureFinanceConversationPreview(
@@ -127,7 +127,7 @@ export function fixtureFinanceConversationPreview(
     createdAt: now,
     updatedAt: now,
   } satisfies typeof financeReviewBatchRuns.$inferInsert;
-  const recordRefs: NonNullable<(typeof financeConversationMessages.$inferInsert)["recordRefs"]> = [
+  const recordRefs: NonNullable<FinanceChatMessageInsert["recordRefs"]> = [
     { kind: "budget_plan", id: budget.planId, budgetVersionId },
     { kind: "review_batch", id: batchId },
     { kind: "transaction", id: id(9023) },

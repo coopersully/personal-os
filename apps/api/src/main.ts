@@ -189,9 +189,9 @@ async function dispatchFinanceChannelOutbox(): Promise<void> {
     );
     throw new Error("Finance channel outbox dispatch failed.");
   });
-  if (result.retried || result.conflicts)
+  if (result.retried || result.conflicts || result.rescheduled)
     process.stdout.write(
-      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts.\n`,
+      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts; ${result.posted} chat posts, ${result.rescheduled} rescheduled.\n`,
     );
 }
 

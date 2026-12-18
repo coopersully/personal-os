@@ -61,8 +61,10 @@ describe.sequential("schema baseline migration", () => {
         // workspace_agent_step_overlays (0228), finance_channel_outbox (0229),
         // calendar_agent_events (0230), the two waitlist tables (0220, 0222),
         // knowledge_usage_events (0231), active_reminder_preferences (0233),
-        // finance_balance_snapshots (0235) and finance_forecast_predictions (0236).
-      ).toEqual([{ count: 228 }]);
+        // finance_balance_snapshots (0235) and finance_forecast_predictions (0236),
+        // tasks_agent_items (0237), and finance_chat_message_facts and
+        // finance_chat_deferred_posts (0238).
+      ).toEqual([{ count: 231 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

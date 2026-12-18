@@ -4,7 +4,7 @@ import { workspaceAgents } from "@personal-os/domain";
  * The Calendar agent's hourly instructions. Calendar owns fixed-time events and every time clash
  * (docs/specs/workspace-agents.md, "Who owns what" and open decision 5).
  */
-export const CALENDAR_AGENT_INSTRUCTION_VERSION = 1;
+export const CALENDAR_AGENT_INSTRUCTION_VERSION = 2;
 
 /** Shown to the person to copy into their agent, so it uses person-facing names. */
 export const calendarAgentInstallInstructions =
@@ -48,7 +48,7 @@ export const calendarAgentSteps = [
   {
     id: "week",
     title: "Sunday plan",
-    text: "Tasks picks which tasks get time this week and Calendar picks when; the coordinator may refine the combined plan. Until the Tasks agent hands you its picks, don’t schedule tasks yourself.",
+    text: "Tasks picks which tasks get time this week and Calendar picks when; the coordinator may refine the combined plan. On the person’s Sunday, read the Tasks agent’s picks with list_week_task_picks. For each pick, find a free slot of its estimate (or an hour) before its due date and list the proposed times in your run report, and in the Calendar channel when the person asks. Never create, change or schedule tasks yourself. With no picks, do nothing.",
   },
   {
     id: "report",

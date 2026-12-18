@@ -1,7 +1,7 @@
 import {
   type Database,
+  financeChatMessages,
   financeContextRevisions,
-  financeConversationMessages,
   financeSmsCompletions,
   notificationPreferences,
   textInboundClaims,
@@ -171,14 +171,14 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
           const [chatMessage] =
             row.financeDisposition === "context_captured"
               ? await tx
-                  .select({ id: financeConversationMessages.id })
-                  .from(financeConversationMessages)
+                  .select({ id: financeChatMessages.id })
+                  .from(financeChatMessages)
                   .where(
                     and(
-                      eq(financeConversationMessages.userId, row.userId),
-                      eq(financeConversationMessages.sourceOperationId, row.id),
-                      eq(financeConversationMessages.idempotencyKey, `sms-context:${row.id}`),
-                      eq(financeConversationMessages.authorKind, "user"),
+                      eq(financeChatMessages.userId, row.userId),
+                      eq(financeChatMessages.sourceOperationId, row.id),
+                      eq(financeChatMessages.idempotencyKey, `sms-context:${row.id}`),
+                      eq(financeChatMessages.authorKind, "user"),
                     ),
                   )
                   .limit(1)

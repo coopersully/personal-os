@@ -8882,3 +8882,75 @@ export const calendarAgentEvents = pgTable(
     ),
   ],
 );
+
+/**
+ * What the Tasks agent did or asks: to-dos found in Mail (cards the person answers), tasks it
+ * closed on evidence (with Undo), and stale-task questions. `dedupe_key` keeps each once: one
+ * card per Mail message, one close-out per task and evidence, one question per task revision,
+ * one plan per week.
+ */
+export const tasksAgentItems = pgTable(
+  "tasks_agent_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"suggestion" | "close_out" | "stale" | "week_plan">().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "closed" | "undone">()
+      .notNull()
+      .default("pending"),
+    /** Bumped by every answer and Undo, so a stale answer is refused. */
+    revision: integer("revision").notNull().default(1),
+    dedupeKey: text("dedupe_key").notNull(),
+    taskId: uuid("task_id").references(() => reminders.id, { onDelete: "set null" }),
+    /** The task revision the agent saw when it asked or closed. */
+    taskRevision: integer("task_revision"),
+    /** The task revision right after this item's own change, so Undo only reverses that. */
+    resultRevision: integer("result_revision"),
+    mailMessageId: uuid("mail_message_id").references(() => mailMessages.id, {
+      onDelete: "set null",
+    }),
+    mailThreadId: uuid("mail_thread_id").references(() => mailThreads.id, {
+      onDelete: "set null",
+    }),
+    hostScheduleId: uuid("host_schedule_id").references(() => automationHostSchedules.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    /** Kind-specific proposal: the task fields from Mail, the stale action, or the week's picks. */
+    proposal: jsonb("proposal").$type<Record<string, unknown>>().notNull().default({}),
+    /** What a yes replaced, such as the previous due date, so Undo can put it back. */
+    previous: jsonb("previous").$type<Record<string, unknown>>(),
+    evidenceKind: text("evidence_kind"),
+    evidenceId: uuid("evidence_id"),
+    evidenceSummary: text("evidence_summary"),
+    reason: text("reason"),
+    /** SHA-256 of the accepted input, so a retry is recognized and a different one refused. */
+    inputFingerprint: text("input_fingerprint").notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    /** The actor that answered; only they may undo the answer. */
+    answeredBy: text("answered_by"),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("tasks_agent_items_dedupe_idx").on(table.userId, table.dedupeKey),
+    index("tasks_agent_items_user_created_idx").on(table.userId, table.createdAt),
+    index("tasks_agent_items_task_idx").on(table.taskId),
+    check(
+      "tasks_agent_items_kind_check",
+      sql`${table.kind} IN ('suggestion', 'close_out', 'stale', 'week_plan')`,
+    ),
+    check(
+      "tasks_agent_items_status_check",
+      sql`${table.status} IN ('pending', 'accepted', 'declined', 'closed', 'undone')`,
+    ),
+    check(
+      "tasks_agent_items_evidence_kind_check",
+      sql`${table.evidenceKind} IS NULL OR ${table.evidenceKind} IN ('mail_message', 'calendar_event', 'reminder')`,
+    ),
+    check("tasks_agent_items_fingerprint_check", sql`${table.inputFingerprint} ~ '^[0-9a-f]{64}$'`),
+  ],
+);

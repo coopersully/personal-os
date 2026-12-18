@@ -86,6 +86,12 @@ passed, including an isolated PostgreSQL rehearsal over Finance migration 0239 a
 Both invitation paths bound the grants. Preferences could not expand them. The old session and
 bearer lost Calendar access and only the person could edit Finance upkeep.
 
+At `a6def42be`, owners could still revoke sessions, personal tokens and OAuth clients after
+downgrade. Stale OAuth codes and refresh tokens could not issue new credentials. At `5ed74a34d`,
+22 focused checks passed across the isolated PostgreSQL rehearsal, OAuth service, Expo and Vite
+component tests. Settings separates original grants from current access. Only a live personal
+token with Finances read can still read upkeep steps on a Finances-only account.
+
 Keep restricted invitations disabled. After 0239 lands on main, allocate and replay the account
 migration. I1 must recheck [account grants and revision](../../../apps/api/src/account-entitlements.ts)
 at dispatch. Browser, device, background delivery, MCP and export acceptance remain open.

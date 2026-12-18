@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
   createDatabaseClient,
   type DatabaseClient,
+  type EncryptedCredentials,
   financeAccounts,
   financeBalanceSnapshots,
   financeProviderItems,
@@ -10,10 +11,11 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
+import { createBalanceExport } from "./balance-export.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
 
@@ -28,6 +30,8 @@ describe.sequential("Finance balance evidence", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve("packages/database/migrations"));
+    await database.db.execute(sql`CREATE TABLE fixture_parts (
+      storage_key text, part_index integer, payload jsonb NOT NULL, PRIMARY KEY (storage_key, part_index))`);
   }, 240_000);
   afterAll(async () => {
     await database?.close();
@@ -102,5 +106,254 @@ describe.sequential("Finance balance evidence", () => {
     const context = await loadFinanceAuthorization({ db, principal, requestId: randomUUID() });
     await createFinanceAccountService({ db, now }).disconnect(accountId, "disconnect", context);
     expect(await read()).toEqual([original]);
+  });
+
+  function exporter(principal: Principal, accountIds: string[]) {
+    type Dependencies = Parameters<typeof createBalanceExport>[0];
+    const grant: Awaited<ReturnType<Dependencies["authorize"]>> = {
+      entitlements: { userId: principal.userId, revision: 1, workspaces: ["finances"] },
+      scopeRevision: "1",
+      observations: { kind: "all" },
+      cutoff: now(),
+      accountIds,
+    };
+    const recordDisclosure = vi.fn<Dependencies["recordDisclosure"]>().mockResolvedValue(undefined);
+    const deps: Dependencies = {
+      db: database.db,
+      now,
+      encryptionKey: randomBytes(32).toString("base64"),
+      authorize: async () => grant,
+      recordDisclosure,
+      store: {
+        async put(tx, key, index, part) {
+          await tx.execute(
+            sql`INSERT INTO fixture_parts VALUES (${key},${index},${JSON.stringify(part)}::jsonb)`,
+          );
+        },
+        async get(tx, key, index) {
+          const { rows } = await tx.execute<{ payload: EncryptedCredentials | "invalidated" }>(
+            sql`SELECT payload FROM fixture_parts WHERE storage_key=${key} AND part_index=${index}`,
+          );
+          return rows[0]?.payload ?? null;
+        },
+        async invalidate(tx, key) {
+          await tx.execute(
+            sql`DELETE FROM fixture_parts WHERE storage_key=${key} AND part_index>=0`,
+          );
+          await tx.execute(
+            sql`UPDATE fixture_parts SET payload='"invalidated"'::jsonb WHERE storage_key=${key} AND part_index=-1`,
+          );
+        },
+      },
+    };
+    return { grant, recordDisclosure, deps, ...createBalanceExport(deps) };
+  }
+
+  it("resumes a lossless fixed snapshot across 5,000 rows, an edit and a backfill", async () => {
+    const { db, principal, accountId, original } = await fixture();
+    const other = await fixture();
+    const excluded = randomUUID();
+    await db.insert(financeAccounts).values({
+      id: excluded,
+      userId: principal.userId,
+      institution: "Excluded",
+      name: "Excluded",
+      provider: "manual",
+      status: "manual",
+    });
+    await db.insert(financeBalanceSnapshots).values([
+      { ...original, id: randomUUID(), accountId: excluded },
+      {
+        ...original,
+        id: randomUUID(),
+        createdAt: new Date(now().getTime() + 1),
+        observedAt: now(),
+      },
+    ]);
+    await db.execute(sql`INSERT INTO finance_balance_snapshots
+      (id, user_id, account_id, observed_at, observed_on, created_at, balance_cents, currency_code)
+      SELECT ('00000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,
+        ${principal.userId}, ${accountId}, '2026-01-01T00:00:00.123456Z'::timestamptz + i * interval '1 second',
+        '2026-01-01', '2026-01-02', CASE WHEN i = 1 THEN NULL ELSE 9007199254740992 + i END, 'USD'
+      FROM generate_series(1,4999) i`);
+    const api = exporter(principal, [accountId, other.accountId]);
+    const manifest = await api.create(principal, randomUUID());
+    expect(manifest.parts.map((part) => part.count)).toEqual(Array(20).fill(250));
+    const first = await api.retrieve(principal, manifest.id, 0);
+    expect(first.records[0]).toMatchObject({
+      balanceCents: null,
+      observedAt: "2026-01-01T00:00:01.123456Z",
+    });
+    expect(first.records[1]?.balanceCents).toBe("9007199254740994");
+    await db
+      .update(financeBalanceSnapshots)
+      .set({ balanceCents: 777 })
+      .where(eq(financeBalanceSnapshots.id, original.id));
+    await db.insert(financeBalanceSnapshots).values({
+      ...original,
+      id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      observedAt: new Date("2026-02-02"),
+    });
+    api.grant.cutoff = new Date(now().getTime() + 1_000);
+    const resumed = createBalanceExport(api.deps);
+    expect(await resumed.create(principal, manifest.id)).toEqual(manifest);
+    const ids = new Set<string>();
+    let page = first;
+    for (const [index, descriptor] of manifest.parts.entries()) {
+      if (index > 0) page = await resumed.retrieve(principal, manifest.id, index);
+      expect(page.cutoff).toBe(manifest.cutoff);
+      expect(page.next).toBe(index === 19 ? null : index + 1);
+      expect(createHash("sha256").update(JSON.stringify(page.records)).digest("hex")).toBe(
+        descriptor.sha256,
+      );
+      for (const row of page.records) ids.add(row.id);
+    }
+    expect(ids.size).toBe(5000);
+    expect(page.records.at(-1)).toMatchObject({ id: original.id, balanceCents: "-12345" });
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
+      operation: "finance.balance.export.retrieve",
+      outcome: "allowed",
+      cutoff: now(),
+      recordIds: page.records.map((row) => row.id),
+      resultDigest: manifest.parts.at(-1)?.sha256,
+    });
+    expect(await resumed.retrieve(principal, manifest.id, 19)).toEqual(page);
+    api.grant.cutoff = now();
+    const fresh = await api.create(principal, randomUUID());
+    expect(fresh.parts.at(-1)?.count).toBe(1);
+    expect((await api.retrieve(principal, fresh.id, 19)).records.at(-1)).toMatchObject({
+      id: original.id,
+      balanceCents: "777",
+    });
+    expect((await api.retrieve(principal, fresh.id, 20)).next).toBeNull();
+    api.grant.entitlements = { userId: principal.userId, revision: 2, workspaces: ["tasks"] };
+    await expect(resumed.retrieve(principal, manifest.id, 1)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    api.grant.entitlements = { userId: principal.userId, revision: 1, workspaces: ["finances"] };
+    await expect(resumed.retrieve(principal, manifest.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+
+  it("keeps a disconnected observation exportable and denies stale grants without disclosing IDs", async () => {
+    const { db, principal, accountId, original } = await fixture();
+    const context = await loadFinanceAuthorization({ db, principal, requestId: randomUUID() });
+    await createFinanceAccountService({ db, now }).disconnect(accountId, "disconnect", context);
+    const api = exporter(principal, [accountId]);
+    const { id } = await api.create(principal, randomUUID());
+    const denied = { code: "forbidden" };
+    await expect(api.retrieve(principal, id, 90)).rejects.toMatchObject(denied);
+    await expect(
+      api.retrieve({ ...principal, actorId: randomUUID(), actorType: "agent" }, id, 0),
+    ).rejects.toMatchObject(denied);
+    const other = await fixture();
+    api.grant.entitlements = {
+      userId: other.principal.userId,
+      revision: 1,
+      workspaces: ["finances"],
+    };
+    await expect(api.retrieve(other.principal, id, 0)).rejects.toMatchObject(denied);
+    api.grant.entitlements = { userId: principal.userId, revision: 1, workspaces: ["finances"] };
+    expect((await api.retrieve(principal, id, 0)).records).toMatchObject([
+      { id: original.id, balanceCents: "-12345" },
+    ]);
+    api.grant.accountIds = [];
+    await expect(api.retrieve(principal, id, 0)).rejects.toMatchObject(denied);
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
+      outcome: "denied",
+      fields: [],
+      recordIds: [],
+    });
+    const empty = await api.create(principal, randomUUID());
+    expect((await api.retrieve(principal, empty.id, 0)).records).toEqual([]);
+    api.grant.accountIds = [accountId];
+    await expect(api.retrieve(principal, id, 0)).rejects.toMatchObject(denied);
+    for (const entitlements of [null, { userId: principal.userId, revision: 2, workspaces: [] }]) {
+      api.grant.entitlements = entitlements;
+      await expect(api.create(principal, randomUUID())).rejects.toMatchObject(denied);
+    }
+  });
+
+  it("refuses an altered part, stale cutoff and expired snapshot", async () => {
+    const { principal, accountId } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const first = await api.create(principal, randomUUID());
+    const get = api.deps.store.get;
+    api.deps.store.get = async (...args) => {
+      const part = await get(...args);
+      if (!part || part === "invalidated" || args[2] !== 0) return part;
+      return { ...part, tag: "tampered" };
+    };
+    await expect(api.retrieve(principal, first.id, 0)).rejects.toThrow();
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
+      outcome: "failed",
+      fields: [],
+      recordIds: [],
+    });
+    api.deps.store.get = get;
+    await expect(api.retrieve(principal, first.id, 0)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(api.create(principal, first.id)).rejects.toMatchObject({ code: "forbidden" });
+    const stale = await api.create(principal, randomUUID());
+    api.grant.cutoff = new Date(now().getTime() - 1);
+    await expect(api.retrieve(principal, stale.id, 0)).rejects.toMatchObject({ code: "forbidden" });
+    const second = await api.create(principal, randomUUID());
+    const later = createBalanceExport({ ...api.deps, now: () => new Date(second.expiresAt) });
+    await expect(later.retrieve(principal, second.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+
+  it("constrains observation time independently of ingestion and invalidates a narrower retry", async () => {
+    const { db, principal, accountId, original } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const start = original.observedAt,
+      endExclusive = new Date(start.getTime() + 5_000);
+    api.grant.observations = { kind: "range", start, endExclusive };
+    const old = {
+      ...original,
+      id: randomUUID(),
+      createdAt: now(),
+      observedAt: new Date(start.getTime() - 1),
+    };
+    const late = {
+      ...original,
+      id: randomUUID(),
+      createdAt: now(),
+      observedAt: new Date(start.getTime() + 1),
+    };
+    await db
+      .insert(financeBalanceSnapshots)
+      .values([old, late, { ...old, id: randomUUID(), observedAt: endExclusive }]);
+    const manifest = await api.create(principal, randomUUID());
+    const page = await api.retrieve(principal, manifest.id, 0);
+    expect(page.records.map((row) => row.id).sort()).toEqual([original.id, late.id].sort());
+    api.grant.observations = { kind: "range", start: late.observedAt, endExclusive };
+    await expect(api.create(principal, manifest.id)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(api.retrieve(principal, manifest.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const fresh = await api.create(principal, randomUUID());
+    expect((await api.retrieve(principal, fresh.id, 0)).records).toMatchObject([{ id: late.id }]);
+  });
+
+  it("stops after a receipt outage, an erasure or a workspace revocation", async () => {
+    const { db, principal, accountId, original } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const first = await api.create(principal, randomUUID());
+    api.recordDisclosure.mockRejectedValueOnce(new Error("Recorder unavailable"));
+    await expect(api.retrieve(principal, first.id, 0)).rejects.toThrow("Recorder unavailable");
+    await db.delete(financeBalanceSnapshots).where(eq(financeBalanceSnapshots.id, original.id));
+    api.grant.scopeRevision = "2";
+    await expect(api.retrieve(principal, first.id, 0)).rejects.toMatchObject({ code: "forbidden" });
+    const second = await api.create(principal, randomUUID());
+    api.grant.entitlements = null;
+    await expect(api.retrieve(principal, second.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
+      outcome: "denied",
+      recordIds: [],
+    });
   });
 });

@@ -56,6 +56,11 @@
 
 ## F6 · Device and design acceptance
 
+**Clients and release · iPhone dock.** At `7707884ed`, all 45 backdrop and navigation tests
+passed. The dock follows Reduce Transparency on launch and live changes, keeps the scrolling
+area clear and stays opaque if the initial read fails. The signed iPhone pass still needs
+contrast, VoiceOver, tapping and scrolling checks. Widget disclosure and expiry depend on I6.
+
 - [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.
 - [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.
 - [ ] Use the [verified app and phone](../../knowledge/operations.md#apple). Provision the missing App Intents ID, refresh device profiles, check shared groups and signed entitlements, then compare the next build number to TestFlight. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.

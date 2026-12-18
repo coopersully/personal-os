@@ -100,3 +100,7 @@ Main CI on 2b863693 failed two browser acceptance specs on both viewports:
   button measurement polls the same way.
 - [x] Both specs pass locally on desktop and mobile Chromium, twice each.
 - [ ] Full browser acceptance green on the PR (`ci:full`) and on main after merge.
+- Node tests shard 3 failed twice under load, on different tests: `ritual-settings.views.test.tsx` on
+  main and `account-setup.test.tsx` on PR 645. Both asserted a side effect (a toast, a sessionStorage
+  write) in the same tick the UI appeared. Each now waits for it with `waitFor`; the expected values
+  are unchanged.

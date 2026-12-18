@@ -340,7 +340,9 @@ it("replays setup from Settings without touching first-run progress", async () =
     action: "preferences",
     selectedWorkspaces: ["tasks"],
   });
-  expect(window.sessionStorage.getItem("nohmi.setup-replay.owner")).toBe("workspaces");
+  await waitFor(() =>
+    expect(window.sessionStorage.getItem("nohmi.setup-replay.owner")).toBe("workspaces"),
+  );
   fireEvent.click(screen.getByRole("button", { name: "exit setup" }));
   expect(h.navigate).toHaveBeenCalledWith("/settings?page=profile&subpage=setup", {
     replace: true,

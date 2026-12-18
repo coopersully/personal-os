@@ -1,6 +1,6 @@
 // Checks a web release output (the Expo web export) before it is served or packaged:
 //
-//   node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...
+//   node scripts/check-web-release.mjs <output-dir> [--ci-candidate] [--env-file <path>]...
 //
 // - /release.json names the revision, target and public configuration, and that
 //   configuration holds only EXPO_PUBLIC_* keys.
@@ -8,7 +8,8 @@
 //   recognizable credential, appears in any output file.
 // - No wrong-platform modules: nothing in the browser bundle loads a native-only module, and
 //   Tauri code appears only as the desktop bridge the shared web UI loads behind `isTauri()`.
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -134,38 +135,121 @@ export function inspectText(path, text, secrets) {
   return problems;
 }
 
+/** The public configuration a web bundle may carry; everything else stays out of the build. */
+export const publicConfigKeys = [
+  "EXPO_PUBLIC_API_BASE_URL",
+  "EXPO_PUBLIC_API_URL",
+  "EXPO_PUBLIC_APP_URL",
+];
+
+/** Defaults per target. e2e matches the export test host (e2e/renderer.ts, e2e/serve.ts). */
+export const targetDefaults = {
+  e2e: {
+    // Same-origin browser API, as in the Vite suite.
+    EXPO_PUBLIC_API_BASE_URL: "",
+    EXPO_PUBLIC_API_URL: "http://127.0.0.1:5184",
+    EXPO_PUBLIC_APP_URL: "http://127.0.0.1:5184",
+  },
+};
+
+export function configDigest(config) {
+  return createHash("sha256")
+    .update(JSON.stringify(Object.entries(config).sort()))
+    .digest("hex");
+}
+
+export function webShell(config) {
+  return config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1" ? "expo-native" : "web-compat";
+}
+
+// The two generated receipts describe each other. Hash the payload only, including binary
+// assets and their paths, in an order independent of filesystem enumeration and platform.
+export function webArtifactDigest(directory) {
+  const root = resolve(directory);
+  return payloadDigest(root, outputFiles(root));
+}
+
+function payloadDigest(root, entries) {
+  const files = entries
+    .map((file) => relative(root, file).split(sep).join("/"))
+    .filter((path) => path !== "release.json" && path !== "static-output.json")
+    .sort();
+  const hash = createHash("sha256");
+  for (const path of files) {
+    const digest = createHash("sha256")
+      .update(readFileSync(join(root, path)))
+      .digest("hex");
+    hash.update(JSON.stringify([path, digest]));
+  }
+  return hash.digest("hex");
+}
+
 /** The problems in a release stamp. */
 export function inspectStamp(stamp) {
   const problems = [];
   if (!stamp || typeof stamp !== "object") return ["/release.json is missing or not JSON"];
+  if (stamp.version !== 2) problems.push("/release.json: unsupported stamp version");
   // Only a non-production build may carry the explicit local identity instead of a commit.
   const localBuild = stamp.revision === localRevision && stamp.target !== "production";
   if (!localBuild && !/^[0-9a-f]{40}$/.test(stamp.revision ?? ""))
     problems.push("/release.json: revision is not a full commit SHA");
-  if (typeof stamp.target !== "string" || !stamp.target)
+  if (typeof stamp.target !== "string" || !/^[a-z][\w-]*$/.test(stamp.target))
     problems.push("/release.json: target is missing");
   if (stamp.renderer !== "expo-export") problems.push("/release.json: renderer is not expo-export");
-  const keys = Object.keys(stamp.publicConfig ?? {});
-  for (const key of keys) {
-    if (!key.startsWith("EXPO_PUBLIC_"))
-      problems.push(`/release.json: publicConfig carries the non-public key ${key}`);
+  if (stamp.channel !== "web") problems.push("/release.json: expected web channel");
+  const config = stamp.publicConfig ?? {};
+  if (stamp.shell !== webShell(config))
+    problems.push("/release.json: shell disagrees with publicConfig");
+  if (stamp.target === "production" && webShell(config) !== "web-compat")
+    problems.push("/release.json: production shell cutover is not enabled");
+  for (const key of publicConfigKeys) {
+    if (
+      typeof config[key] !== "string" ||
+      (key !== "EXPO_PUBLIC_API_BASE_URL" && !config[key].trim())
+    )
+      problems.push(`/release.json: missing or invalid ${key}`);
   }
-  if (!/^[0-9a-f]{64}$/.test(stamp.configDigest ?? ""))
-    problems.push("/release.json: configDigest is missing");
+  for (const key of Object.keys(config)) {
+    if (publicConfigKeys.includes(key)) continue;
+    if (key === "EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL" && config[key] === "1") continue;
+    const reason = key.startsWith("EXPO_PUBLIC_") ? "unexpected" : "non-public";
+    problems.push(`/release.json: publicConfig carries the ${reason} key ${key}`);
+  }
+  if (stamp.configDigest !== configDigest(config))
+    problems.push("/release.json: configDigest does not match publicConfig");
+  if (!/^[0-9a-f]{64}$/.test(stamp.artifactDigest ?? ""))
+    problems.push("/release.json: artifactDigest is missing");
   return problems;
 }
 
+// The export host serves what stat() resolves, including symlink targets. Never let
+// an entry it could serve escape either the payload digest or the configuration scan.
 function outputFiles(root) {
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
+  if (!lstatSync(root).isDirectory()) throw new Error("unsupported release root");
+  const files = [];
+  function visit(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile()) files.push(path);
+      else throw new Error(`unsupported release entry: ${relative(root, path)}`);
+    }
+  }
+  visit(root);
+  return files;
 }
 
-export function checkWebRelease(directory, envFiles = []) {
+export function checkWebRelease(directory, envFiles = [], ciRevision) {
   const root = resolve(directory);
   const secrets = envFiles.flatMap((file) =>
     privateValues(parseEnvFile(readFileSync(file, "utf8"))),
   );
+  let files;
+  try {
+    files = outputFiles(root);
+  } catch (error) {
+    return [error.message];
+  }
   let stamp = null;
   try {
     stamp = JSON.parse(readFileSync(join(root, "release.json"), "utf8"));
@@ -173,7 +257,21 @@ export function checkWebRelease(directory, envFiles = []) {
     // Reported by inspectStamp.
   }
   const problems = inspectStamp(stamp);
-  for (const file of outputFiles(root)) {
+  // A different run can have perfectly valid digests. Bind the downloaded candidate
+  // to the browser job's checkout, including the merge commit for a pull request.
+  if (ciRevision !== undefined) {
+    if (!/^[0-9a-f]{40}$/.test(ciRevision) || stamp?.revision !== ciRevision)
+      problems.push("/release.json: revision does not match the CI checkout (GITHUB_SHA)");
+    if (stamp?.target !== "e2e")
+      problems.push("/release.json: the CI browser candidate requires target e2e");
+    for (const [key, expected] of Object.entries(targetDefaults.e2e)) {
+      if (stamp?.publicConfig?.[key] !== expected)
+        problems.push(`/release.json: ${key} does not match the CI browser host`);
+    }
+  }
+  if (stamp && stamp.artifactDigest !== payloadDigest(root, files))
+    problems.push("/release.json: artifactDigest does not match the web payload");
+  for (const file of files) {
     const path = `/${relative(root, file).split(sep).join("/")}`;
     if (!textFile.test(path)) continue;
     problems.push(...inspectText(path, readFileSync(file, "utf8"), secrets));
@@ -185,15 +283,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   const envFiles = [];
   let directory;
+  let ciRevision;
   for (let index = 0; index < args.length; index++) {
     if (args[index] === "--env-file") envFiles.push(args[++index]);
+    else if (args[index] === "--ci-candidate") ciRevision = process.env.GITHUB_SHA ?? "";
     else directory = args[index];
   }
   if (!directory) {
-    console.error("Usage: node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...");
+    console.error(
+      "Usage: node scripts/check-web-release.mjs <output-dir> [--ci-candidate] [--env-file <path>]...",
+    );
     process.exit(2);
   }
-  const problems = checkWebRelease(directory, envFiles);
+  const problems = checkWebRelease(directory, envFiles, ciRevision);
   if (problems.length) {
     console.error(`${problems.length} web release problem(s):\n${problems.join("\n")}`);
     process.exit(1);

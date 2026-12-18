@@ -122,6 +122,13 @@ jobs:
           name: macos-installer-${{ matrix.arch }}
           path: apps/desktop/src-tauri/target/release/bundle/dmg/*
 
+      # Keep evidence apart from the public installers and updater signing inputs.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-provenance-${{ matrix.arch }}
+          path: apps/desktop/src-tauri/target/release/bundle/provenance/*.json
+          if-no-files-found: error
+
   publish:
     if: startsWith(needs.prepare.outputs.tag, 'v')
     permissions:

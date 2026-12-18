@@ -47,6 +47,14 @@
 
 ## F5 · One application and a safe cutover
 
+**Clients and release · December 18 · [4fcf12195](https://github.com/coopersully/personal-os/commit/4fcf12195020ef3139e81ecfe81c90f1faf0f037).**
+[Release checks](../../engineering/expo-web-migration.md#release-wiring) passed for web identity
+(19 tests covering origins, stamps and filesystem entries), desktop packaging rules and metadata
+(13), and Vite draft revision recovery (2). Chromium exercised an old tab and a simulated write
+on fixture builds. Release integration still owns exported signup, deep link and **Check again**
+execution, signed Mac launch and artifact comparison, hands-on parity and rollback with a queued
+write on real candidate builds. Production web and signed Mac remain on Vite.
+
 - [ ] Record revision, channel, configuration digest, renderer, active shell and artifact digest separately. Check web and both signed Mac build overrides against the Expo parity gates. Open signup, an authenticated deep link and a recovered Mail draft on the actual candidate. Roll back with an old tab and a queued write.
 - [ ] Build new flows in Expo. Run the demo Mac hands-on pass before switching signed Mac releases and production web. Verify Settings, item reviews, File menu compose and unsaved edits on each applicable client. Retire Vite only after parity and rollback checks.
 - [ ] **Platform** reconcile the [route inventory](../../engineering/expo-route-inventory.md) with every legacy route, flag, connector action, tool and generated public asset. Assign gaps to a domain. Retain deep links, auth return, history and unsaved edits. Verify a new session, upgrade and sign-out.

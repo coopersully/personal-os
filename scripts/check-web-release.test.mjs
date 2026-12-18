@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
+import { exportUsesNativeShell } from "../e2e/release-shell.mjs";
 import {
   buildEnvironment,
   publicConfig,
@@ -15,8 +17,10 @@ import {
   inspectText,
   parseEnvFile,
   privateValues,
+  webArtifactDigest,
 } from "./check-web-release.mjs";
 
+const artifactDigest = "a".repeat(64);
 const revision = "0123456789abcdef0123456789abcdef01234567";
 
 test("only public configuration reaches the bundler", () => {
@@ -40,13 +44,24 @@ test("only public configuration reaches the bundler", () => {
 
 test("the release stamp names revision, target and a digest of the public configuration", () => {
   const config = publicConfig("e2e", {});
-  const stamp = releaseStamp({ revision, target: "e2e", config });
+  const stamp = releaseStamp({ artifactDigest, revision, target: "e2e", config });
+  assert.equal(stamp.channel, "web");
+  assert.equal(stamp.shell, "web-compat");
+  assert.match(inspectStamp({ ...stamp, configDigest: "0".repeat(64) }).join(), /configDigest/);
+  assert.match(inspectStamp({ ...stamp, shell: "expo-native" }).join(), /shell/);
   assert.deepEqual(inspectStamp(stamp), []);
-  assert.equal(stamp.configDigest, releaseStamp({ revision, target: "x", config }).configDigest);
+  assert.equal(
+    stamp.configDigest,
+    releaseStamp({ artifactDigest, revision, target: "x", config }).configDigest,
+  );
   assert.notEqual(
     stamp.configDigest,
-    releaseStamp({ revision, target: "e2e", config: { ...config, EXPO_PUBLIC_APP_URL: "x" } })
-      .configDigest,
+    releaseStamp({
+      artifactDigest,
+      revision,
+      target: "e2e",
+      config: { ...config, EXPO_PUBLIC_APP_URL: "x" },
+    }).configDigest,
   );
   assert.match(inspectStamp({ ...stamp, revision: "abc" }).join(), /revision/);
   assert.match(
@@ -54,6 +69,35 @@ test("the release stamp names revision, target and a digest of the public config
     /non-public key SECRET_KEY/,
   );
   assert.deepEqual(inspectStamp(null), ["/release.json is missing or not JSON"]);
+});
+
+test("the native shell is an explicit candidate setting, independent of the Expo renderer", () => {
+  const env = { ...publicConfig("e2e", {}), EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1" };
+  const config = publicConfig("e2e", env);
+  assert.equal(buildEnvironment(config, {}).EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
+  const stamp = releaseStamp({ artifactDigest, revision, target: "e2e", config });
+  assert.equal(stamp.shell, "expo-native");
+  assert.equal(stamp.renderer, "expo-export");
+  assert.deepEqual(inspectStamp(stamp), []);
+  assert.throws(() => publicConfig("production", env), /cutover/);
+  assert.match(inspectStamp({ ...stamp, target: "production" }).join(), /cutover/);
+});
+
+test("an internally consistent digest cannot bless an invalid release contract", () => {
+  const config = publicConfig("e2e", {});
+  const stamp = (config) => releaseStamp({ revision, target: "e2e", config, artifactDigest });
+  assert.match(inspectStamp({ ...stamp(config), version: 1 }).join(), /version/);
+  assert.match(inspectStamp({ ...stamp(config), channel: "mac-signed" }).join(), /channel/);
+  for (const key of Object.keys(config)) {
+    const missing = { ...config };
+    delete missing[key];
+    assert.match(inspectStamp(stamp(missing)).join(), new RegExp(key));
+  }
+  for (const extra of [
+    { EXPO_PUBLIC_FUTURE: "yes" },
+    { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "yes" },
+  ])
+    assert.match(inspectStamp(stamp({ ...config, ...extra })).join(), /unexpected/);
 });
 
 test("private values are the non-public, secret-shaped entries of an env file", () => {
@@ -117,13 +161,128 @@ test("an output is checked file by file with its stamp", (t) => {
   writeFileSync(join(root, "logo.png"), "a-very-private-session-secret");
   writeFileSync(
     join(root, "release.json"),
-    JSON.stringify(releaseStamp({ revision, target: "e2e", config: publicConfig("e2e", {}) })),
+    JSON.stringify(
+      releaseStamp({
+        artifactDigest: webArtifactDigest(root),
+        revision,
+        target: "e2e",
+        config: publicConfig("e2e", {}),
+      }),
+    ),
   );
   assert.deepEqual(checkWebRelease(root, [envFile]), []);
+  writeFileSync(join(root, "logo.png"), "modified non-text payload");
+  assert.match(checkWebRelease(root).join(), /artifactDigest/);
   writeFileSync(join(root, "_expo/leak.js"), "const s='a-very-private-session-secret'");
   assert.deepEqual(checkWebRelease(root, [envFile]), [
+    "/release.json: artifactDigest does not match the web payload",
     "/_expo/leak.js: contains the value of SESSION_SECRET",
   ]);
+});
+
+test("CI rejects a self-consistent candidate from another checkout or target", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "nohmi-candidate-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "index.html"), "<html></html>");
+  const config = publicConfig("e2e", {});
+  const stamp = (target) =>
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, config, target, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+  const check = (sha) =>
+    spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "check-web-release.mjs"), root, "--ci-candidate"],
+      { encoding: "utf8", env: sha ? { GITHUB_SHA: sha } : {} },
+    );
+  stamp("e2e");
+  assert.equal(check(revision).status, 0);
+  for (const wrong of ["a".repeat(40), undefined]) {
+    const result = check(wrong);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GITHUB_SHA/);
+  }
+  stamp("production");
+  assert.deepEqual(checkWebRelease(root), []);
+  const wrongTarget = check(revision);
+  assert.equal(wrongTarget.status, 1);
+  assert.match(wrongTarget.stderr, /target e2e/);
+});
+
+for (const key of ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_APP_URL"]) {
+  test(`CI rejects a recomputed candidate pointing ${key} outside the test host`, (t) => {
+    const root = mkdtempSync(join(tmpdir(), "nohmi-origin-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const config = publicConfig("e2e", { [key]: "https://wrong.example.test" });
+    writeFileSync(join(root, "index.html"), "<html></html>");
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, target: "e2e", config, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+    assert.deepEqual(checkWebRelease(root), []);
+    assert.match(checkWebRelease(root, [], revision).join(), new RegExp(key));
+  });
+}
+
+for (const entry of ["file", "dir", "fifo"]) {
+  test(`the release checker and build reject a ${entry} ${entry === "fifo" ? "entry" : "symlink"}`, {
+    skip: process.platform === "win32",
+  }, (t) => {
+    const parent = mkdtempSync(join(tmpdir(), "nohmi-entry-"));
+    t.after(() => rmSync(parent, { recursive: true, force: true }));
+    const root = join(parent, "web");
+    mkdirSync(root);
+    const config = publicConfig("e2e", {});
+    writeFileSync(
+      join(root, "release.json"),
+      JSON.stringify(
+        releaseStamp({ revision, target: "e2e", config, artifactDigest: webArtifactDigest(root) }),
+      ),
+    );
+    const path = join(root, "asset");
+    if (entry === "fifo") {
+      assert.equal(spawnSync("mkfifo", [path]).status, 0);
+    } else {
+      const outside = join(parent, "outside");
+      if (entry === "dir") mkdirSync(outside);
+      else writeFileSync(outside, "outside the candidate");
+      symlinkSync(outside, path, entry);
+    }
+    assert.match(checkWebRelease(root, [], revision).join(), /unsupported.*asset/);
+    assert.throws(() => webArtifactDigest(root), /unsupported.*asset/);
+  });
+}
+
+test("a missing stamp is allowed only for local export:web reuse", () => {
+  for (const localNative of [true, false]) {
+    const local = { ciCandidate: false, localNative };
+    assert.equal(exportUsesNativeShell(404, "", local), localNative);
+    assert.throws(() => exportUsesNativeShell(404, "", { ...local, ciCandidate: true }), /404/);
+    assert.throws(() => exportUsesNativeShell(500, "", local), /500/);
+  }
+});
+
+test("a served stamp overrides the runner shell and must be valid even locally", () => {
+  const config = publicConfig("e2e", { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1" });
+  const stamp = releaseStamp({ revision, target: "e2e", config, artifactDigest });
+  for (const ciCandidate of [true, false]) {
+    const options = { ciCandidate, localNative: false };
+    assert.equal(exportUsesNativeShell(200, JSON.stringify(stamp), options), true);
+    assert.throws(() => exportUsesNativeShell(200, "<html>", options), SyntaxError);
+    assert.throws(
+      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, version: 1 }), options),
+      /version/,
+    );
+    assert.throws(
+      () => exportUsesNativeShell(200, JSON.stringify({ ...stamp, target: "dev" }), options),
+      /target/,
+    );
+  }
 });
 
 test("production stamping needs a commit; only other targets may record a local identity", () => {
@@ -133,9 +292,14 @@ test("production stamping needs a commit; only other targets may record a local 
   assert.deepEqual(resolveRevision("local", "local"), { revision: "local" });
   assert.match(resolveRevision("local", "abc").error, /full commit SHA or `local`/);
   const config = publicConfig("e2e", {});
-  assert.deepEqual(inspectStamp(releaseStamp({ revision: "local", target: "local", config })), []);
+  assert.deepEqual(
+    inspectStamp(releaseStamp({ artifactDigest, revision: "local", target: "local", config })),
+    [],
+  );
   assert.match(
-    inspectStamp(releaseStamp({ revision: "local", target: "production", config })).join(),
+    inspectStamp(
+      releaseStamp({ artifactDigest, revision: "local", target: "production", config }),
+    ).join(),
     /revision/,
   );
 });

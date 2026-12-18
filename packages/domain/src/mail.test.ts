@@ -12,6 +12,7 @@ import {
   mailThreadSchema,
   mailThreadSummarySchema,
   parseMailSearch,
+  savedMailViewSchema,
   sendMailDraftInputSchema,
 } from "./mail.js";
 
@@ -112,6 +113,35 @@ describe("Mail thread summaries", () => {
       expect(parseMailSearch(formatted)).toEqual(edited);
       expect(formatMailSearch(parseMailSearch(formatted))).toBe(formatted);
     }
+  });
+
+  it("round-trips saved Mail views and keeps duplicate or unsupported filters literal", () => {
+    const search = parseMailSearch(
+      "intent:receipt intent:delivery reply:needed reply:waiting reply:unknown",
+    );
+    expect(search).toMatchObject({
+      intent: "receipt",
+      reply: "needed",
+      text: "intent:delivery reply:waiting reply:unknown",
+    });
+    expect(parseMailSearch(formatMailSearch(search))).toEqual(search);
+    const view = {
+      id: draftId,
+      name: "Bills",
+      accountIds: [accountId],
+      query: "intent:receipt reply:needed",
+    };
+    expect(savedMailViewSchema.parse(view)).toEqual(view);
+    for (const invalid of [
+      { accountIds: [] },
+      { accountIds: [accountId, accountId] },
+      { query: "account:home" },
+      { query: `account:${draftId}` },
+      { query: "a".repeat(201) },
+      { name: " " },
+      { query: "after:2026-05-01 before:2026-04-01" },
+    ])
+      expect(savedMailViewSchema.safeParse({ ...view, ...invalid }).success).toBe(false);
   });
 
   it("leaves the full thread contract used by the web client unchanged", () => {

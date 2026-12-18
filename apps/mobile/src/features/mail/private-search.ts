@@ -6,7 +6,7 @@ import { privateSearchId } from "./private-search-id";
 
 const key = (owner: string, epoch: number, scope: string) =>
   ["mail", owner, "private-search", epoch, scope] as const;
-type Entries = ReadonlyMap<string, string>;
+type Entries = ReadonlyMap<string, { text: string; accountIds?: string[] }>;
 const policy = { meta: resourceQueryMeta(MAIL_MESSAGE_RESOURCE), gcTime: 30 * 60_000 };
 
 /** Native inbox selection is local state, so a switch also revokes old route references. */
@@ -26,7 +26,9 @@ export function readMailSearch(
   scope = "native",
 ) {
   if (!isMailSearchReference(route.trim())) return route;
-  return owner ? client.getQueryData<Entries>(key(owner, epoch, scope))?.get(route) : undefined;
+  return owner
+    ? client.getQueryData<Entries>(key(owner, epoch, scope))?.get(route)?.text
+    : undefined;
 }
 
 /**
@@ -52,12 +54,16 @@ export function usePrivateMailSearch(owner: string | undefined, epoch = 0, scope
   }, [client, owner, epoch, scope]);
   return {
     read: (route: string) => readMailSearch(client, owner, epoch, route, scope),
-    save: (text: string) => {
-      if (!owner || !text) return "";
+    accounts: (route: string) =>
+      owner
+        ? client.getQueryData<Entries>(key(owner, epoch, scope))?.get(route)?.accountIds
+        : undefined,
+    save: (text: string, accountIds?: string[]) => {
+      if (!owner || (!text && !accountIds?.length)) return "";
       const token = `~mail-search-${privateSearchId()}`;
       const queryKey = key(owner, epoch, scope);
       const entries = new Map(client.getQueryData<Entries>(queryKey));
-      entries.set(token, text);
+      entries.set(token, { text, ...(accountIds?.length ? { accountIds: [...accountIds] } : {}) });
       if (entries.size > 128) {
         const oldest = entries.keys().next().value;
         if (oldest) entries.delete(oldest);

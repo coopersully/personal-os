@@ -12,11 +12,18 @@ import { connectedAccountHealthSchema, connectorSyncStatusSchema } from "./conne
 import type { AgentMutationPolicy } from "./feature-contracts.js";
 
 export {
+  type ChangeMailView,
+  changeMailViewSchema,
   formatMailSearch,
   isMailSearchReference,
+  MAIL_VIEW_LIMIT,
   type MailSearch,
   mailSearchDateError,
   parseMailSearch,
+  type SavedMailView,
+  type SavedMailViews,
+  savedMailViewSchema,
+  savedMailViewsSchema,
 } from "./mail-search.js";
 
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;

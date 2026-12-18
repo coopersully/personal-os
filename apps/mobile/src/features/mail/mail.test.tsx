@@ -66,6 +66,8 @@ const h = vi.hoisted(() => ({
   hosts: vi.fn(),
   calibration: vi.fn(),
   saveProfile: vi.fn(),
+  views: vi.fn(),
+  saveView: vi.fn(),
   createList: vi.fn(),
   updateList: vi.fn(),
   statuses: vi.fn(),
@@ -162,6 +164,8 @@ vi.mock("../auth/context", () => ({
     session: {
       epoch: () => h.epoch,
       api: () => ({
+        getSavedMailViews: h.views,
+        changeMailView: h.saveView,
         listMailThreadSummaries: h.summaries,
         getManagedMailHostSetup: h.hosts,
         getManagedMailCalibration: h.calibration,
@@ -263,6 +267,8 @@ const accounts = [
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.views.mockReset().mockResolvedValue({ revision: 0, views: [] });
+  h.saveView.mockReset();
   h.update.mockReset();
   h.snooze.mockReset();
   h.unsnooze.mockReset();
@@ -393,6 +399,152 @@ it("pages with the last row's cursor and shows each conversation once", async ()
   // The short last page ends the list: reaching the end again reads nothing more.
   act(() => h.endReached?.());
   expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+const sources = [
+  "f1000000-0000-4000-8000-0000000000c1",
+  "f1000000-0000-4000-8000-0000000000c2",
+].map((accountId) => ({
+  ...accounts[0],
+  accountId,
+  label: "Work",
+  provider: "google",
+  email: "same@example.test",
+  health: { state: "ready" },
+  historyCoverage: "partial",
+  capabilities: {
+    read: "available",
+    send: "reconnect",
+    drafts: "local",
+    unsubscribe: "unavailable",
+  },
+}));
+const inboxIds = sources.map((row) => row.accountId);
+const savedView = {
+  id: "f1000000-0000-4000-8000-0000000000d1",
+  accountIds: inboxIds,
+  name: "Invoices",
+  query: "from:billing intent:receipt",
+};
+const clickButton = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+it("shows per-account capabilities without claiming unknown or stale provider access", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: [sources[0], { ...sources[1], health: { state: "reconnect" } }],
+  });
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", { name: "Search filters" });
+  clickButton("Search filters");
+  clickButton("Account capabilities");
+  expect(await screen.findByRole("heading", { name: /same@example.test.*00c1/ })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /same@example.test.*00c2/ })).toBeVisible();
+  expect(screen.getByLabelText("Read, Available")).toBeVisible();
+  expect(screen.getByLabelText("Read, Reconnect")).toBeVisible();
+  expect(screen.getAllByLabelText("Star, Unknown")).toHaveLength(2);
+  expect(screen.getAllByLabelText("Drafts, In nohmi")).toHaveLength(2);
+  expect(screen.getAllByLabelText("Unsubscribe, Unavailable")).toHaveLength(2);
+});
+
+it("saves and corrects a named Mail view with both stable accounts, intent and reply state", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.params = { mailSearch: "from:billing" };
+  h.saveView.mockImplementation(async ({ view, expectedRevision }) => ({
+    revision: expectedRevision + 1,
+    views: [view],
+  }));
+  render(wrap(<InboxRoute />));
+  await screen.findByText(/Results for/);
+  clickButton("Search filters");
+  clickButton("Message intent, Any");
+  fireEvent.click(screen.getByRole("radio", { name: "Receipt" }));
+  clickButton("Reply state, Any");
+  fireEvent.click(screen.getByRole("radio", { name: "Needs a reply" }));
+  clickButton("Saved views");
+  fireEvent.change(await screen.findByLabelText("View name"), { target: { value: "Invoices" } });
+  clickButton("Save view");
+  const saved = {
+    ...savedView,
+    id: expect.any(String),
+    query: "from:billing intent:receipt reply:needed",
+  };
+  expect(h.saveView).toHaveBeenCalledExactlyOnceWith({ expectedRevision: 0, view: saved });
+  await screen.findByRole("button", { name: "Edit Invoices" });
+  clickButton("Edit Invoices");
+  fireEvent.change(screen.getByLabelText("Filename"), { target: { value: "invoice.pdf" } });
+  clickButton("Update view");
+  expect(h.saveView).toHaveBeenLastCalledWith({
+    expectedRevision: 1,
+    view: {
+      ...saved,
+      id: h.saveView.mock.calls[0]?.[0].view.id,
+      query: "from:billing filename:invoice.pdf intent:receipt reply:needed",
+    },
+  });
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(2));
+  const undo = h.toast.success.mock.calls[1][1];
+  expect(undo.duration).toBe(10000);
+  await act(async () => {
+    undo.action.onClick();
+    undo.action.onClick();
+  });
+  expect(h.saveView).toHaveBeenCalledTimes(3);
+  expect(h.saveView).toHaveBeenLastCalledWith({
+    expectedRevision: 2,
+    view: h.saveView.mock.calls[0][0].view,
+  });
+  h.epoch++;
+  h.toast.success.mock.calls[0][1].action.onClick();
+  expect(h.saveView).toHaveBeenCalledTimes(3);
+});
+
+it("restores a private saved Mail view across pages, pins both inboxes and stops on revoked access", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.views.mockResolvedValue({ revision: 3, views: [savedView] });
+  h.summaries.mockImplementation(async ({ query, beforeId }) =>
+    !query
+      ? []
+      : beforeId
+        ? [summary("older", { accountId: inboxIds[1], subject: "Earlier invoice" })]
+        : Array.from({ length: MAIL_PAGE_SIZE }, (_, i) =>
+            summary(String(i), { accountId: inboxIds[0], subject: `Receipt ${i}` }),
+          ),
+  );
+  const view = render(wrap(<InboxRoute />));
+  await screen.findByRole("button", { name: "Search filters" });
+  clickButton("Search filters");
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Invoices" }));
+  h.params = { mailSearch: expectPrivateSearch(savedView.query) };
+  view.rerender(wrap(<InboxRoute />));
+  await screen.findByText("Receipt 49");
+  act(() => client.setQueryData(["mail", h.owner, "accounts"], [...sources, accounts[1]]));
+  await act(async () => h.endReached?.());
+  expect(await screen.findByText("Earlier invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query: savedView.query, accountIds: inboxIds, beforeId: "49" }),
+  );
+  clickButton("Search filters");
+  fireEvent.change(screen.getByLabelText("Keywords"), { target: { value: "April" } });
+  clickButton("Apply");
+  const query = `April ${savedView.query}`;
+  h.params = { mailSearch: expectPrivateSearch(query) };
+  view.rerender(wrap(<InboxRoute />));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query, accountIds: inboxIds }),
+    ),
+  );
+  act(() =>
+    client.setQueryData(
+      ["mail", h.owner, "accounts"],
+      [sources[0], { ...sources[1], capabilities: { read: "reconnect" } }],
+    ),
+  );
+  expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+  expect(screen.queryByText("Earlier invoice")).toBeNull();
+  clickButton("Search filters");
+  clickButton("Saved views");
+  expect(await screen.findByRole("button", { name: "Open Invoices" })).toBeDisabled();
 });
 
 it("keeps Mail search filters, the visible conversation and selection across paging and partial sync", async () => {

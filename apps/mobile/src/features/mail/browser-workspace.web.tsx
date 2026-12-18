@@ -12,7 +12,7 @@ import { useSettingsAccent } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useMacCompose } from "../shell/mac-window";
-import { inboxName } from "./account-identity";
+import { canRestoreMailView, inboxName } from "./account-identity";
 import {
   browserMailScope,
   type MailFolder,
@@ -77,7 +77,9 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const conversationLayout = useMailConversationLayout();
   const { width } = useWindowDimensions();
   const accent = useSettingsAccent("mail");
-  const { accounts: accountIds, mailbox: folderId, thread: threadId, scope } = destination;
+  const { mailbox: folderId, thread: threadId, scope } = destination;
+  const pinned = privateSearch.accounts(destination.q ?? "");
+  const accountIds = pinned ?? destination.accounts;
   // Whether the open conversation was pushed over its list in this view, so closing it goes back.
   const pushed = useRef(false);
   const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
@@ -93,7 +95,9 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const every = !accountIds.length;
   const chosen = allAccounts.filter((account) => every || accountIds.includes(account.accountId));
   const awaitingAccounts = (!every || !!folderId) && !accounts.data;
-  const missing = accountIds.some((id) => !allAccounts.some((row) => row.accountId === id));
+  const missing =
+    accountIds.some((id) => !allAccounts.some((row) => row.accountId === id)) ||
+    (!!pinned && (accounts.isError || !canRestoreMailView(allAccounts, pinned)));
   const folders: MailFolder[] = (accounts.data ?? []).flatMap((account) =>
     sortMailboxes(account.mailboxes).map((mailbox) => ({
       id: mailbox.id,
@@ -408,7 +412,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
             scope={listScope}
             browser={{
               query,
-              search: (q) => go({ q: privateSearch.save(q), thread: null, ...replyEnds }),
+              search: (q, ids) => go({ q: privateSearch.save(q, ids), thread: null, ...replyEnds }),
+              pinned,
               accountIds: [...accountIds],
               thread: selected.data ?? null,
               open,

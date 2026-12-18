@@ -143,3 +143,30 @@ it("does not retry private Finder searches in the URL when the POST is unavailab
   expect(fetch.mock.calls[0]?.[0]).toBe("https://example.test/v1/workspaces/mail/search");
   expect(fetch.mock.calls[0]?.[1]?.method).toBe("POST");
 });
+
+it("keeps private saved Mail views in scoped JSON reads and changes", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(async () => Response.json({ views: [], revision: 1 }));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  const view = {
+    id: "view",
+    name: "Invoices",
+    accountIds: ["work"],
+    query: "from:billing@example.test intent:receipt",
+  };
+  await client.getSavedMailViews();
+  await client.changeMailView({ expectedRevision: 1, view });
+  await client.changeMailView({ expectedRevision: 2, removeId: view.id });
+  expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual(
+    ["GET", "PATCH", "PATCH"].map((method) => [
+      "https://example.test/v1/mail/managed/views",
+      method,
+    ]),
+  );
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ expectedRevision: 1, view });
+  expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body))).toEqual({
+    expectedRevision: 2,
+    removeId: view.id,
+  });
+});

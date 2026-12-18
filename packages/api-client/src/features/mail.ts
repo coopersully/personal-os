@@ -4,6 +4,7 @@ import type {
   AttentionItem,
   BulkUpdateMailInput,
   BulkUpdateMailResult,
+  ChangeMailView,
   CreateMailDraftInput,
   CreateMailRuleInput,
   Mailbox,
@@ -29,6 +30,7 @@ import type {
   MailWaitingSenders,
   PreviewMailRuleInput,
   ReconcileMailDraftInput,
+  SavedMailViews,
   SendMailDraftInput,
   UpdateMailDraftInput,
   UpdateMailRuleInput,
@@ -44,6 +46,8 @@ export type MailAttachmentContent = {
 };
 
 export type MailApiClient = {
+  getSavedMailViews(): Promise<SavedMailViews>;
+  changeMailView(input: ChangeMailView): Promise<SavedMailViews>;
   getMailNavigationCounts(accountIds?: string[]): Promise<MailNavigationCounts>;
   /** Counts behind the inbox status line, computed by plain rules. */
   getMailRuleSummary(): Promise<MailRuleSummary>;
@@ -135,6 +139,12 @@ export function createMailApiClient(
     return request<{ threads: T[] }>(`${path}?${toQuery(query)}`);
   }
   return {
+    getSavedMailViews: () => request<SavedMailViews>("/v1/mail/managed/views"),
+    changeMailView: (input) =>
+      request<SavedMailViews>("/v1/mail/managed/views", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
     async getMailNavigationCounts(accountIds) {
       const result = await request<{ counts: MailNavigationCounts }>(
         `/v1/mail/counts?${toQuery(accountIds?.length ? { accountIds: accountIds.join(",") } : {})}`,

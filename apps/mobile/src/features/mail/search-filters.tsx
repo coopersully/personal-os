@@ -1,6 +1,7 @@
 import {
   formatMailSearch,
   idSchema,
+  type MailSearch,
   type MailSetupAccount,
   mailSearchDateError,
   parseMailSearch,
@@ -8,13 +9,15 @@ import {
 import { useEffect, useState } from "react";
 import { Modal, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
-import { accountName, searchAccount } from "./account-identity";
+import { accountName, canRestoreMailView, searchAccount } from "./account-identity";
 import type { MailScope } from "./logic";
+import { AccountCapabilities, type EditView, ViewControls } from "./view-controls";
 
 /** A typed account can narrow the displayed selection, never expand it. */
 export function searchAccounts(
@@ -65,21 +68,31 @@ export function MailSearchFilters({
   query,
   accounts,
   apply,
+  stale,
+  pinned,
   close,
   timeZone,
 }: {
   query: string;
   accounts: MailSetupAccount[];
-  apply: (query: string) => void;
+  apply: (query: string, ids?: string[]) => void;
+  stale: boolean;
+  pinned: string[] | undefined;
   close: () => void;
   timeZone: string;
 }) {
   const t = useTheme();
   const [search, set] = useState(() => parseMailSearch(query));
+  const [views, showViews] = useState(false);
+  const [editing, edit] = useState<EditView>();
+  const [restored, pin] = useState(pinned);
   const resolved = searchAccount(accounts, search.account);
   const next = formatMailSearch({ ...search, account: resolved?.accountId ?? search.account });
   const chosen = accounts.find((row) => row.accountId === search.account.toLowerCase());
   const error =
+    (restored && (stale || !canRestoreMailView(accounts, restored))
+      ? "Check access to the saved inboxes."
+      : null) ??
     mailSearchDateError(search) ??
     (search.account.trim() && !resolved ? "Choose an account from the list." : null) ??
     (next.length > 200 ? "Use 200 characters or fewer." : null) ??
@@ -93,9 +106,38 @@ export function MailSearchFilters({
           <SheetHeader
             title="Search filters"
             onClose={close}
-            trailing={<Action label="Apply" disabled={!!error} onPress={() => apply(next)} />}
+            trailing={
+              <Action
+                label="Apply"
+                disabled={!!error}
+                onPress={() =>
+                  apply(next, next && restored && resolved ? [resolved.accountId] : restored)
+                }
+              />
+            }
           />
           <KeyboardSheetBody contentContainerStyle={{ paddingHorizontal: spacing.page }}>
+            <Action
+              label={views ? "Hide saved views" : "Saved views"}
+              onPress={() => showViews(!views)}
+            />
+            {views && (
+              <ViewControls
+                accounts={accounts}
+                stale={stale}
+                query={error ? "" : next}
+                account={resolved?.accountId}
+                editing={editing}
+                edit={(row) => {
+                  edit(row);
+                  if (row) {
+                    set(parseMailSearch(row.view.query));
+                    pin(row.view.accountIds);
+                  }
+                }}
+                open={apply}
+              />
+            )}
             <Field
               label="Keywords"
               value={search.text}
@@ -122,6 +164,39 @@ export function MailSearchFilters({
               label="Has attachment"
               value={search.attachment}
               onChange={(attachment) => set({ ...search, attachment })}
+            />
+            <EnumChoice
+              label="Message intent"
+              value={search.intent ?? ""}
+              options={[
+                { value: "", label: "Any" },
+                { value: "receipt", label: "Receipt" },
+                { value: "delivery", label: "Delivery" },
+                { value: "promotion", label: "Promotion" },
+                { value: "decision", label: "Decision" },
+                { value: "reply", label: "Reply request" },
+                { value: "follow_up", label: "Follow-up" },
+              ]}
+              onChange={(value) =>
+                set({ ...search, intent: (value || undefined) as MailSearch["intent"] })
+              }
+            />
+            {search.intent && (
+              <Text style={{ color: t.secondary }}>
+                Only messages with this recorded intent appear.
+              </Text>
+            )}
+            <EnumChoice
+              label="Reply state"
+              value={search.reply ?? ""}
+              options={[
+                { value: "", label: "Any" },
+                { value: "needed", label: "Needs a reply" },
+                { value: "waiting", label: "Waiting for a reply" },
+              ]}
+              onChange={(value) =>
+                set({ ...search, reply: (value || undefined) as MailSearch["reply"] })
+              }
             />
             <Field
               label="On or after"
@@ -166,6 +241,7 @@ export function MailSearchFilters({
               label="Clear filters"
               onPress={() => set({ ...parseMailSearch(""), text: search.text })}
             />
+            <AccountCapabilities accounts={accounts} stale={stale} />
           </KeyboardSheetBody>
         </SafeAreaView>
       </SettingsAccentProvider>

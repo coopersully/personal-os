@@ -31,11 +31,15 @@ import type {
   upsertManagedMailDecisionSchema,
 } from "@personal-os/domain";
 import {
+  type ChangeMailView,
+  MAIL_VIEW_LIMIT,
   type ManagedMailCalibrationCandidate,
   managedMailMuteKey,
   managedMailProfileSchema,
   managedReplyText,
   normalizeManagedMailProfile,
+  type SavedMailViews,
+  savedMailViewsSchema,
   wouldFlagByRule,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
@@ -632,7 +636,62 @@ export function createManagedMailService(db: Database, now: () => Date) {
   async function one(tx: Tx, userId: string, id: string) {
     return (await materialize(tx, userId, [await getList(tx, userId, id)]))[0] ?? missing();
   }
+  // This private sibling never enters the normalized profile returned to agents.
+  // Read it separately so opening the view picker does not activate upkeep.
+  async function views(
+    userId: string,
+    executor: Pick<Database, "select"> = db,
+  ): Promise<SavedMailViews> {
+    const [row] = await executor
+      .select({ saved: sql<unknown>`${managedMailProfiles.profile}->'savedViews'` })
+      .from(managedMailProfiles)
+      .where(eq(managedMailProfiles.userId, userId));
+    return row?.saved == null ? { revision: 0, views: [] } : savedMailViewsSchema.parse(row.saved);
+  }
   return {
+    views,
+    updateViews(userId: string, input: ChangeMailView) {
+      return owned(userId, async (tx) => {
+        // owned() locks this profile, including simultaneous first saves.
+        const snapshot = await views(userId, tx);
+        if (snapshot.revision !== input.expectedRevision)
+          throw new AppError("conflict", "Your saved views changed. Reload and try again.");
+        const id = "view" in input ? input.view.id : input.removeId;
+        const remaining = snapshot.views.filter((view) => view.id !== id);
+        if ("view" in input) {
+          const view = input.view;
+          if (
+            remaining.length >= MAIL_VIEW_LIMIT ||
+            remaining.some((row) => row.name.toLowerCase() === view.name.toLowerCase())
+          )
+            throw new AppError("invalid_request", "Use a different name or remove a saved view.");
+          const accounts = await tx
+            .select({ id: calendarAccounts.id })
+            .from(calendarAccounts)
+            .where(
+              and(
+                eq(calendarAccounts.userId, userId),
+                eq(calendarAccounts.mailEnabled, true),
+                inArray(calendarAccounts.id, view.accountIds),
+              ),
+            );
+          if (accounts.length !== view.accountIds.length)
+            throw new AppError("invalid_request", "Choose your connected Mail accounts.");
+          remaining.push(view);
+        } else if (remaining.length === snapshot.views.length) missing();
+        const saved = savedMailViewsSchema.parse({
+          revision: snapshot.revision + 1,
+          views: remaining,
+        });
+        await tx
+          .update(managedMailProfiles)
+          .set({
+            profile: sql`jsonb_set(${managedMailProfiles.profile},'{savedViews}',${JSON.stringify(saved)}::jsonb)`,
+          })
+          .where(eq(managedMailProfiles.userId, userId));
+        return saved;
+      });
+    },
     async statusHistory(userId: string, before?: string) {
       const rows = await statusPage(db, userId, 21, before);
       const statuses = rows.slice(0, 20);
@@ -794,7 +853,10 @@ export function createManagedMailService(db: Database, now: () => Date) {
         const profile = managedMailProfileSchema.parse({ ...row.profile, ...changes });
         await tx
           .update(managedMailProfiles)
-          .set({ profile })
+          // Merge only normalized public settings. Keep the separately versioned private views.
+          .set({
+            profile: sql`${managedMailProfiles.profile} || ${JSON.stringify(profile)}::jsonb`,
+          })
           .where(eq(managedMailProfiles.userId, userId));
         return profile;
       });

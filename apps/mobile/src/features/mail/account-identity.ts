@@ -41,3 +41,19 @@ export function inboxName(accounts: MailSetupAccount[], account: MailSetupAccoun
     ? account.label
     : accountName(accounts, account);
 }
+
+/** A persisted view requires current, positive read evidence for every pinned inbox. */
+export function canRestoreMailView(accounts: MailSetupAccount[], ids: readonly string[]) {
+  return (
+    ids.length > 0 &&
+    ids.every((id) =>
+      accounts.some(
+        (row) =>
+          row.accountId === id &&
+          row.capabilities?.read === "available" &&
+          row.health?.state !== "reconnect" &&
+          row.historyCoverage !== "stale",
+      ),
+    )
+  );
+}

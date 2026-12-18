@@ -15,6 +15,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
+import { accountName, canRestoreMailView } from "./account-identity";
 import { adjacentThread } from "./browser-state";
 import { MailComposer } from "./composer";
 import {
@@ -84,7 +85,8 @@ export function MailThreadList({
   onBack?: () => void;
   browser?: {
     query: string;
-    search?: (next: string) => void;
+    search?: (next: string, ids?: string[]) => void;
+    pinned?: string[] | undefined;
     accountIds: string[];
     thread: MailThreadSummary | null;
     open: (id: string | null) => void;
@@ -150,7 +152,9 @@ export function MailThreadList({
   const ruled = showLists && scope.kind === "inbox";
   const filedView = ruled && chosenList === FILED_VIEW;
   const accounts = useMailAccounts();
-  const accountIds = browser?.accountIds ?? inboxFilter;
+  const pinned = browser ? browser.pinned : privateSearch.accounts(routeSearch);
+  const selectedIds = browser?.accountIds ?? inboxFilter;
+  const accountIds = pinned ?? selectedIds;
   const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), accountIds]);
   const noInboxes = inboxFilter?.length === 0;
   const inScope = noInboxes ? [] : searchAccounts(accounts.data ?? [], scope, accountIds);
@@ -160,6 +164,10 @@ export function MailThreadList({
     searchContext,
   );
   const missingInbox =
+    (!!pinned &&
+      (accounts.isError ||
+        !canRestoreMailView(inScope, pinned) ||
+        (!!selectedIds?.length && pinned.some((id) => !selectedIds.includes(id))))) ||
     (!onBack && controls?.unavailable) ||
     accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
   const emptyFilter = expired || noInboxes || unavailable || !!missingInbox;
@@ -520,11 +528,13 @@ export function MailThreadList({
           query={searchText}
           timeZone={timeZone}
           accounts={inScope}
+          stale={accounts.isError}
+          pinned={pinned}
           close={() => setFiltersOpen(false)}
-          apply={(next) => {
+          apply={(next, ids) => {
             setFiltersOpen(false);
-            if (browser) browser.search?.(next);
-            else router.setParams({ mailSearch: privateSearch.save(next) });
+            if (browser) browser.search?.(next, ids);
+            else router.setParams({ mailSearch: privateSearch.save(next, ids) });
           }}
         />
       )}
@@ -672,6 +682,24 @@ export function MailThreadList({
                     <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
                   </SettingsAccentProvider>
                 </View>
+              )}
+              {!!pinned && (
+                <SettingsAccentProvider workspace="mail">
+                  {!missingInbox && (
+                    <Text style={{ color: t.secondary }}>
+                      Saved inboxes ·{" "}
+                      {inScope
+                        .map((account) => accountName(accounts.data ?? [], account))
+                        .join(", ")}
+                    </Text>
+                  )}
+                  <Action
+                    label="Leave saved view"
+                    onPress={() =>
+                      browser ? browser.search?.("") : router.setParams({ mailSearch: "" })
+                    }
+                  />
+                </SettingsAccentProvider>
               )}
               {partial && rows.length > 0 && !searching && (
                 <Text style={{ color: t.secondary, fontSize: 13 }}>

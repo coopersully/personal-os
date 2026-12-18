@@ -142,7 +142,8 @@ const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
  * the preview so the newest matching message wins without multiplying rows.
  */
 function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
-  const { text, from, filename, after, before, account, attachment } = parseMailSearch(query);
+  const { text, from, filename, after, before, account, attachment, intent, reply } =
+    parseMailSearch(query);
   // UUIDs always identify one account. A typed label or email is usable only
   // when it resolves to one enabled account in the selected set.
   const selected = accountIds?.length
@@ -190,6 +191,13 @@ function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
   const file = sql`select part->>'filename' from jsonb_array_elements(m.attachments) as part
     where part->>'projectionIssue' is null and coalesce(part->>'filename','')<>''
     ${filename ? sql`and ${contains(sql`part->>'filename'`, filename)}` : sql``} limit 1`;
+  // A recorded intent belongs to one source message, never the whole conversation.
+  if (intent)
+    messages.push(sql`exists (
+    select 1 from managed_mail_decisions d where d.user_id=${userId}
+      and d.thread_id=m.thread_id and d.card->>'sourceMessageId'=m.id::text
+      and d.card->>'category'=${intent}
+  )`);
   if (filename || attachment) messages.push(sql`exists (${file})`);
   const source = sql`from mail_messages m where m.thread_id=mail_threads.id and ${and(...messages) ?? sql`true`}`;
   const match = sql<NonNullable<MailThread["match"]> | null>`(
@@ -202,7 +210,7 @@ function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
   // A message-specific filter requires one actual matching message when any exist.
   const matching = sql`exists (select 1 ${source})`;
   const fallback =
-    attachment || filename
+    attachment || filename || intent
       ? undefined
       : and(
           ...metadata,
@@ -211,7 +219,7 @@ function mailSearchSql(userId: string, query: string, accountIds?: string[]) {
             : undefined,
         );
   const condition = messages.length ? and(accountScope, or(matching, fallback)) : accountScope;
-  return { condition, match };
+  return { condition, match, reply };
 }
 
 export function createMailService({
@@ -3300,6 +3308,10 @@ export function createMailService({
       const conditions = await threadConditions(userId, query);
       const search = query.query ? mailSearchSql(userId, query.query, query.accountIds) : undefined;
       if (search?.condition) conditions.push(search.condition);
+      if (search?.reply) {
+        const views = await ruleViews(userId, now(), query.accountIds);
+        conditions.push(...(search.reply === "needed" ? views.needReply : views.waiting));
+      }
       if (cursor?.beforeReceivedAt && cursor.beforeId) {
         // Row comparison mirrors the (receivedAt, id) ordering, so equal timestamps never skip.
         // The cursor is an ISO string with millisecond precision. That is exact because every

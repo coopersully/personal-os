@@ -20,7 +20,7 @@ const next = "f1000000-0000-4000-8000-0000000000c2";
 
 type BrowserProps = {
   query: string;
-  search: (next: string) => void;
+  search: (next: string, ids?: string[]) => void;
   accountIds: string[];
   thread: { id: string } | null;
   open: (id: string | null) => void;
@@ -126,6 +126,7 @@ vi.mock("./data", () => ({
             : [
                 {
                   accountId: work,
+                  capabilities: { read: "available" },
                   label: "Work",
                   mailboxes: [{ id: receipts, name: "Receipts", role: "custom" }],
                 },
@@ -246,6 +247,22 @@ describe("addresses", () => {
     view.unmount();
     show(url.search);
     expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
+  });
+
+  it("pins the saved Mail view to one inbox and refuses its stale route after removal", () => {
+    const view = show("");
+    list().browser.search("intent:receipt from:private", [work]);
+    const url = new URL(String(h.navigate.mock.calls.at(-1)?.[0]), "https://example.test");
+    expect(url.href).not.toMatch(/private|receipt/);
+    h.search = url.search;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(list().browser).toMatchObject({
+      accountIds: [work],
+      query: "intent:receipt from:private",
+    });
+    h.workGone = true;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(screen.getByText(/A selected inbox is unavailable/)).toBeVisible();
   });
 
   it("keeps a private Mail search in its originating inbox and history entry", () => {

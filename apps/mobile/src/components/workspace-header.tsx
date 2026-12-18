@@ -247,7 +247,10 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             onChangeText={(value) => {
               close();
               if (isFinanceAccounts) router.setParams({ accountSearch: value });
-              else if (isMail) router.setParams({ mailSearch: privateSearch.save(value) });
+              else if (isMail)
+                router.setParams({
+                  mailSearch: privateSearch.save(value, privateSearch.accounts(mailSearch)),
+                });
               else if (current.id === "tasks") taskSearch.setSearch(value);
               else setQuery(value);
             }}

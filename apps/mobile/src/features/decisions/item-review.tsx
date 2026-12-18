@@ -28,20 +28,29 @@ function freshlyRead(query: {
   return query.isSuccess && query.isFetchedAfterMount && !query.isFetching;
 }
 
-/** One retryable Sonner error while a scoped read fails; the shared read toast stays silent. */
+/**
+ * One retryable Sonner error for each failed read of a scoped query (the shared read toast stays
+ * silent), renewed by every later failure and dismissed once a read succeeds.
+ */
 function useReadFailure(
-  query: { isError: boolean; refetch: () => Promise<unknown> },
+  query: {
+    isError: boolean;
+    isSuccess: boolean;
+    errorUpdatedAt: number;
+    refetch: () => Promise<unknown>;
+  },
   id: string,
   title: string,
 ) {
-  const { isError, refetch } = query;
+  const { isError, isSuccess, errorUpdatedAt, refetch } = query;
   useEffect(() => {
     if (isError)
       actionToast(title).error({
         id,
         action: { label: "Retry", onClick: () => void refetch() },
       });
-  }, [isError, refetch, id, title]);
+    else if (isSuccess) dismissToast(id);
+  }, [isError, isSuccess, errorUpdatedAt, refetch, id, title]);
 }
 
 /** Every waiting work item of one workspace, read page by page as the web review session did. */
@@ -69,8 +78,13 @@ export async function readWorkItems(api: Api, workspace: ReviewWorkspace) {
  */
 export function reviewExit(workspace: ReviewWorkspace, returnTo?: string | undefined): string {
   if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) {
-    const url = new URL(returnTo, "https://nohmi.invalid");
-    if (url.origin === "https://nohmi.invalid" && normalizedPath(url.pathname) === `/${workspace}`)
+    let url: URL | undefined;
+    try {
+      url = new URL(returnTo, "https://nohmi.invalid");
+    } catch {
+      // An address that does not parse names no page; the decisions are the fallback.
+    }
+    if (url?.origin === "https://nohmi.invalid" && normalizedPath(url.pathname) === `/${workspace}`)
       return dispatch(`${url.pathname}${url.search}`).href;
   }
   return `/${workspace}/decisions`;
@@ -281,6 +295,8 @@ function AttentionAnswer({
     queryKey: ["decisions", owner, "attention", domain, id],
     queryFn: () => api.listAttentionItems({ domain, id, status: "open", limit: 1 }),
     enabled: !!owner,
+    // The answer is written against this version, so a cached one is read again first.
+    refetchOnMount: "always",
     meta: { scopedReadFeedback: true },
   });
   useReadFailure(current, `attention-${owner}-${id}`, "Couldn’t load this item");
@@ -342,7 +358,7 @@ function AttentionAnswer({
       setPending(false);
     }
   }
-  const disabled = !entry || pending;
+  const disabled = !entry || pending || !freshlyRead(current);
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
       <Button label="Dismiss" disabled={disabled} onPress={() => void answer("dismissed")} />
@@ -365,6 +381,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
     queryKey: ["mail", owner, "question", id],
     queryFn: () => api.getMailQuestion(id),
     enabled: !!owner,
+    refetchOnMount: "always",
     meta: { scopedReadFeedback: true },
   });
   useReadFailure(query, `mail-question-${owner}-${id}`, "Couldn’t load this question");
@@ -396,13 +413,17 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
       if (!currentSession()) return void dismissToast(toast);
       // An unknown outcome is never re-sent: the question is read again to show what was kept.
       actionToast("Couldn’t send answer").error({ id: toast, description: answerFailure(error) });
-      void query.refetch();
+      // The controls stay off until the reread shows what was kept, so a cached version is not
+      // sent again.
+      await query.refetch();
     } finally {
       busy.current = false;
       setPending(false);
     }
   }
   if (!question) return null;
+  // Answers are written against the version shown, so only a completed fresh read enables them.
+  const locked = pending || !freshlyRead(query);
   return (
     <View style={{ gap: 8 }}>
       <Text style={{ color: t.ink }}>{question.reason}</Text>
@@ -412,7 +433,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
             <Button
               key={option.value}
               label={option.label}
-              disabled={pending}
+              disabled={locked}
               onPress={() => void send(option.value)}
             />
           ))}
@@ -437,7 +458,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
           <Button
             label="Send answer"
             primary
-            disabled={pending || !typed.trim()}
+            disabled={locked || !typed.trim()}
             onPress={() => void send(typed.trim())}
           />
         </>

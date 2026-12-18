@@ -395,7 +395,9 @@ it("drops the result of an answer that lands after the account changed", async (
   h.live = true;
   show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
   fireEvent.click(await screen.findByRole("button", { name: "No" }));
-  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(h.toast.dismiss.mock.calls.filter(([toastId]) => toastId === "toast")).toHaveLength(2),
+  );
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.toast.error).not.toHaveBeenCalled();
   expect(h.replace).not.toHaveBeenCalled();
@@ -519,4 +521,77 @@ it("opens the question's conversation through the native link opener on iPhone",
   fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }));
   expect(h.offerLink).toHaveBeenCalledWith({ kind: "conversation", id: thread });
   expect(h.push).not.toHaveBeenCalled();
+});
+
+it("renews the read-failure toast on every failed Retry and dismisses it once a read succeeds", async () => {
+  h.listAgentAccessWorkItems
+    .mockRejectedValueOnce(Error("offline"))
+    .mockRejectedValueOnce(Error("still offline"))
+    .mockResolvedValue(page([attention]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  const failures = () =>
+    h.toast.error.mock.calls.filter(([title]) => title === "Couldn’t load this review");
+  await waitFor(() => expect(failures()).toHaveLength(1));
+  (failures()[0]?.[1] as { action: { onClick: () => void } }).action.onClick();
+  await waitFor(() => expect(failures()).toHaveLength(2));
+  expect(h.toast.dismiss).not.toHaveBeenCalledWith("work-items-demo-tasks");
+  (failures()[1]?.[1] as { action: { onClick: () => void } }).action.onClick();
+  expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("work-items-demo-tasks"));
+});
+
+it("closes to the decisions when the return address does not parse", () => {
+  expect(reviewExit("tasks", "/\\[")).toBe("/tasks/decisions");
+});
+
+it("keeps actions off until a reopened review has read the item's current version", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention, question]));
+  let releaseAttention: (value: unknown) => void = () => {};
+  h.listAttentionItems.mockReturnValueOnce(new Promise((done) => (releaseAttention = done)));
+  const client = cachedClient("tasks", [attention]);
+  client.setQueryData(["decisions", "demo", "attention", "tasks", id], [{ id, version: 1 }]);
+  h.updateAttentionItem.mockResolvedValue({ id, version: 3 });
+  const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />, client);
+  const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+  // The cached version 1 is on screen, but the read of the current one has not finished.
+  expect(resolve).toBeDisabled();
+  releaseAttention([{ id, version: 2 }]);
+  await waitFor(() => expect(resolve).toBeEnabled());
+  fireEvent.click(resolve);
+  await waitFor(() =>
+    expect(h.updateAttentionItem).toHaveBeenCalledWith("tasks", id, {
+      expectedVersion: 2,
+      status: "resolved",
+    }),
+  );
+  view.unmount();
+  let releaseQuestion: (value: unknown) => void = () => {};
+  h.getMailQuestion.mockReturnValueOnce(new Promise((done) => (releaseQuestion = done)));
+  const mail = cachedClient("mail", [question]);
+  mail.setQueryData(["mail", "demo", "question", id], { ...openQuestion, version: 2 });
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />, mail);
+  expect(await screen.findByRole("button", { name: "Yes" })).toBeDisabled();
+  releaseQuestion(openQuestion);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
+});
+
+it("keeps the answer off until the reread after an unknown outcome settles", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValueOnce(openQuestion);
+  h.answerMailQuestion.mockRejectedValueOnce(Error("timeout"));
+  let releaseReread: (value: unknown) => void = () => {};
+  h.getMailQuestion.mockReturnValueOnce(new Promise((done) => (releaseReread = done)));
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  const yes = await screen.findByRole("button", { name: "Yes" });
+  await waitFor(() => expect(yes).toBeEnabled());
+  fireEvent.click(yes);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t send answer", expect.anything()),
+  );
+  expect(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
+  releaseReread({ ...openQuestion, version: 4 });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
+  expect(h.answerMailQuestion).toHaveBeenCalledTimes(1);
 });

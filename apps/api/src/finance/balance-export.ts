@@ -21,6 +21,11 @@ type Authority = {
   /** Must change on grant, source or retention/erasure changes, even if later restored. */
   scopeRevision: string;
   accountIds: readonly string[];
+  /** Each field is mandatory. Only explicit null means no time limit. Use the
+   * earliest applicable credential, consent and source/export grant deadlines. */
+  credentialExpiresAt: Date | null;
+  consentExpiresAt: Date | null;
+  grantExpiresAt: Date | null;
   /** Every selected account must have this exact interval. Reject unsupported mixed bounds. */
   observations: { kind: "all" } | { kind: "range"; start: Date; endExclusive: Date };
   cutoff: Date;
@@ -28,6 +33,7 @@ type Authority = {
 
 // Insert only, unique on (key, index), in the caller's transaction. At expiry, erasure or
 // invalidation purge ciphertext and retain only the consumed key so a retry cannot recreate it.
+// Invalidation must also consume the key after an incomplete staging transaction rolls back.
 // Index -1 holds the manifest. Concurrent attempts cannot overwrite a committed snapshot.
 export type BalanceExportStore = {
   put(
@@ -70,6 +76,11 @@ type Dependencies = {
     },
   ): Promise<void>;
 };
+
+function deadline(value: Date | null) {
+  if (value === null) return Infinity;
+  return value instanceof Date ? value.getTime() : Number.NaN;
+}
 
 const pageSize = 250;
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -170,6 +181,8 @@ type Access = {
   scope: string;
   grant: Authority;
   manifest: Manifest | null;
+  expiresAt: Date;
+  requireLive(): void;
   record(records: Records, cutoff: Date): Promise<string>;
 };
 
@@ -194,78 +207,123 @@ export function createBalanceExport({
     principal: Principal,
     id: string,
     operation: "create" | "retrieve",
-    work: (context: Access) => Promise<T | "failed" | "missing" | "denied">,
+    work: (context: Access) => Promise<T | "failed" | "missing">,
   ) {
     z.uuid().parse(id);
     const key = storageKey(principal, id);
-    const result = await db.transaction(
-      async (tx) => {
-        const grant = await authorize(tx, principal);
-        const scope = scopeKey(principal, grant);
-        const base = {
-          operation: `finance.balance.export.${operation}`,
-          scopeRevision: grant.scopeRevision,
-        };
-        async function stop(reason: "denied" | "failed" | "missing", verified?: Manifest) {
-          // An invalid part number cannot invalidate a legitimate snapshot.
-          if (reason !== "missing") await store.invalidate(tx, key);
-          await recordDisclosure(tx, principal, {
-            ...base,
-            // Only a verified, authorized manifest may link a failed part to the original intent.
-            ...(reason === "failed" && verified
-              ? { intentId: receiptIntent(principal, verified.id) }
-              : {}),
-            cutoff: verified ? new Date(verified.cutoff) : grant.cutoff,
-            outcome: reason === "failed" ? "failed" : "denied",
-            recordIds: [],
-            fields: [],
-          });
-          return null;
-        }
-        if (!scope) return stop("denied");
-        const sealed = await store.get(tx, key, manifestIndex);
-        if (sealed === "invalidated") return stop("denied");
-        let manifest: Manifest | null = null;
-        if (sealed) {
-          const saved = unseal<StoredManifest>(sealed, encryptionKey);
-          if (!saved || saved.key !== key || saved.manifest?.id !== id) return stop("failed");
-          manifest = saved.manifest;
-          if (
-            saved.scope !== scope ||
-            Date.parse(manifest.expiresAt) <= now().getTime() ||
-            Date.parse(manifest.cutoff) > grant.cutoff.getTime()
-          )
-            return stop("denied");
-        }
-        const output = await work({
-          tx,
-          grant,
-          key,
-          scope,
-          manifest,
-          async record(records, cutoff) {
-            const resultDigest = digest(records);
+    // Row locks protect against revocation but cannot stop the clock. Snapshot
+    // the deadlines once. Never extend one while awaiting storage or a receipt.
+    let validUntil = Number.NaN;
+    let denialCutoff: Date | undefined;
+    let action = `finance.balance.export.${operation}`;
+    const expired = new Error("Export authority expired");
+    const requireLive = () => {
+      if (!(now().getTime() < validUntil)) throw expired;
+    };
+    try {
+      const result = await db.transaction(
+        async (tx) => {
+          const grant = await authorize(tx, principal);
+          denialCutoff = grant.cutoff;
+          validUntil = Math.min(
+            now().getTime() + 3_600_000,
+            deadline(grant.credentialExpiresAt),
+            deadline(grant.consentExpiresAt),
+            deadline(grant.grantExpiresAt),
+          );
+          requireLive();
+          const scope = scopeKey(principal, grant);
+          const base = {
+            operation: action,
+            scopeRevision: grant.scopeRevision,
+          };
+          async function stop(reason: "denied" | "failed" | "missing", verified?: Manifest) {
+            // An invalid part number cannot invalidate a legitimate snapshot.
+            if (reason !== "missing") await store.invalidate(tx, key);
             await recordDisclosure(tx, principal, {
               ...base,
-              intentId: receiptIntent(principal, id),
-              cutoff,
-              outcome: "allowed",
-              resultDigest,
-              recordIds: records.map((row) => row.id),
-              fields: Object.keys(projection),
+              // Only a verified, authorized manifest may link a failed part to the original intent.
+              ...(reason === "failed" && verified
+                ? { intentId: receiptIntent(principal, verified.id) }
+                : {}),
+              cutoff: verified ? new Date(verified.cutoff) : grant.cutoff,
+              outcome: reason === "failed" ? "failed" : "denied",
+              recordIds: [],
+              fields: [],
             });
-            return resultDigest;
-          },
+            return null;
+          }
+          if (!scope) return stop("denied");
+          const sealed = await store.get(tx, key, manifestIndex);
+          requireLive();
+          if (sealed === "invalidated") return stop("denied");
+          let manifest: Manifest | null = null;
+          if (sealed) {
+            const saved = unseal<StoredManifest>(sealed, encryptionKey);
+            if (!saved || saved.key !== key || saved.manifest?.id !== id) return stop("failed");
+            manifest = saved.manifest;
+            if (saved.scope !== scope || !(Date.parse(manifest.cutoff) <= grant.cutoff.getTime()))
+              return stop("denied");
+            // Only carry snapshot metadata into a denial after verifying ownership and scope.
+            denialCutoff = new Date(manifest.cutoff);
+            validUntil = Math.min(validUntil, Date.parse(manifest.expiresAt));
+            if (operation === "create") action = "finance.balance.export.resume";
+            requireLive();
+          }
+          const output = await work({
+            tx,
+            grant,
+            key,
+            scope,
+            manifest,
+            expiresAt: new Date(validUntil),
+            requireLive,
+            async record(records, cutoff) {
+              const resultDigest = digest(records);
+              requireLive();
+              await recordDisclosure(tx, principal, {
+                ...base,
+                intentId: receiptIntent(principal, id),
+                cutoff,
+                outcome: "allowed",
+                resultDigest,
+                recordIds: records.map((row) => row.id),
+                fields: Object.keys(projection),
+              });
+              requireLive();
+              return resultDigest;
+            },
+          });
+          requireLive();
+          if (output === "failed" && manifest) return stop("failed", manifest);
+          if (typeof output === "string") return stop(output);
+          return output;
+        },
+        { isolationLevel: "repeatable read" },
+      );
+      if (result) {
+        // Commit itself can block. Withhold even an already committed part.
+        requireLive();
+        return result;
+      }
+    } catch (error) {
+      if (error !== expired || !denialCutoff) throw error;
+      // Abort tentative writes and allowed receipts first. The denial and
+      // invalidation must survive that rollback, even for a partially staged key.
+      const deniedAt = denialCutoff;
+      await db.transaction(async (tx) => {
+        await store.invalidate(tx, key);
+        await recordDisclosure(tx, principal, {
+          operation: action,
+          cutoff: deniedAt,
+          scopeRevision: "expired",
+          outcome: "denied",
+          fields: [],
+          recordIds: [],
         });
-        if (output === "failed" && manifest) return stop("failed", manifest);
-        if (typeof output === "string") return stop(output);
-        return output;
-      },
-      { isolationLevel: "repeatable read" },
-    );
-    if (!result)
-      throw new AppError("forbidden", "This balance export is unavailable. Start a new export.");
-    return result;
+      });
+    }
+    throw new AppError("forbidden", "This balance export is unavailable. Start a new export.");
   }
 
   return {
@@ -275,8 +333,10 @@ export function createBalanceExport({
         principal,
         id,
         "create",
-        async ({ tx, key, scope, grant, manifest, record }) => {
+        async ({ tx, key, scope, grant, manifest, record, expiresAt, requireLive }) => {
           if (manifest) {
+            const resultDigest = digest(manifest);
+            requireLive();
             await recordDisclosure(tx, principal, {
               operation: "finance.balance.export.resume",
               intentId: receiptIntent(principal, id),
@@ -285,15 +345,15 @@ export function createBalanceExport({
               outcome: "allowed",
               fields: Object.keys(manifest),
               recordIds: [id],
-              resultDigest: digest(manifest),
+              resultDigest,
             });
             return manifest;
           }
-          const expiresAt = new Date(now().getTime() + 3_600_000);
           const parts: Manifest["parts"] = [];
           let after: string | undefined;
           do {
             const rows = await readPart(tx, principal.userId, grant, after);
+            requireLive();
             const records = rows.slice(0, pageSize);
             after = rows.length > pageSize ? records.at(-1)?.id : undefined;
             const sha256 = await record(records, grant.cutoff);
@@ -305,6 +365,7 @@ export function createBalanceExport({
               expiresAt,
               principal.userId,
             );
+            requireLive();
             parts.push({ count: records.length, sha256 });
           } while (after);
           const created: Manifest = {
@@ -333,15 +394,14 @@ export function createBalanceExport({
         principal,
         id,
         "retrieve",
-        async ({ tx, key, manifest, record }) => {
+        async ({ tx, key, manifest, record, requireLive }) => {
           const descriptor = manifest?.parts[index];
           if (!manifest || !descriptor) return "missing";
           const part = await store.get(tx, key, index);
+          requireLive();
           if (!part || part === "invalidated") return "failed";
           const records = unseal<Records>(part, encryptionKey);
           if (!records || digest(records) !== descriptor.sha256) return "failed";
-          // Fetching and validating a part may outlive its authorized lifetime.
-          if (Date.parse(manifest.expiresAt) <= now().getTime()) return "denied";
           await record(records, new Date(manifest.cutoff));
           return {
             cutoff: manifest.cutoff,

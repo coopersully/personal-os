@@ -115,6 +115,9 @@ describe.sequential("Finance balance evidence", () => {
     const grant: Awaited<ReturnType<Dependencies["authorize"]>> = {
       entitlements: { userId: principal.userId, revision: 1, workspaces: ["finances"] },
       scopeRevision: "1",
+      credentialExpiresAt: null,
+      consentExpiresAt: null,
+      grantExpiresAt: null,
       observations: { kind: "all" },
       cutoff: now(),
       accountIds,
@@ -143,7 +146,8 @@ describe.sequential("Finance balance evidence", () => {
             sql`DELETE FROM fixture_parts WHERE storage_key=${key} AND part_index>=0`,
           );
           await tx.execute(
-            sql`UPDATE fixture_parts SET payload='"invalidated"'::jsonb WHERE storage_key=${key} AND part_index=-1`,
+            sql`INSERT INTO fixture_parts VALUES (${key},-1,'"invalidated"'::jsonb)
+              ON CONFLICT (storage_key,part_index) DO UPDATE SET payload=excluded.payload`,
           );
         },
       },
@@ -369,6 +373,148 @@ describe.sequential("Finance balance evidence", () => {
       attempts.every((row) => row.after?.outcome === "denied" && !("recordIds" in row.after)),
     ).toBe(true);
     expect(JSON.stringify(attempts)).not.toContain(manifest.id);
+  });
+
+  it.each([
+    ["part write", "credentialExpiresAt"],
+    ["manifest write", "grantExpiresAt"],
+    ["resume read", "consentExpiresAt"],
+    ["resume receipt", "credentialExpiresAt"],
+    ["part read", "grantExpiresAt"],
+    ["part receipt", "consentExpiresAt"],
+  ] as const)("withholds export data when %s reaches %s", async (phase, field) => {
+    const { db, principal, accountId, original } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const id = randomUUID();
+    const creating = phase.endsWith("write");
+    if (!creating) await api.create(principal, id);
+    let at = new Date(now().getTime() + 5000);
+    api.grant.cutoff = at;
+    const deadline = new Date(at.getTime() + 1000);
+    // Existing snapshots expire much later. Only the live grant times out here.
+    api.grant[field] = deadline;
+    let storageKey = "";
+    const late = createBalanceExport({
+      ...api.deps,
+      now: () => at,
+      store: {
+        ...api.deps.store,
+        async get(...args) {
+          const result = await api.deps.store.get(...args);
+          storageKey = args[1];
+          if (
+            (phase === "resume read" && args[2] === -1) ||
+            (phase === "part read" && args[2] === 0)
+          )
+            at = deadline;
+          return result;
+        },
+        async put(...args) {
+          await api.deps.store.put(...args);
+          if (
+            (phase === "part write" && args[2] === 0) ||
+            (phase === "manifest write" && args[2] === -1)
+          )
+            at = deadline;
+        },
+      },
+      async recordDisclosure(...args) {
+        await api.deps.recordDisclosure(...args);
+        if (phase.endsWith("receipt") && args[2].outcome === "allowed") at = deadline;
+      },
+    });
+    const result =
+      creating || phase.startsWith("resume")
+        ? late.create(principal, id)
+        : late.retrieve(principal, id, 0);
+    await expect(result).rejects.toMatchObject({ code: "forbidden" });
+    expect(at).toBe(deadline);
+    const receipts = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, principal.userId));
+    expect(receipts.filter((row) => row.after?.outcome === "allowed")).toHaveLength(
+      creating ? 0 : 1,
+    );
+    const denials = receipts.filter((row) => row.after?.outcome === "denied");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]?.after).not.toHaveProperty("recordIds");
+    // Expiry during manifest lookup occurs before ownership can be verified.
+    const expectedCutoff = creating || phase === "resume read" ? api.grant.cutoff : now();
+    expect(denials[0]?.after).toEqual({
+      outcome: "denied",
+      scopeRevision: "expired",
+      cutoff: expectedCutoff.toISOString(),
+    });
+    expect(JSON.stringify(denials)).not.toContain(original.id);
+    expect(JSON.stringify(denials)).not.toContain(id);
+    const { rows } = await db.execute(
+      sql`SELECT part_index,payload FROM fixture_parts WHERE storage_key=${storageKey}`,
+    );
+    expect(rows).toEqual([{ part_index: -1, payload: "invalidated" }]);
+    api.grant[field] = null;
+    await expect(late.create(principal, id)).rejects.toMatchObject({ code: "forbidden" });
+    expect((await late.create(principal, randomUUID())).parts[0]?.count).toBe(1);
+  });
+
+  it("withholds a committed part if the grant expires before release", async () => {
+    const { db, principal, accountId } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const id = randomUUID();
+    const manifest = await api.create(principal, id);
+    api.grant.cutoff = new Date(now().getTime() + 500);
+    const expiresAt = new Date(now().getTime() + 1000);
+    api.grant.grantExpiresAt = expiresAt;
+    let at = api.grant.cutoff;
+    const late = createBalanceExport({ ...api.deps, now: () => at });
+    const transaction = db.transaction.bind(db);
+    const spy = vi.spyOn(db, "transaction").mockImplementationOnce(async (run, config) => {
+      const result = await transaction(run, config);
+      at = expiresAt;
+      return result;
+    });
+    try {
+      await expect(late.retrieve(principal, id, 0)).rejects.toMatchObject({ code: "forbidden" });
+    } finally {
+      spy.mockRestore();
+    }
+    const receipts = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, principal.userId));
+    expect(
+      receipts
+        .filter((row) => row.action === "finance.balance.export.retrieve")
+        .map((row) => row.after?.outcome)
+        .sort(),
+    ).toEqual(["allowed", "denied"]);
+    expect(receipts.find((row) => row.after?.outcome === "denied")?.after).toEqual({
+      outcome: "denied",
+      scopeRevision: "expired",
+      cutoff: manifest.cutoff,
+    });
+    api.grant.grantExpiresAt = null;
+    await expect(late.retrieve(principal, id, 0)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("caps the manifest and staged parts at the earliest live deadline and rejects malformed authority", async () => {
+    const { principal, accountId } = await fixture();
+    const api = exporter(principal, [accountId]);
+    api.grant.credentialExpiresAt = new Date(now().getTime() + 15000);
+    api.grant.grantExpiresAt = new Date(now().getTime() + 10000);
+    api.grant.consentExpiresAt = new Date(now().getTime() + 5000);
+    const put = vi.spyOn(api.deps.store, "put");
+    const manifest = await api.create(principal, randomUUID());
+    expect(manifest.expiresAt).toBe(api.grant.consentExpiresAt.toISOString());
+    expect(put.mock.calls.map((call) => call[4])).toEqual([
+      api.grant.consentExpiresAt,
+      api.grant.consentExpiresAt,
+    ]);
+    api.grant.consentExpiresAt = new Date(NaN);
+    await expect(api.create(principal, randomUUID())).rejects.toMatchObject({ code: "forbidden" });
+    api.grant.consentExpiresAt = now();
+    await expect(api.create(principal, randomUUID())).rejects.toMatchObject({ code: "forbidden" });
+    expect(put).toHaveBeenCalledTimes(2);
   });
 
   it("refuses an altered part, stale cutoff and expired snapshot", async () => {

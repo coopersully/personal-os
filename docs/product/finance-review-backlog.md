@@ -56,7 +56,9 @@ persisted review bypass. The run records the agent as the approver and stays exa
 Vault wording ("To Tithes Vault", "From Rent & Utilities Vault") counts as a transfer signal
 in place of a generic transfer label only when both legs come from the same provider
 connection and the wording agrees with the signed direction, because the provider category
-of a vault movement names the vault's purpose (rent, giving), not the movement. The other leg
+of a vault movement names the vault's purpose (rent, giving), not the movement. Vault wording
+takes precedence over the provider detail category, including details that are never accepted as
+an internal-transfer hint. The other leg
 still needs its own transfer label or vault wording. A leg that an earlier heuristic marked
 confirmed without a transfer group or a current confirmation receipt stays available for the
 owner to pair. A receipt binds the leg it names, as confirmed leg or counterpart, until that
@@ -70,7 +72,8 @@ side sees exactly the other side's legs as counterparts. Any 1:1 choice then giv
 ledger; a surplus leg (three outs against two ins) stays unpaired and is rejected once its
 counterparts are used. Candidates that differ by account still reject.
 Within one provider connection both legs of an internal move post on the same day, so an exact
-same-day match is the bank's own pairing. When repeated equal moves on nearby days (a daily $100
+same-day match is the strongest candidate. It is still a candidate, not a bank pairing id: the
+agent confirms it under the owner's standing consent, and exact undo reverses it. When repeated equal moves on nearby days (a daily $100
 checking-to-savings move, daily equal round-ups) make the three-day window ambiguous, a requested
 pair whose legs share one connection and one posting day is decided over same-day,
 same-connection counterparts only, with the same unique-or-closed-group rule. Legs on other days

@@ -226,7 +226,8 @@ export async function readTransferPairEvidence(
     return unique || interchangeableDuplicates;
   };
   // Within one bank connection both legs of an internal move post on the same day, so an
-  // exact same-day match is the bank's own pairing. When repeated equal moves on nearby
+  // exact same-day match is the strongest candidate (not a bank pairing id; the agent
+  // confirms it under the owner's standing consent). When repeated equal moves on nearby
   // days (a daily $100 checking-to-savings move, daily equal round-ups) make the 3-day
   // window ambiguous, decide a same-connection, same-day pair over same-day,
   // same-connection counterparts only. Legs on other days stay pairable with their own

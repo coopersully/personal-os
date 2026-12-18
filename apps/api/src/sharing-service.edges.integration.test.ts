@@ -15,6 +15,7 @@ import type { AccessScope } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { createSharingService } from "./sharing-service.js";
+import { createTaskListService } from "./task-list-service.js";
 import type { Principal } from "./types.js";
 
 const instant = new Date("2026-12-10T15:00:00.000Z");
@@ -38,10 +39,10 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
   });
   const pair = (a: string, b: string) =>
     a < b ? { userLowId: a, userHighId: b } : { userLowId: b, userHighId: a };
-  const project = async (name: string) => {
+  const project = async (name: string, parentId = listId) => {
     const [row] = await database.db
       .insert(taskProjects)
-      .values({ listId, name, normalizedName: name.toLowerCase(), userId: ids.owner })
+      .values({ listId: parentId, name, normalizedName: name.toLowerCase(), userId: ids.owner })
       .returning();
     if (!row) throw new Error("Fixture project was not created");
     return row.id;
@@ -443,6 +444,84 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
       details: { code: "invite_unavailable" },
     });
   });
+
+  it("requires the bearer token even when the link ID is known", async () => {
+    const projectId = await project("Link access");
+    const link = await sharing.createInviteLink(projectId, as("owner"));
+    await expect(sharing.acceptInvite({ inviteId: link.id }, as("visitor"))).rejects.toMatchObject({
+      code: "not_found",
+      details: { code: "invite_unavailable" },
+    });
+    const [unused] = await database.db
+      .select()
+      .from(projectInvites)
+      .where(eq(projectInvites.id, link.id));
+    expect(unused?.usedCount).toBe(0);
+    expect((await sharing.getSharedProject(projectId, ids.owner)).members).toHaveLength(1);
+    await expect(sharing.acceptInvite({ token: link.token }, as("visitor"))).resolves.toMatchObject(
+      {
+        id: projectId,
+        access: "member",
+      },
+    );
+  });
+
+  it.each(["archive", "delete"])(
+    "stops both invitation types when a List %s wins the lock",
+    async (change) => {
+      const [parent] = await database.db
+        .insert(taskLists)
+        .values({
+          userId: ids.owner,
+          name: change,
+          normalizedName: change,
+        })
+        .returning();
+      if (!parent) throw new Error("Missing parent List");
+      const projectId = await project("Hidden project", parent.id);
+      const link = await sharing.createInviteLink(projectId, as("owner"));
+      const direct = await sharing.inviteFriend(projectId, ids.friend, as("owner"));
+      expect(await sharing.listPendingInvites(ids.friend)).toContainEqual(direct);
+      const { waiting } = await database.db.transaction(async (tx) => {
+        if (change === "archive") {
+          const lists = createTaskListService({ db: tx, now: () => instant });
+          await lists.archive(parent.id, { resolution: "archive_contents_together" }, as("owner"));
+        } else {
+          await tx.update(taskLists).set({ deletedAt: instant }).where(eq(taskLists.id, parent.id));
+        }
+        const waiting = Promise.allSettled([
+          sharing.acceptInvite({ token: link.token }, as("visitor")),
+          sharing.acceptInvite({ inviteId: direct.id }, as("friend")),
+          sharing.createInviteLink(projectId, as("owner")),
+          sharing.inviteFriend(projectId, ids.friend, as("owner")),
+        ]);
+        await waitForLock("task_lists", 4);
+        return { waiting };
+      });
+      const results = await waiting;
+      for (const result of results) {
+        expect(result).toMatchObject({ status: "rejected", reason: { code: "not_found" } });
+      }
+      await expect(sharing.previewInvite(link.token, ids.visitor)).rejects.toMatchObject({
+        code: "not_found",
+        details: { code: "invite_unavailable" },
+      });
+      expect((await sharing.listPendingInvites(ids.friend)).map(({ id }) => id)).not.toContain(
+        direct.id,
+      );
+      const stored = await database.db
+        .select()
+        .from(projectInvites)
+        .where(eq(projectInvites.projectId, projectId));
+      expect(stored.map(({ usedCount }) => usedCount)).toEqual([0, 0]);
+      expect(
+        await database.db
+          .select()
+          .from(projectMembers)
+          .where(eq(projectMembers.projectId, projectId)),
+      ).toEqual([]);
+    },
+  );
 
   it("reports an unknown invite id as unavailable", async () => {
     await expect(

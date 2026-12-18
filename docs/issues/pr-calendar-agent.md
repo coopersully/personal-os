@@ -22,7 +22,7 @@ Draft only; never merged without review.
 - [x] Calendar host config, hourly pack (v1, seven steps), install text and bootstrap.
 - [x] `process_workspace_chat` / `POST /v1/workspaces/calendar/chat/turn` served for Calendar;
       person-side `GET /v1/calendar/chat`, `POST /v1/calendar/chat/messages`.
-- [x] `calendar_agent_events` table, migration `0231_calendar_agent_events` (journal idx 36,
+- [x] `calendar_agent_events` table, migration `0230_calendar_agent_events` (journal idx 34,
       snapshot 0036); baseline table count 221.
 - [x] API: register, cancel, instructions, add event from Mail, list, Undo, surface clash;
       OpenAPI entries.
@@ -62,4 +62,4 @@ Draft only; never merged without review.
 - No `maintain_calendar` run record: the hourly pack has no maintenance runs yet.
 - A provider event (Google/iCloud) clash can only be asked in chat; moving it would reach
   attendees or the provider and stays out of scope.
-- Migration numbering: 0231 at journal idx 36 assumes 0229/0230 (idx 34/35) land first.
+- Migration numbering: 0230 at journal idx 34. Finance outbox (#632) also uses idx 34; whichever merges second renumbers.

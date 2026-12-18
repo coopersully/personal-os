@@ -193,7 +193,7 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
   refused). The server checks the message is the person's, the agent's registration is live, and
   the person's Calendar setup hasn't turned automatic events off or left out that evidence kind.
   The event never carries attendees, conferencing or recurrence. `calendar_agent_events`
-  (migration 0231) records the source message, evidence and registration, keeps one event per
+  (migration 0230) records the source message, evidence and registration, keeps one event per
   message, and holds Undo (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`).
   An exact match already on the calendar is reported, not duplicated. Each added event is posted
   in the Calendar channel.

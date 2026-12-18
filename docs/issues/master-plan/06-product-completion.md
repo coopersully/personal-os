@@ -54,6 +54,12 @@
 - [ ] Compare exported pages, legal docs, signup and invitation verification, accessibility, offline shell, update cache, links, budgets and production build wiring. Confirm no private data in public caches. Reconcile pending writes visibly after reconnect.
 - [ ] Rehearse web rollback, mixed clients and native forward repair. Promote only through authorized channels. Observe errors, old tabs, identity callbacks and queued actions before retiring legacy Vite runtime, bridges and obsolete assets. Restore a clean checkout and rebuild all supported artifacts.
 
+**Clients and release · Vite handoff · December 18 · `718dc13c0`.**
+All 15 worker tests passed. The [Chromium rehearsal](../../engineering/expo-web-migration.md#vite-worker-handoff-and-critical-precache-noh-160)
+kept a newer edit while one save was pending and opened Expo after both tabs closed. A second
+fixture run also passed with the simulated rollback case. Release integration still owns
+upgrade and rollback on identified builds with real editors.
+
 ## F6 · Device and design acceptance
 
 - [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.

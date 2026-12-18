@@ -25,6 +25,7 @@ import {
   sameLocalDate,
 } from "@personal-os/domain";
 import ICAL from "ical.js";
+import type { CalendarAvailability } from "./calendar-availability.js";
 
 /*
  * Calendar's today answer (NOH-187) and free time (NOH-188), computed from records the API
@@ -32,6 +33,11 @@ import ICAL from "ical.js";
  */
 
 type Range = { from: number; to: number };
+type Series = Pick<
+  CalendarEvent,
+  "allDay" | "provider" | "startsAt" | "endsAt" | "recurrence" | "timezone"
+>;
+type Occurrence<T extends Series> = Omit<CalendarOccurrence, "event"> & { event: T };
 
 /** Most occurrences one repeating event may yield while expanding; a guard against runaway rules. */
 const maximumIterations = 5_000;
@@ -65,7 +71,7 @@ function wallClock(instant: Date, timeZone: string) {
 }
 
 /** The local day an all-day event's start names. Provider all-day events are date-only. */
-function allDayStart(event: CalendarEvent, timeZone: string): LocalDate {
+function allDayStart(event: Series, timeZone: string): LocalDate {
   if (event.provider !== "local") {
     const [year, month, day] = event.startsAt.slice(0, 10).split("-").map(Number);
     return { year: year as number, month: month as number, day: day as number };
@@ -86,7 +92,7 @@ function allDayDays(occurrence: CalendarOccurrence, timeZone: string) {
   return { first: firstIso, last: last < firstIso ? firstIso : last };
 }
 
-function allDayInstant(event: CalendarEvent, date: LocalDate, timeZone: string) {
+function allDayInstant(event: Series, date: LocalDate, timeZone: string) {
   return event.provider === "local"
     ? localDateTimeToUtc(date, 0, timeZone)
     : new Date(`${localDateToIso(date)}T00:00:00.000Z`);
@@ -137,11 +143,11 @@ function exclusions(lines: readonly string[], eventTimeZone: string) {
  * the event's own timezone, so an occurrence keeps its wall-clock time across daylight saving.
  * Returns null when the rule cannot be expanded.
  */
-export function eventOccurrences(
-  event: CalendarEvent,
+export function eventOccurrences<T extends Series>(
+  event: T,
   range: Range,
   timeZone: string,
-): CalendarOccurrence[] | null {
+): Occurrence<T>[] | null {
   const overlaps = (start: number, end: number) => start < range.to && end > range.from;
   const rules = event.recurrence.filter((line) => /^RRULE:/i.test(line));
   if (!event.recurrence.length) {
@@ -176,7 +182,7 @@ export function eventOccurrences(
   } catch {
     return null;
   }
-  const result: CalendarOccurrence[] = [];
+  const result: Occurrence<T>[] = [];
   try {
     for (let index = 0; index < maximumIterations; index += 1) {
       const next = iterator.next();
@@ -310,6 +316,8 @@ export type CalendarTodayInput = {
   weekStartsOn: WeekStart;
   /** The person's planning window, in minutes after local midnight. */
   workday: { start: number; end: number };
+  /** Server-owned busy spans. Hidden event details never enter the display projection. */
+  occupancy?: Pick<CalendarAvailability, "conflicts" | "coverage">;
   /** Shown (selected) calendars. */
   calendars: readonly Calendar[];
   /** Events on shown calendars from today to the end of the week, including repeating series. */
@@ -459,13 +467,18 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const workEnd = localDateTimeToUtc(today, input.workday.end, timeZone).getTime();
   const window = { from: Math.max(workStart, current), to: Math.max(workStart, current, workEnd) };
   // Every own calendar counts, including linked blocks and repeating events; others' never do.
-  const busy = occurrences
-    .filter((occurrence) => own.has(occurrence.event.calendarId) && occupiesTime(occurrence))
-    .map((occurrence) => ({
-      from: Date.parse(occurrence.startsAt),
-      to: Date.parse(occurrence.endsAt),
-    }));
-  const blocks = freeBlocks(window, busy);
+  const busy =
+    input.occupancy?.conflicts.map(({ from, to }) => ({
+      from: from.getTime(),
+      to: to.getTime(),
+    })) ??
+    occurrences
+      .filter((occurrence) => own.has(occurrence.event.calendarId) && occupiesTime(occurrence))
+      .map((occurrence) => ({
+        from: Date.parse(occurrence.startsAt),
+        to: Date.parse(occurrence.endsAt),
+      }));
+  const blocks = input.occupancy?.coverage.complete === false ? [] : freeBlocks(window, busy);
 
   const aheadFrom = Date.parse(aheadRange.from);
   const aheadTo = Date.parse(aheadRange.to);

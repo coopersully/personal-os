@@ -756,3 +756,23 @@ describe("privacy", () => {
     expect(redacted.next?.occurrence.event).not.toHaveProperty("attendees");
   });
 });
+
+describe("Calendar planning occupancy", () => {
+  it("protects a hidden busy hour without showing a hidden event or its mirror", () => {
+    const input = {
+      ...base,
+      events: [],
+      occupancy: {
+        conflicts: [
+          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T17:00:00Z") },
+        ],
+        coverage: { complete: true, reasons: [] },
+      },
+    };
+    const answer = buildCalendarToday(input);
+    expect(answer.next).toBeNull();
+    expect(answer.later).toEqual([]);
+    expect(answer.freeTime.totalMinutes).toBe(360);
+    expect(answer.checks.mustDos.freeMinutes).toBe(360);
+  });
+});

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   automationHostSchedules,
   calendarEvents,
   type Database,
@@ -25,7 +26,7 @@ import {
   tasksHostScopes,
   type WeekTaskPicks,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { createTaskService } from "./task-service.js";
 import { receivesDueAlert } from "./task-sharing-access.js";
@@ -102,10 +103,7 @@ type Proposal = {
 
 const changed = () => new AppError("conflict", "This changed since you answered.");
 const reopenedByPerson = () =>
-  new AppError(
-    "conflict",
-    "The person reopened this task after you closed it. Ask in the Tasks channel instead.",
-  );
+  new AppError("conflict", "Someone reopened this task. Ask in the Tasks channel instead.");
 
 /**
  * The Tasks agent's own writes: cards for to-dos found in Mail, close-outs on evidence with Undo,
@@ -519,7 +517,7 @@ export function createTasksAgentService({
     /**
      * Complete a task by itself because evidence shows it is done (decided December 8), record
      * the evidence, post it in the Tasks channel and keep Undo. The same task and evidence is
-     * recorded once; a task the person reopened after a close-out is never closed again.
+     * recorded once. A prior close-out or a recorded manual reopen keeps the task open.
      */
     async closeOut(
       context: MutationContext,
@@ -560,8 +558,25 @@ export function createTasksAgentService({
           const host = await hosts.bind(tx, principal, input.host);
           // The Project and task are locked by complete. Keep the owner-only grant and
           // apply the same assignment rule as due alerts before committing the transition.
+          // Shared reopens are audited under the acting member. Check only the existence
+          // of a manual reopen for this exact owner-authorized task, never audit payloads.
           const [own] = await tx
-            .select({ createdAt: reminders.createdAt })
+            .select({
+              createdAt: reminders.createdAt,
+              manuallyReopened: exists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(auditEvents)
+                  .where(
+                    and(
+                      eq(auditEvents.entityType, "task"),
+                      eq(auditEvents.entityId, reminders.id),
+                      eq(auditEvents.action, "task.reopened"),
+                      eq(auditEvents.actorType, "user"),
+                    ),
+                  ),
+              ),
+            })
             .from(reminders)
             .where(
               and(
@@ -575,6 +590,7 @@ export function createTasksAgentService({
               "forbidden",
               "The Tasks agent can only close tasks you own. Shared tasks must also be assigned to you.",
             );
+          if (own.manuallyReopened) throw reopenedByPerson();
           // The task was open until this change, so any earlier close-out of it was reversed:
           // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
           const [closedBefore] = await tx

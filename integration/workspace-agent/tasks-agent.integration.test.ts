@@ -483,12 +483,13 @@ describe("Tasks agent", () => {
     expect((await human.getTask(other.id)).lifecycle).toBe("open");
   });
 
-  it("refuses unassigned and reassigned shared close-outs without writing anything", async () => {
-    const { agent, host } = await registered("tasks-shared-close");
-    const human = await connectHumanFinanceClient(f);
+  async function shareTripProject(
+    human: Awaited<ReturnType<typeof connectHumanFinanceClient>>,
+    name: string,
+  ) {
     const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
     const list = await human.createTaskList({
-      name: "Trip",
+      name,
       icon: "list",
       color: null,
       description: null,
@@ -502,11 +503,51 @@ describe("Tasks agent", () => {
     });
     const link = await human.createProjectInviteLink(project.id);
     await member.acceptProjectInvite({ token: link.token });
-    const task = await human.createTask({
-      listId: list.id,
-      projectId: project.id,
-      title: "Book tickets",
-    } as never);
+    return { member, listId: list.id, projectId: project.id };
+  }
+
+  it.each(["owner", "member"])(
+    "respects a manual reopen by the %s without an agent receipt, even with fresh evidence",
+    async (actor) => {
+      const { agent, host } = await registered(`tasks-manual-reopen-${actor}`);
+      const human = await connectHumanFinanceClient(f);
+      const shared = actor === "member" ? await shareTripProject(human, "Trip forms") : null;
+      const title = `Submit the ${actor} form`;
+      const created = await human.createTask({
+        title,
+        ...(shared && { listId: shared.listId, projectId: shared.projectId }),
+      } as never);
+      const task = shared
+        ? await human.assignTask(created.id, {
+            assigneeUserId: f.owner.id,
+            expectedRevision: created.revision,
+          })
+        : created;
+      const done = await human.completeTask(task.id, { expectedRevision: task.revision });
+      const open = await (shared?.member ?? human).reopenTask(task.id, {
+        expectedRevision: done.revision,
+      });
+      const receipt = await mailMessage(title, `Your ${actor} form was submitted.`);
+      const before = await closeOutState(task.id);
+      expect(before.receipts).toEqual([]);
+      expect(open.lifecycle).toBe("open");
+      expect(
+        await agent.refuse("close_out_task", {
+          host,
+          taskId: task.id,
+          expectedRevision: open.revision,
+          evidence: { kind: "mail_message", id: receipt.id, summary: "Submission confirmed." },
+        }),
+      ).toContain("reopened this task");
+      expect(await closeOutState(task.id)).toEqual(before);
+    },
+  );
+
+  it("refuses unassigned and reassigned shared close-outs without writing anything", async () => {
+    const { agent, host } = await registered("tasks-shared-close");
+    const human = await connectHumanFinanceClient(f);
+    const { listId, projectId } = await shareTripProject(human, "Trip tickets");
+    const task = await human.createTask({ listId, projectId, title: "Book tickets" } as never);
     const receipt = await mailMessage("Tickets", "Your tickets are booked.");
     const input = {
       host,

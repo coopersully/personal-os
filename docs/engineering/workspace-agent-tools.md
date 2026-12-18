@@ -2400,7 +2400,7 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
 
 ## close_out_task
 
-Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes or closes a reopened task again. Repeating the same task and evidence is safe.
+Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes. Refuses a task with a recorded manual reopen or a prior reversed close-out. Repeating the same task and evidence is safe.
 
 - Domain: tasks; stage: commit; policy: approved_rule.
 - Grants (all): tasks:read, tasks:write.

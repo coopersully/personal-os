@@ -231,7 +231,12 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   Matching the action, occurrence and remaining steps still requires agent judgment. An elapsed
   Calendar event cannot close a task. Historical receipts still support replay and Undo.
   Each close-out posts once in the Tasks channel with links to the task and evidence and Undo
-  (reopen). The agent never deletes or closes a task again after the person reopens it.
+  (reopen). The agent never deletes a task. A reversed agent close-out or a recorded manual
+  reopen prevents another close-out, even with fresh evidence. The service checks only whether
+  a human `task.reopened` event exists for this owned, eligible task, including reopens by a
+  shared Project member. It reads no audit snapshots. A manual reopen without an agent receipt
+  can be detected only while its audit event survives. Deleting the actor’s account removes
+  their audit entries.
 - **Stale tasks.** `ask_about_stale_task` asks once per task revision, as a card and a channel
   post, either "Drop it?" (a yes cancels it) or "Move it to <date>?" (a yes moves the due date).
   No keeps it. A card whose task changed shows as expired and an answer to it writes nothing.

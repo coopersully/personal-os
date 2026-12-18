@@ -128,8 +128,10 @@ retention for each record. Keep secrets and other people’s private data out of
 | Calendar | Source calendars, events, series and exceptions, zones, attendees and responses, cancellations, linked holds and private overlays kept distinct from provider events. |
 | Finances | All accounts and transactions, original descriptions, exact amounts, currency, posting and pending history, imported rows, balances, splits, transfer links, categories, rules, budgets and supporting evidence. |
 
-These controls remain available without setup, a scheduled review, an agent or a fresh provider
-connection. A disconnected source leaves retained records accessible with their last sync time.
+Make inspection and export available from account settings even before workspace setup.
+For Finances, this scoped path opens only authorized retained records, history and export.
+Apply the same limits to agent tools. It cannot mark setup complete, unlock ordinary workspace
+entry or authorize edits. No scheduled review, agent or fresh provider connection is required. A disconnected source leaves retained records accessible with their last sync time.
 Show what was never fetched, removed or expired and how to repair incomplete coverage. Never
 present a provider limit, unavailable file or interrupted export as an empty or complete dataset.
 

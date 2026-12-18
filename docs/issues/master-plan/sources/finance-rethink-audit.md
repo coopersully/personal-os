@@ -210,7 +210,7 @@ which rung, and how many accounts then reconcile. The acceptance number is set b
 
 **5.8 A visible scorecard.** One Finance "trust" view and one MCP read: reconciled accounts,
 verdict hit rate, categorisation accuracy, median days to settle, open questions and oldest age,
-days since last settled run. These are the targets in section 2. If a number is unknown, it says
+days since last settled run. Compare these measures with the targets in the [December 9 audit, section 2](https://github.com/coopersully/personal-os/blob/114c1289428ed937c8dfc2ab86f393ac8a214b2d/docs/product/plans/finance-rethink-audit.md#2-what-finance-should-own-the-outcome-in-verbs). If a number is unknown, it says
 unknown.
 
 ## 6. Sequenced plan
@@ -288,7 +288,7 @@ Use the Markdown checklist for ownership and dependencies.
 
 14. **Forecast backtest and scorecard (5.2, 5.8).**
     Accept: each verdict stores its prediction; a job scores it after the period; twelve months
-    replayed; one trust view and one MCP read expose the section 2 targets, each `unknown` when
+    replayed; one trust view and one MCP read expose the targets from the [December 9 audit, section 2](https://github.com/coopersully/personal-os/blob/114c1289428ed937c8dfc2ab86f393ac8a214b2d/docs/product/plans/finance-rethink-audit.md#2-what-finance-should-own-the-outcome-in-verbs), each `unknown` when
     not measured.
 15. **Weekly digest with calibration sample (5.3).**
     Accept: digest lists decisions made, assumptions, and a stratified sample for one-tap

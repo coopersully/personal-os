@@ -49,7 +49,7 @@ friday · 8:10 am
 
 needs you                                            6 decisions
   move report prep to 3 pm?                             calendar
-  your flight now overlaps the 8:30 block
+  leave by 8:40 am · prep runs until 9 am
 
   draft a lease reply to jo?                                mail
   jo needs an answer by 9 am
@@ -200,7 +200,7 @@ automatic prefills or assisted stack is needed to finish a review.
 ```text
 calendar                                         1 of 6
 move report prep to 3 pm?
-your flight now overlaps 8:30–9 am
+leave by 8:40 am for your flight · prep runs until 9 am
 
 8:30–9 am  →  3–3:30 pm
 private block · deadline stays 5 pm

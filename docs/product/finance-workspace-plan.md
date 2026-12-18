@@ -429,7 +429,7 @@ millisecond.
 
 | Gate | Observable evidence |
 | --- | --- |
-| Fresh user | Connect a synced account, inspect coverage, correct a classification and review a proposed plan. Repeat without an agent, then verify each optional host separately |
+| Fresh user | Connect a synced account, inspect coverage, correct a classification, review a proposed plan, approve its exact revision and verify that revision becomes active. Reject a stale approval after an edit. Repeat without an agent, then verify each optional host separately |
 | Normal month | Receive income, pay bills, spend, contribute to savings/investments and review mutually consistent totals |
 | Ambiguity | Shared expense plus partial reimbursement, prospective note, unmatched remainder, correction and later maintenance |
 | Authority | Read-only rejection, inactive rule, stale approval, cumulative cap race, revoked credential and protected category |

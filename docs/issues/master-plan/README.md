@@ -120,6 +120,13 @@ fixture after Undo. Repeat with a Tasks-only invite. The person must still be ab
 plan a day without seeing a flight, charge or restricted count. Keep provider writes
 simulated for this demo. Live acceptance remains a separate release check.
 
+**Implementation kickoff · December 18.** All eight domains have begun work in isolated
+checkouts. Keep boxes open until the receiving branch has evidence. For the first shared
+migration changes, reconcile the incoming Finance facts migration with main first, then
+integrate F8 invitation entitlements, then F3 close revisions. Use fixtures while waiting
+for the previous schema. If the incoming change is withdrawn, reassess numbering from main.
+Clients owns the corresponding authentication wiring. I1 consumes its workspace grants.
+
 **Keep shared edits serial.** The domain owns its adapter and tests. Assign one integrator
 at a time for schema, migration journal and snapshots, route registration, OpenAPI, MCP
 index and generated tool docs, and each native target. Rebase before allocating migrations.

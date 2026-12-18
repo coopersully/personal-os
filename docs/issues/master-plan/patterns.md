@@ -37,16 +37,16 @@ These comparisons inform the proposals. The last column is a design choice for n
 
 ## Interaction contract
 
-Use one editable proposal at the point of consequence. Show a recommended action, the affected object and a short reason. Right swipe or the primary action accepts. Left swipe or the secondary action skips. Both have visible, keyboard and screen-reader equivalents. Editing returns to the same card. If a provider has three distinct replies, show all three. The recommendation never operates as consent.
+Use one editable proposal at the point of consequence. Show a recommended action, the affected object and a short reason. For a safe binary choice, swiping right or left performs the visible action on that side. Both answers count and support Undo. **Next** skips for this pass without recording an answer. **Show later** saves a return time. Provide buttons, keyboard and screen-reader equivalents. Keep external sends, invitations, payments, destructive actions and uninspected batches out of swipe gestures. Editing returns to the same card. If a provider has three distinct replies, show all three. The recommendation never operates as consent.
 
 | Moment | Quiet state | Proposed copy and first action | After the action |
 | --- | --- | --- | --- |
 | Capture | Empty inbox keeps capture available | “call sam on friday?” · save or edit | “task added” · undo |
 | Reflection | No prompt outside the chosen window | “log a 20-minute walk?” · log or skip | “walk recorded” · edit |
-| Conflict | “you’re clear” only with fresh coverage | “move the draft to 3 pm?” · move or skip | “checking calendar” then “moved to 3 pm” · undo |
+| Conflict | “you’re clear” only with fresh coverage | “move the draft to 3 pm?” · move or keep 8:30 | “checking calendar” then “moved to 3 pm” · undo |
 | Correspondence | No badge for handled mail | “file future receipts here?” · preview or skip | Show the exact matches before activating a rule. |
 | Memory | No demand to review stable facts | “only on weekdays?” · correct or keep | “preference updated” · inspect the revision |
-| Finance | Amount and evidence date | “check this balance?” · review or later | “waiting for bank data” until the ledger reconciles |
+| Finance | Amount and evidence date | “check this balance?” · review or later | “waiting for bank data” while evidence is missing. With current data, show the exact difference and open unmatched postings. Confirm reconciliation only when the evidence balances. |
 
 One Sonner toast follows a deliberate action through pending, confirmed or failed. Preserve the draft on failure. Keep durable evidence on the item. Hide Undo after an incompatible edit and offer the current record. A passive refresh adds no success toast. See [feedback](../../design/feedback.md).
 

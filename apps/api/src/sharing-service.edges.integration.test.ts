@@ -5,6 +5,7 @@ import {
   friendships,
   migrateDatabase,
   projectInvites,
+  projectMembers,
   reminders,
   taskLists,
   taskProjects,
@@ -23,7 +24,7 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let sharing: ReturnType<typeof createSharingService>;
-  const ids: Record<"owner" | "joiner" | "friend", string> = { friend: "", joiner: "", owner: "" };
+  const ids = { friend: "", joiner: "", owner: "", visitor: "" };
   let listId = "";
 
   const as = (who: keyof typeof ids) => ({
@@ -51,6 +52,24 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
       .set({ completedAt: instant, lifecycle: "completed" })
       .where(eq(taskProjects.id, projectId));
 
+  // Wait for actual database contention before changing the clock or committing a block.
+  const waitForLock = (table: string, count = 1) =>
+    vi.waitFor(
+      async () => {
+        const waiting = await database.pool.query(
+          `SELECT pid FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`,
+          [`%"${table}"%`],
+        );
+        expect(waiting.rowCount).toBe(count);
+      },
+      { timeout: 10_000 },
+    );
+
+  const unavailableJoin = [
+    { status: "rejected", reason: { details: { code: "invite_unavailable" } } },
+  ];
+
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
@@ -58,7 +77,7 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
     const created = await database.db
       .insert(users)
       .values(
-        (["owner", "joiner", "friend"] as const).map((name) => ({
+        Object.keys(ids).map((name) => ({
           displayName: name,
           email: `${name}@example.com`,
           passwordHash: "unused",
@@ -105,7 +124,14 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
       projectId,
     ]);
     const late = await sharing.createInviteLink(projectId, as("owner"));
+    await sharing.inviteFriend(projectId, ids.friend, as("owner"));
     await close(projectId);
+    await expect(sharing.previewInvite(late.token, ids.friend)).rejects.toMatchObject({
+      code: "not_found",
+      details: { code: "invite_unavailable" },
+      message: "This Project is no longer shared.",
+    });
+    expect(await sharing.listPendingInvites(ids.friend)).toEqual([]);
     await expect(sharing.acceptInvite({ token: late.token }, as("friend"))).rejects.toMatchObject({
       code: "not_found",
       message: "This Project is no longer shared.",
@@ -122,6 +148,7 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
     const first = await sharing.createInviteLink(projectId, as("owner"));
     await sharing.acceptInvite({ token: first.token }, as("joiner"));
     const second = await sharing.createInviteLink(projectId, as("owner"));
+    await sharing.removeFriend(ids.owner, as("joiner"));
     const again = await sharing.acceptInvite({ token: second.token }, as("joiner"));
     expect(again.members.map((member) => member.userId)).toEqual([ids.owner, ids.joiner]);
     const [unused] = await database.db
@@ -129,6 +156,198 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
       .from(projectInvites)
       .where(eq(projectInvites.id, second.id));
     expect(unused?.usedCount).toBe(0);
+    expect((await sharing.listFriends(ids.joiner)).friends).toEqual([]);
+  });
+
+  it("omits archived Projects without hiding other pending invites", async () => {
+    const archived = await project("Old plans");
+    const link = await sharing.createInviteLink(archived, as("owner"));
+    await sharing.inviteFriend(archived, ids.friend, as("owner"));
+    const current = await sharing.inviteFriend(await project("New plans"), ids.friend, as("owner"));
+    await database.db
+      .update(taskProjects)
+      .set({ archivedAt: instant, availability: "archived" })
+      .where(eq(taskProjects.id, archived));
+    await expect(sharing.previewInvite(link.token, ids.friend)).rejects.toMatchObject({
+      code: "not_found",
+      details: { code: "invite_unavailable" },
+      message: "This Project is no longer shared.",
+    });
+    expect(await sharing.listPendingInvites(ids.friend)).toEqual([current]);
+    await sharing.declineInvite(current.id, as("friend"));
+  });
+
+  it("admits only one of two people waiting for the eighth place on distinct links", async () => {
+    const projectId = await project("Holiday");
+    const members = await database.db
+      .insert(users)
+      .values(
+        Array.from({ length: 6 }, (_, index) => ({
+          displayName: `Guest ${index}`,
+          email: `guest${index}@example.com`,
+          passwordHash: "unused",
+          planningTimezone: "UTC",
+        })),
+      )
+      .returning();
+    await database.db.insert(projectMembers).values(
+      members.map(({ id }) => ({
+        joinedAt: instant,
+        memberUserId: id,
+        ownerUserId: ids.owner,
+        projectId,
+      })),
+    );
+    const first = await sharing.createInviteLink(projectId, as("owner"));
+    const second = await sharing.createInviteLink(projectId, as("owner"));
+    const { joins } = await database.db.transaction(async (tx) => {
+      await tx.select().from(taskProjects).where(eq(taskProjects.id, projectId)).for("update");
+      const joins = Promise.allSettled([
+        sharing.acceptInvite({ token: first.token }, as("joiner")),
+        sharing.acceptInvite({ token: second.token }, as("friend")),
+      ]);
+      await waitForLock("task_projects", 2);
+      return { joins };
+    });
+    const results = await joins;
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        status: "rejected",
+        reason: expect.objectContaining({
+          code: "conflict",
+          details: { code: "shared_project_full" },
+        }),
+      }),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const roster = await sharing.getSharedProject(projectId, ids.owner);
+    expect(roster.members).toHaveLength(8);
+    const joinerWon = results[0].status === "fulfilled";
+    const unused = joinerWon ? second : first;
+    const replay = await sharing.acceptInvite(
+      { token: unused.token },
+      as(joinerWon ? "joiner" : "friend"),
+    );
+    expect(replay.members).toHaveLength(8);
+    const links = await database.db
+      .select()
+      .from(projectInvites)
+      .where(eq(projectInvites.projectId, projectId));
+    expect(links.map((link) => link.usedCount).sort()).toEqual([0, 1]);
+    expect(links.find((link) => link.id === unused.id)?.usedCount).toBe(0);
+  });
+
+  it.each(["task_projects", "project_members"])(
+    "rolls back a join that expires waiting on %s",
+    async (table) => {
+      const projectId = await project(`Limited time ${table}`);
+      let clock = instant;
+      const timed = createSharingService({ db: database.db, now: () => clock });
+      const link = await timed.createInviteLink(projectId, as("owner"));
+      if (table === "project_members") {
+        await database.db.insert(projectMembers).values({
+          joinedAt: instant,
+          leftAt: instant,
+          state: "left",
+          memberUserId: ids.visitor,
+          ownerUserId: ids.owner,
+          projectId,
+        });
+      }
+      const { join } = await database.db.transaction(async (tx) => {
+        if (table === "task_projects") {
+          await tx.select().from(taskProjects).where(eq(taskProjects.id, projectId)).for("update");
+        } else {
+          await tx
+            .select()
+            .from(projectMembers)
+            .where(eq(projectMembers.projectId, projectId))
+            .for("update");
+        }
+        const join = Promise.allSettled([timed.acceptInvite({ token: link.token }, as("visitor"))]);
+        await waitForLock(table);
+        clock = new Date(link.expiresAt);
+        return { join };
+      });
+      expect(await join).toMatchObject(unavailableJoin);
+      expect((await sharing.listFriends(ids.visitor)).friends).toEqual([]);
+      expect(await sharing.listSharedProjects(ids.visitor)).toEqual([]);
+      await expect(timed.previewInvite(link.token, ids.visitor)).rejects.toMatchObject({
+        code: "not_found",
+        details: { code: "invite_unavailable" },
+      });
+      await expect(sharing.previewInvite(link.token, ids.visitor)).resolves.toMatchObject({
+        id: link.id,
+      });
+    },
+  );
+
+  it("honors a block committed while the join waits for the Project", async () => {
+    const projectId = await project("Private");
+    const link = await sharing.createInviteLink(projectId, as("owner"));
+    const { join } = await database.db.transaction(async (tx) => {
+      await tx.select().from(taskProjects).where(eq(taskProjects.id, projectId)).for("update");
+      const join = Promise.allSettled([sharing.acceptInvite({ token: link.token }, as("visitor"))]);
+      await waitForLock("task_projects");
+      await sharing.block(ids.visitor, as("owner"));
+      return { join };
+    });
+    expect(await join).toMatchObject(unavailableJoin);
+    expect(await sharing.listSharedProjects(ids.visitor)).toEqual([]);
+    expect((await sharing.listFriends(ids.owner)).blocked).toMatchObject([{ userId: ids.visitor }]);
+    await sharing.unblock(ids.visitor, as("owner"));
+    await expect(sharing.previewInvite(link.token, ids.visitor)).resolves.toMatchObject({
+      id: link.id,
+    });
+  });
+
+  it.each(["stranger", "member"])("denies a %s when a pending block commits", async (role) => {
+    const projectId = await project(`Shared plans ${role}`);
+    if (role === "member") {
+      const first = await sharing.createInviteLink(projectId, as("owner"));
+      await sharing.acceptInvite({ token: first.token }, as("visitor"));
+      await sharing.removeFriend(ids.owner, as("visitor"));
+    }
+    const link = await sharing.createInviteLink(projectId, as("owner"));
+    const { join } = await database.db.transaction(async (tx) => {
+      const blocking = createSharingService({ db: tx, now: () => instant });
+      await blocking.block(ids.owner, as("visitor"));
+      const join = Promise.allSettled([sharing.acceptInvite({ token: link.token }, as("visitor"))]);
+      await waitForLock(role === "member" ? "project_members" : "friendships");
+      return { join };
+    });
+    expect(await join).toMatchObject(unavailableJoin);
+    expect(await sharing.listSharedProjects(ids.visitor)).toEqual([]);
+    expect((await sharing.listFriends(ids.visitor)).blocked).toMatchObject([{ userId: ids.owner }]);
+    await sharing.unblock(ids.owner, as("visitor"));
+    await expect(sharing.previewInvite(link.token, ids.visitor)).resolves.toMatchObject({
+      id: link.id,
+    });
+  });
+
+  it("keeps direct invites human-only and drops them from pending at expiry", async () => {
+    const projectId = await project("Direct");
+    const invite = await sharing.inviteFriend(projectId, ids.friend, as("owner"));
+    const friend = as("friend");
+    await expect(
+      sharing.acceptInvite(
+        { inviteId: invite.id },
+        {
+          ...friend,
+          principal: { ...friend.principal, actorType: "agent", actorId: "agent" },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", details: { code: "sharing_requires_person" } });
+    expect(await sharing.listPendingInvites(ids.friend)).toEqual([invite]);
+    const expired = createSharingService({
+      db: database.db,
+      now: () => new Date(invite.expiresAt),
+    });
+    expect(await expired.listPendingInvites(ids.friend)).toEqual([]);
+    await expect(expired.acceptInvite({ inviteId: invite.id }, friend)).rejects.toMatchObject({
+      code: "not_found",
+      details: { code: "invite_unavailable" },
+    });
   });
 
   it("reports an unknown invite id as unavailable", async () => {

@@ -193,8 +193,30 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
     });
   }
 
-  async function inviteView(reader: Reader, invite: InviteRow): Promise<ProjectInvite> {
-    const project = await ownedProject(reader, invite.projectId, invite.ownerUserId);
+  function openInviteProject(reader: Reader, invite: InviteRow) {
+    return reader
+      .select()
+      .from(taskProjects)
+      .where(
+        and(
+          eq(taskProjects.id, invite.projectId),
+          eq(taskProjects.userId, invite.ownerUserId),
+          eq(taskProjects.availability, "active"),
+          eq(taskProjects.lifecycle, "open"),
+          isNull(taskProjects.deletedAt),
+        ),
+      );
+  }
+
+  function inviteUnavailable(message = "This invite has expired or was already used.") {
+    return new AppError("not_found", message, { code: "invite_unavailable" });
+  }
+
+  async function inviteView(
+    reader: Reader,
+    invite: InviteRow,
+    project: ProjectRow,
+  ): Promise<ProjectInvite> {
     const [described] = await describe(reader, [project], invite.ownerUserId);
     return {
       expiresAt: invite.expiresAt.toISOString(),
@@ -224,17 +246,17 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       invite.usedCount >= invite.maxUses ||
       (invite.inviteeUserId !== null && invite.inviteeUserId !== userId)
     ) {
-      return new AppError("not_found", "This invite has expired or was already used.", {
-        code: "invite_unavailable",
-      });
+      return inviteUnavailable();
     }
     if (invite.ownerUserId === userId) {
       return new AppError("conflict", "You own this Project.", { code: "invite_own_project" });
     }
-    if (await blocked(reader, userId, invite.ownerUserId)) {
-      return new AppError("not_found", "This invite has expired or was already used.", {
-        code: "invite_unavailable",
-      });
+    if (
+      (await blocked(reader, userId, invite.ownerUserId)) ||
+      (invite.invitedByUserId !== invite.ownerUserId &&
+        (await blocked(reader, userId, invite.invitedByUserId)))
+    ) {
+      return inviteUnavailable();
     }
     return null;
   }
@@ -330,11 +352,19 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
     return true;
   }
 
+  // Serialize with block() even for strangers with no friendship row yet. A block
+  // that wins the race must never be overwritten. Failed joins roll this back.
   async function befriend(tx: DbTransaction, a: string, b: string): Promise<void> {
-    await tx
+    const [active] = await tx
       .insert(friendships)
       .values({ ...pair(a, b), state: "active" })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [friendships.userLowId, friendships.userHighId],
+        set: { state: "active" },
+        setWhere: eq(friendships.state, "active"),
+      })
+      .returning({ state: friendships.state });
+    if (!active) throw inviteUnavailable();
   }
 
   async function listSharedProjects(userId: string): Promise<SharedProject[]> {
@@ -457,7 +487,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
           inviteId: invite.id,
           inviteeUserId: friendUserId,
         });
-        return inviteView(tx, invite);
+        return inviteView(tx, invite, project);
       });
     },
 
@@ -465,7 +495,9 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       const invite = await findInvite(db, { token });
       const problem = await inviteProblem(db, invite, userId);
       if (problem || !invite) throw problem;
-      return inviteView(db, invite);
+      const [project] = await openInviteProject(db, invite);
+      if (!project) throw inviteUnavailable("This Project is no longer shared.");
+      return inviteView(db, invite, project);
     },
 
     async listPendingInvites(userId: string): Promise<ProjectInvite[]> {
@@ -486,7 +518,8 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       for (const invite of rows) {
         if ((await sharedProjectOwner(db, invite.projectId, userId)) !== null) continue;
         if (await inviteProblem(db, invite, userId)) continue;
-        open.push(await inviteView(db, invite));
+        const [project] = await openInviteProject(db, invite);
+        if (project) open.push(await inviteView(db, invite, project));
       }
       return open;
     },
@@ -499,32 +532,39 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       const userId = context.principal.userId;
       return db.transaction(async (tx) => {
         const found = await findInvite(tx, by);
-        const [invite] = found
-          ? await tx
-              .select()
-              .from(projectInvites)
-              .where(eq(projectInvites.id, found.id))
-              .for("update")
-          : [];
-        const problem = await inviteProblem(tx, invite, userId);
-        if (problem || !invite) throw problem;
-        const [project] = await tx
-          .select()
-          .from(taskProjects)
+        const initialProblem = await inviteProblem(tx, found, userId);
+        if (initialProblem || !found) throw initialProblem;
+
+        // Serialize the capacity check across distinct invitations. Take the friendship
+        // locks before the invite, in the same order as block() revokes direct invites.
+        const [project] = await openInviteProject(tx, found).for("update");
+        if (!project) throw inviteUnavailable("This Project is no longer shared.");
+        // On replay keep membership stable through disclosure without recreating a
+        // removed friendship. A concurrent block removes this same row's access.
+        const [already] = await tx
+          .select({ member: projectMembers.memberUserId })
+          .from(projectMembers)
           .where(
             and(
-              eq(taskProjects.id, invite.projectId),
-              eq(taskProjects.userId, invite.ownerUserId),
-              isNull(taskProjects.deletedAt),
+              eq(projectMembers.projectId, project.id),
+              eq(projectMembers.memberUserId, userId),
+              eq(projectMembers.state, "active"),
             ),
           )
-          .for("update");
-        if (!project || project.availability !== "active" || project.lifecycle !== "open") {
-          throw new AppError("not_found", "This Project is no longer shared.", {
-            code: "invite_unavailable",
-          });
+          .for("share");
+        if (!already) {
+          for (const other of [...new Set([project.userId, found.invitedByUserId])].sort()) {
+            await befriend(tx, userId, other);
+          }
         }
-        const already = (await sharedProjectOwner(tx, project.id, userId)) !== null;
+
+        const [invite] = await tx
+          .select()
+          .from(projectInvites)
+          .where(eq(projectInvites.id, found.id))
+          .for("update");
+        const problem = await inviteProblem(tx, invite, userId);
+        if (problem || !invite) throw problem;
         if (!already) {
           await assertRoom(tx, project.id);
           const joinedAt = now();
@@ -541,16 +581,14 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
               set: { joinedAt, leftAt: null, state: "active", updatedAt: joinedAt },
               target: [projectMembers.projectId, projectMembers.memberUserId],
             });
+          // An existing membership row may itself have been locked during the upsert.
+          if (invite.expiresAt <= now()) throw inviteUnavailable();
           await tx
             .update(projectInvites)
             .set({ usedCount: sql`${projectInvites.usedCount} + 1` })
             .where(eq(projectInvites.id, invite.id));
+          await audit(tx, context, "shared_project.joined", project.id, { inviteId: invite.id });
         }
-        await befriend(tx, userId, project.userId);
-        if (invite.invitedByUserId !== project.userId) {
-          await befriend(tx, userId, invite.invitedByUserId);
-        }
-        await audit(tx, context, "shared_project.joined", project.id, { inviteId: invite.id });
         const [described] = await describe(tx, [project], userId);
         if (!described) throw new AppError("internal_error", "The Project could not be read.");
         return described;

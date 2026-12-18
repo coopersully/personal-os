@@ -226,6 +226,12 @@ export function FinanceAutomationsScreen() {
         <Copy secondary>Fire tokens, host prompts and run recovery are managed on the web.</Copy>
         <Card rows>
           <FinanceRow
+            title="Finance agent steps"
+            subtitle="See what the agent does each hour and put it in your words"
+            icon="agent"
+            onPress={() => router.push("/finance-agent-steps")}
+          />
+          <FinanceRow
             title="Register automation"
             subtitle="Declare the schedule a host is expected to keep"
             icon="add"

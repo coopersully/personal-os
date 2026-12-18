@@ -111,7 +111,7 @@ The request endpoint returns 429 after three attempts per recipient in 15 minute
 
 ### Signup database upgrades
 
-Main through 0226 keeps its existing receipts. The four waitlist SQL files follow in slots 0220 through 0223 (journal entries 32 through 35). Databases with a published waitlist prefix after finance glance keep those original receipts. Startup checks the exact prefix timestamps and SQL hashes, then applies the missing main and waitlist migrations in order. Restore rehearsal uses the same plan. Do not run an older binary against a reconciled alternate ledger without verifying its compatibility. Recheck these slots and the snapshot chain whenever main advances.
+Main through 0228 keeps its existing receipts. The four waitlist SQL files follow in slots 0220 through 0223 (journal entries 34 through 37, snapshots 0034 through 0037). Databases with a published waitlist prefix after finance glance keep those original receipts. Startup checks the exact prefix timestamps and SQL hashes, then applies the missing main and waitlist migrations in order. Restore rehearsal uses the same plan. Do not run an older binary against a reconciled alternate ledger without verifying its compatibility. Recheck these slots and the snapshot chain whenever main advances.
 
 ## Actual Twilio integration
 

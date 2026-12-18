@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type AgentOperationDefinition,
   agentOperationDefinitions,
   agentOperationRequiredCapabilities,
 } from "./agent-operation-definitions.js";
@@ -108,9 +109,13 @@ export function resolveAgentPermission(
   ) => ({ allowed: false, confirmationRequired: false, reason, missingCapabilities });
   if (!connection.active) return deny("inactive_connection");
   if (connection.ownerId !== action.ownerId) return deny("different_owner");
-  const definition = isRegisteredAgentOperation(action.operation)
+  const registered: AgentOperationDefinition | undefined = isRegisteredAgentOperation(
+    action.operation,
+  )
     ? agentOperationDefinitions[action.operation]
     : undefined;
+  const definition =
+    action.workspace === null ? (registered?.coordinatorVariant ?? registered) : registered;
   if (!policy.fullAccess) {
     if (policy.adoption === "legacy") return deny("legacy_policy");
     if (definition) {

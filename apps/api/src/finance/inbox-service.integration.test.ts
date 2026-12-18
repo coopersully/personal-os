@@ -5,6 +5,7 @@ import {
   type Database,
   type DatabaseClient,
   financeAccounts,
+  financeAgentActionReviews,
   financeCategories,
   financeCategoryRules,
   financeContextualAnswers,
@@ -51,6 +52,108 @@ describe.sequential("transaction-backed Finance Inbox", () => {
   afterAll(async () => {
     await database.close();
     await container.stop();
+  });
+
+  it("shares three slots across questions and ranked merchants, and promotes the backlog", async () => {
+    const [person] = await database.db
+      .insert(users)
+      .values({ displayName: "Questions", email: "limit@example.com", passwordHash: "unused" })
+      .returning();
+    if (!person) throw Error("Missing owner");
+    const userId = person.id;
+    const service = createInboxService({ db: database.db, now: () => new Date() });
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId, institution: "Bank", name: "Cash", provider: "manual" })
+      .returning();
+    if (!account) throw Error("Missing account");
+    for (const [merchant, amount] of [
+      ["Cafe #123", 400],
+      ["Cafe #456", 450],
+      ["Bakery", 700],
+      ["Books", 600],
+      ["Rail", 500],
+    ] as const) {
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
+          accountId: account.id,
+          userId,
+          amount,
+          direction: "expense",
+          merchant,
+          transactionDate: "2026-12-01",
+        })
+        .returning();
+      const [event] = await database.db
+        .insert(financeEconomicEvents)
+        .values({ userId, kind: "purchase", stableKey: merchant })
+        .returning();
+      if (!transaction || !event) throw Error("Missing purchase");
+      await service.upsertFinanceReview({
+        userId,
+        economicEventId: event.id,
+        transactionId: transaction.id,
+        evidence: { merchant },
+        impactAmount: amount,
+        reason: "merchant_identity",
+      });
+    }
+    const read = async () =>
+      (await service.getFinanceInbox(userId)).data.map((row) => row.context?.merchant);
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+    const [question] = await database.db
+      .insert(financeAgentActionReviews)
+      .values({
+        userId,
+        actionKind: "question",
+        requestingAgentId: "agent",
+        fingerprint: randomUUID(),
+        sourceRefs: [],
+        privatePayload: {},
+      })
+      .returning();
+    if (!question) throw Error("Missing question");
+    expect(await read()).toEqual(["Cafe #456", "Bakery"]);
+    expect((await service.getFinanceInbox(userId)).remainingWork.count).toBe(5);
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ status: "applied" })
+      .where(eq(financeAgentActionReviews.id, question.id));
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+
+    const [top] = (await service.getFinanceInbox(userId)).data;
+    if (!top) throw Error("Missing top merchant");
+    const authorize = (ownerId: string) =>
+      loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: "agent",
+          actorType: "agent",
+          scopes: new Set(["finances:write"]),
+          userId: ownerId,
+        },
+        requestId: randomUUID(),
+      });
+    const [other] = await database.db
+      .insert(users)
+      .values({ displayName: "Other", email: "other-limit@example.com", passwordHash: "unused" })
+      .returning();
+    if (!other) throw Error("Missing second owner");
+    const answer = {
+      answer: "I recognize this charge.",
+      idempotencyKey: randomUUID(),
+      resolution: { rationale: "Confirmed purchase.", type: "dismiss" as const },
+    };
+    await expect(
+      service.answerFinanceReview(top.id, answer, await authorize(other.id)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await read()).toEqual(["Cafe #456", "Bakery", "Books"]);
+    const result = await service.answerFinanceReview(top.id, answer, await authorize(userId));
+    // The remaining cafe charge no longer outranks Rail on its own.
+    expect(result.data.map((row) => row.context?.merchant)).toEqual(["Bakery", "Books", "Rail"]);
+    expect(result.remainingWork.count).toBe(4);
+    expect(await read()).toEqual(["Bakery", "Books", "Rail"]);
   });
 
   it("deduplicates repeated findings and returns one next question after an answer", async () => {

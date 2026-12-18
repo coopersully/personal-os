@@ -105,8 +105,12 @@ export function quarantineWorkspaceItems(
     };
   });
   if (item.kind === "task") {
+    const details = taskQueryKeys.detailScope(scope);
+    // An in-flight off-page detail may belong to this Project even when its ID is unknown.
+    // Cancel those reads before invalidation can reuse a pre-denial response.
+    if (projectId) void client.cancelQueries({ queryKey: details });
     client.removeQueries({
-      queryKey: taskQueryKeys.detailScope(scope),
+      queryKey: details,
       predicate: ({ queryKey, state: { data } }) =>
         keys.has(`task:${queryKey[3]}`) ||
         Boolean(

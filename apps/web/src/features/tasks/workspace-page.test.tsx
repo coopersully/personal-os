@@ -340,6 +340,56 @@ it("quarantines unselected Project rows and details after a 404 even if refresh 
   );
 });
 
+it.each(["active", "archived"])(
+  "discards a late off-page sibling after a Project denial (%s Project)",
+  async (availability) => {
+    const denied = { ...task, record: { ...task.record, id: "denied", projectId: "trip" } };
+    const sibling = {
+      ...task.record,
+      id: "sibling",
+      projectId: "trip",
+      title: "Private transfer",
+      notes: "Private itinerary",
+    };
+    const stale = Promise.withResolvers<typeof sibling>();
+    mocks.listTaskProjects.mockResolvedValue({
+      items: [{ id: "trip", name: "Trip", listId: "inbox", availability, lifecycle: "open" }],
+      nextCursor: null,
+    });
+    mocks.listTaskWorkspace
+      .mockResolvedValueOnce({ items: [denied, task], nextCursor: "page-2", total: 3 })
+      .mockResolvedValue({ items: [task], nextCursor: null, total: 1 });
+    mocks.getTask.mockReturnValueOnce(stale.promise).mockRejectedValue(new Error("Offline"));
+    mocks.completeTask
+      .mockRejectedValueOnce(
+        new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+      )
+      .mockResolvedValueOnce(task.record);
+    const { browser, client, onEdit } = setup("/tasks?view=all&task=sibling");
+    await waitFor(() => expect(mocks.getTask).toHaveBeenCalledExactlyOnceWith("sibling"));
+    await completeVisible(browser);
+    // The refresh has started after access loss. Now deliver the older, successful response.
+    await waitFor(() => expect(mocks.listTaskWorkspace).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      stale.resolve(sibling);
+      await stale.promise;
+    });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    const detail = [
+      "tasks",
+      "detail",
+      { accountId: "user-a", origin: currentApiOrigin() },
+      "sibling",
+    ];
+    expect(client.getQueryData(detail)).toBeUndefined();
+    expect(mocks.getTask.mock.calls).toEqual([["sibling"], ["sibling"]]);
+    expect(client.getQueryState(detail)?.status).toBe("error");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/Private/)).toHaveLength(0);
+  },
+);
+
 it("announces a redacted partial outcome if the view changed during the batch", async () => {
   const info = vi.spyOn(toast, "info");
   const loading = vi.spyOn(toast, "loading");

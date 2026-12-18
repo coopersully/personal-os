@@ -96,7 +96,15 @@ Browser handoffs reserve an empty tab during the click, detect blocked popups an
 on failed verification; feedback confirms only a navigation request. Credential-bearing and
 multiline access instructions are never map destinations.
 
-Focused verification is pending the shared test slot. Real OS/browser handoff, native layout,
+Focused verification: `nice -n 15 pnpm exec vitest run
+apps/mobile/src/features/calendar/today-view.test.tsx
+apps/mobile/src/features/calendar/screens.test.tsx --maxWorkers=1` passed **57 tests in two suites**
+in 18.19 seconds at `74cbe5fef58b037e37ccec49b8f7e0817ef6bde7`. This includes the final P1 cache
+and reconnect guards, hybrid choices, removed links, guest-decline separation, source health,
+fresh identity verification, popup refusal, failed handoff, offline metadata and map disclosure
+filtering. The earlier failing mounted run exposed online-state leakage between cases; explicit
+online and query-cache cleanup resolved it without changing P1's runtime guards.
+Real OS/browser handoff, native layout,
 assistive technology and route availability remain unverified. Counterproposals, private prep,
 travel estimates and the wider P7 acceptance journey remain open; the outcome lead owns integration
 and final acceptance. The event contract does not identify the current person's attendee response;

@@ -564,8 +564,10 @@ export function createApiClient(options: ClientOptions) {
           (periodStart ? "?periodStart=" + encodeURIComponent(periodStart) : ""),
       );
     },
-    async saveWeeklyReview(): Promise<WeeklyReview> {
-      return request("/v1/today/weekly-review", { method: "POST" });
+    async saveWeeklyReview(sources?: "tasks"): Promise<WeeklyReview> {
+      return request("/v1/today/weekly-review" + (sources ? "?sources=" + sources : ""), {
+        method: "POST",
+      });
     },
     listScheduleProposals(workspace: "tasks" | "calendar"): Promise<ScheduleProposal[]> {
       return request(`/v1/decisions/schedule/${workspace}`);

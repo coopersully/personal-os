@@ -86,7 +86,23 @@ export function registerWeeklyReview(
   now: () => Date,
   tasks: Pick<ReturnType<typeof createTaskService>, "create">,
 ) {
-  async function read(principal: Principal, save: boolean, history?: string) {
+  async function read(principal: Principal, save: boolean, history?: string, sources?: "tasks") {
+    if (sources === "tasks") {
+      if (principal.actorType !== "user")
+        throw new AppError("forbidden", "Only a person can select Tasks-only review sources.");
+      // Selection narrows source access for creation and replay of an existing week.
+      principal = {
+        ...principal,
+        scopes: new Set(
+          [...principal.scopes].filter(
+            (scope) =>
+              !Object.values(weeklySources).some(
+                (source) => source === scope && source !== "tasks:read",
+              ),
+          ),
+        ),
+      };
+    }
     return db.transaction(async (tx) => {
       const { userId, scopes } = principal;
       const [user] = await tx
@@ -123,9 +139,9 @@ export function registerWeeklyReview(
         throw new AppError("not_found", "No saved check-in for this week.");
       if (
         save &&
-        (!scopes.has("tasks:read") ||
-          (principal.actorType !== "user" &&
-            !Object.values(weeklySources).every((scope) => scopes.has(scope))))
+        (sources === "tasks"
+          ? !scopes.has("tasks:read")
+          : !Object.values(weeklySources).every((scope) => scopes.has(scope)))
       )
         throw new AppError("forbidden", "Saving a check-in requires access to its sources.");
       const range = localDateRange(start, end, user.zone);
@@ -307,6 +323,11 @@ export function registerWeeklyReview(
     "/v1/today/weekly-review",
     requireScope("today:read"),
     requireScope("today:publish"),
-    async (c) => c.json(await read(c.get("principal"), true)),
+    async (c) => {
+      if ((c.req.queries("sources")?.length ?? 0) > 1)
+        throw new AppError("invalid_request", "Choose one review source selection.");
+      const sources = z.literal("tasks").optional().parse(c.req.query("sources"));
+      return c.json(await read(c.get("principal"), true, undefined, sources));
+    },
   );
 }

@@ -61,6 +61,7 @@ it("binds Today and weekly reads, publications, preferences and carry-forwards t
   await check(c.getWeeklyReview(), weekly);
   await check(c.getWeeklyReview(date), `${weekly}?periodStart=${date}`);
   await check(c.saveWeeklyReview(), weekly, "POST");
+  await check(c.saveWeeklyReview("tasks"), `${weekly}?sources=tasks`, "POST");
   await check(c.acceptWeeklyFollowUp(date, "reminders"), `${weekly}/carry-forward`, "POST", {
     periodStart: date,
     kind: "reminders",

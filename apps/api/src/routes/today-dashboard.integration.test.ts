@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import {
   createDatabaseClient,
   type DatabaseClient,
+  financeGoals,
   goals,
   migrateDatabase,
   reminders,
@@ -328,6 +329,20 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
       requestId: crypto.randomUUID(),
     },
   );
+  await database.db.insert(financeGoals).values({
+    userId: other,
+    name: "private-finance-answer",
+    targetAmount: 10000,
+    currentAmount: 2500,
+  });
+  const fullScopes: Principal["scopes"] = new Set([
+    "today:read",
+    "today:publish",
+    "tasks:read",
+    "reminders:read",
+    "goals:read",
+    "finances:read",
+  ]);
   let principal: Principal = {
     userId: other,
     actorId: other,
@@ -352,8 +367,15 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
   );
   const path = "/v1/today/weekly-review";
   expect((await app.request(path, { method: "POST" })).status).toBe(403);
+  principal.scopes = fullScopes;
+  expect((await app.request(path + "?sources=tasks", { method: "POST" })).status).toBe(403);
   principal = { ...principal, actorType: "user" };
-  const response = await app.request(path, { method: "POST" });
+  for (const selection of ["finance", "", "tasks,finance", "tasks&sources=tasks"]) {
+    expect((await app.request(path + "?sources=" + selection, { method: "POST" })).status).toBe(
+      400,
+    );
+  }
+  const response = await app.request(path + "?sources=tasks", { method: "POST" });
   expect(response.status).toBe(200);
   const saved = await response.json();
   expect(saved).toMatchObject({
@@ -372,7 +394,14 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
     },
   });
   expect(saved).not.toHaveProperty("evidence");
-  expect(await (await app.request(path, { method: "POST" })).json()).toEqual(saved);
+  expect(await (await app.request(path + "?sources=tasks", { method: "POST" })).json()).toEqual(
+    saved,
+  );
+  const reopened = await (await app.request(path)).json();
+  expect(reopened).toMatchObject({
+    financeGoals: null,
+    coverage: { financeGoals: "not_recorded" },
+  });
   const rows = await database.db.select().from(todayWeeklyReviews);
   const stored = rows.find((row) => row.userId === other && row.periodStart === saved.periodStart)!;
   expect(stored.snapshot).toMatchObject({
@@ -381,6 +410,9 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
       references: [{ source: "tasks", id: task.id, revision: String(task.revision) }],
     },
   });
+  expect(stored.snapshot).toMatchObject({ reminders: null, goals: null, financeGoals: null });
+  expect(JSON.stringify(stored.snapshot)).not.toContain("private-finance-answer");
+  expect(JSON.stringify(stored.snapshot)).not.toContain('"source":"financeGoals"');
   principal.scopes = new Set(["today:read", "finances:read"]);
   const revoked = await (await app.request(path)).json();
   expect(revoked).toMatchObject({
@@ -390,6 +422,19 @@ it("saves a human Tasks-only review with private versioned evidence and honest s
   });
   expect(JSON.stringify(revoked)).not.toContain(task.id);
   expect(revoked).not.toHaveProperty("evidence");
+  // A previously saved full review must also honor the explicit narrowed request.
+  clock = new Date("2027-01-17T15:00:00Z");
+  principal.scopes = fullScopes;
+  const full = await (await app.request(path, { method: "POST" })).json();
+  expect(full.financeGoals).toEqual([expect.objectContaining({ name: "private-finance-answer" })]);
+  const narrowed = await (await app.request(path + "?sources=tasks", { method: "POST" })).json();
+  expect(narrowed).toMatchObject({ reminders: null, goals: null, financeGoals: null });
+  expect(JSON.stringify(narrowed)).not.toContain("private-finance-answer");
+  expect(narrowed).not.toHaveProperty("evidence");
+  expect(await (await app.request(path + "?sources=tasks", { method: "POST" })).json()).toEqual(
+    narrowed,
+  );
+  expect(await (await app.request(path)).json()).toEqual(full);
 });
 
 it("allowlists legacy review fields on reopening after source access is revoked", async () => {

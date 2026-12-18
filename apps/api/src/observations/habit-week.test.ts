@@ -3,8 +3,10 @@ import {
   answerHabitAdjustment,
   type HabitOccurrence,
   type HabitWeek,
+  type HabitWeekInput,
   habitWeekProgress,
   proposeHabitAdjustment,
+  readHabitAdjustment,
 } from "./habit-week.js";
 import { applyObservation, chartObservation, type ObservationState } from "./observations.js";
 
@@ -99,6 +101,17 @@ const availability = [
 ];
 const now = "2026-12-18T10:00:00Z";
 
+function request(current: HabitWeekInput = fixture()) {
+  return {
+    current,
+    decisions: [],
+    availability,
+    availabilityScope: { ownerId: "owner", slotIds: ["sat"] },
+    availabilityCoverage: "complete" as const,
+    now,
+  };
+}
+
 describe("habit weekly progress and adjustments", () => {
   it("shows two walks of three, keeping skipped, paused and unknown distinct without an agent", () => {
     const progress = habitWeekProgress(fixture());
@@ -112,16 +125,7 @@ describe("habit weekly progress and adjustments", () => {
       "skipped",
     ]);
     expect(progress.contributions).toHaveLength(2);
-    expect(
-      proposeHabitAdjustment({
-        availabilityCoverage: "complete",
-        week,
-        progress,
-        decisions: [],
-        availability,
-        now,
-      })?.availability.id,
-    ).toBe("sat");
+    expect(proposeHabitAdjustment(request())?.availability.id).toBe("sat");
   });
 
   it("preserves zone-anchored dates through travel and applies targets prospectively", () => {
@@ -194,121 +198,72 @@ describe("habit weekly progress and adjustments", () => {
     );
     expect(populated.completed).toBeNull();
     expect(populated.windows).toEqual([]);
-    expect(
-      proposeHabitAdjustment({
-        availabilityCoverage: "complete",
-        week,
-        progress: populated,
-        decisions: [],
-        availability,
-        now,
-      }),
-    ).toBeNull();
+    expect(proposeHabitAdjustment(request({ ...input, scope: denied }))).toBeNull();
     expect(() => habitWeekProgress({ ...input, scope: { ...scope, ownerId: "other" } })).toThrow(
       "owner",
     );
   });
 
-  it("retains one dismissed decision through corrections, retry and another device", () => {
+  it("retains one dismissed decision through corrections and device retries", () => {
     const input = fixture();
-    const progress = habitWeekProgress(input);
-    const proposal = proposeHabitAdjustment({
-      availabilityCoverage: "complete",
-      week,
-      progress,
-      decisions: [],
-      availability,
-      now,
-    });
-    if (!proposal || !progress.evidence) throw new Error("fixture");
-    const dismissed = answerHabitAdjustment(proposal, {
+    const context = request(input);
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    const answer = {
+      ...context,
       ownerId: "owner",
-      expectedRevision: 1,
-      evidence: progress.evidence,
-      status: "dismissed",
-    });
-    const corrected = habitWeekProgress({
+      expectedRevision: proposal.revision,
+      evidence: proposal.evidence,
+      status: "dismissed" as const,
+    };
+    const dismissed = answerHabitAdjustment(proposal, answer);
+    expect(answerHabitAdjustment(dismissed, answer)).toEqual(dismissed);
+    const corrected = {
       ...input,
       observations: log(input.observations, "mon", "2026-12-14", "15", 2),
-    });
+    };
+    expect(proposeHabitAdjustment({ ...request(corrected), decisions: [dismissed] })).toBeNull();
+    expect(habitWeekProgress(corrected).completed).toBe(2);
     expect(
-      proposeHabitAdjustment({
-        availabilityCoverage: "complete",
-        week,
-        progress: corrected,
-        decisions: [dismissed],
-        availability,
-        now,
-      }),
-    ).toBeNull();
-    expect(
-      answerHabitAdjustment(dismissed, {
-        ownerId: "owner",
-        expectedRevision: 1,
-        evidence: progress.evidence,
-        status: "dismissed",
-      }),
-    ).toEqual(dismissed);
-    expect(corrected.completed).toBe(2);
-    expect(corrected.contributions.find((entry) => entry.occurrenceId === "mon")?.value).toBe(15);
+      habitWeekProgress(corrected).contributions.find((entry) => entry.occurrenceId === "mon")
+        ?.value,
+    ).toBe(15);
   });
 
-  it("refreshes the same proposal after a correction and rejects a stale acceptance", () => {
+  it("refreshes one proposal after correction and rejects stale answers", () => {
     const input = fixture();
-    const progress = habitWeekProgress(input);
-    const proposal = proposeHabitAdjustment({
-      availabilityCoverage: "complete",
-      week,
-      progress,
-      decisions: [],
-      availability,
-      now,
-    });
-    if (!proposal || !progress.evidence) throw new Error("fixture");
-    const corrected = habitWeekProgress({
+    const context = request(input);
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    const corrected = {
       ...input,
       observations: log(input.observations, "mon", "2026-12-14", "15", 2),
-    });
-    const refreshed = proposeHabitAdjustment({
-      availabilityCoverage: "complete",
-      week,
-      progress: corrected,
-      decisions: [proposal],
-      availability,
-      now,
-    });
+    };
+    const refreshedContext = request(corrected);
+    const refreshed = proposeHabitAdjustment({ ...refreshedContext, decisions: [proposal] });
     if (!refreshed) throw new Error("fixture");
     expect(refreshed.id).toBe(proposal.id);
     expect(refreshed.revision).toBe(2);
     expect(() =>
-      answerHabitAdjustment(refreshed, {
+      answerHabitAdjustment(proposal, {
+        ...refreshedContext,
         ownerId: "owner",
         expectedRevision: 1,
-        evidence: progress.evidence ?? "missing",
+        evidence: proposal.evidence,
         status: "accepted",
       }),
     ).toThrow("stale");
     expect(
-      proposeHabitAdjustment({
-        availabilityCoverage: "complete",
-        week,
-        progress: corrected,
-        decisions: [proposal],
-        availability: [],
-        now,
-      }),
-    ).toBeNull();
-    expect(() =>
-      proposeHabitAdjustment({
-        availabilityCoverage: "complete",
-        week: { ...week, habitId: "other" },
-        progress,
-        decisions: [],
-        availability,
-        now,
-      }),
-    ).toThrow("scope");
+      answerHabitAdjustment(refreshed, {
+        ...refreshedContext,
+        ownerId: "owner",
+        expectedRevision: refreshed.revision,
+        evidence: refreshed.evidence,
+        status: "accepted",
+      }).status,
+    ).toBe("accepted");
   });
+
   it("honors Sunday weeks and never widens selected tracker scope", () => {
     const input = fixture();
     const sunday = {
@@ -322,39 +277,45 @@ describe("habit weekly progress and adjustments", () => {
     );
   });
 
-  it("withholds advice for paused, complete, stale, unknown, short and sufficient existing opportunities", () => {
+  it("withholds advice for paused, complete, stale, unknown, short or sufficient opportunities", () => {
     const input = fixture();
-    const progress = habitWeekProgress(input);
-    const request = {
-      week,
-      progress,
-      decisions: [],
-      availability,
-      now,
-      availabilityCoverage: "complete" as const,
-    };
-    expect(proposeHabitAdjustment({ ...request, week: { ...week, paused: true } })).toBeNull();
-    expect(
-      proposeHabitAdjustment({ ...request, progress: { ...progress, completed: 3 } }),
-    ).toBeNull();
-    expect(proposeHabitAdjustment({ ...request, availabilityCoverage: "unknown" })).toBeNull();
+    const context = request(input);
     expect(
       proposeHabitAdjustment({
-        ...request,
+        ...context,
+        current: { ...input, week: { ...week, paused: true } },
+      }),
+    ).toBeNull();
+    expect(
+      proposeHabitAdjustment({
+        ...context,
+        current: {
+          ...input,
+          week: {
+            ...week,
+            targets: [{ effectiveFromWeek: "2026-12-14", sessions: 2, revision: 2 }],
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(proposeHabitAdjustment({ ...context, availabilityCoverage: "unknown" })).toBeNull();
+    expect(
+      proposeHabitAdjustment({
+        ...context,
         availability: availability.map((slot) => ({ ...slot, expiresAt: now })),
       }),
     ).toBeNull();
     expect(
       proposeHabitAdjustment({
-        ...request,
+        ...context,
         availability: availability.map((slot) => ({ ...slot, endsAt: "2026-12-19T15:10:00Z" })),
       }),
     ).toBeNull();
-    const future = habitWeekProgress({
-      ...input,
-      occurrences: [...occurrences, occurrence("sat", "2026-12-19")],
-    });
-    expect(proposeHabitAdjustment({ ...request, progress: future })).toBeNull();
+    expect(
+      proposeHabitAdjustment(
+        request({ ...input, occurrences: [...occurrences, occurrence("sat", "2026-12-19")] }),
+      ),
+    ).toBeNull();
     const extra = log(input.observations, "extra", "2026-12-14");
     const additional = extra.records.find(
       (entry) => !input.observations.records.some((old) => old.id === entry.id),
@@ -370,5 +331,127 @@ describe("habit weekly progress and adjustments", () => {
         ],
       }).completed,
     ).toBe(2);
+  });
+
+  it("stores only opaque versioned evidence and rechecks sensitive access after erasure", () => {
+    const secret = "distinctive-private-tracker-answer";
+    const sensitive = { id: "walk", kind: "text" as const, unit: null, sensitive: true };
+    const authority = { ...owner, trackerDefinitions: [sensitive] };
+    const observations = applyObservation(
+      { records: [] },
+      chartObservation({
+        ownerId: "owner",
+        occurrenceId: "mon",
+        stepId: "walk",
+        sourceRevision: 1,
+        definition: sensitive,
+        actorId: "owner",
+        timeZone: week.timeZone,
+        response: {
+          id: "secret",
+          requestId: "secret",
+          stepId: "walk",
+          submitted: true,
+          value: secret,
+          observedAt: "2026-12-14T15:00:00Z",
+          recordedAt: now,
+        },
+      }),
+      authority,
+    );
+    const id = observations.records[0]?.id;
+    if (!id) throw new Error("fixture");
+    const input = {
+      ...fixture(),
+      observations,
+      links: [{ ownerId: "owner", observationId: id, occurrenceId: "mon" }],
+      scope: { ...scope, trackerDefinitions: [sensitive], sensitiveTrackerIds: ["walk"] },
+    };
+    const context = request(input);
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    const dismissed = answerHabitAdjustment(proposal, {
+      ...context,
+      ownerId: "owner",
+      expectedRevision: 1,
+      evidence: proposal.evidence,
+      status: "dismissed",
+    });
+    expect(proposal.evidence).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(JSON.stringify([proposal, dismissed])).not.toContain(secret);
+    const erased = applyObservation(
+      observations,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 1 },
+      authority,
+    );
+    const erasedContext = request({ ...input, observations: erased });
+    expect(readHabitAdjustment(proposal, erasedContext)).toBeNull();
+    expect(readHabitAdjustment(dismissed, erasedContext)).toBeNull();
+    expect(JSON.stringify([proposal, dismissed, erased])).not.toContain(secret);
+    const revoked = request({ ...input, scope: { ...input.scope, sensitiveTrackerIds: [] } });
+    expect(readHabitAdjustment(proposal, revoked)).toBeNull();
+    expect(readHabitAdjustment(dismissed, revoked)).toBeNull();
+    expect(proposeHabitAdjustment({ ...revoked, decisions: [proposal] })).toBeNull();
+    expect(() =>
+      answerHabitAdjustment(dismissed, {
+        ...revoked,
+        ownerId: "owner",
+        expectedRevision: 1,
+        evidence: proposal.evidence,
+        status: "dismissed",
+      }),
+    ).toThrow("permission");
+  });
+
+  it("revalidates expiry, refreshed deadlines and current availability at answer", () => {
+    const context = request();
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    const answer = {
+      ...context,
+      ownerId: "owner",
+      expectedRevision: proposal.revision,
+      evidence: proposal.evidence,
+      status: "accepted" as const,
+    };
+    expect(() =>
+      answerHabitAdjustment(proposal, { ...answer, now: "2026-12-18T11:00:00Z" }),
+    ).toThrow("stale");
+    const refreshedContext = {
+      ...context,
+      availability: availability.map((slot) => ({ ...slot, expiresAt: "2026-12-18T12:00:00Z" })),
+    };
+    const refreshed = proposeHabitAdjustment({ ...refreshedContext, decisions: [proposal] });
+    if (!refreshed) throw new Error("fixture");
+    expect(refreshed.availability.expiresAt).toBe("2026-12-18T12:00:00Z");
+    expect(refreshed.revision).toBe(2);
+    expect(() => answerHabitAdjustment(proposal, { ...answer, ...refreshedContext })).toThrow(
+      "stale",
+    );
+    expect(
+      answerHabitAdjustment(refreshed, {
+        ...answer,
+        ...refreshedContext,
+        expectedRevision: 2,
+        now: "2026-12-18T11:30:00Z",
+      }).status,
+    ).toBe("accepted");
+    for (const changed of [
+      { ...context, availability: [] },
+      { ...context, availabilityCoverage: "unknown" as const },
+      { ...context, availabilityScope: { ownerId: "owner", slotIds: [] } },
+      { ...context, availabilityScope: { ownerId: "other", slotIds: ["sat"] } },
+    ]) {
+      expect(readHabitAdjustment(proposal, changed)).toBeNull();
+      expect(() => answerHabitAdjustment(proposal, { ...answer, ...changed })).toThrow("stale");
+    }
+    const dismissed = answerHabitAdjustment(proposal, { ...answer, status: "dismissed" });
+    const revoked = {
+      ...answer,
+      availabilityScope: { ownerId: "owner", slotIds: [] },
+      status: "dismissed" as const,
+    };
+    expect(readHabitAdjustment(dismissed, revoked)).toBeNull();
+    expect(() => answerHabitAdjustment(dismissed, revoked)).toThrow("stale");
   });
 });

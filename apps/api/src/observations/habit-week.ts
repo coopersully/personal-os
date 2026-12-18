@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type ObservationState, readObservationHistory } from "./observations.js";
 
 type ObservationScope = Parameters<typeof readObservationHistory>[1];
@@ -74,13 +75,14 @@ function localDate(instant: string, timeZone: string): string {
 }
 
 /** Pure direct-use evaluation. Reservations and missed input never become completion or failure. */
-export function habitWeekProgress(input: {
+export type HabitWeekInput = {
   week: HabitWeek;
   observations: ObservationState;
   occurrences: readonly HabitOccurrence[];
   links: readonly HabitLogLink[];
   scope: ObservationScope;
-}): HabitWeekProgress {
+};
+export function habitWeekProgress(input: HabitWeekInput): HabitWeekProgress {
   const { week, scope } = input;
   if (scope.ownerId !== week.ownerId) throw new Error("Habit owner mismatch");
   if (!scope.trackerIds.includes(week.trackerId))
@@ -197,15 +199,23 @@ export function habitWeekProgress(input: {
           : occurrence.state,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const evidence = JSON.stringify([
+  // Persist only an opaque digest of versioned references. Observation values stay in scoped reads.
+  const refs = [
+    "habit-week-v1",
     week.ownerId,
     week.habitId,
     week.weekStart,
     week.timeZone,
-    target,
-    contributions,
-    windows,
-  ]);
+    [target.effectiveFromWeek, target.revision],
+    contributions.map(({ observationId, revision, windowId, occurrenceId }) => [
+      observationId,
+      revision,
+      windowId,
+      occurrenceId,
+    ]),
+    windows.map(({ id, localDate, state, endsAt }) => [id, localDate, state, endsAt]),
+  ];
+  const evidence = `sha256:${createHash("sha256").update(JSON.stringify(refs)).digest("hex")}`;
   return {
     ownerId: week.ownerId,
     habitId: week.habitId,
@@ -239,115 +249,168 @@ export type HabitAdjustment = {
   availability: HabitAvailability;
 };
 
-/** Persist returned decisions under a unique owner/habit/week key in the caller's transaction. */
-export function proposeHabitAdjustment(input: {
-  week: HabitWeek;
-  progress: HabitWeekProgress;
-  decisions: readonly HabitAdjustment[];
+export type HabitAdjustmentContext = {
+  /** Reloaded inside the owner transaction, never a previously cached progress projection. */
+  current: HabitWeekInput;
+  /** Current authorized P1 projection; unknown coverage cannot authorize a choice. */
   availability: readonly HabitAvailability[];
-  now: string;
+  availabilityScope: { ownerId: string; slotIds: readonly string[] };
   availabilityCoverage: "complete" | "unknown";
-}): HabitAdjustment | null {
-  const { week, progress } = input;
-  if (
-    progress.ownerId !== week.ownerId ||
-    progress.habitId !== week.habitId ||
-    progress.weekStart !== week.weekStart ||
-    progress.timeZone !== week.timeZone
-  )
-    throw new Error("Habit progress scope mismatch");
-  if (
-    progress.coverage !== "complete" ||
-    progress.completed === null ||
-    !progress.target ||
-    !progress.evidence
-  )
-    return null;
-  const id = JSON.stringify([week.ownerId, week.habitId, week.weekStart]);
-  const existing = input.decisions.find(
-    (decision) => decision.id === id && decision.ownerId === week.ownerId,
-  );
-  // Even corrected evidence and a different device must not resurrect a dismissed weekly suggestion.
-  if (existing && existing.status !== "proposed") return null;
-  if (
-    week.paused ||
-    progress.completed >= progress.target.sessions ||
-    input.availabilityCoverage !== "complete"
-  )
-    return null;
-  const remaining = progress.windows.filter(
-    (window) => window.state === "unknown" && Date.parse(window.endsAt) > Date.parse(input.now),
-  ).length;
-  if (remaining >= progress.target.sessions - progress.completed) return null;
-  if (!Number.isFinite(Date.parse(input.now))) throw new Error("Invalid current time");
+  now: string;
+};
+
+function decisionId(week: HabitWeek): string {
+  return JSON.stringify([week.ownerId, week.habitId, week.weekStart]);
+}
+function currentSlots(input: HabitAdjustmentContext): HabitAvailability[] {
+  const { week } = input.current;
+  const now = Date.parse(input.now);
+  if (!Number.isFinite(now)) throw new Error("Invalid current time");
+  if (input.availabilityCoverage !== "complete" || input.availabilityScope.ownerId !== week.ownerId)
+    return [];
   const end = weekEnd(week.weekStart);
-  const feasible = input.availability
+  return input.availability
     .filter(
       (slot) =>
+        input.availabilityScope.slotIds.includes(slot.id) &&
         slot.id &&
         slot.revision &&
-        Date.parse(slot.startsAt) >= Date.parse(input.now) &&
+        Date.parse(slot.startsAt) >= now &&
         Date.parse(slot.endsAt) - Date.parse(slot.startsAt) >=
           (week.minimumMinutes ?? 20) * 60_000 &&
-        Date.parse(slot.expiresAt) > Date.parse(input.now) &&
+        Date.parse(slot.expiresAt) > now &&
         localDate(slot.startsAt, week.timeZone) >= week.weekStart &&
         localDate(slot.endsAt, week.timeZone) < end,
     )
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id));
-  const availability = feasible[0];
+}
+function needsAdjustment(week: HabitWeek, progress: HabitWeekProgress, now: string): boolean {
+  if (
+    week.paused ||
+    progress.completed === null ||
+    !progress.target ||
+    progress.completed >= progress.target.sessions
+  )
+    return false;
+  const remaining = progress.windows.filter(
+    (window) => window.state === "unknown" && Date.parse(window.endsAt) > Date.parse(now),
+  ).length;
+  return remaining < progress.target.sessions - progress.completed;
+}
+function sameSlot(a: HabitAvailability, b: HabitAvailability): boolean {
+  return (
+    a.id === b.id &&
+    a.revision === b.revision &&
+    a.startsAt === b.startsAt &&
+    a.endsAt === b.endsAt &&
+    a.expiresAt === b.expiresAt
+  );
+}
+
+function readableDecision(
+  decision: HabitAdjustment,
+  input: HabitAdjustmentContext,
+  progress: HabitWeekProgress,
+  slots: readonly HabitAvailability[],
+): HabitAdjustment | null {
+  const { week } = input.current;
+  if (
+    progress.coverage !== "complete" ||
+    decision.id !== decisionId(week) ||
+    decision.ownerId !== week.ownerId ||
+    decision.habitId !== week.habitId ||
+    decision.weekStart !== week.weekStart ||
+    !/^sha256:[a-f0-9]{64}$/.test(decision.evidence) ||
+    progress.evidence !== decision.evidence ||
+    !slots.some((slot) => sameSlot(slot, decision.availability))
+  )
+    return null;
+  return { ...decision, availability: { ...decision.availability } };
+}
+/** Reopening a saved decision rechecks tracker and availability access before any disclosure. */
+export function readHabitAdjustment(
+  decision: HabitAdjustment,
+  input: HabitAdjustmentContext,
+): HabitAdjustment | null {
+  const progress = habitWeekProgress(input.current);
+  if (progress.coverage !== "complete") return null;
+  return readableDecision(decision, input, progress, currentSlots(input));
+}
+
+/** Persist under a unique owner/habit/week key in the same transaction as these current reads. */
+export function proposeHabitAdjustment(
+  input: HabitAdjustmentContext & {
+    decisions: readonly HabitAdjustment[];
+  },
+): HabitAdjustment | null {
+  const { week } = input.current;
+  const progress = habitWeekProgress(input.current);
+  if (progress.coverage !== "complete" || !progress.evidence) return null;
+  const id = decisionId(week);
+  const existing = input.decisions.find(
+    (decision) => decision.id === id && decision.ownerId === week.ownerId,
+  );
+  // A resolved decision remains in history; it never becomes a live weekly suggestion again.
+  if (existing && existing.status !== "proposed") return null;
+  const slots = currentSlots(input);
+  if (!needsAdjustment(week, progress, input.now)) return null;
+  const availability = existing
+    ? slots.find((slot) => slot.id === existing.availability.id)
+    : slots[0];
   if (!availability) return null;
-  if (existing) {
-    const stillFeasible = feasible.find(
-      (slot) =>
-        slot.id === existing.availability.id &&
-        slot.revision === existing.availability.revision &&
-        slot.startsAt === existing.availability.startsAt &&
-        slot.endsAt === existing.availability.endsAt &&
-        Date.parse(slot.startsAt) >= Date.parse(input.now),
-    );
-    if (!stillFeasible) return null;
-    return {
-      ...existing,
-      evidence: progress.evidence,
-      revision: existing.revision + (existing.evidence === progress.evidence ? 0 : 1),
-      availability: { ...existing.availability },
-    };
-  }
   return {
     id,
     ownerId: week.ownerId,
     habitId: week.habitId,
     weekStart: week.weekStart,
-    revision: 1,
+    revision: existing
+      ? existing.revision +
+        (existing.evidence !== progress.evidence || !sameSlot(existing.availability, availability)
+          ? 1
+          : 0)
+      : 1,
     status: "proposed",
     evidence: progress.evidence,
     availability: { ...availability },
   };
 }
 
-/** Accepting only records the choice; P1/P4 own a separately authorized scheduling action. */
+/** The answer rechecks current permission, progress and authorized slot; scheduling remains separate. */
 export function answerHabitAdjustment(
   decision: HabitAdjustment,
-  input: {
+  input: HabitAdjustmentContext & {
     ownerId: string;
     expectedRevision: number;
     evidence: string;
     status: "dismissed" | "accepted";
   },
 ): HabitAdjustment {
-  if (decision.ownerId !== input.ownerId) throw new Error("Habit owner mismatch");
-  if (decision.status === input.status)
-    return { ...decision, availability: { ...decision.availability } };
+  if (decision.ownerId !== input.ownerId || input.current.week.ownerId !== input.ownerId)
+    throw new Error("Habit owner mismatch");
+  const progress = habitWeekProgress(input.current);
+  if (progress.coverage !== "complete")
+    throw new Error("Habit adjustment permission denied or unavailable");
+  const slots = currentSlots(input);
+  const readable = readableDecision(decision, input, progress, slots);
+  if (!readable)
+    throw new Error(
+      "Habit adjustment stale or permission denied; review current evidence and availability",
+    );
+  if (decision.status === "dismissed" && input.status === "dismissed") return readable;
+  const slot = slots.find((candidate) => sameSlot(candidate, decision.availability));
   if (
-    decision.status !== "proposed" ||
-    decision.revision !== input.expectedRevision ||
-    decision.evidence !== input.evidence
+    !slot ||
+    !needsAdjustment(input.current.week, progress, input.now) ||
+    progress.evidence !== decision.evidence ||
+    input.evidence !== decision.evidence ||
+    input.expectedRevision !== decision.revision ||
+    decision.status !== "proposed"
   )
-    throw new Error("Habit adjustment stale; review current evidence");
+    throw new Error("Habit adjustment stale; review current evidence and availability");
   return {
-    ...decision,
+    ...readable,
     revision: decision.revision + 1,
     status: input.status,
-    availability: { ...decision.availability },
+    availability: { ...slot },
   };
 }

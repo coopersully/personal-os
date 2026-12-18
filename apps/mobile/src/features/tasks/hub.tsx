@@ -6,6 +6,7 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
+import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
@@ -36,6 +37,7 @@ export function TasksHub({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
   const resources = useTaskResources();
   const action = useTaskAction();
@@ -167,7 +169,7 @@ export function TasksHub({
         contentContainerStyle={{
           padding: spacing.page,
           paddingTop: headerInset + spacing.page,
-          paddingBottom: 100,
+          paddingBottom: bottom,
         }}
         data={directoryRows}
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}

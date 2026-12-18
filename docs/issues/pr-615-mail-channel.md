@@ -15,7 +15,7 @@ PR: https://github.com/coopersully/personal-os/pull/615 (draft).
       Finance grants are refused
 - [x] OpenAPI, api-client, operation definitions, tool catalog, generated tool dictionary
 - [x] Tests: generic claim/reply, alias parity, refusing another workspace's channel, loader parity
-- [ ] Web and mobile render `author` / `answeredBy` (follow-up)
+- [x] The Expo app renders `author` / `answeredBy` in Mail chat ([checklist](pr-mail-answered-by.md))
 - [ ] Finance chat moves onto the shared turn (separate slice)
 
 ## Verification

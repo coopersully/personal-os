@@ -66,8 +66,9 @@ Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`
 Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift`, `TodayGlance.swift`
 and `TodayGlanceWidget.swift` there are symlinks to the Mac package's copies, so both platforms
 decode each glance the same way. `TodayGlance.swift` matches the Mac briefing decoder and
-iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `swift test` in
-`apps/desktop/macos` covers both.
+iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `TodayChecklist.swift`
+and `TodayChecklistRequest.swift` link to the Mac package for the Tasks checklist's model and
+session tests. `swift test` in `apps/desktop/macos` covers all of them.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
 may each use at most their two phrases. Today adds three for seven of the ten available.
@@ -88,6 +89,24 @@ invalidates cached briefings and old buttons even when the original token return
 may use the same generation’s cache for up to 15 minutes. Unknown Keychain state blocks the read.
 A second timeline entry expires private rows if WidgetKit defers the refresh. After an authorization
 failure, reopen the signed-in app to reestablish the handoff. Siri omits money while locked.
+
+The small and medium Tasks checklist uses the signed-in session’s canonical API origin and
+`GET /v1/task-workspace` with both read scopes. The open personal view covers assigned work,
+including earlier deadlines and reservations, through three days ahead in device time. Each of
+two sequential queries stops after five pages of 100 and rejects responses over 2 MiB. They
+share a 20-second budget with a 15-second request timeout. A remaining cursor or inconsistent
+total makes the list unavailable. The extension refuses redirects and does not retry writes.
+
+A locked or offline refresh can show a saved count. A Keychain mismatch suppresses even the
+count. The App Group stores up to 512 KiB per snapshot, tied to the session marker. Without
+a saved snapshot the widget cannot check off work.
+A tap must match the snapshot and session before sending the task revision or reminder update
+time to the existing completion route. Both sizes reject a second tap on the same item while a
+write is pending in the widget process. Server revision checks also protect against replays
+across processes. A slow refresh cannot replace a newer cached completion. A timeout
+can leave the outcome uncertain, so open the app to confirm or reopen from History. Session
+refusal clears the matching cache. WidgetKit controls refresh timing, normally requested after
+30 minutes and at local midnight when it falls inside the timeline.
 
 A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
 3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module

@@ -43,6 +43,11 @@ export type WorkspaceAgentHostConfig = {
   workspace: SpecialistWorkspace | null;
   /** Exact scope set that identifies this agent's host (see workspace-agents.ts). */
   scopes: readonly AccessScope[];
+  /**
+   * The calling grant must hold exactly `scopes`, no more. The coordinator and Calendar read other
+   * workspaces, so a broader grant could write where they must not.
+   */
+  exactGrant?: boolean;
   /** Person-facing workspace noun used in messages, such as "Mail". */
   noun: string;
   /** Label saved on a new registration, such as "Mail agent". */
@@ -78,10 +83,13 @@ export function createWorkspaceAgentHostService(
       throw new AppError("not_found", `The ${config.noun} agent has no workspace channel.`);
     return config.workspace;
   }
+  const exactGrant = config.key === "coordinator" || config.exactGrant === true;
   const grantScopes =
     config.key === "coordinator"
       ? coordinatorGrantScopes
-      : sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`;
+      : exactGrant
+        ? sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb AND ${accessTokens.scopes} <@ ${JSON.stringify(config.scopes)}::jsonb`
+        : sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`;
   function liveGrant(at: Date) {
     return sql<boolean>`EXISTS (${db
       .select({ id: accessTokens.id })
@@ -103,7 +111,7 @@ export function createWorkspaceAgentHostService(
     if (
       principal.actorType !== "agent" ||
       !id ||
-      (config.key === "coordinator" && principal.scopes.size !== config.scopes.length) ||
+      (exactGrant && principal.scopes.size !== config.scopes.length) ||
       !config.scopes.every((scope) => principal.scopes.has(scope))
     )
       throw new AppError("forbidden", config.accessMessage);
@@ -262,6 +270,18 @@ export function createWorkspaceAgentHostService(
     return next;
   }
   return {
+    /**
+     * Run `work` inside one transaction bound to this agent's own live registration on the calling
+     * connection. Workspace writes made by the agent go through here so a revoked or replaced
+     * registration can never write.
+     */
+    asHost<T>(
+      principal: Principal,
+      host: Pick<LoadWorkspaceAgentInstructionsInput, "scheduleId" | "expectedVersion">,
+      work: (tx: Tx, row: typeof automationHostSchedules.$inferSelect) => Promise<T>,
+    ) {
+      return db.transaction(async (tx) => work(tx, await boundHost(tx, principal, host, now())));
+    },
     chatHistory(userId: string, before?: string) {
       return db.transaction(async (tx) => {
         const history = await workspaceChat(tx, userId, ownWorkspace()).history(before);

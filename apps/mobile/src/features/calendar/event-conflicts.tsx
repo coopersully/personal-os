@@ -1,12 +1,13 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { useContext } from "react";
+import { onlineManager, useQuery } from "@tanstack/react-query";
+import { useContext, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme } from "../../theme";
-import { useEventsDuring } from "./data";
+import { useCalendarScope, useCalendars, useEventsDuring, useNow } from "./data";
 import { overlapping, timeCanConflict } from "./event-blocks";
 import { eventWhenLabel } from "./logic";
 import { CalendarEventNavigation, Card, Copy, SectionTitle } from "./ui";
@@ -71,6 +72,66 @@ export function EventConflicts({
   );
 }
 
+const subscribeOnline = (changed: () => void) => onlineManager.subscribe(changed);
+
+/** Cache identity includes owner, span, source selection and zone; old checks never stand in for a new input. */
+export function useEditorTimeCheck(
+  span: { startsAt: string; endsAt: string } | null,
+  self: CalendarEvent | undefined,
+  timeZone: string,
+) {
+  const { api, owner, epoch } = useCalendarScope();
+  const calendars = useCalendars();
+  const now = useNow();
+  const online = useSyncExternalStore(
+    subscribeOnline,
+    () => onlineManager.isOnline(),
+    () => true,
+  );
+  const sources = calendars.data?.map((calendar) => [
+    calendar.id,
+    calendar.isSelected,
+    calendar.lastSyncedAt,
+    calendar.source?.health?.state,
+  ]);
+  const read = useQuery({
+    queryKey: [
+      "calendar",
+      owner,
+      epoch,
+      "editor-time-check",
+      span,
+      self?.id,
+      self?.updatedAt,
+      timeZone,
+      sources,
+    ],
+    enabled:
+      !!span &&
+      !!owner &&
+      !!calendars.data &&
+      online &&
+      !calendars.isError &&
+      !calendars.isFetching,
+    queryFn: ({ signal }) =>
+      api.checkCalendarTime(
+        { ...(span as NonNullable<typeof span>), ...(self && { excludeEventId: self.id }) },
+        signal,
+      ),
+    staleTime: 0,
+    refetchInterval: 30_000,
+  });
+  const current =
+    online &&
+    !calendars.isError &&
+    !calendars.isFetching &&
+    !read.isError &&
+    read.fetchStatus === "idle" &&
+    !read.isPlaceholderData &&
+    now.getTime() - read.dataUpdatedAt < 30_000;
+  return { ...read, state: current ? (read.data?.state ?? "unknown") : "unknown" };
+}
+
 /**
  * Whether a proposed time is free, read before anything is saved. It reports what the shown
  * calendars hold for exactly the time on screen; `span` is null while the time is not valid.
@@ -88,26 +149,34 @@ export function TimeCheck({
   timeZone: string;
 }) {
   const read = useEventsDuring(allDay ? null : span);
+  const occupancy = useEditorTimeCheck(allDay ? null : span, self, timeZone);
   if (allDay) return <SectionNote>All-day events aren’t compared with other events.</SectionNote>;
   if (!span) return null;
-  if (read.isError)
-    return (
-      <View style={{ flexDirection: "row" }}>
-        <Action label="Check this time again" onPress={() => void read.refetch()} />
-      </View>
-    );
-  // Until the read lands nothing is claimed about the time, free or not.
-  if (!read.data) return null;
-  const [first, ...rest] = overlapping(span, read.data, self);
-  if (!first)
-    return (
-      <SectionNote>
-        {`No overlap with one-off timed events on the calendars you show.${unchecked}`}
-      </SectionNote>
-    );
+  const detailCurrent = !read.isError && !read.isFetching && !read.isPlaceholderData && !!read.data;
+  const [first, ...rest] = detailCurrent ? overlapping(span, read.data ?? [], self) : [];
   return (
-    <SectionNote warning>
-      {`Overlaps ${first.title} (${eventWhenLabel(first, timeZone)})${rest.length ? ` and ${rest.length} more` : ""} on the calendars you show.${unchecked}`}
-    </SectionNote>
+    <>
+      <SectionNote warning={occupancy.state === "busy"}>
+        {occupancy.state === "unknown"
+          ? "Availability hasn’t been confirmed."
+          : occupancy.state === "busy"
+            ? "This time overlaps another commitment."
+            : "No busy time was found in the latest check."}
+      </SectionNote>
+      {occupancy.state === "unknown" && (
+        <Action
+          label="Check this time again"
+          onPress={() => {
+            void read.refetch();
+            void occupancy.refetch();
+          }}
+        />
+      )}
+      {first && (
+        <SectionNote
+          warning
+        >{`Overlaps ${first.title} (${eventWhenLabel(first, timeZone)})${rest.length ? ` and ${rest.length} more` : ""} on the calendars you show.${unchecked}`}</SectionNote>
+      )}
+    </>
   );
 }

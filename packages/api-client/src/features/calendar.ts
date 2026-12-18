@@ -28,6 +28,13 @@ export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 /** Calendar's typed HTTP surface; transport and authentication remain shared. */
 export function createCalendarApiClient(request: ApiRequest) {
   return {
+    async checkCalendarTime(
+      input: { startsAt: string; endsAt: string; excludeEventId?: string },
+      signal?: AbortSignal,
+    ): Promise<{ state: "busy" | "free" | "unknown" }> {
+      const query = new URLSearchParams(input);
+      return request(`/v1/calendars/time-check?${query}`, { signal });
+    },
     async createCalendar(input: CreateLocalCalendarInput): Promise<Calendar> {
       const response = await request<{ calendar: Calendar }>("/v1/calendars", {
         body: JSON.stringify(input),

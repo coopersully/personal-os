@@ -371,3 +371,41 @@ describe("Calendar routes", () => {
     expect(calendarService.restoreEvent).not.toHaveBeenCalled();
   });
 });
+
+it("limits time checks to scoped owners and validates self ownership before exclusion", async () => {
+  const app = new Hono<AppEnv>();
+  const principal = {
+    actorId: id,
+    actorType: "user" as "user" | "agent",
+    userId: id,
+    scopes: new Set<AccessScope>(["calendar:read"]),
+  };
+  const getEvent = vi.fn(async () => {
+    throw new AppError("not_found", "Event not found.");
+  });
+  const timeCheck = vi.fn(async () => ({ state: "busy" }));
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    c.set("requestId", "time-check");
+    await next();
+  });
+  app.onError(errorResponse);
+  registerCalendarRoutes({
+    app,
+    calendar: { getEvent } as unknown as ReturnType<typeof createCalendarService>,
+    today: { timeCheck } as unknown as ReturnType<typeof createCalendarTodayService>,
+    stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+    mutationContext: (c) => ({ principal: c.get("principal"), requestId: "time-check" }),
+  });
+  const path = "/v1/calendars/time-check?startsAt=2026-12-09T17:00:00Z&endsAt=2026-12-09T18:00:00Z";
+  expect(await (await app.request(path)).json()).toEqual({ state: "busy" });
+  principal.actorType = "agent";
+  expect((await app.request(path)).status).toBe(403);
+  principal.actorType = "user";
+  principal.scopes.clear();
+  expect((await app.request(path)).status).toBe(403);
+  principal.scopes.add("calendar:read");
+  expect((await app.request(`${path}&excludeEventId=${accountId}`)).status).toBe(404);
+  expect(getEvent).toHaveBeenCalledWith(accountId, id);
+  expect(timeCheck).toHaveBeenCalledTimes(1);
+});

@@ -98,7 +98,10 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
           );
       const saved = await savedDeferral();
       expect(saved).toMatchObject([{ revision: "3" }]);
-      const raceEdit = async (edit: (tx: typeof db) => Promise<unknown>) => {
+      const raceEdit = async (
+        edit: (tx: typeof db) => Promise<unknown>,
+        whileBlocked?: (tx: typeof db) => Promise<void>,
+      ) => {
         const { response } = await db.transaction(async (tx) => {
           await edit(tx);
           const response = defer("3");
@@ -111,7 +114,8 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
             },
             { timeout: 5000 },
           );
-          // An owner settling the edit must still be able to lock the proposal second.
+          await whileBlocked?.(tx);
+          // An owner settling the edit must still be able to lock the proposal last.
           await tx
             .select({ id: workspaceScheduleProposals.id })
             .from(workspaceScheduleProposals)
@@ -129,18 +133,30 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
         expect(await savedDeferral()).toEqual(saved);
       };
       if (workspace === "calendar") {
-        const event = await db.query.calendarEvents.findFirst({
-          where: eq(calendarEvents.id, row.sourceId),
-        });
+        const source = and(eq(calendarEvents.id, row.sourceId), eq(calendarEvents.userId, userId));
+        const event = await db.query.calendarEvents.findFirst({ where: source });
         if (!event) throw Error("Missing fixture event");
-        const calendar = eq(calendars.id, event.calendarId);
+        const calendar = and(eq(calendars.id, event.calendarId), eq(calendars.userId, userId));
         await raceEdit((tx) => tx.update(calendars).set({ isWritable: false }).where(calendar));
         await db.update(calendars).set({ isWritable: true }).where(calendar);
         await raceEdit((tx) =>
-          tx
-            .update(calendarEvents)
-            .set({ status: "cancelled" })
-            .where(eq(calendarEvents.id, row.sourceId)),
+          tx.update(calendarEvents).set({ status: "cancelled" }).where(source),
+        );
+        await db.update(calendarEvents).set({ status: event.status }).where(source);
+        expect((await read()).deferred).toContainEqual({ workspace, id, revision: "3" });
+        // Match deleteLocalCalendar. A blocked deferral must not already hold the event.
+        const deletedAt = new Date("2026-12-18T15:00:00Z");
+        await raceEdit(
+          (tx) => tx.update(calendars).set({ deletedAt }).where(calendar),
+          async (tx) => {
+            const events = await tx
+              .select({ id: calendarEvents.id })
+              .from(calendarEvents)
+              .where(source)
+              .for("update", { noWait: true });
+            expect(events).toEqual([{ id: row.sourceId }]);
+            await tx.update(calendarEvents).set({ deletedAt }).where(source);
+          },
         );
       } else {
         await raceEdit((tx) =>

@@ -10,7 +10,7 @@ import {
   workspaceDecisionDeferrals,
 } from "@personal-os/database";
 import { deferWorkspaceDecisionSchema, localDateAt, localDateToIso } from "@personal-os/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
@@ -45,24 +45,31 @@ async function lockScheduleChoice(
     .where(scope);
   if (!candidate) throw new AppError("not_found", "Decision unavailable.");
   const { sourceId } = candidate;
-  const [source] =
-    workspace === "tasks"
-      ? await tx
-          .select({ id: reminders.id })
-          .from(reminders)
-          .where(and(eq(reminders.userId, userId), eq(reminders.id, sourceId)))
-          .for("share")
-      : await tx
-          .select({ id: calendarEvents.id })
-          .from(calendarEvents)
-          // Lock both the event and its calendar so writability cannot change after eligibility.
-          .innerJoin(
-            calendars,
-            and(eq(calendars.id, calendarEvents.calendarId), eq(calendars.userId, userId)),
-          )
-          .where(and(eq(calendarEvents.userId, userId), eq(calendarEvents.id, sourceId)))
-          .for("share");
-  if (!source) throw new AppError("conflict", "The decision changed.");
+  if (workspace === "tasks") {
+    const [task] = await tx
+      .select({ id: reminders.id })
+      .from(reminders)
+      .where(and(eq(reminders.userId, userId), eq(reminders.id, sourceId)))
+      .for("share");
+    if (!task) throw new AppError("conflict", "The decision changed.");
+  } else {
+    const eventScope = and(eq(calendarEvents.userId, userId), eq(calendarEvents.id, sourceId));
+    // deleteLocalCalendar takes the calendar first. Lock only that row in
+    // the join, then verify the event still belongs to it under the event lock.
+    const [calendar] = await tx
+      .select({ id: calendars.id })
+      .from(calendars)
+      .innerJoin(calendarEvents, eq(calendarEvents.calendarId, calendars.id))
+      .where(and(eventScope, eq(calendars.userId, userId), isNull(calendars.deletedAt)))
+      .for("share", { of: calendars });
+    if (!calendar) throw new AppError("conflict", "The decision changed.");
+    const [event] = await tx
+      .select({ id: calendarEvents.id })
+      .from(calendarEvents)
+      .where(and(eventScope, eq(calendarEvents.calendarId, calendar.id)))
+      .for("share");
+    if (!event) throw new AppError("conflict", "The decision changed.");
+  }
   const [locked] = await tx
     .select({ sourceId: proposals.sourceId, proposal: proposals.proposal })
     .from(proposals)

@@ -37,6 +37,7 @@
 - [ ] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
 - [ ] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
 - [ ] Verify keyboard start and stop, reduced motion, hidden previews, an expired timer and return after a second device completes the task. A timer ending never marks the work done.
+  - All 10 fake-clock cases in `packages/client-features/src/tasks/focus.test.ts` passed, including expired intervals, scoped restore, duplicate stops and both orders of local stop and remote completion. Biome and targeted TypeScript passed. Client exports, device persistence, estimate confirmation and UI acceptance remain open.
 
 ## C5 · Reservation contract
 

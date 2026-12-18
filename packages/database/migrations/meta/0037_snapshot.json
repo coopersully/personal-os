@@ -1,6 +1,6 @@
 {
-  "id": "f5498aac-210d-4fef-938e-6374d52392ed",
-  "prevId": "e947965f-accc-43ff-8cc8-3ce515998e45",
+  "id": "57857ccd-f6bb-4c7e-8bb8-94ce1ffdcceb",
+  "prevId": "77bec16f-6d04-445f-ab97-0524047e5b12",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9418,6 +9418,44 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.finance_channel_copy_progress": {
+      "name": "finance_channel_copy_progress",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "last_id": {
+          "name": "last_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "processed": {
+          "name": "processed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_copy_singleton": {
+          "name": "finance_channel_copy_singleton",
+          "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.finance_classification_decisions": {
       "name": "finance_classification_decisions",
       "schema": "",
@@ -16743,18 +16781,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sync_requested_at": {
-          "name": "sync_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_url": {
-          "name": "webhook_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sync_error": {
           "name": "sync_error",
           "type": "text",
@@ -16819,28 +16845,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_provider_items_provider_item_idx": {
-          "name": "finance_provider_items_provider_item_idx",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_provider_items\".\"provider_item_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23238,190 +23242,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.knowledge_usage_events": {
-      "name": "knowledge_usage_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_id": {
-          "name": "record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "surface": {
-          "name": "surface",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_key": {
-          "name": "outcome_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_hash": {
-          "name": "request_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stale": {
-          "name": "stale",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "required_scopes": {
-          "name": "required_scopes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sensitive": {
-          "name": "sensitive",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "knowledge_usage_owner_record_time_idx": {
-          "name": "knowledge_usage_owner_record_time_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "record_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "knowledge_usage_outcome_record_idx": {
-          "name": "knowledge_usage_outcome_record_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "actor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "surface",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "outcome_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "record_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "knowledge_usage_revision_fk": {
-          "name": "knowledge_usage_revision_fk",
-          "tableFrom": "knowledge_usage_events",
-          "tableTo": "knowledge_revisions",
-          "columnsFrom": [
-            "user_id",
-            "record_id",
-            "revision"
-          ],
-          "columnsTo": [
-            "user_id",
-            "record_id",
-            "revision"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -34827,6 +34647,89 @@
         "waitlist_email_normalized": {
           "name": "waitlist_email_normalized",
           "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.workspace_agent_step_overlays": {
+      "name": "workspace_agent_step_overlays",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace": {
+          "name": "workspace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "overlay": {
+          "name": "overlay",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "workspace_agent_step_overlays_user_id_users_id_fk": {
+          "name": "workspace_agent_step_overlays_user_id_users_id_fk",
+          "tableFrom": "workspace_agent_step_overlays",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_agent_step_overlays_user_id_workspace_pk": {
+          "name": "workspace_agent_step_overlays_user_id_workspace_pk",
+          "columns": [
+            "user_id",
+            "workspace"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workspace_agent_step_overlays_workspace_check": {
+          "name": "workspace_agent_step_overlays_workspace_check",
+          "value": "\"workspace_agent_step_overlays\".\"workspace\" IN ('finances')"
+        },
+        "workspace_agent_step_overlays_version_check": {
+          "name": "workspace_agent_step_overlays_version_check",
+          "value": "\"workspace_agent_step_overlays\".\"version\" > 0"
         }
       },
       "isRLSEnabled": false

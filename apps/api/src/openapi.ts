@@ -7,8 +7,11 @@ import {
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
   confirmFinanceOpeningStatementInputSchema,
+  coordinatorChannelsSchema,
+  coordinatorHostScopes,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
+  financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
   financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
@@ -49,6 +52,7 @@ import {
   publishMailStatusSchema,
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
+  registerWorkspaceAgentHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
@@ -56,6 +60,7 @@ import {
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
+  specialistWorkspaceSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -65,12 +70,14 @@ import {
   todaySetupSchema,
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
+  updateFinanceAgentStepsInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
   updateWorkspaceSettingsSchema,
   upsertManagedMailDecisionSchema,
   weeklyPreferenceSchema,
+  workspaceChatTurnSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -179,6 +186,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
           { io: "input" },
         ),
+        RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        CoordinatorInstructions: z.toJSONSchema(
+          z.object({
+            instructions: z.string(),
+            version: z.int(),
+            schedule: automationHostScheduleSchema,
+            channels: coordinatorChannelsSchema,
+          }),
+          { io: "input" },
+        ),
         ManagedMailInstructions: z.toJSONSchema(
           z.object({
             instructions: z.string(),
@@ -200,6 +217,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 id: idSchema,
                 text: z.string(),
                 direction: z.enum(["outbound", "inbound"]),
+                authorKind: z.enum(["person", "agent"]),
+                author: z.string().optional(),
+                answeredBy: z.string().nullable().optional(),
               }),
             ),
           }),
@@ -208,26 +228,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
         ),
         MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
-        MailChatTurn: z.toJSONSchema(
-          z.object({
-            scheduleId: idSchema,
-            expectedVersion: z.int().positive(),
-            waitSeconds: z.int().min(0).max(10).optional(),
-            reply: z
-              .object({
-                deliveryId: idSchema,
-                messageId: idSchema,
-                text: z.string().min(1).max(4000),
-              })
-              .optional(),
-          }),
-        ),
+        MailChatTurn: z.toJSONSchema(workspaceChatTurnSchema, { io: "input" }),
         MailChatPending: z.toJSONSchema(
           z.object({
             recent: z
-              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .array(
+                z.object({
+                  id: idSchema,
+                  text: z.string(),
+                  replyTo: idSchema.nullable(),
+                  authorKind: z.enum(["person", "agent"]),
+                  author: z.string().optional(),
+                  answeredBy: z.string().nullable().optional(),
+                }),
+              )
               .optional(),
             pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+            reply: z
+              .object({
+                id: idSchema.nullable(),
+                author: z.string(),
+                answeredBy: z.string(),
+              })
+              .optional(),
           }),
         ),
         ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
@@ -258,6 +281,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceAgentSteps: z.toJSONSchema(financeAgentStepsSchema, { io: "input" }),
+        UpdateFinanceAgentSteps: z.toJSONSchema(updateFinanceAgentStepsInputSchema, {
+          io: "input",
+        }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
@@ -542,6 +569,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceAttention",
           ["finances:read"],
         ),
+      },
+      "/v1/finances/agent-steps": {
+        get: workspaceOperation(
+          "The Finance agent's hourly steps as the person sees them: defaults with titles and locked flags, the person's own steps, and the overlay version. Served with Cache-Control: no-store",
+          "FinanceAgentSteps",
+          ["finances:read"],
+        ),
+        put: {
+          ...workspaceOperation(
+            "Signed-in person only: save which steps are on, reworded or added, at the expected version. Locked steps can't change; a stale version returns 409",
+            "FinanceAgentSteps",
+            ["finances:write"],
+            "UpdateFinanceAgentSteps",
+          ),
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+        },
       },
       "/v1/finances/glance": {
         get: workspaceOperation(
@@ -1644,9 +1687,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           true,
         ),
       },
+      "/v1/workspaces/{workspace}/chat/turn": {
+        post: {
+          ...workspaceOperation(
+            "Read or answer queued messages in a workspace's channel as its agent. Mail is served; other workspaces answer 404 until their channel moves here.",
+            "MailChatPending",
+            ["mail:read", "mail:write"],
+            "MailChatTurn",
+            200,
+            false,
+          ),
+          parameters: [
+            {
+              name: "workspace",
+              in: "path",
+              required: true,
+              schema: { type: "string", enum: [...specialistWorkspaceSchema.options] },
+            },
+          ],
+        },
+      },
       "/v1/mail/chat/turn": {
         post: workspaceOperation(
-          "Read or answer queued Mail chat",
+          "Read or answer queued Mail chat (alias of the workspace channel turn)",
           "MailChatPending",
           ["mail:read", "mail:write"],
           "MailChatTurn",
@@ -1707,6 +1770,44 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "Record this invocation and load fresh host instructions",
           "ManagedMailInstructions",
           ["mail:read", "mail:write"],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts": {
+        get: workspaceOperation(
+          "Read the coordinator's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["today:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external coordinator host",
+          "ManagedMailHost",
+          [...coordinatorHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the coordinator host",
+          "CancelledManagedMailHost",
+          ["today:publish"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/today/coordinator/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh coordinator instructions",
+          "CoordinatorInstructions",
+          [...coordinatorHostScopes],
           "LoadManagedMailHost",
           200,
           false,

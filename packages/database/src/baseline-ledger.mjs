@@ -91,7 +91,7 @@ export function planBaselineMigrations(rows, archive, migrations) {
     count++;
   const order = migrations.map((_, i) => i);
   if (count) {
-    // The canonical waitlist files follow 0226 in the current journal.
+    // The canonical waitlist files follow 0228 in the current journal.
     const start = migrations.findIndex(({ createdAt }) => createdAt === 1797544545445);
     if (start < 16 || migrations.length < start + waitlistTimes.length)
       throw new Error("Missing canonical waitlist migration history.");

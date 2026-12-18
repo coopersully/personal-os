@@ -2,8 +2,11 @@
 
 The controller polls the public `coopersully/personal-os` main branch and accepts
 only a descendant of the deployed commit with a successful exact-SHA `push` run
-of `.github/workflows/ci.yml` on `main`. It needs no GitHub token, paid runner,
-inbound port or additional service. Main is checked again after the build and
+of `.github/workflows/ci.yml` on `main`. When main's tip has no successful run yet,
+it deploys the newest main commit that has one and is still an ancestor of main, so
+frequent merges cannot starve deployment. A candidate stays valid while main advances
+past it; only a main that no longer contains it cancels the switch. It needs no GitHub token, paid runner,
+inbound port or additional service. Main ancestry is checked again after the build and
 after backup. A force-pushed ancestor or divergent history is never deployed.
 
 The [delivery policy](../../docs/engineering/delivery-verification.md#main-and-background-checks)

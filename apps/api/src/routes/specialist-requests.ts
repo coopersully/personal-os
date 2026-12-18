@@ -9,6 +9,7 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { activeCoordinator } from "../coordinator-grant.js";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireScope } from "./support.js";
@@ -36,11 +37,7 @@ export function registerSpecialistRequests(app: Hono<AppEnv>, db: Database, now:
     const workspace = specialistWorkspaceSchema.parse(
       c.req.param("workspace") ?? c.req.path.split("/")[4],
     );
-    const scopes = c.get("principal").scopes;
-    if (
-      !scopes.has(`${workspace}:read`) ||
-      (c.req.method !== "GET" && !scopes.has(`${workspace}:write`))
-    )
+    if (!c.get("principal").scopes.has(`${workspace}:read`))
       throw new AppError("forbidden", "Workspace permission required.");
     c.header("Cache-Control", "no-store");
     await next();
@@ -62,8 +59,14 @@ export function registerSpecialistRequests(app: Hono<AppEnv>, db: Database, now:
   app.post(root, requireScope("today:publish"), async (c) => {
     const workspace = specialistWorkspaceSchema.parse(c.req.param("workspace"));
     const { id, prompt } = await parseBody(c, specialistPromptSchema);
-    const { userId } = c.get("principal");
+    const principal = c.get("principal");
+    const { userId } = principal;
     const value = await db.transaction(async (tx) => {
+      if (
+        !principal.scopes.has(`${workspace}:write`) &&
+        (principal.actorType !== "agent" || !(await activeCoordinator(tx, principal, now())))
+      )
+        throw new AppError("forbidden", "Workspace permission required.");
       await tx.insert(requests).values({ id, prompt, workspace, userId }).onConflictDoNothing();
       const [row] = await tx
         .select()
@@ -113,13 +116,21 @@ export function registerSpecialistRequests(app: Hono<AppEnv>, db: Database, now:
         .set({ answer: result.answer, answeredAt: at, leaseExpiresAt: null })
         .where(target)
         .returning();
-      return present(updated!, at);
+      if (!updated) throw new AppError("conflict", "Request changed.");
+      return present(updated, at);
     });
   }
-  app.post(root + "/:id/claim", async (c) =>
+  // Claiming and answering remain workspace operations, even for a request's author.
+  app.use(`${root}/:id/*`, async (c, next) => {
+    const workspace = specialistWorkspaceSchema.parse(c.req.param("workspace"));
+    if (!c.get("principal").scopes.has(`${workspace}:write`))
+      throw new AppError("forbidden", "Workspace permission required.");
+    await next();
+  });
+  app.post(`${root}/:id/claim`, async (c) =>
     c.json(await update(c.get("principal").userId, c.req.param("workspace"), c.req.param("id"))),
   );
-  app.put(root + "/:id/result", async (c) =>
+  app.put(`${root}/:id/result`, async (c) =>
     c.json(
       await update(
         c.get("principal").userId,

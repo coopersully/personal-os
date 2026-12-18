@@ -22,6 +22,7 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/finance-account",
   "/finance-account-duplicate",
   "/finance-account-edit",
+  "/finance-agent-steps",
   "/finance-automation-new",
   "/finance-automations",
   "/finance-budget-category",

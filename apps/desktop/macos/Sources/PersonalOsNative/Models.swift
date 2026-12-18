@@ -229,6 +229,23 @@ struct NativeSnapshot: Codable {
     return Array(Set(dates)).sorted()
   }
 
+  /// Reserve the Calendar widget's freshness cutoffs and local midnight before filling
+  /// the remaining timeline slots with the earliest event and free-block boundaries.
+  func calendarWidgetDates(from now: Date) -> [Date] {
+    let midnight = calendar.dateInterval(of: .day, for: now)?.end ?? now.addingTimeInterval(86400)
+    var dates: Set<Date> = [now, midnight]
+    for stamp in [generatedAt, calendarToday?.generatedAt] {
+      if let expiry = parseDate(stamp)?.addingTimeInterval(900), expiry > now, expiry < midnight {
+        dates.insert(expiry)
+      }
+    }
+    for boundary in calendarToday?.boundaries(after: now) ?? [] {
+      guard dates.count < 60, boundary < midnight else { break }
+      dates.insert(boundary)
+    }
+    return dates.sorted()
+  }
+
   func widgetSnapshot(workspaces: [String]) -> NativeSnapshot {
     var copy = filtered(workspaces: workspaces)
     // Notifications still need the full daily brief. WidgetKit only uses Calendar now.

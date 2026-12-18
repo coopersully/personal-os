@@ -395,6 +395,115 @@ it("pages with the last row's cursor and shows each conversation once", async ()
   expect(h.summaries).toHaveBeenCalledTimes(2);
 });
 
+it("keeps Mail search filters, the visible conversation and selection across paging and partial sync", async () => {
+  const accountId = "f1000000-0000-4000-8000-0000000000c2";
+  const selected = { ...accounts[1], accountId, historyCoverage: "partial" };
+  h.accounts.mockResolvedValue({ accounts: [selected] });
+  const first = Array.from({ length: MAIL_PAGE_SIZE }, (_, index) =>
+    summary(`receipt-${index}`, { accountId, subject: `Receipt ${index}` }),
+  );
+  h.summaries
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce([
+      summary("receipt-49", { accountId, subject: "Stale duplicate" }),
+      summary("older", { accountId, subject: "Older invoice" }),
+    ]);
+  const query = `invoice filename:older.pdf account:${accountId}`;
+  h.params = { mailSearch: query };
+  const page = (title: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [accountId], title, heading: title }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  const view = render(page("Work"));
+  const original = await screen.findByText("Receipt 49");
+  expect(screen.getByText("Results cover synced mail only.")).toBeVisible();
+  hold(/^Maya Chen\. Receipt 49/);
+  await act(async () => h.endReached?.());
+  expect(await screen.findByText("Older invoice")).toBeVisible();
+  expect(screen.getByText("Receipt 49")).toBe(original);
+  expect(screen.getByText("1 selected")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      accountIds: [accountId],
+      beforeId: "receipt-49",
+      query,
+    }),
+  );
+  act(() => {
+    client.setQueryData(
+      ["mail", h.owner, "accounts"],
+      [{ ...selected, label: "Office", historyCoverage: "traversed" }],
+    );
+  });
+  view.rerender(page("Office"));
+  await waitFor(() => expect(screen.queryByText("Results cover synced mail only.")).toBeNull());
+  expect(screen.getByText("1 selected")).toBeVisible();
+  expect(screen.getByText("Receipt 49")).toBe(original);
+  expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+it("drops the previous Mail search results immediately on an account filter switch", async () => {
+  h.params = { mailSearch: "invoice account:work" };
+  h.summaries
+    .mockResolvedValueOnce([summary("office", { accountId: "work", subject: "Office invoice" })])
+    .mockResolvedValueOnce([summary("home", { subject: "Home invoice" })]);
+  const view = render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Office invoice")).toBeVisible();
+  h.params = { mailSearch: "invoice account:personal" };
+  view.rerender(wrap(<InboxRoute />));
+  expect(screen.queryByText("Office invoice")).toBeNull();
+  expect(await screen.findByText("Home invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query: "invoice account:personal" }),
+  );
+});
+
+it("hides a cached native reader and stale rows when the selected inbox changes", async () => {
+  const page = (account: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  h.summaries.mockResolvedValue([summary("one")]);
+  const view = render(page("personal"));
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen\. Board packet/ }));
+  expect(await screen.findByText("Please review before Thursday.")).toBeVisible();
+  view.rerender(page("work"));
+  expect(screen.queryByText("Please review before Thursday.")).toBeNull();
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
+  expect(screen.queryByText("Board packet")).toBeNull();
+});
+
+it("does not retarget a typed Mail account when its label is reused", async () => {
+  const accountId = "f1000000-0000-4000-8000-0000000000c2";
+  h.params = { mailSearch: "invoice account:Work" };
+  h.accounts.mockResolvedValue({ accounts: [{ ...accounts[1], accountId }] });
+  h.summaries.mockResolvedValue([summary("invoice", { accountId, subject: "Work invoice" })]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Work invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: `invoice account:${accountId}` }),
+  );
+  act(() => {
+    client.setQueryData(["mail", h.owner, "accounts"], [{ ...accounts[0], label: "Work" }]);
+  });
+  expect(
+    await screen.findByText(
+      "The search account is unavailable. Choose another account in Search filters.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText("Work invoice")).toBeNull();
+  expect(screen.queryByText(new RegExp(accountId))).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("Keywords")).toHaveValue("invoice");
+  expect(screen.getByLabelText("Account")).toHaveValue("Unavailable account");
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  expect(h.summaries).toHaveBeenCalledTimes(1);
+});
+
 it("offers Load more only after a page fails, and retries it with one toast", async () => {
   const first = Array.from({ length: MAIL_PAGE_SIZE }, (_, index) => summary(`thread-${index}`));
   h.summaries
@@ -584,14 +693,19 @@ it("edits typed Mail search filters and previews the matching message without re
   );
 });
 
-it("distinguishes partial Mail history from a completed search", async () => {
-  h.params = { mailSearch: "invoice" };
-  h.summaries.mockResolvedValue([]);
-  h.accounts.mockResolvedValue({ accounts: [{ ...accounts[0], historyCoverage: "partial" }] });
-  render(wrap(<InboxRoute />));
-  expect(await screen.findByText("No matches in synced mail")).toBeTruthy();
-  expect(screen.queryByText("No matching messages")).toBeNull();
-});
+it.each(["partial", "unknown", undefined])(
+  "distinguishes partial Mail history from a completed search (%s)",
+  async (coverage) => {
+    h.params = { mailSearch: "invoice" };
+    h.summaries.mockResolvedValue([]);
+    h.accounts.mockResolvedValue({
+      accounts: [{ ...accounts[0], ...(coverage ? { historyCoverage: coverage } : {}) }],
+    });
+    render(wrap(<InboxRoute />));
+    expect(await screen.findByText("No matches in synced mail")).toBeTruthy();
+    expect(screen.queryByText("No matching messages")).toBeNull();
+  },
+);
 
 it("requires a stable choice for a shared label in Mail search filters", async () => {
   h.params = { mailSearch: "account:Shared" };
@@ -633,6 +747,8 @@ it("distinguishes identical addresses in Mail search filters and expires the sav
   h.epoch++;
   view.rerender(wrap(<InboxRoute />));
   expect(await screen.findByText("Search expired. Enter your search again.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(h.setParams).toHaveBeenLastCalledWith({ mailSearch: "" });
   expect(h.summaries).not.toHaveBeenCalled();
 });
 
@@ -3417,6 +3533,9 @@ it("keeps browser selection and compose in the route and displays the selected c
 });
 
 it("explains an empty search, an empty snooze list and an unchosen split reader", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((account) => ({ ...account, historyCoverage: "traversed" })),
+  });
   h.summaries.mockResolvedValue([]);
   const browser = {
     accountIds: ["personal"],

@@ -4,6 +4,7 @@ import {
   getDefaultWorkspacePreferences,
   type MailThreadSummary,
   mailThreadSummarySchema,
+  parseMailSearch,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
@@ -87,7 +88,16 @@ export function useMailThreads(
   const { api, owner, epoch } = useMail();
   const typed = search.trim();
   const target = scopeTarget(scope);
-  const context = JSON.stringify([owner, epoch, target, accountIds, listId, rules, enabled]);
+  const context = JSON.stringify([
+    owner,
+    epoch,
+    target,
+    accountIds,
+    parseMailSearch(typed).account,
+    listId,
+    rules,
+    enabled,
+  ]);
   const [settled, setQuery] = useState({ typed, context });
   // Never send an old term during a session or inbox switch, or after clearing a search.
   const query = typed && settled.context === context ? settled.typed : typed;

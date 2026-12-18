@@ -5,7 +5,7 @@ import {
   mailSearchDateError,
   parseMailSearch,
 } from "@personal-os/domain";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
@@ -13,6 +13,7 @@ import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
+import { accountName, searchAccount } from "./account-identity";
 import type { MailScope } from "./logic";
 
 /** A typed account can narrow the displayed selection, never expand it. */
@@ -31,39 +32,19 @@ export function searchAccounts(
   });
 }
 
-export function searchAccount(accounts: MailSetupAccount[], value: string) {
-  const key = value.trim().toLowerCase();
-  if (!key) return undefined;
-  const exact = accounts.find((row) => row.accountId === key);
-  if (exact || idSchema.safeParse(key).success) return exact;
-  const matches = accounts.filter((row) =>
-    [row.label, row.email].some((field) => field?.toLowerCase() === key),
-  );
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-function accountName(accounts: MailSetupAccount[], account: MailSetupAccount) {
-  const unique = [account.email, account.label].find(
-    (value) => value && searchAccount(accounts, value)?.accountId === account.accountId,
-  );
-  if (unique) return unique;
-  const base = account.email ?? account.label;
-  const provider = { google: "Gmail", icloud: "iCloud", imap: "IMAP" }[account.provider];
-  const peers = accounts.filter(
-    (row) =>
-      row.accountId !== account.accountId &&
-      row.provider === account.provider &&
-      (row.email ?? row.label).toLowerCase() === base.toLowerCase(),
-  );
-  if (!peers.length) return `${base} · ${provider}`;
-  // Extend only as far as needed to distinguish two otherwise identical names.
-  let length = 4;
-  while (
-    length < account.accountId.length &&
-    peers.some((peer) => peer.accountId.slice(-length) === account.accountId.slice(-length))
-  )
-    length++;
-  return `${base} · ${provider} · …${account.accountId.slice(-length)}`;
+/** Resolve a typed label once. A sync can rename an inbox or reuse that label on another ID. */
+export function useBoundMailSearch(accounts: MailSetupAccount[], query: string, context: string) {
+  const search = parseMailSearch(query);
+  const key = JSON.stringify([context, search.account]);
+  const [bound, bind] = useState<{ key: string; id: string }>();
+  const id = bound?.key === key ? bound.id : searchAccount(accounts, search.account)?.accountId;
+  useEffect(() => {
+    bind(id ? { key, id } : undefined);
+  }, [key, id]);
+  return {
+    text: id && id !== search.account ? formatMailSearch({ ...search, account: id }) : query,
+    unavailable: !!search.account && !accounts.some((account) => account.accountId === id),
+  };
 }
 
 /** Display a familiar identity while the route and request retain the stable account ID. */
@@ -159,7 +140,13 @@ export function MailSearchFilters({
             <Text style={{ color: t.secondary, fontSize: 13 }}>Dates use {timeZone}.</Text>
             <Field
               label="Account"
-              value={chosen ? accountName(accounts, chosen) : search.account}
+              value={
+                chosen
+                  ? accountName(accounts, chosen)
+                  : idSchema.safeParse(search.account).success
+                    ? "Unavailable account"
+                    : search.account
+              }
               onChangeText={(account) => set({ ...search, account })}
               placeholder="Selected inboxes"
               autoCapitalize="none"

@@ -33,6 +33,9 @@ type BrowserProps = {
 };
 const h = vi.hoisted(() => ({
   search: "",
+  workGone: false,
+  pendingAccounts: false,
+  threadEnabled: false,
   navigate: vi.fn(),
   toast: vi.fn(),
   back: vi.fn(),
@@ -105,21 +108,30 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return {
     ...createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query"),
-    useQuery: () => h.selected,
+    useQuery: ({ enabled }: { enabled: boolean }) => {
+      h.threadEnabled = enabled;
+      return h.selected;
+    },
   };
 });
 vi.mock("./data", () => ({
   useMail: () => ({ api: {}, owner: "owner" }),
   useMailConversationLayout: () => h.layout,
   useMailAccounts: () => ({
-    data: [
-      {
-        accountId: work,
-        label: "Work",
-        mailboxes: [{ id: receipts, name: "Receipts", role: "custom" }],
-      },
-      { accountId: home, label: "Home", mailboxes: [] },
-    ],
+    data: h.pendingAccounts
+      ? undefined
+      : [
+          ...(h.workGone
+            ? []
+            : [
+                {
+                  accountId: work,
+                  label: "Work",
+                  mailboxes: [{ id: receipts, name: "Receipts", role: "custom" }],
+                },
+              ]),
+          { accountId: home, label: "Home", mailboxes: [] },
+        ],
   }),
 }));
 vi.mock("./composer", () => ({ MailComposer: () => <p>composer</p> }));
@@ -167,6 +179,8 @@ const list = () => {
 
 beforeEach(() => {
   h.width = 390;
+  h.workGone = false;
+  h.pendingAccounts = false;
   h.layout = "split";
   h.selected = { data: undefined, isPending: false, isError: false, error: null };
   h.list = undefined;
@@ -252,6 +266,67 @@ describe("addresses", () => {
     view.rerender(<BrowserMailWorkspace />);
     expect(list().browser.query).toBe("filename:contract.pdf");
     expect(JSON.stringify(h.navigate.mock.calls)).not.toContain("contract");
+  });
+
+  it("waits for the selected inbox before opening a cached conversation or composing", () => {
+    h.pendingAccounts = true;
+    h.selected = {
+      data: { id: thread, accountId: work },
+      isPending: false,
+      isError: false,
+      error: null,
+    };
+    const view = show(`?account=${work}&thread=${thread}&view=drafts&compose=reply`);
+    expect(screen.getByRole("progressbar", { name: "Checking inboxes" })).toBeVisible();
+    expect(h.threadEnabled).toBe(false);
+    expect(screen.queryByText(`reader ${thread}`)).toBeNull();
+    expect(screen.queryByText("composer")).toBeNull();
+    h.pendingAccounts = false;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(h.threadEnabled).toBe(true);
+    expect(screen.getByText(`reader ${thread}`)).toBeVisible();
+  });
+
+  it.each(["", "&view=drafts"])("rejects a linked reply outside the selected inbox %s", (view) => {
+    h.selected = { data: { id: thread, accountId: home }, isPending: false, error: null };
+    show(`?account=${work}&thread=${thread}${view}&compose=reply`);
+    expect(screen.getByText("Conversation unavailable in the selected inboxes.")).toBeVisible();
+    expect(h.list).toBeUndefined();
+    expect(h.reader).toBeUndefined();
+    expect(screen.queryByText("composer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Return to selected inboxes" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}${view}`, { replace: true });
+  });
+
+  it("blocks a mailbox and sender outside the selected inbox before loading a thread", () => {
+    show(`?account=${home}&mailbox=${receipts}&thread=${thread}&compose=new`);
+    expect(screen.getByText("Mailbox unavailable in the selected inboxes.")).toBeVisible();
+    expect(h.threadEnabled).toBe(false);
+    expect(h.list).toBeUndefined();
+    expect(screen.queryByText("composer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Return to selected inboxes" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}`, { replace: true });
+  });
+
+  it("keeps a missing selected inbox separate from All inboxes through sync", () => {
+    const view = show(`?account=${work}`);
+    list().browser.search("invoice filename:older.pdf");
+    h.search = new URL(String(h.navigate.mock.calls.at(-1)?.[0]), "https://example.test").search;
+    h.workGone = true;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(
+      screen.getByText("A selected inbox is unavailable. Reconnect it or choose another inbox."),
+    ).toBeVisible();
+    expect(screen.queryByText("phone list")).toBeNull();
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}`, undefined);
+    h.workGone = false;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(list().browser).toMatchObject({
+      query: "invoice filename:older.pdf",
+      accountIds: [work],
+    });
   });
 
   it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {
@@ -433,7 +508,12 @@ describe("leaving a conversation with a reply in it", () => {
 
 describe("draft conversations (NOH-163)", () => {
   it("keeps a conversation open beside the drafts list, with its reply in the address", () => {
-    h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
+    h.selected = {
+      data: { id: thread, accountId: work },
+      isPending: false,
+      isError: false,
+      error: null,
+    };
     show(`?account=${work}&thread=${thread}&view=drafts&compose=reply`);
     expect(screen.getByText(`drafts for ${work}`)).toBeInTheDocument();
     expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();

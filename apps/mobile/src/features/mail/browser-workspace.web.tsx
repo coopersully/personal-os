@@ -12,6 +12,7 @@ import { useSettingsAccent } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useMacCompose } from "../shell/mac-window";
+import { inboxName } from "./account-identity";
 import {
   browserMailScope,
   type MailFolder,
@@ -88,16 +89,38 @@ function Workspace({ destination }: { destination: MailDestination }) {
     if (change.thread !== undefined && change.thread !== threadId) leaveConversation(move);
     else move();
   };
+  const allAccounts = accounts.data ?? [];
+  const every = !accountIds.length;
+  const chosen = allAccounts.filter((account) => every || accountIds.includes(account.accountId));
+  const awaitingAccounts = (!every || !!folderId) && !accounts.data;
+  const missing = accountIds.some((id) => !allAccounts.some((row) => row.accountId === id));
+  const folders: MailFolder[] = (accounts.data ?? []).flatMap((account) =>
+    sortMailboxes(account.mailboxes).map((mailbox) => ({
+      id: mailbox.id,
+      name: mailboxLabel(mailbox),
+      accountId: account.accountId,
+      accountLabel: account.label,
+    })),
+  );
+  const folder = folders.find((candidate) => candidate.id === folderId);
+  const wrongFolder = !!folderId && (!folder || (!every && !accountIds.includes(folder.accountId)));
+  const blocked = query === undefined || awaitingAccounts || missing || wrongFolder;
   const selected = useQuery({
-    queryKey: ["mail", owner, "selected-summary", threadId],
-    enabled: !!owner && !!threadId && query !== undefined,
+    queryKey: ["mail", owner, "selected-summary", threadId, epoch, searchScope],
+    enabled: !!owner && !!threadId && !blocked,
     queryFn: async () => mailThreadSummarySchema.parse(await api.getMailThread(threadId ?? "")),
     gcTime: 0,
     retry: false,
   });
+  // A thread URL is independent from its inbox selection. Check the loaded summary
+  // before passing it to either reader, including the reply beside the drafts list.
+  const wrongThread =
+    !!selected.data &&
+    ((!every && !accountIds.includes(selected.data.accountId)) ||
+      (folder && scope !== "drafts" && selected.data.accountId !== folder.accountId));
   const failure = selected.error;
   const stale =
-    query !== undefined && failure
+    !blocked && failure
       ? staleMailThread(destination, failure instanceof ApiClientError ? failure.status : undefined)
       : null;
   const staleHref = stale?.href;
@@ -112,15 +135,6 @@ function Workspace({ destination }: { destination: MailDestination }) {
       navigate(staleHref, { replace: true });
     });
   }, [staleHref, staleNotice, navigate]);
-  const folders: MailFolder[] = (accounts.data ?? []).flatMap((account) =>
-    sortMailboxes(account.mailboxes).map((mailbox) => ({
-      id: mailbox.id,
-      name: mailboxLabel(mailbox),
-      accountId: account.accountId,
-      accountLabel: account.label,
-    })),
-  );
-  const folder = folders.find((candidate) => candidate.id === folderId);
   const listScope = browserMailScope(destination, folder);
   const sender =
     folder?.accountId ??
@@ -136,19 +150,18 @@ function Workspace({ destination }: { destination: MailDestination }) {
     (width > splitMinimumWidth && conversationLayout === "split");
   // The iPhone inbox's one filter line: which conversations, across which inboxes. A choice
   // writes the address, so it survives reload and back like every other Mail control.
-  const allAccounts = accounts.data ?? [];
-  const chosen = allAccounts.filter(
-    (account) => !accountIds.length || accountIds.includes(account.accountId),
-  );
-  const every = !accountIds.length || chosen.length === allAccounts.length;
-  const inboxTitle = every
-    ? "all inboxes"
-    : chosen.length === 1 && chosen[0]
-      ? chosen[0].label
-      : `${chosen.length} inboxes`;
+  const inboxTitle = missing
+    ? "inbox unavailable"
+    : every
+      ? "all inboxes"
+      : chosen.length === 1 && chosen[0]
+        ? inboxName(allAccounts, chosen[0])
+        : `${chosen.length} inboxes`;
   const chooseAccounts = (next: string[]) => {
-    const kept = next.length === allAccounts.length ? [] : next;
-    const keepsFolder = !folder || !kept.length || kept.includes(folder.accountId);
+    // Deliberately rechecking the last available inbox restores All. A disappearing
+    // account never turns a previous subset into All, even when only one remains.
+    const kept = !missing && next.length === allAccounts.length ? [] : next;
+    const keepsFolder = !missing && (!folder || !kept.length || kept.includes(folder.accountId));
     go({ accounts: kept, thread: null, q: null, ...(keepsFolder ? {} : { mailbox: null }) });
   };
   const filters: ReactNode = (
@@ -200,11 +213,11 @@ function Workspace({ destination }: { destination: MailDestination }) {
             },
             ...byDisplayName(allAccounts, (account) => account.label).map((account) => {
               const checked = every || accountIds.includes(account.accountId);
-              const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
+              const current = chosen.map((a) => a.accountId);
               return {
                 id: account.accountId,
                 icon: "profile" as const,
-                name: account.label,
+                name: inboxName(allAccounts, account),
                 checked,
                 // The address cannot name no inbox, so the last chosen one stays.
                 toggle: () =>
@@ -239,7 +252,11 @@ function Workspace({ destination }: { destination: MailDestination }) {
     </div>
   );
   // The Mac File menu's New Message opens the same composer as the floating button.
-  useMacCompose(sender && destination.compose !== "new" ? () => go({ compose: "new" }) : null);
+  useMacCompose(
+    !blocked && !wrongThread && sender && destination.compose !== "new"
+      ? () => go({ compose: "new" })
+      : null,
+  );
   const replyEnds = destination.compose === "reply" ? { compose: null } : {};
   const open = (thread: string | null) => {
     if (!thread) return close();
@@ -270,6 +287,51 @@ function Workspace({ destination }: { destination: MailDestination }) {
           onClick={() => go({ q: null, thread: null, compose: null }, { replace: true })}
         >
           Clear search
+        </button>
+      </View>
+    );
+  if (awaitingAccounts)
+    return accounts.isError ? (
+      <View style={{ padding: spacing.page }}>
+        <Text style={{ color: t.ink }}>Couldn’t check the selected inbox.</Text>
+        <button type="button" onClick={() => void accounts.refetch()}>
+          Try again
+        </button>
+      </View>
+    ) : (
+      <ActivityIndicator accessibilityLabel="Checking inboxes" />
+    );
+  if (missing)
+    return (
+      <View style={{ padding: spacing.page }}>
+        {filters}
+        <Text style={{ color: t.ink }}>
+          A selected inbox is unavailable. Reconnect it or choose another inbox.
+        </Text>
+      </View>
+    );
+  if (wrongFolder || wrongThread)
+    return (
+      <View style={{ padding: spacing.page }}>
+        <Text style={{ color: t.ink }}>
+          {wrongFolder
+            ? "Mailbox unavailable in the selected inboxes."
+            : "Conversation unavailable in the selected inboxes."}
+        </Text>
+        <button
+          type="button"
+          onClick={() =>
+            go(
+              {
+                thread: null,
+                compose: null,
+                ...(wrongFolder ? { mailbox: null, q: null } : {}),
+              },
+              { replace: true },
+            )
+          }
+        >
+          Return to selected inboxes
         </button>
       </View>
     );

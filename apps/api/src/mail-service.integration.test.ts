@@ -1027,7 +1027,7 @@ describe.sequential("mail service", () => {
             {
               filename: "April 100%.pdf",
               id: "older-file",
-              size: 123,
+              size: 6,
               contentType: "application/pdf",
             },
           ],
@@ -1065,6 +1065,34 @@ describe.sequential("mail service", () => {
         },
       });
       expect(found[0]?.match).not.toHaveProperty("bodyText");
+      const conversation = found[0];
+      if (!conversation) throw new Error("Missing invoice conversation");
+      const messages = await service.listMessages(userId, conversation.id);
+      const invoice = messages.find((row) =>
+        row.attachments.some((file) => file.filename === conversation.match?.filename),
+      );
+      const file = invoice?.attachments.find((item) => item.id === "older-file");
+      if (!invoice || !file) throw new Error("Missing matched invoice attachment");
+      expect(invoice.bodyText).toBe("Receipt for the Berlin trip");
+      gateway.downloadAttachment.mockClear();
+      await expect(
+        service.downloadAttachment(crypto.randomUUID(), invoice.id, file.id),
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        service.downloadAttachment(userId, invoice.id, "other-file"),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(gateway.downloadAttachment).not.toHaveBeenCalled();
+      const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 255]);
+      gateway.downloadAttachment.mockResolvedValueOnce(bytes);
+      const downloaded = await service.downloadAttachment(userId, invoice.id, file.id);
+      expect(Buffer.from(downloaded.data, "base64")).toEqual(bytes);
+      expect(gateway.downloadAttachment).toHaveBeenCalledExactlyOnceWith(
+        userId,
+        enabledAccountId,
+        "older-invoice",
+        file,
+        undefined,
+      );
       expect(await search(query, [disabledAccountId])).toHaveLength(0);
       expect(await search("account:disabled@example.com")).toHaveLength(0);
       expect(await search("from:billing filename:unrelated")).toHaveLength(0);

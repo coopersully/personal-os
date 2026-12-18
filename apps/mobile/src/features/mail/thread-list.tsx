@@ -62,6 +62,7 @@ import {
   MailSearchFilters,
   searchAccounts,
   searchResultLabel,
+  useBoundMailSearch,
 } from "./search-filters";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
@@ -148,11 +149,24 @@ export function MailThreadList({
   // The main inbox applies the plain rules; the Filed chip lists what they took out.
   const ruled = showLists && scope.kind === "inbox";
   const filedView = ruled && chosenList === FILED_VIEW;
-  const emptyFilter = expired || inboxFilter?.length === 0;
+  const accounts = useMailAccounts();
+  const accountIds = browser?.accountIds ?? inboxFilter;
+  const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), accountIds]);
+  const noInboxes = inboxFilter?.length === 0;
+  const inScope = noInboxes ? [] : searchAccounts(accounts.data ?? [], scope, accountIds);
+  const { text: searchText, unavailable } = useBoundMailSearch(
+    inScope,
+    browser?.query ?? mailSearch ?? "",
+    searchContext,
+  );
+  const missingInbox =
+    (!onBack && controls?.unavailable) ||
+    accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
+  const emptyFilter = expired || noInboxes || unavailable || !!missingInbox;
   const { threads, query, searching } = useMailThreads(
     scope,
-    browser?.query ?? mailSearch ?? "",
-    browser?.accountIds ?? inboxFilter,
+    searchText,
+    accountIds,
     !emptyFilter,
     list?.id,
     ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
@@ -162,13 +176,8 @@ export function MailThreadList({
   const screening = useMailSenderScreening(ruled);
   const screenSender = useScreenSender();
   const [recapOpen, setRecapOpen] = useState(false);
-  const accounts = useMailAccounts();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const inScope = emptyFilter
-    ? []
-    : searchAccounts(accounts.data ?? [], scope, browser?.accountIds ?? inboxFilter);
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
-  const searchText = browser?.query ?? mailSearch ?? "";
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
   const triage = useMailTriage();
@@ -187,7 +196,7 @@ export function MailThreadList({
   const listDrafts = useRef(() => api.listMailDrafts());
   listDrafts.current = () => api.listMailDrafts();
   useEffect(() => {
-    if (!showLists || !notification || !mailThread) return;
+    if (!showLists || !notification || !mailThread || emptyFilter) return;
     let active = true;
     // A draft that no longer exists, or was sent before the link opened, opens the conversation
     // alone; a lookup that failed is reported with a retry instead of read as "no draft".
@@ -248,13 +257,22 @@ export function MailThreadList({
     return () => {
       active = false;
     };
-  }, [mailDraft, mailThread, notification, reply, showLists]);
+  }, [mailDraft, mailThread, notification, reply, showLists, emptyFilter]);
   const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
   const [snoozing, setSnoozing] = useState<MailThreadSummary | "selection" | null>(null);
-  const sender = browser ? browser.sender : accounts.data?.[0]?.accountId;
-  const opened = browser ? browser.thread : nativeOpened;
+  const sender = emptyFilter
+    ? undefined
+    : browser
+      ? browser.sender
+      : accounts.data?.find(
+          (account) => !accountIds?.length || accountIds.includes(account.accountId),
+        )?.accountId;
+  const inSelectedInbox = (thread: MailThreadSummary) =>
+    !accountIds?.length || accountIds.includes(thread.accountId);
+  const current = browser ? browser.thread : nativeOpened;
+  const opened = current && inSelectedInbox(current) ? current : null;
   const writing = browser ? browser.writing : nativeWriting;
   const setWriting = browser?.compose ?? setNativeWriting;
   const setOpen = (thread: MailThreadSummary | null) => {
@@ -268,9 +286,14 @@ export function MailThreadList({
     scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed");
   const rows = emptyFilter
     ? []
-    : withMailChanges(mergeMailPages(threads.data?.pages), triage.changes, scopeTarget(scope));
+    : withMailChanges(
+        mergeMailPages(threads.data?.pages),
+        triage.changes,
+        scopeTarget(scope),
+      ).filter(inSelectedInbox);
   // The reader follows the listed conversation, so its actions act on the current state.
-  const open = opened && (rows.find((thread) => thread.id === opened.id) ?? opened);
+  const open =
+    emptyFilter || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   const split = !!browser?.split;
   // The selection is what is still listed: a conversation that left the list left it too.
@@ -322,12 +345,12 @@ export function MailThreadList({
       if (live.includes(id)) return live.filter((other) => other !== id);
       return live.length < MAIL_SELECTION_LIMIT ? [...live, id] : live;
     });
-  // A search shows a different list, so a selection never carries over to it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the search changes.
+  // Renames and sync progress do not change a list. A different inbox or search does.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on list identity changes.
   useEffect(() => {
     setSelected([]);
     setSelectMode(false);
-  }, [query, title, scope.kind, list?.id]);
+  }, [query, searchContext, list?.id, filedView, emptyFilter]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
   // How many selected conversations an action would change; its control names that number.
@@ -493,7 +516,7 @@ export function MailThreadList({
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
       {filtersOpen && (
         <MailSearchFilters
-          key={JSON.stringify([owner, epoch, browser?.accountIds ?? inboxFilter, searchText])}
+          key={JSON.stringify([searchContext, searchText])}
           query={searchText}
           timeZone={timeZone}
           accounts={inScope}
@@ -562,6 +585,7 @@ export function MailThreadList({
         <FlatList
           style={browser && open && !split ? { display: "none" } : undefined}
           data={rows}
+          {...(query ? { maintainVisibleContentPosition: { minIndexForVisible: 1 } } : {})}
           keyExtractor={(thread) => thread.id}
           contentInsetAdjustmentBehavior="never"
           scrollIndicatorInsets={{ top: topInset }}
@@ -625,7 +649,7 @@ export function MailThreadList({
                     }}
                   />
                 )}
-              {!list && localDrafts}
+              {!emptyFilter && !list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
                   {scope.account}
@@ -639,7 +663,7 @@ export function MailThreadList({
                     justifyContent: "space-between",
                   }}
                 >
-                  {!!query && (
+                  {!!query && !emptyFilter && (
                     <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
                       Results for “{searchResultLabel(inScope, query)}”
                     </Text>
@@ -767,11 +791,22 @@ export function MailThreadList({
               !list &&
               !emptyFilter &&
               !threads.isError ? null : emptyFilter ? (
-                <Text style={{ color: t.secondary }}>
-                  {expired
-                    ? "Search expired. Enter your search again."
-                    : "Select an inbox to see its conversations."}
-                </Text>
+                <>
+                  <Text style={{ color: t.secondary }}>
+                    {expired
+                      ? "Search expired. Enter your search again."
+                      : missingInbox && accounts.isPending
+                        ? "Checking inboxes…"
+                        : missingInbox
+                          ? "A selected inbox is unavailable. Reconnect it or choose another inbox."
+                          : noInboxes
+                            ? "Select an inbox to see its conversations."
+                            : accounts.isPending
+                              ? "Checking search account…"
+                              : "The search account is unavailable. Choose another account in Search filters."}
+                  </Text>
+                  {expired && link("Clear search", () => router.setParams({ mailSearch: "" }))}
+                </>
               ) : searching ? null : threads.isPending ? (
                 <MailLoading kind="inbox" label={`Loading ${title}`} />
               ) : threads.isError ? (
@@ -820,12 +855,17 @@ export function MailThreadList({
             </View>
           }
           onEndReached={() => {
-            if (threads.hasNextPage && !threads.isFetching && !threads.isFetchNextPageError)
+            if (
+              !emptyFilter &&
+              threads.hasNextPage &&
+              !threads.isFetching &&
+              !threads.isFetchNextPageError
+            )
               void threads.fetchNextPage();
           }}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
-            threads.isFetchingNextPage ? (
+            emptyFilter ? undefined : threads.isFetchingNextPage ? (
               <ActivityIndicator accessibilityLabel="Loading more messages" />
             ) : threads.isFetchNextPageError ? (
               // Paging is automatic; the command appears only to retry a page that failed.

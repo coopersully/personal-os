@@ -32,3 +32,17 @@ work got each CI job under 5 minutes; this effort removes what still made the wa
   on the machine that hosts production. GitHub advises against self-hosted runners on public
   repositories.
 - A paid plan: GitHub Pro raises the cap to 40 concurrent jobs for $4 a month. Cooper's call.
+
+## PR metadata runner time
+
+Clients and release owns this prerequisite. The previous description gate could poll for
+55 minutes in a 60-minute job, competing with the source checks it needed.
+
+- [x] Release the runner after one bounded observation on edits and transitions to ready.
+  Keep both protected checks, exact source verification and live Work map validation.
+- [x] Test draft, ready, edit, synchronization, stale candidate, failure and recovery behavior.
+  All 119 checks in the source observation, gate and scope suites passed locally. The pending
+  fixture reads the source inventory at the start and end of one observation, then fails.
+  The same ready event passes after its source receipt and all required jobs are available.
+  An earlier draft result from the same second cannot clear it.
+- [ ] Verify hosted timing and both protected results on the exact reviewed candidate.

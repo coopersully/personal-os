@@ -6,6 +6,7 @@ import { sourceLane } from "./ci-scope.mjs";
 import {
   digestPattern,
   MAX_ARCHIVE_BYTES,
+  readyEventTime,
   selectedJobNames,
   sha256,
   shaPattern,
@@ -207,6 +208,7 @@ export function validateReceipt(receipt, identity, run, workflow, digests, scope
     baseSha: identity.baseSha,
     baseRef: identity.baseRef,
     event: "pull_request",
+    ...(receipt.readyAt === undefined ? {} : { readyAt: readyEventTime(receipt.readyAt) }),
     runId: run.id,
     runAttempt: run.run_attempt,
     mergeSha: identity.mergeSha,
@@ -347,7 +349,7 @@ export function observeSource(client, expected = {}) {
     // GitHub may temporarily return null while calculating mergeability. Keep the
     // observation pending until a concrete merge identity can bind the receipt.
     if (run.status === "completed" && identity.mergeSha !== null)
-      result = { ...result, ...sourceEvidence(client, identity, run, workflow) };
+      result = { ...result, ...sourceEvidence(client, identity, run, workflow, expected.readyAt) };
     const attempt = client.api(`actions/runs/${run.id}/attempts/${run.run_attempt}`);
     const latest = latestRun(client.runs(workflow.id, identity.headSha), identity, workflow.id);
     if (
@@ -361,7 +363,7 @@ export function observeSource(client, expected = {}) {
   return result;
 }
 
-function sourceEvidence(client, identity, run, workflow) {
+function sourceEvidence(client, identity, run, workflow, readyAt) {
   const artifacts = client.pages(`actions/runs/${run.id}/artifacts`, "artifacts");
   const matching = artifacts.filter(
     (artifact) => artifact.name === `source-candidate-${run.id}-${run.run_attempt}`,
@@ -385,6 +387,10 @@ function sourceEvidence(client, identity, run, workflow) {
     scope,
   );
   const integration = mergeCommitEvidence(client, receipt.mergeSha, identity);
+  // Match the two ready events before accepting the latest run. A prior draft
+  // can share this head and start in the very same second, but has no readyAt.
+  if (readyAt !== undefined && receipt.readyAt !== readyAt)
+    throw new SourceSettling("The ready event's source receipt is not visible yet");
   const jobs = validateJobs(
     client.pages(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs"),
     run,

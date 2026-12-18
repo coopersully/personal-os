@@ -26,6 +26,17 @@ export function selectedJobNames(scope, lane = "full") {
   return [...ids.flatMap((id) => names[id]), "Source verification"];
 }
 
+// GitHub delivers the same immutable PR event to both workflows and on a rerun.
+// Only ready_for_review creates this marker, never an earlier draft or a later edit.
+export function readyEventTime(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u.test(value))
+    throw new Error("Missing or invalid ready event timestamp");
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== value.replace("Z", ".000Z"))
+    throw new Error("Invalid ready event timestamp");
+  return value;
+}
+
 export function createReceipt(event, env, scope, read = readFileSync) {
   const pr = event.pull_request;
   const runId = Number(env.GITHUB_RUN_ID);
@@ -54,6 +65,7 @@ export function createReceipt(event, env, scope, read = readFileSync) {
     baseSha: pr.base.sha,
     baseRef: pr.base.ref,
     event: "pull_request",
+    ...(event.action === "ready_for_review" ? { readyAt: readyEventTime(pr.updated_at) } : {}),
     runId,
     runAttempt,
     mergeSha: env.GITHUB_SHA,

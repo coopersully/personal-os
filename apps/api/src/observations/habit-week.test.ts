@@ -10,7 +10,13 @@ import {
 } from "./habit-week.js";
 import { applyObservation, chartObservation, type ObservationState } from "./observations.js";
 
-const tracker = { id: "walk", kind: "duration" as const, unit: "minutes", sensitive: false };
+const tracker = {
+  id: "walk",
+  kind: "duration" as const,
+  unit: "minutes",
+  sensitive: false,
+  historicalSensitive: false,
+};
 const owner = {
   trackerDefinitions: [tracker],
   ownerId: "owner",
@@ -335,7 +341,13 @@ describe("habit weekly progress and adjustments", () => {
 
   it("stores only opaque versioned evidence and rechecks sensitive access after erasure", () => {
     const secret = "distinctive-private-tracker-answer";
-    const sensitive = { id: "walk", kind: "text" as const, unit: null, sensitive: true };
+    const sensitive = {
+      id: "walk",
+      kind: "text" as const,
+      unit: null,
+      sensitive: true,
+      historicalSensitive: true,
+    };
     const authority = { ...owner, trackerDefinitions: [sensitive] };
     const observations = applyObservation(
       { records: [] },
@@ -487,5 +499,95 @@ describe("habit weekly progress and adjustments", () => {
         current: { ...input, scope: { ...scope, readableTrackerIds: [] } },
       }),
     ).toThrow("permission");
+  });
+  it("hashes exact Unicode IDs in a total order independent of input order", () => {
+    const input = fixture();
+    const variants = ["é", "e\u0301"];
+    const renamed = input.occurrences.map((entry, index) => ({
+      ...entry,
+      windowId: variants[index] ?? entry.windowId,
+    }));
+    const observations = {
+      records: input.observations.records.map((entry, index) => ({
+        ...entry,
+        id: variants[index] ?? entry.id,
+      })),
+    };
+    const links = observations.records.map((entry, index) => ({
+      ownerId: "owner",
+      observationId: entry.id,
+      occurrenceId: index === 0 ? "mon" : "tue",
+    }));
+    const current = { ...input, observations, occurrences: renamed, links };
+    expect(habitWeekProgress(current).evidence).toBe(
+      habitWeekProgress({
+        ...current,
+        observations: { records: [...observations.records].reverse() },
+        occurrences: [...renamed].reverse(),
+        links: [...links].reverse(),
+      }).evidence,
+    );
+  });
+
+  it("includes an exact exclusive week-end midnight but not time in the next week", () => {
+    const context = request();
+    const slot = {
+      id: "sunday",
+      startsAt: "2026-12-21T04:40:00Z",
+      endsAt: "2026-12-21T05:00:00Z",
+      expiresAt: "2026-12-18T11:00:00Z",
+      revision: "v1",
+    };
+    const requestWithSlot = {
+      ...context,
+      availability: [slot],
+      availabilityScope: { ownerId: "owner", slotIds: [slot.id] },
+    };
+    expect(proposeHabitAdjustment(requestWithSlot)?.availability.id).toBe(slot.id);
+    expect(
+      proposeHabitAdjustment({
+        ...requestWithSlot,
+        availability: [{ ...slot, endsAt: "2026-12-21T05:00:00.001Z" }],
+      }),
+    ).toBeNull();
+  });
+
+  it("hides paused proposals and replaces an expired slot within the same open weekly decision", () => {
+    const context = request();
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    expect(
+      readHabitAdjustment(proposal, {
+        ...context,
+        current: { ...context.current, week: { ...week, paused: true } },
+      }),
+    ).toBeNull();
+    const replacement = {
+      ...availability[0],
+      id: "replacement",
+      startsAt: "2026-12-19T16:00:00Z",
+      endsAt: "2026-12-19T16:20:00Z",
+      revision: "new",
+      expiresAt: "2026-12-18T12:00:00Z",
+    };
+    const changed = {
+      ...context,
+      now: "2026-12-18T11:00:00Z",
+      availability: [replacement],
+      availabilityScope: { ownerId: "owner", slotIds: [replacement.id] },
+      decisions: [proposal],
+    };
+    const refreshed = proposeHabitAdjustment(changed);
+    expect(refreshed?.id).toBe(proposal.id);
+    expect(refreshed?.revision).toBe(2);
+    expect(refreshed?.availability.id).toBe(replacement.id);
+    const dismissed = answerHabitAdjustment(proposal, {
+      ...context,
+      ownerId: "owner",
+      expectedRevision: 1,
+      evidence: proposal.evidence,
+      status: "dismissed",
+    });
+    expect(proposeHabitAdjustment({ ...changed, decisions: [dismissed] })).toBeNull();
   });
 });

@@ -9,14 +9,26 @@ import {
 
 const context = {
   trackerDefinitions: [
-    { id: "walk", kind: "duration" as const, unit: "minutes", sensitive: false },
+    {
+      id: "walk",
+      kind: "duration" as const,
+      unit: "minutes",
+      sensitive: false,
+      historicalSensitive: false,
+    },
   ],
   ownerId: "owner",
   actorId: "owner",
   writableTrackerIds: ["walk"],
   sensitiveTrackerIds: [],
 };
-const definition = { id: "walk", kind: "duration" as const, unit: "minutes", sensitive: false };
+const definition = {
+  id: "walk",
+  kind: "duration" as const,
+  unit: "minutes",
+  sensitive: false,
+  historicalSensitive: false,
+};
 const base = {
   ownerId: "owner",
   occurrenceId: "morning",
@@ -409,5 +421,222 @@ describe("revisioned observations", () => {
     ).toThrow("Observation unavailable");
     expect(JSON.stringify(erased)).toBe(before);
     expect(two.records.find((entry) => entry.id === idA)?.history).toEqual([]);
+  });
+  it("conflicts on missing expected targets and rejects a new link to an erased observation", () => {
+    const command = chart("18", true, 1);
+    if (command.kind !== "record") throw new Error("fixture");
+    expect(() =>
+      applyObservation({ records: [] }, { ...command, expectedRevision: 1 }, context),
+    ).toThrow("conflict");
+    const first = applyObservation({ records: [] }, command, context);
+    const id = first.records[0]?.id ?? "missing";
+    const erased = applyObservation(
+      first,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 1 },
+      context,
+    );
+    expect(() =>
+      applyObservation(
+        erased,
+        {
+          ...command,
+          source: { kind: "timer", id: "new" },
+          linkedObservationId: id,
+          expectedRevision: 2,
+        },
+        context,
+      ),
+    ).toThrow("unavailable");
+    expect(applyObservation(erased, command, context)).toEqual(erased);
+  });
+
+  it("gates historical privacy from tracker metadata for empty, erased and populated reads", () => {
+    const privateTracker = { ...definition, sensitive: true, historicalSensitive: true };
+    const command = chart("18", true, 1);
+    if (command.kind !== "record") throw new Error("fixture");
+    const state = applyObservation(
+      { records: [] },
+      { ...command, definition: privateTracker },
+      { ...context, trackerDefinitions: [privateTracker] },
+    );
+    const id = state.records[0]?.id ?? "missing";
+    const erased = applyObservation(
+      state,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 1 },
+      { ...context, trackerDefinitions: [privateTracker] },
+    );
+    const downgraded = { ...definition, historicalSensitive: true };
+    const scope = { ...read, trackerDefinitions: [downgraded], search: "18" };
+    const expected = { entries: [], total: null, coverage: "restricted" };
+    for (const records of [state, erased, { records: [] }])
+      expect(readObservationHistory(records, scope)).toEqual(expected);
+    expect(readObservationHistory(state, { ...scope, sensitiveTrackerIds: ["walk"] }).total).toBe(
+      18,
+    );
+    expect(() =>
+      applyObservation({ records: [] }, command, {
+        ...context,
+        actorId: "agent",
+        trackerDefinitions: [downgraded],
+      }),
+    ).toThrow("Sensitive");
+    expect(() =>
+      applyObservation({ records: [] }, command, { ...context, trackerDefinitions: [downgraded] }),
+    ).toThrow("definition");
+    const unknown = { ...definition };
+    Reflect.deleteProperty(unknown, "historicalSensitive");
+    for (const records of [state, erased, { records: [] }])
+      expect(readObservationHistory(records, { ...read, trackerDefinitions: [unknown] })).toEqual(
+        expected,
+      );
+  });
+
+  it("detaches nested source references and returns no numeric totals for text or yes/no", () => {
+    const state = applyObservation({ records: [] }, chart("18", true, 1), context);
+    const result = readObservationHistory(state, read);
+    const entry = result.entries[0];
+    if (!entry?.history[0]) throw new Error("fixture");
+    entry.source.id = "changed";
+    entry.history[0].source.id = "also-changed";
+    expect(readObservationHistory(state, read).entries[0]?.source.id).not.toBe("changed");
+    expect(readObservationHistory(state, read).entries[0]?.history[0]?.source.id).not.toBe(
+      "also-changed",
+    );
+    for (const kind of ["text", "yes_no"] as const) {
+      const tracker = { ...definition, kind, unit: null };
+      const original = chart("18", true, 1);
+      if (original.kind !== "record") throw new Error("fixture");
+      const observations = applyObservation(
+        { records: [] },
+        { ...original, definition: tracker, value: kind === "text" ? "answer" : false },
+        { ...context, trackerDefinitions: [tracker] },
+      );
+      expect(
+        readObservationHistory(observations, { ...read, trackerDefinitions: [tracker] }).total,
+      ).toBeNull();
+      expect(
+        readObservationHistory({ records: [] }, { ...read, trackerDefinitions: [tracker] }).total,
+      ).toBeNull();
+    }
+  });
+
+  it("lets tombstones suppress recovered replicas before search and totals in either order", () => {
+    const live = applyObservation({ records: [] }, chart("18", true, 1), context);
+    const id = live.records[0]?.id ?? "missing";
+    const erased = applyObservation(
+      live,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 1 },
+      context,
+    );
+    for (const records of [
+      [...live.records, ...erased.records],
+      [...erased.records, ...live.records],
+    ]) {
+      const recovered = { records };
+      expect(readObservationHistory(recovered, { ...read, search: "18" })).toEqual({
+        entries: [],
+        total: 0,
+        coverage: "complete",
+      });
+      expect(
+        readObservationHistory(applyObservation(recovered, chart("18", true, 1), context), read)
+          .total,
+      ).toBe(0);
+    }
+    const first = live.records[0];
+    if (!first) throw new Error("fixture");
+    expect(readObservationHistory({ records: [first, structuredClone(first)] }, read).total).toBe(
+      18,
+    );
+    const changed = structuredClone(first);
+    if (!changed.history[0]) throw new Error("fixture");
+    changed.history[0].value = 15;
+    expect(() => readObservationHistory({ records: [first, changed] }, read)).toThrow(
+      "unavailable",
+    );
+    const deniedA = {
+      ...first,
+      id: "denied",
+      sources: first.sources.map((source) => ({ ...source, id: "denied-source" })),
+      definition: { ...definition, id: "denied" },
+    };
+    const deniedB = {
+      ...changed,
+      id: "denied",
+      sources: changed.sources.map((source) => ({ ...source, id: "denied-source" })),
+      definition: { ...definition, id: "denied" },
+    };
+    const mixed = { records: [...live.records, deniedA, deniedB] };
+    expect(readObservationHistory(mixed, read)).toEqual(readObservationHistory(live, read));
+    expect(applyObservation(mixed, chart("18", true, 1), context)).toEqual(mixed);
+  });
+
+  it("fails closed on a linked source fork beside an erasure, including after unrelated writes", () => {
+    const command = chart("18", true, 1);
+    if (command.kind !== "record") throw new Error("fixture");
+    const first = applyObservation({ records: [] }, command, context);
+    const id = first.records[0]?.id ?? "missing";
+    const erased = applyObservation(
+      first,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 1 },
+      context,
+    );
+    const sourceB = {
+      ...command,
+      source: { kind: "timer" as const, id: "B" },
+      requestId: "B",
+      linkedObservationId: id,
+      expectedRevision: 1,
+    };
+    const fork = applyObservation(first, sourceB, context);
+    const replayB = { ...command, source: sourceB.source, requestId: "B-replay" };
+    for (const records of [
+      [...erased.records, ...fork.records],
+      [...fork.records, ...erased.records],
+    ]) {
+      const combined = { records };
+      const before = JSON.stringify(combined);
+      expect(() => readObservationHistory(combined, read)).toThrow("unavailable");
+      expect(() => applyObservation(combined, replayB, context)).toThrow("unavailable");
+      const other = { ...definition, id: "other" };
+      const withOther = applyObservation(
+        combined,
+        {
+          ...command,
+          definition: other,
+          source: { kind: "direct", id: "unrelated" },
+          requestId: "unrelated",
+        },
+        {
+          ...context,
+          trackerDefinitions: [definition, other],
+          writableTrackerIds: [definition.id, other.id],
+        },
+      );
+      expect(() => applyObservation(withOther, replayB, context)).toThrow("unavailable");
+      expect(JSON.stringify(combined)).toBe(before);
+    }
+  });
+
+  it("denies authority before inspecting empty or conflicting recovered state", () => {
+    const command = chart("18", true, 1);
+    const first = applyObservation({ records: [] }, command, context);
+    const replica = structuredClone(first.records[0]);
+    if (!replica?.history[0]) throw new Error("fixture");
+    replica.history[0].value = 15;
+    const conflict = { records: [...first.records, replica] };
+    for (const records of [{ records: [] }, conflict]) {
+      expect(() =>
+        applyObservation(records, command, { ...context, writableTrackerIds: [] }),
+      ).toThrow(/^Tracker write denied$/);
+      const privateTracker = { ...definition, historicalSensitive: true };
+      expect(() =>
+        applyObservation(records, command, {
+          ...context,
+          actorId: "agent",
+          trackerDefinitions: [privateTracker],
+        }),
+      ).toThrow(/^Sensitive tracker write denied$/);
+    }
   });
 });

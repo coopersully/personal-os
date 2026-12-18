@@ -50,6 +50,9 @@ export type HabitWeekProgress = {
   evidence: string | null;
 };
 
+function exactOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 function date(value: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Expected local date");
   const instant = new Date(`${value}T00:00:00Z`);
@@ -186,7 +189,7 @@ export function habitWeekProgress(input: HabitWeekInput): HabitWeekProgress {
         value: entry.value,
       });
   }
-  contributions.sort((a, b) => a.observationId.localeCompare(b.observationId));
+  contributions.sort((a, b) => exactOrder(a.observationId, b.observationId));
   const windows = occurrences
     .map((occurrence) => ({
       id: occurrence.windowId,
@@ -198,7 +201,7 @@ export function habitWeekProgress(input: HabitWeekInput): HabitWeekProgress {
           ? ("unknown" as const)
           : occurrence.state,
     }))
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .sort((a, b) => exactOrder(a.id, b.id));
   // Persist only an opaque digest of versioned references. Observation values stay in scoped reads.
   const refs = [
     "habit-week-v1",
@@ -280,9 +283,9 @@ function currentSlots(input: HabitAdjustmentContext): HabitAvailability[] {
           (week.minimumMinutes ?? 20) * 60_000 &&
         Date.parse(slot.expiresAt) > now &&
         localDate(slot.startsAt, week.timeZone) >= week.weekStart &&
-        localDate(slot.endsAt, week.timeZone) < end,
+        localDate(new Date(Date.parse(slot.endsAt) - 1).toISOString(), week.timeZone) < end,
     )
-    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id));
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || exactOrder(a.id, b.id));
 }
 function needsAdjustment(week: HabitWeek, progress: HabitWeekProgress, now: string): boolean {
   if (
@@ -316,6 +319,7 @@ function readableDecision(
   const { week } = input.current;
   if (
     progress.coverage !== "complete" ||
+    (decision.status === "proposed" && !needsAdjustment(week, progress, input.now)) ||
     decision.id !== decisionId(week) ||
     decision.ownerId !== week.ownerId ||
     decision.habitId !== week.habitId ||
@@ -354,9 +358,8 @@ export function proposeHabitAdjustment(
   if (existing && existing.status !== "proposed") return null;
   const slots = currentSlots(input);
   if (!needsAdjustment(week, progress, input.now)) return null;
-  const availability = existing
-    ? slots.find((slot) => slot.id === existing.availability.id)
-    : slots[0];
+  const availability =
+    (existing && slots.find((slot) => slot.id === existing.availability.id)) || slots[0];
   if (!availability) return null;
   return {
     id,

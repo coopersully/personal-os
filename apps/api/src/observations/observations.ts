@@ -5,6 +5,8 @@ export type ObservationDefinition = {
   kind: "yes_no" | "count" | "duration" | "rating" | "quantity" | "text";
   unit: string | null;
   sensitive: boolean;
+  /** Authoritative tracker metadata retained until historical privacy migration completes. */
+  historicalSensitive: boolean;
 };
 type Source = { kind: "chart" | "direct" | "timer"; id: string };
 type Revision = {
@@ -122,6 +124,50 @@ function validate(command: RecordCommand): void {
   }
 }
 
+/** Erasure wins over recovered replicas, regardless of input order. Never select by timestamp. */
+function ownerRecords(state: ObservationState, ownerId: string): ObservationRecord[] {
+  const records = state.records.filter((entry) => entry.ownerId === ownerId);
+  const erased = records.filter((entry) => entry.erased);
+  const ids = new Set(erased.map((entry) => entry.id));
+  const sources = new Set(
+    erased.flatMap((entry) =>
+      entry.sources.map((source) => JSON.stringify([source.kind, source.id])),
+    ),
+  );
+  for (const entry of records) {
+    if (
+      !entry.erased &&
+      (ids.has(entry.id) ||
+        entry.sources.some((source) => sources.has(JSON.stringify([source.kind, source.id])))) &&
+      entry.sources.some((source) => !sources.has(JSON.stringify([source.kind, source.id])))
+    )
+      throw new Error("Observation unavailable");
+  }
+  const retained = records.filter(
+    (entry) =>
+      entry.erased ||
+      (!ids.has(entry.id) &&
+        !entry.sources.some((source) => sources.has(JSON.stringify([source.kind, source.id])))),
+  );
+  const seenIds = new Map<string, string>();
+  const seenSources = new Set<string>();
+  return retained.filter((entry) => {
+    const serialized = JSON.stringify(entry);
+    const prior = seenIds.get(entry.id);
+    if (prior !== undefined) {
+      if (prior === serialized) return false;
+      throw new Error("Observation unavailable");
+    }
+    seenIds.set(entry.id, serialized);
+    for (const source of entry.sources) {
+      const key = JSON.stringify([source.kind, source.id]);
+      if (seenSources.has(key)) throw new Error("Observation unavailable");
+      seenSources.add(key);
+    }
+    return true;
+  });
+}
+
 /** Pure transactional adapter. Durable storage and the I1 verified actor/grant boundary remain caller-owned. */
 export function applyObservation(
   state: ObservationState,
@@ -140,6 +186,55 @@ export function applyObservation(
   }
   if (command.kind === "record" && command.ownerId !== context.ownerId)
     throw new Error("Observation owner mismatch");
+  // Current authority precedes recovered-state inspection; denied writes reveal no replica state.
+  const requestedIds =
+    command.kind === "record"
+      ? [command.definition.id]
+      : [
+          ...new Set(
+            state.records
+              .filter((entry) => entry.ownerId === context.ownerId && entry.id === command.id)
+              .map((entry) => entry.definition.id),
+          ),
+        ];
+  if (!requestedIds.length) throw new Error("Tracker write denied");
+  for (const id of requestedIds) {
+    const tracker = context.trackerDefinitions.find((entry) => entry.id === id);
+    if (
+      !tracker ||
+      typeof tracker.historicalSensitive !== "boolean" ||
+      !context.writableTrackerIds.includes(id)
+    )
+      throw new Error("Tracker write denied");
+    if (
+      (tracker.sensitive || tracker.historicalSensitive) &&
+      context.actorId !== context.ownerId &&
+      !context.sensitiveTrackerIds.includes(id)
+    )
+      throw new Error("Sensitive tracker write denied");
+  }
+  const related = state.records.filter(
+    (entry) =>
+      entry.ownerId === context.ownerId &&
+      (command.kind === "erase"
+        ? entry.id === command.id
+        : entry.sources.some(
+            (source) => source.kind === command.source.kind && source.id === command.source.id,
+          ) || entry.id === command.linkedObservationId),
+  );
+  const affected = new Set(related.map((entry) => entry.definition.id));
+  if (command.kind === "record") affected.add(command.definition.id);
+  const scoped = state.records.filter(
+    (entry) => entry.ownerId === context.ownerId && affected.has(entry.definition.id),
+  );
+  const canonical = ownerRecords({ records: scoped }, context.ownerId);
+  if (canonical.length !== scoped.length) {
+    const scopedSet = new Set(scoped);
+    const included = new Set(canonical);
+    state = {
+      records: state.records.filter((entry) => !scopedSet.has(entry) || included.delete(entry)),
+    };
+  }
   const record =
     command.kind === "erase"
       ? state.records.find((entry) => entry.id === command.id && entry.ownerId === context.ownerId)
@@ -165,10 +260,17 @@ export function applyObservation(
     throw new Error("Observation unavailable");
   const trackerId = command.kind === "record" ? command.definition.id : target?.definition.id;
   const definition = context.trackerDefinitions.find((tracker) => tracker.id === trackerId);
-  if (!definition || !context.writableTrackerIds.includes(definition.id))
+  if (
+    !definition ||
+    typeof definition.historicalSensitive !== "boolean" ||
+    !context.writableTrackerIds.includes(definition.id)
+  )
     throw new Error("Tracker write denied");
   if (
-    (definition.sensitive || target?.definition.sensitive) &&
+    (definition.sensitive ||
+      definition.historicalSensitive ||
+      target?.definition.sensitive ||
+      target?.definition.historicalSensitive) &&
     context.actorId !== context.ownerId &&
     !context.sensitiveTrackerIds.includes(definition.id)
   )
@@ -177,7 +279,8 @@ export function applyObservation(
     command.kind === "record" &&
     (command.definition.kind !== definition.kind ||
       command.definition.unit !== definition.unit ||
-      command.definition.sensitive !== definition.sensitive)
+      command.definition.sensitive !== definition.sensitive ||
+      command.definition.historicalSensitive !== definition.historicalSensitive)
   )
     throw new Error("Authoritative tracker definition mismatch");
   if (command.kind === "erase") {
@@ -195,7 +298,12 @@ export function applyObservation(
     };
     return { records: state.records.map((entry) => (entry === target ? erased : entry)) };
   }
-  if (target?.erased) return state;
+  if (target?.erased) {
+    if (!record) throw new Error("Observation unavailable");
+    return state;
+  }
+  if (!target && command.expectedRevision !== undefined)
+    throw new Error("Observation revision conflict");
   validate(command);
   if (command.actorId !== context.actorId) throw new Error("Observation actor mismatch");
   if (
@@ -312,16 +420,23 @@ export function readObservationHistory(
     (definition) =>
       context.trackerIds.includes(definition.id) &&
       context.readableTrackerIds.includes(definition.id) &&
-      (!definition.sensitive || context.sensitiveTrackerIds.includes(definition.id)),
+      typeof definition.historicalSensitive === "boolean" &&
+      (!(definition.sensitive || definition.historicalSensitive) ||
+        context.sensitiveTrackerIds.includes(definition.id)),
   );
   const restricted = context.trackerIds.some(
     (id) => !allowedDefinitions.some((definition) => definition.id === id),
   );
-  const permitted = state.records.filter(
-    (entry) =>
-      entry.ownerId === context.ownerId &&
-      allowedDefinitions.some((definition) => definition.id === entry.definition.id),
-  );
+  const permitted = ownerRecords(
+    {
+      records: state.records.filter(
+        (entry) =>
+          entry.ownerId === context.ownerId &&
+          allowedDefinitions.some((definition) => definition.id === entry.definition.id),
+      ),
+    },
+    context.ownerId,
+  ).filter((entry) => !entry.erased);
   for (const entry of permitted) {
     const definition = allowedDefinitions.find(
       (definition) => definition.id === entry.definition.id,
@@ -329,33 +444,40 @@ export function readObservationHistory(
     if (
       definition?.kind !== entry.definition.kind ||
       definition?.unit !== entry.definition.unit ||
-      definition?.sensitive !== entry.definition.sensitive
+      (definition?.sensitive !== entry.definition.sensitive &&
+        !(
+          definition?.historicalSensitive &&
+          context.sensitiveTrackerIds.includes(entry.definition.id)
+        ))
     )
       throw new Error("Tracker definition changed; migrate type, unit and privacy explicitly");
   }
-  const entries = permitted
-    .filter((entry) => !entry.erased)
-    .flatMap((entry) => {
-      const latest = entry.history.at(-1);
-      if (
-        !latest ||
-        (context.search &&
-          !String(latest.value).toLocaleLowerCase().includes(context.search.toLocaleLowerCase()))
-      )
-        return [];
-      return [
-        {
-          ...latest,
-          id: entry.id,
-          trackerId: entry.definition.id,
-          unit: entry.definition.unit,
-          history: entry.history.map((revision) => ({ ...revision })),
-        },
-      ];
-    });
+  const entries = permitted.flatMap((entry) => {
+    const latest = entry.history.at(-1);
+    if (
+      !latest ||
+      (context.search &&
+        !String(latest.value).toLocaleLowerCase().includes(context.search.toLocaleLowerCase()))
+    )
+      return [];
+    return [
+      {
+        ...latest,
+        source: { ...latest.source },
+        id: entry.id,
+        trackerId: entry.definition.id,
+        unit: entry.definition.unit,
+        history: entry.history.map((revision) => ({ ...revision, source: { ...revision.source } })),
+      },
+    ];
+  });
   // Numeric totals are only meaningful for a single tracker/unit, never mixed measures.
   const total =
-    restricted || context.trackerIds.length !== 1
+    restricted ||
+    context.trackerIds.length !== 1 ||
+    allowedDefinitions.some(
+      (definition) => definition.kind === "text" || definition.kind === "yes_no",
+    )
       ? null
       : entries.reduce(
           (sum, entry) => sum + (typeof entry.value === "number" ? entry.value : 0),

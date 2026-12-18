@@ -17,7 +17,13 @@ const session: StoppedDurationSession = {
   stoppedAt: "2026-12-18T10:20:00Z",
   timeZone: "America/New_York",
 };
-const definition = { id: "walk", kind: "duration" as const, unit: "minutes", sensitive: false };
+const definition = {
+  id: "walk",
+  kind: "duration" as const,
+  unit: "minutes",
+  sensitive: false,
+  historicalSensitive: false,
+};
 const context = {
   ownerId: "owner",
   actorId: "owner",

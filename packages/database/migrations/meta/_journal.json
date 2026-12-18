@@ -253,6 +253,41 @@
       "when": 1797557122457,
       "tag": "0230_calendar_agent_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797557122458,
+      "tag": "0220_waitlist_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797557122459,
+      "tag": "0221_waitlist_contact_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797557122460,
+      "tag": "0222_waitlist_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797557122461,
+      "tag": "0223_seal_invitation_phones",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797557122462,
+      "tag": "0224_invitation_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "invitations" ADD COLUMN "delivery" text DEFAULT 'manual' NOT NULL;--> statement-breakpoint
+ALTER TABLE "invitations" ADD CONSTRAINT "invitations_delivery_kind" CHECK ("invitations"."delivery" in ('manual', 'waitlist_email'));

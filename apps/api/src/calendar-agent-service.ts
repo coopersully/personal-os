@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   automationHostSchedules,
   calendarAgentEvents,
   calendarEvents,
   type Database,
-  domainProfiles,
   mailMessages,
   mailThreads,
   reminders,
@@ -15,20 +15,23 @@ import {
   type AddCalendarEventFromMailResult,
   type CalendarAgentEvent,
   type CalendarConflictResult,
-  type CalendarEvent,
   calendarHostScopes,
-  calendarProfilePreferencesSchema,
   type ParsedAddCalendarEventFromMail,
   type SurfaceCalendarConflictInput,
   surfaceCalendarConflictSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   CALENDAR_AGENT_INSTRUCTION_VERSION,
   calendarAgentBootstrap,
   calendarAgentInstallInstructions,
   calendarAgentWorkflow,
 } from "./calendar-agent-instructions.js";
+import {
+  createPrivateMailEvent,
+  requireCalendarMailSetup,
+  undoPrivateMailEvent,
+} from "./calendar-agent-mail.js";
 import type { createCalendarService } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
@@ -40,10 +43,7 @@ import { answeredByLabel, workspaceChat } from "./workspace-chat.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type MutationContext = { principal: Principal; requestId: string };
-type Calendar = Pick<
-  ReturnType<typeof createCalendarService>,
-  "createEvent" | "deleteEvent" | "getEvent"
->;
+type Calendar = Pick<ReturnType<typeof createCalendarService>, "deleteEvent" | "getEvent">;
 type PrepareProposal = ReturnType<
   typeof import("./routes/schedule-proposals.js").scheduleProposalPreparer
 >;
@@ -69,7 +69,7 @@ export const calendarAgentHostConfig: WorkspaceAgentHostConfig = {
 };
 
 export function createCalendarAgentHostService(db: Database, now: () => Date) {
-  return createWorkspaceAgentHostService(db, now, calendarAgentHostConfig);
+  return { ...createWorkspaceAgentHostService(db, now, calendarAgentHostConfig), now };
 }
 
 const fingerprint = (value: unknown) =>
@@ -92,7 +92,6 @@ function when(value: Date, timeZone: string) {
  */
 export function createCalendarAgentService({
   db,
-  calendar,
   hosts,
   prepareProposal,
 }: {
@@ -173,40 +172,7 @@ export function createCalendarAgentService({
         event: input.event,
       });
       const claim = await hosts.asHost(principal, input.host, async (tx, host) => {
-        const [message] = await tx
-          .select({ id: mailMessages.id, threadId: mailMessages.threadId })
-          .from(mailMessages)
-          .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
-          .where(
-            and(
-              eq(mailMessages.id, input.mailMessageId),
-              eq(mailThreads.userId, userId),
-              isNull(mailThreads.deletedAt),
-            ),
-          );
-        if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
-        const [profile] = await tx
-          .select({ preferences: domainProfiles.preferences, status: domainProfiles.status })
-          .from(domainProfiles)
-          .where(and(eq(domainProfiles.userId, userId), eq(domainProfiles.domain, "calendar")))
-          .limit(1);
-        // The person's Calendar setup can turn automatic events off or narrow the evidence.
-        const preferences =
-          profile?.status === "active"
-            ? calendarProfilePreferencesSchema.safeParse(profile.preferences)
-            : null;
-        if (preferences?.success) {
-          if (!preferences.data.automaticEventCreation)
-            throw new AppError(
-              "forbidden",
-              "Calendar is set not to add events by itself. Ask in the Calendar channel instead.",
-            );
-          if (!preferences.data.automaticEventEvidence.includes(input.evidence.kind))
-            throw new AppError(
-              "forbidden",
-              "Calendar is set not to add events from this kind of message. Ask in the Calendar channel instead.",
-            );
-        }
+        const message = await requireCalendarMailSetup(tx, userId, input);
         const [existing] = await tx
           .select()
           .from(calendarAgentEvents)
@@ -224,9 +190,23 @@ export function createCalendarAgentService({
               "An event was already added from this message. One message gives one event.",
             );
           if (existing.status !== "pending") return { replay: existing };
-          // An earlier attempt failed before its event was saved; this retry takes it over.
-          return { claimed: existing };
+          // Older pending claims might already have reached a provider.
+          throw new AppError("conflict", "Check the earlier Calendar addition before retrying.");
         }
+        // A forward has a new Mail ID. Serialize the exact-match check across registrations
+        // using the same instants as the query, even when offsets differ between messages.
+        const startsAt = new Date(input.event.startsAt);
+        const endsAt = new Date(input.event.endsAt);
+        const eventKey = fingerprint([
+          userId,
+          input.event.calendarId.toLowerCase(),
+          startsAt,
+          endsAt,
+          input.event.title,
+        ]);
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`mail-calendar-event:${eventKey}`}, 0))`,
+        );
         const [duplicate] = await tx
           .select({ id: calendarEvents.id })
           .from(calendarEvents)
@@ -234,14 +214,51 @@ export function createCalendarAgentService({
             and(
               eq(calendarEvents.userId, userId),
               eq(calendarEvents.calendarId, input.event.calendarId),
-              eq(calendarEvents.startsAt, new Date(input.event.startsAt)),
-              eq(calendarEvents.endsAt, new Date(input.event.endsAt)),
+              eq(calendarEvents.startsAt, startsAt),
+              eq(calendarEvents.endsAt, endsAt),
               eq(calendarEvents.title, input.event.title),
               isNull(calendarEvents.deletedAt),
             ),
           )
           .limit(1);
         if (duplicate) return { duplicate: duplicate.id };
+        // A forward that lost the race has no receipt. Honor the original title,
+        // instants and destination after edits or removal without exposing its source.
+        const [prior] = await tx
+          .select({ status: calendarAgentEvents.status })
+          .from(calendarAgentEvents)
+          .innerJoin(calendarEvents, eq(calendarEvents.id, calendarAgentEvents.eventId))
+          .leftJoin(
+            auditEvents,
+            and(
+              eq(auditEvents.userId, userId),
+              eq(auditEvents.entityType, "calendar_event"),
+              eq(auditEvents.entityId, calendarAgentEvents.eventId),
+              eq(auditEvents.action, "calendar_event.created"),
+            ),
+          )
+          .where(
+            and(
+              eq(calendarAgentEvents.userId, userId),
+              eq(calendarEvents.userId, userId),
+              sql`coalesce(${auditEvents.after}->>'calendarId', ${calendarEvents.calendarId}::text) = ${input.event.calendarId.toLowerCase()}`,
+              eq(calendarAgentEvents.title, input.event.title),
+              eq(calendarAgentEvents.startsAt, startsAt),
+              eq(calendarAgentEvents.endsAt, endsAt),
+              inArray(calendarAgentEvents.status, ["added", "undone"]),
+            ),
+          )
+          .limit(1);
+        if (prior)
+          throw new AppError(
+            "conflict",
+            prior.status === "undone"
+              ? "A matching addition was undone. Review it in Calendar before adding it again."
+              : "A matching addition changed or was removed. Review it in Calendar before adding it again.",
+          );
+        // Recheck after any lock waits, with the grant held through the local commit.
+        await hosts.bind(tx, principal, input.host);
+        const event = await createPrivateMailEvent(tx, hosts.now, context, input);
         const [claimed] = await tx
           .insert(calendarAgentEvents)
           .values({
@@ -249,9 +266,11 @@ export function createCalendarAgentService({
             mailMessageId: message.id,
             mailThreadId: message.threadId,
             hostScheduleId: host.id,
+            eventId: event.id,
+            status: "added",
             title: input.event.title,
-            startsAt: new Date(input.event.startsAt),
-            endsAt: new Date(input.event.endsAt),
+            startsAt,
+            endsAt,
             timezone: input.event.timezone,
             evidenceKind: input.evidence.kind,
             evidenceSummary: input.evidence.summary,
@@ -259,96 +278,45 @@ export function createCalendarAgentService({
           })
           .returning();
         if (!claimed) throw new AppError("conflict", "The event could not be recorded.");
-        return { claimed };
-      });
-      if ("duplicate" in claim && claim.duplicate)
-        return { outcome: "already_on_calendar", record: null, eventId: claim.duplicate };
-      if ("replay" in claim && claim.replay) {
-        const [record] = await present([claim.replay]);
-        if (!record?.eventId)
-          throw new AppError("conflict", "The event from this message was removed.");
-        return { outcome: "replayed", record, eventId: record.eventId };
-      }
-      const claimed = (claim as { claimed: typeof calendarAgentEvents.$inferSelect }).claimed;
-      let event: CalendarEvent;
-      try {
-        event = await calendar.createEvent(
-          {
-            ...input.event,
-            notes: [input.event.notes, `Added by calendar from Mail: ${input.evidence.summary}`]
-              .filter(Boolean)
-              .join("\n\n"),
-            attendees: [],
-            recurrence: [],
-          },
-          context,
-        );
-      } catch (error) {
-        await db
-          .delete(calendarAgentEvents)
-          .where(
-            and(eq(calendarAgentEvents.id, claimed.id), eq(calendarAgentEvents.status, "pending")),
-          );
-        throw error;
-      }
-      const saved = await db.transaction(async (tx) => {
-        const [row] = await tx
-          .update(calendarAgentEvents)
-          .set({ eventId: event.id, status: "added", updatedAt: new Date() })
-          .where(eq(calendarAgentEvents.id, claimed.id))
-          .returning();
-        if (!row) throw new AppError("conflict", "The event could not be recorded.");
         await postToChannel(tx, userId, {
           text: `Added “${event.title}” on ${when(new Date(event.startsAt), event.timezone)} from Mail. ${input.evidence.summary} Undo is on the event.`,
-          idempotencyKey: `calendar-agent-event:${row.id}`,
-          recordRefs: [{ kind: "calendar_agent_event", id: row.id }],
+          idempotencyKey: `calendar-agent-event:${claimed.id}`,
+          recordRefs: [{ kind: "calendar_agent_event", id: claimed.id }],
         });
-        return row;
+        return { added: claimed };
       });
-      const [record] = await present([saved]);
+      if (claim.duplicate)
+        return { outcome: "already_on_calendar", record: null, eventId: claim.duplicate };
+      const row = claim.replay ?? claim.added;
+      if (!row?.eventId) throw new AppError("conflict", "The event from this message was removed.");
+      const [record] = await present([row]);
       if (!record) throw new AppError("conflict", "The event could not be recorded.");
-      return { outcome: "added", record, eventId: event.id };
+      return { outcome: claim.replay ? "replayed" : "added", record, eventId: row.eventId };
     },
 
     /** Undo: take the added event off the calendar. Repeating it is safe. */
     async undo(context: MutationContext, id: string): Promise<CalendarAgentEvent> {
       const userId = context.principal.userId;
-      const [row] = await db
-        .select()
-        .from(calendarAgentEvents)
-        .where(and(eq(calendarAgentEvents.userId, userId), eq(calendarAgentEvents.id, id)));
-      if (!row || row.status === "pending")
-        throw new AppError("not_found", "That added event wasn’t found.");
-      if (row.status === "added" && row.eventId) {
-        const [live] = await db
-          .select({ id: calendarEvents.id })
-          .from(calendarEvents)
-          .where(
-            and(
-              eq(calendarEvents.userId, userId),
-              eq(calendarEvents.id, row.eventId),
-              isNull(calendarEvents.deletedAt),
-            ),
-          );
-        if (live) {
-          const event = await calendar.getEvent(row.eventId, userId);
-          await calendar.deleteEvent(row.eventId, context, {
-            expectedUpdatedAt: event.updatedAt,
-            expectedBlockUpdatedAtById: Object.fromEntries(
-              event.blocks.map((block) => [block.eventId, block.updatedAt]),
-            ),
-          });
-        }
-      }
-      const [saved] =
-        row.status === "undone"
-          ? [row]
-          : await db
-              .update(calendarAgentEvents)
-              .set({ status: "undone", undoneAt: new Date(), updatedAt: new Date() })
-              .where(eq(calendarAgentEvents.id, row.id))
-              .returning();
-      const [record] = await present(saved ? [saved] : []);
+      const saved = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(calendarAgentEvents)
+          .where(and(eq(calendarAgentEvents.userId, userId), eq(calendarAgentEvents.id, id)))
+          .for("update");
+        if (!row || row.status === "pending")
+          throw new AppError("not_found", "That added event wasn’t found.");
+        if (row.status === "undone") return row;
+        await undoPrivateMailEvent(tx, hosts.now, context, row);
+        const at = hosts.now();
+        const [updated] = await tx
+          .update(calendarAgentEvents)
+          .set({ status: "undone", undoneAt: at, updatedAt: at })
+          .where(eq(calendarAgentEvents.id, row.id))
+          .returning();
+        if (!updated) throw new AppError("conflict", "Undo could not be recorded.");
+        return updated;
+      });
+      const [record] = await present([saved]);
       if (!record) throw new AppError("conflict", "Undo could not be recorded.");
       return record;
     },

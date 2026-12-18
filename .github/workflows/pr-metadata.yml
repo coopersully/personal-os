@@ -46,6 +46,6 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
           PR_EVENT_UPDATED_AT: ${{ github.event.pull_request.updated_at }}
-          PR_DRAFT: ${{ github.event.pull_request.draft == true }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
           PR_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: node .github/scripts/wait-source-ci.mjs

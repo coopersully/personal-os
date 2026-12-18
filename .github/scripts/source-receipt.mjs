@@ -44,6 +44,8 @@ export function createReceipt(event, env, scope, read = readFileSync) {
   if (
     env.GITHUB_EVENT_NAME !== "pull_request" ||
     !pr ||
+    typeof pr.draft !== "boolean" ||
+    (event.action === "ready_for_review" && pr.draft) ||
     event.repository?.full_name !== env.GITHUB_REPOSITORY ||
     !Number.isSafeInteger(event.repository.id) ||
     !Number.isSafeInteger(pr.number) ||
@@ -65,6 +67,7 @@ export function createReceipt(event, env, scope, read = readFileSync) {
     baseSha: pr.base.sha,
     baseRef: pr.base.ref,
     event: "pull_request",
+    ...(pr.draft ? { draft: true } : {}),
     ...(event.action === "ready_for_review" ? { readyAt: readyEventTime(pr.updated_at) } : {}),
     runId,
     runAttempt,

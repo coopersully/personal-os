@@ -125,6 +125,12 @@ export function verifyMetadata(env, client) {
   const { expected } = candidateIdentity(env);
   if (!expected.baseRef || !["edited", "ready_for_review"].includes(env.PR_EVENT_ACTION))
     throw new Error("Missing metadata event identity");
+  if (
+    !["true", "false"].includes(env.PR_DRAFT) ||
+    (env.PR_EVENT_ACTION === "ready_for_review" && env.PR_DRAFT === "true")
+  )
+    throw new Error("Invalid metadata draft state");
+  expected.draft = env.PR_DRAFT === "true";
   if (deferredDraft(env)) throw new Error(draftRemedy);
   if (env.PR_EVENT_ACTION === "ready_for_review")
     expected.readyAt = readyEventTime(env.PR_EVENT_UPDATED_AT);

@@ -21,6 +21,7 @@ const head = "a".repeat(40),
 const scope = { ...classifyChanges([]), full: false, prose_only: true, repo: true };
 const repository = "owner/repo";
 const pr = {
+  draft: false,
   state: "open",
   number: 42,
   head: { sha: head },
@@ -768,6 +769,7 @@ const edit = {
   PR_HEAD_SHA: head,
   PR_BASE_SHA: base,
   PR_EVENT_ACTION: "edited",
+  PR_DRAFT: "false",
 };
 const ready = {
   ...edit,
@@ -775,11 +777,11 @@ const ready = {
   PR_EVENT_UPDATED_AT: "2026-12-18T17:28:57Z",
 };
 
-function eventReceipt(action, updatedAt) {
+function eventReceipt(action, updatedAt, overrides = {}) {
   return createReceipt(
     {
       action,
-      pull_request: { ...pr, updated_at: updatedAt },
+      pull_request: { ...pr, updated_at: updatedAt, ...overrides },
       repository: { id: 1, full_name: repository },
     },
     env,
@@ -836,7 +838,7 @@ for (const event of [edit, ready]) {
   });
 }
 
-test("ready rejects a same-second draft that finishes later and an earlier ready receipt", () => {
+test("ready rejects legacy same-head successes and an earlier ready receipt", () => {
   const client = readyFixture();
   client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
   client.jobs.at(-1).completed_at = "2026-12-18T17:43:09Z";
@@ -882,4 +884,65 @@ test("synchronize belongs to source CI, and an older metadata check cannot cross
     return pages.call(client, path);
   };
   assert.throws(() => verifyMetadata(edit, client), /integration context changed/);
+});
+
+test("an immediate edit after ready cannot reuse a full draft even if it finished later", () => {
+  const client = fixture();
+  client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
+  const full = classifyChanges([], { forceFull: true });
+  client.data = createReceipt(
+    {
+      action: "opened",
+      pull_request: { ...pr, draft: true, labels: [{ name: "ci:full" }] },
+      repository: { id: 1, full_name: repository },
+    },
+    env,
+    full,
+    () => "contents",
+  );
+  client.scope = () => full;
+  client.jobs = selectedJobNames(full).map((name, i) => ({
+    ...client.jobs[0],
+    id: i + 1,
+    name,
+    completed_at: "2026-12-18T17:43:09Z",
+  }));
+  const draftEdit = { ...edit, PR_DRAFT: "true", PR_FULL: "true" };
+  client.live.draft = true;
+  verifyMetadata(draftEdit, client);
+  assert.equal(stableObservation(client).receipt.draft, true);
+  client.live.draft = false;
+  assert.throws(() => verifyMetadata(draftEdit, client), /draft state changed/);
+  assert.throws(() => verifyMetadata(ready, client), /rerun only.*metadata/);
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  for (const action of ["ready_for_review", "synchronize"]) {
+    const replacement = fixture();
+    replacement.data = eventReceipt(action, ready.PR_EVENT_UPDATED_AT);
+    verifyMetadata(edit, replacement);
+  }
+});
+
+test("missing and contradictory draft states never grant metadata success", () => {
+  for (const value of [undefined, "", "TRUE", "0"])
+    assert.throws(() => verifyMetadata({ ...edit, PR_DRAFT: value }, fixture()), /draft state/);
+  assert.throws(
+    () => verifyMetadata({ ...ready, PR_DRAFT: "true" }, readyFixture()),
+    /draft state/,
+  );
+  for (const draft of [true, undefined, "false"])
+    assert.throws(
+      () => eventReceipt("ready_for_review", ready.PR_EVENT_UPDATED_AT, { draft }),
+      /identity/,
+    );
+  const client = readyFixture();
+  client.data.draft = true;
+  assert.throws(() => verifyMetadata(ready, client), /receipt/);
+
+  const changed = fixture();
+  const pages = changed.pages;
+  changed.pages = (path) => {
+    if (path.endsWith("/jobs")) changed.live.draft = true;
+    return pages.call(changed, path);
+  };
+  assert.throws(() => verifyMetadata(edit, changed), /draft state changed/);
 });

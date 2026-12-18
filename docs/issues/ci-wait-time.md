@@ -41,8 +41,9 @@ Clients and release owns this prerequisite. The previous description gate could 
 - [x] Release the runner after one bounded observation on edits and transitions to ready.
   Keep both protected checks, exact source verification and live Work map validation.
 - [x] Test draft, ready, edit, synchronization, stale candidate, failure and recovery behavior.
-  All 119 checks in the source observation, gate and scope suites passed locally. The pending
+  All 121 checks in the source observation, gate and scope suites passed locally. The pending
   fixture reads the source inventory at the start and end of one observation, then fails.
   The same ready event passes after its source receipt and all required jobs are available.
-  An earlier draft result from the same second cannot clear it.
+  An earlier full draft result from the same second cannot clear either the ready check
+  or an edit that immediately replaces it.
 - [ ] Verify hosted timing and both protected results on the exact reviewed candidate.

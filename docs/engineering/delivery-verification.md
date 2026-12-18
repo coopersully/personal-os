@@ -336,8 +336,10 @@ older failure from the other.
 Both workflows use the original pull request event on retry. On `ready_for_review` only, the
 source receipt includes `readyAt`, the event payload’s `pull_request.updated_at`. Ready metadata
 requires that exact marker as well as the existing receipt, selected jobs, PR, integration and
-live Work map checks. A draft run even in the same second lacks the marker. Ordinary edits
-may validate either receipt shape, including existing version 1 receipts. Live PR update time
+live Work map checks. New draft receipts carry a draft marker even on a full run.
+A ready PR cannot reuse that draft receipt through a quick edit that supersedes ready
+metadata. Both live PR reads must match the metadata event’s draft state. Ordinary edits
+can still use existing version 1 receipts and new non-draft receipts. Live PR update time
 can change after an edit and is never used to identify a ready event.
 
 The metadata job has a five-minute timeout including setup. GitHub API and artifact reads use

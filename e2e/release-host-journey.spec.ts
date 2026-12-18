@@ -178,12 +178,16 @@ test.describe("exported Mail recovery", () => {
       });
       await page.goto("/mail?view=drafts");
       await page.getByText(draft.subject, { exact: true }).click();
-      await expect(page.getByText(draft.body, { exact: true })).toBeVisible();
-      const check = page.getByRole("button", { name: "Check again", exact: true });
-      const review = page.getByRole("button", { name: "Review and send", exact: true });
+      // The desktop chat has its own Send message button alongside the composer.
+      const composer = page.getByRole("dialog", { name: "Draft", exact: true });
+      await expect(composer.getByText(draft.body, { exact: true })).toBeVisible();
+      const check = composer.getByRole("button", { name: "Check again", exact: true });
+      const review = composer.getByRole("button", { name: "Review and send", exact: true });
       await expect(check).toBeVisible();
       await expect(review).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Send message", exact: true })).toHaveCount(0);
+      await expect(composer.getByRole("button", { name: "Send message", exact: true })).toHaveCount(
+        0,
+      );
       const [saved] = await Promise.all([
         page.waitForResponse(
           (response) =>
@@ -197,7 +201,7 @@ test.describe("exported Mail recovery", () => {
       expect(Date.parse(retired.updatedAt)).toBeGreaterThan(Date.parse(draft.updatedAt));
       expect(retired).toEqual({ ...draft, updatedAt: retired.updatedAt });
       await expect(review).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      await expect(composer.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
         draft.body,
       );
       await expect

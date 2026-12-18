@@ -53,7 +53,7 @@ export function attendanceSourceReady(calendar: Calendar | undefined) {
   if (calendar.provider === "local") return true;
   const age = Date.now() - Date.parse(calendar.lastSyncedAt ?? "");
   return (
-    calendar.source?.health.state === "ready" &&
+    calendar.source?.health?.state === "ready" &&
     calendar.source.syncStatus === "idle" &&
     Number.isFinite(age) &&
     age >= 0 &&

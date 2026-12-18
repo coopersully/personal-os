@@ -207,6 +207,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"));
   vi.clearAllMocks();
+  onlineManager.setOnline(true);
   h.timezone = zone;
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.replaceTab.mockReset();
@@ -229,6 +230,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  client?.clear();
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 

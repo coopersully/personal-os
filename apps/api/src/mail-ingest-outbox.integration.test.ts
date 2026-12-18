@@ -36,9 +36,9 @@ type RemoteMessage = NonNullable<NormalizedRemoteMailThread["messages"]>[number]
 
 function message(
   id: string,
-  overrides: Partial<RemoteMessage> & { mailbox?: string } = {},
+  overrides: Partial<RemoteMessage> & { mailbox?: string; unverified?: boolean } = {},
 ): NormalizedRemoteMailThread {
-  const { mailbox = "INBOX", ...rest } = overrides;
+  const { mailbox = "INBOX", unverified = false, ...rest } = overrides;
   const projected: RemoteMessage = {
     attachments: [],
     authenticationResults: [
@@ -46,6 +46,14 @@ function message(
       "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
       "spf.icloud.com; spf=pass smtp.mailfrom=bank.example",
     ],
+    authenticationEvidence: {
+      source: "provider",
+      authenticationResults: [
+        "dmarc.icloud.com; dmarc=pass header.from=bank.example",
+        "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
+        "spf.icloud.com; spf=pass smtp.mailfrom=bank.example",
+      ],
+    },
     bodyHtml: "<p>Your statement is ready.</p>",
     bodyText: "",
     cc: [{ address: "Partner@Example.com", name: null }],
@@ -59,6 +67,7 @@ function message(
     to: [{ address: accountAddress, name: "Person" }],
     ...rest,
   };
+  if (unverified) delete projected.authenticationEvidence;
   return {
     bodyText: projected.bodyText,
     from: projected.from,
@@ -179,7 +188,7 @@ describe.sequential("mail ingest outbox", () => {
       accountId,
       attemptCount: 0,
       dedupeKey: "rfc822:<statement@bank.example>",
-      schemaVersion: 1,
+      schemaVersion: 2,
       status: "pending",
     });
     expect(event).toMatchObject({
@@ -191,7 +200,7 @@ describe.sequential("mail ingest outbox", () => {
       provider: "icloud",
       providerRevision: "1:statement",
       receivedAt: start.toISOString(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       subject: "Statement statement",
       textBody: "Your statement is ready.",
       to: [accountAddress, "partner@example.com"],
@@ -207,7 +216,12 @@ describe.sequential("mail ingest outbox", () => {
 
   it("falls back to the provider message id and unknown authentication", async () => {
     await sync([
-      message("no-header", { authenticationResults: [], deliveredTo: null, messageId: null }),
+      message("no-header", {
+        authenticationResults: [],
+        unverified: true,
+        deliveredTo: null,
+        messageId: null,
+      }),
     ]);
     const rows = await outbox();
     expect(rows).toHaveLength(2);
@@ -445,5 +459,35 @@ describe.sequential("mail ingest outbox", () => {
       .from(mailIngestOutbox)
       .where(eq(mailIngestOutbox.dedupeKey, "rfc822:<stolen@bank.example>"));
     expect(after).toMatchObject({ attemptCount: 0, lastErrorCode: null, status: "pending" });
+  });
+  it("replays a historical unproven pass without financial authentication", async () => {
+    await sync([message("legacy-auth")]);
+    const row = (await outbox()).find(
+      (candidate) => candidate.dedupeKey === "rfc822:<legacy-auth@bank.example>",
+    );
+    expect(row).toBeDefined();
+    const payload = row?.payload as MailMessageIngestedEvent;
+    await database.db
+      .update(mailIngestOutbox)
+      .set({ schemaVersion: 1, payload: { ...payload, schemaVersion: 1 } })
+      .where(eq(mailIngestOutbox.messageId, payload.messageId));
+    const received: MailMessageIngestedEvent[] = [];
+    await drainMailIngestOutbox({
+      db: database.db,
+      now: () => clock,
+      consumers: [
+        {
+          name: "legacy-recorder",
+          onMailMessageIngested: async (event) => {
+            received.push(event);
+          },
+        },
+      ],
+    });
+    expect(received.find((event) => event.messageId === payload.messageId)).toEqual({
+      ...payload,
+      schemaVersion: 1,
+      authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
+    });
   });
 });

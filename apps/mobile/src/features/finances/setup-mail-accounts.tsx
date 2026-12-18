@@ -109,8 +109,14 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         failed.every((mailbox) => told.current.has(`${look.id}:${mailbox.mailAccountId}`));
       if (!told.current.has(look.id) && !alreadyTold)
         actionToast(
-          "Couldn’t look in Mail. Check the connection in Settings and try again.",
-        ).error();
+          failed.some((mailbox) => mailbox.failure === "reconnect")
+            ? "Mail connection needs attention"
+            : "Mail verification unavailable",
+        ).error({
+          description: failed.some((mailbox) => mailbox.failure === "reconnect")
+            ? "Reconnect only the accounts marked for reconnection in Settings."
+            : "Provider verification or Mail access is unavailable. Reconnecting does not add verification support. You can skip this check.",
+        });
       told.current.add(look.id);
       for (const mailbox of look.mailboxes) told.current.add(`${look.id}:${mailbox.mailAccountId}`);
       setScan({ state: "failed" });
@@ -125,8 +131,14 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       actionToast(
         mailbox.failure === "reconnect"
           ? `Couldn’t look in ${name}. Reconnect it in Settings.`
-          : `Couldn’t look in ${name} right now.`,
-      ).error();
+          : "Mail check incomplete",
+      ).error(
+        mailbox.failure === "reconnect"
+          ? undefined
+          : {
+              description: `Couldn’t verify coverage in ${name}. Mail access or sender verification may be unavailable.`,
+            },
+      );
     }
     setScan({ state: "ready", result });
   }
@@ -274,7 +286,8 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         <Lead>Check connected Mail for bank and card accounts?</Lead>
         <Hint>
           nohmi looks for statements and alerts from the last year in up to 20 connected mailboxes
-          at a time.
+          at a time. nohmi can only use messages when your mail provider verifies the sender. Some
+          connections don’t support this. Reconnecting does not add verification support.
         </Hint>
         <Hint>
           For each match, nohmi saves the bank, account type, last four digits if available, sender,
@@ -380,7 +393,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
             ? " · Only some messages checked"
             : mailbox.failure === "reconnect"
               ? " · Reconnect in Settings"
-              : " · Not checked"}
+              : " · Verification or Mail access unavailable"}
         </Hint>
       ))}
       {unchecked.length > 0 && <Hint>Not checked this time · {unchecked.join(", ")}</Hint>}

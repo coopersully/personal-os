@@ -410,6 +410,9 @@ same wording as a new revision. This prevents the earlier request from sending l
 Review the new revision before pressing **Send**. If Mail already started sending, a
 different device changed the reply or cancellation cannot be verified, check delivery in
 Mail. A failed or stalled refresh leaves a confirmed save, Undo or send intact.
+The card uses Mail’s confirmed revision immediately after saving, undoing or cancelling
+so review can continue. A late response cannot restore a removed card or replace newer
+Mail information. A confirmed send stays closed to further sending.
 
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation

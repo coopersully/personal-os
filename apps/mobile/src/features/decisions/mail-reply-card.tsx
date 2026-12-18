@@ -3,8 +3,10 @@ import type {
   MailThreadSummary,
   ManagedMailCandidate,
   ManagedMailDecision,
+  ManagedMailState,
 } from "@personal-os/domain";
 import { managedReplyText } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
@@ -15,7 +17,7 @@ import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { useMail, useMailThreadRead } from "../mail/data";
+import { managedMailKey, useMail, useMailThreadRead } from "../mail/data";
 import { sendNotAccepted } from "../mail/draft-logic";
 import { MailReader } from "../mail/reader";
 import { mailChatDraft } from "../manager/conversation-draft";
@@ -83,6 +85,18 @@ export function MailReplyCard({
   const { session } = useAuth();
   const epoch = session.epoch();
   const current = () => !!owner && session.epoch() === epoch;
+  const client = useQueryClient();
+  // The edit response is authoritative even if the queue refresh stalls. Only
+  // advance a still-visible open decision in the same signed-in Mail queue.
+  function publishEdit(next: ManagedMailDecision) {
+    if (!current() || next.threadId !== decision.threadId || next.state !== "open") return;
+    client.setQueryData<ManagedMailState>(managedMailKey(owner), (state) => {
+      if (!state) return;
+      const previous = state.decisions.find((row) => row.threadId === next.threadId);
+      if (previous?.state !== "open" || previous.version >= next.version) return;
+      return { ...state, decisions: state.decisions.map((row) => (row === previous ? next : row)) };
+    });
+  }
   const theme = useTheme();
   const saved = configurations.get(decision.threadId);
   const initial = saved?.dirty || saved?.revision === decision.version ? saved : undefined;
@@ -212,6 +226,7 @@ export function MailReplyCard({
         throw new Error("Revision not confirmed");
       await delivery.clear().catch(() => undefined);
       if (!current()) return void dismissToast(id);
+      publishEdit(next);
       setRecovery(null);
       setRevision(next.version);
       // Never replace unsaved local fields with the server copy.
@@ -308,6 +323,7 @@ export function MailReplyCard({
         candidates: [draft, ...candidates.filter((c) => c.id !== ownId)],
       });
       if (!current()) return void dismissToast(id);
+      publishEdit(result);
       setCandidates(result.candidates);
       setRevision(result.version);
       setSelected(ownId);
@@ -328,10 +344,11 @@ export function MailReplyCard({
                 candidates: previous,
               });
               if (current()) {
+                publishEdit(restored);
                 setReviewVersion(null);
-                setRevision(restored.version);
-                setCandidates(restored.candidates);
-                setSelected(active.id);
+                // The normal clean-editor sync adopts the restored options. Keep
+                // any edits made while the Undo toast was visible for review.
+                if (!configurations.get(decision.threadId)?.dirty) setSelected(active.id);
               }
               return "undone";
             } catch (error) {
@@ -371,6 +388,8 @@ export function MailReplyCard({
           expectedVersion: version,
           candidates,
         });
+        if (!current()) return void dismissToast(id);
+        publishEdit(saved);
         version = saved.version;
         setRevision(version);
         setDirty(false);

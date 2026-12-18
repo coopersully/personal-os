@@ -560,7 +560,38 @@ it.each([
     }
   }
   expect(h.error).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  if (action === "draft") {
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    fireEvent.click(btn("Edit reply"));
+    expect(btn("Review reply")).toBeEnabled();
+  } else if (action === "undo") {
+    const save = await screen.findByRole("button", { name: "Save draft" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith(
+      "thread",
+      expect.objectContaining({ expectedVersion: 3 }),
+    );
+  } else {
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review reply" })).toBeNull();
+  }
+});
+
+it("keeps text written after saving when Undo restores an older set of options", async () => {
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+  fireEvent.click(btn("Save draft"));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit reply" }));
+  fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "Keep this change." } });
+  await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
+  await screen.findByRole("button", { name: "Use my reply with updated conversation" });
+  expect(screen.getByLabelText("Your reply")).toHaveValue("Keep this change.");
+  expect(btn("Save draft")).toBeDisabled();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
 it("hands a timed-out send to Mail recovery and only permits a new review after reconciliation", async () => {
@@ -628,11 +659,15 @@ const markedReply = {
     ...jo.candidates,
   ],
 };
-async function openInterruptedSend() {
+async function openInterruptedSend(refresh?: "fails" | "hangs") {
   const { replyDelivery } = await import("./managed-reply-delivery");
   mockDraftWrites(markedReply);
   await replyDelivery("demo", jo.threadId, jo.version).mark();
-  mountWorkspace("mail");
+  const { client } = mountWorkspace("mail");
+  if (refresh === "fails")
+    vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+  if (refresh === "hangs")
+    vi.spyOn(client, "invalidateQueries").mockReturnValue(new Promise(() => {}));
   fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
   return screen.findByRole("button", { name: "Cancel send and review" });
 }
@@ -664,6 +699,48 @@ it("retires a pre-dispatch crash by advancing the exact saved revision before al
   expect(screen.queryByText("Send cancelled")).toBeNull();
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
+
+it.each(["fails", "hangs"] as const)(
+  "can review the new revision after cancellation when refresh %s",
+  async (refresh) => {
+    const cancel = await openInterruptedSend(refresh);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(h.success).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+    fireEvent.click(btn("Edit reply"));
+    expect(screen.getByLabelText("Your reply")).toHaveValue("I agree.");
+    expect(btn("Review reply")).toBeEnabled();
+  },
+);
+
+it.each(["removed", "superseded"] as const)(
+  "never restores a %s Mail decision from a late save",
+  async (state) => {
+    mockDraftWrites();
+    const { client } = mountWorkspace("mail");
+    await screen.findByText(jo.title);
+    vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+    let finish = () => {};
+    h.updateManagedMailDecision.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...markedReply, version: 2 });
+        }),
+    );
+    fireEvent.click(btn("Save draft"));
+    const key = ["mail", "demo", "managed"];
+    const next = {
+      decisions:
+        state === "removed" ? [] : [{ ...jo, version: 3, recipients: ["new@example.test"] }],
+    };
+    client.setQueryData(key, next);
+    await waitFor(() => expect(screen.queryByText("To jo@example.test")).toBeNull());
+    await act(async () => finish());
+    expect(client.getQueryData(key)).toEqual(next);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  },
+);
 
 it.each(["stale", "unchanged", "admitted", "edited"] as const)(
   "keeps the send guard when Mail reports %s during cancellation",

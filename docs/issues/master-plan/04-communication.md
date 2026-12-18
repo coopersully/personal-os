@@ -135,6 +135,11 @@ Mail. **Cancel send and review** retires an unclaimed attempt with an unchanged,
 versioned edit. Coverage includes a crash before dispatch, a session change, a failed
 device cleanup after refusal, a concurrent claim and a stale or unchanged revision.
 
+The same single-file command passed 55 tests after six checks reproduced a frozen
+card on a failed or stalled refresh. The next action now works after save, Undo or
+cancellation. A confirmed send stays blocked. Late responses leave removed and
+superseded cards alone, and Undo preserves new edits for review.
+
 **Still open.** Mail and Today must project the saved reply as direct work and verify
 seven needs, five decisions and the unchanged deadline together. Device accessibility,
 live provider recovery and release acceptance remain unverified.

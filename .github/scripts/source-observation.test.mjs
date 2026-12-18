@@ -79,6 +79,9 @@ function fixture() {
     pr() {
       return structuredClone(this.live);
     },
+    readyHistory() {
+      return this.data.readyAt ? [this.data.readyAt] : [];
+    },
     runs() {
       return structuredClone(this.rows);
     },
@@ -945,4 +948,130 @@ test("missing and contradictory draft states never grant metadata success", () =
     return pages.call(changed, path);
   };
   assert.throws(() => verifyMetadata(edit, changed), /draft state changed/);
+});
+
+const latestReady = "2026-12-18T17:31:00Z";
+
+test("an edit replacing a second ready check rejects earlier successes and their retries", () => {
+  const client = readyFixture();
+  client.readyHistory = () => [latestReady, "2026-12-18T17:30:00Z", ready.PR_EVENT_UPDATED_AT];
+  client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
+  client.rows[0].run_attempt = client.data.runAttempt = 2;
+  for (const job of client.jobs) job.run_attempt = 2;
+  client.rows[0].run_started_at = "2026-12-18T17:35:00Z";
+  client.rows[0].updated_at = "2026-12-18T17:40:00Z";
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  // Even if a prior ready run first appeared late, its event identifies it.
+  client.rows[0].created_at = "2026-12-18T17:33:00Z";
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  client.data.readyAt = latestReady;
+  verifyMetadata(edit, client);
+  client.readyHistory = () => [latestReady, latestReady, latestReady];
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+});
+
+test("a later push or reopen can clear an edit after ready, an earlier retry cannot", () => {
+  for (const action of ["synchronize", "reopened"]) {
+    const client = fixture();
+    client.data = eventReceipt(action, latestReady);
+    client.readyHistory = () => [latestReady];
+    client.rows[0].run_started_at = "2026-12-18T17:35:00Z";
+    for (const created of [ready.PR_EVENT_UPDATED_AT, latestReady]) {
+      client.rows[0].created_at = created;
+      assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+    }
+    client.rows[0].created_at = "2026-12-18T17:31:01Z";
+    verifyMetadata(edit, client);
+    client.readyHistory = () => [];
+    verifyMetadata(edit, client);
+  }
+  const missing = readyFixture();
+  missing.readyHistory = () => [];
+  assert.throws(() => verifyMetadata(edit, missing), /rerun only.*metadata/);
+});
+
+test("edit history reads are bounded to the live candidate and fail closed on incomplete responses", () => {
+  const provider = new SourceClient(repository, 42);
+  const client = readyFixture();
+  client.readyHistory = provider.readyHistory.bind(provider);
+  const first = ready.PR_EVENT_UPDATED_AT;
+  const transition = { __typename: "ReadyForReviewEvent", createdAt: first };
+  const converted = { __typename: "ConvertToDraftEvent", createdAt: "2026-12-18T17:30:00Z" };
+  const last = { ...transition, createdAt: latestReady };
+  const prNode = {
+    number: 42,
+    isDraft: false,
+    headRefOid: head,
+    baseRefOid: base,
+    baseRefName: "main",
+    timelineItems: {
+      pageInfo: { hasNextPage: false, hasPreviousPage: false },
+      nodes: [transition],
+    },
+  };
+  const repo = { databaseId: 1, nameWithOwner: repository, pullRequest: prNode };
+  let response = { data: { repository: repo } };
+  const calls = [];
+  provider.command = (command, args) => {
+    calls.push([command, ...args]);
+    return Buffer.from(JSON.stringify(response));
+  };
+  verifyMetadata(edit, client);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 3), ["gh", "api", "graphql"]);
+  assert.match(calls[0][4], /timelineItems\(last:3/);
+  for (const mismatch of [
+    { isDraft: true },
+    { number: 43 },
+    { headRefOid: base },
+    { baseRefOid: head },
+    { baseRefName: "other" },
+    { timelineItems: null },
+    { timelineItems: { nodes: [] } },
+  ]) {
+    repo.pullRequest = { ...prNode, ...mismatch };
+    assert.throws(() => verifyMetadata(edit, client), /Ready history/);
+  }
+  repo.pullRequest = prNode;
+  for (const nodes of [
+    [null],
+    [converted],
+    [transition, last],
+    [last, converted, transition],
+    [{ ...transition, createdAt: "bad" }],
+  ]) {
+    prNode.timelineItems.nodes = nodes;
+    assert.throws(() => verifyMetadata(edit, client), /Ready history|timestamp/);
+  }
+  prNode.timelineItems.nodes = [transition, converted, last];
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  client.data.readyAt = latestReady;
+  verifyMetadata(edit, client);
+  response = { ...response, errors: [{ message: "private provider data" }] };
+  assert.throws(() => verifyMetadata(edit, client), /Ready history does not bind/);
+  provider.command = () => {
+    throw new Error("private provider data");
+  };
+  assert.throws(() => verifyMetadata(edit, client), /Ready history unavailable/);
+  verifyMetadata({ ...ready, PR_EVENT_UPDATED_AT: latestReady }, client);
+  stableObservation(client);
+});
+
+test("metadata rechecks source and live Work map after reading ready history", () => {
+  const changed = readyFixture();
+  changed.readyHistory = () => {
+    changed.live.body = "replacement body";
+    return [ready.PR_EVENT_UPDATED_AT];
+  };
+  verifyMetadata(edit, changed);
+  assert.deepEqual(changed.validations, [pr.body, "replacement body"]);
+
+  const retry = readyFixture();
+  retry.readyHistory = () => {
+    retry.rows[0].run_attempt++;
+    retry.rows[0].status = "in_progress";
+    retry.rows[0].conclusion = null;
+    return [ready.PR_EVENT_UPDATED_AT];
+  };
+  assert.throws(() => verifyMetadata(edit, retry), /rerun only.*metadata/);
 });

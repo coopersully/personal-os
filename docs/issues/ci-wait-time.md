@@ -41,9 +41,12 @@ Clients and release owns this prerequisite. The previous description gate could 
 - [x] Release the runner after one bounded observation on edits and transitions to ready.
   Keep both protected checks, exact source verification and live Work map validation.
 - [x] Test draft, ready, edit, synchronization, stale candidate, failure and recovery behavior.
-  All 121 checks in the source observation, gate and scope suites passed locally. The pending
+  All 125 checks in the source observation, gate and scope suites passed locally. The pending
   fixture reads the source inventory at the start and end of one observation, then fails.
   The same ready event passes after its source receipt and all required jobs are available.
   An earlier full draft result from the same second cannot clear either the ready check
-  or an edit that immediately replaces it.
-- [ ] Verify hosted timing and both protected results on the exact reviewed candidate.
+  or an edit that immediately replaces it. A second ready transition rejects earlier
+  ready receipts and retries. A later synchronize or reopen can recover.
+- [x] Confirm the bounded GitHub timeline read with local credentials on an open PR and
+  a merged PR. Both returned the corresponding ready transition.
+- [ ] Verify Actions token access, hosted timing and both protected results on the exact reviewed candidate.

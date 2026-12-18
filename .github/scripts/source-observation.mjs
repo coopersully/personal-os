@@ -82,6 +82,75 @@ export class SourceClient {
     );
   }
 
+  readyHistory(identity) {
+    // The last three transitions distinguish an ordinary edit, an edit after ready,
+    // and a second ready on the same head, including ambiguous same-second events.
+    const [owner, name] = this.repository.split("/");
+    const query = `query($owner:String!, $name:String!, $number:Int!) {
+      repository(owner:$owner, name:$name) {
+        databaseId nameWithOwner
+        pullRequest(number:$number) {
+          number isDraft headRefOid baseRefOid baseRefName
+          timelineItems(last:3, itemTypes:[READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT]) {
+            pageInfo { hasPreviousPage hasNextPage }
+            nodes {
+              __typename
+              ... on ReadyForReviewEvent { createdAt }
+              ... on ConvertToDraftEvent { createdAt }
+            }
+          }
+        }
+      }
+    }`;
+    let response;
+    try {
+      response = JSON.parse(
+        this.command("gh", [
+          "api",
+          "graphql",
+          "-f",
+          `query=${query}`,
+          "-f",
+          `owner=${owner}`,
+          "-f",
+          `name=${name}`,
+          "-F",
+          `number=${this.number}`,
+        ]),
+      );
+    } catch {
+      fail("Ready history unavailable. Check provider access and retry metadata.");
+    }
+    const repository = response?.data?.repository;
+    const pr = repository?.pullRequest;
+    const items = pr?.timelineItems;
+    if (
+      response?.errors ||
+      repository?.databaseId !== identity.repositoryId ||
+      repository.nameWithOwner !== identity.repository ||
+      pr?.number !== identity.number ||
+      pr.isDraft !== false ||
+      pr.headRefOid !== identity.headSha ||
+      pr.baseRefOid !== identity.baseSha ||
+      pr.baseRefName !== identity.baseRef ||
+      !Array.isArray(items?.nodes) ||
+      items.nodes.length > 3 ||
+      items.pageInfo?.hasNextPage !== false ||
+      (items.nodes.length < 3 && items.pageInfo.hasPreviousPage !== false)
+    )
+      fail("Ready history does not bind the current pull request");
+    const events = items.nodes.toReversed();
+    for (const [index, event] of events.entries()) {
+      if (
+        event?.__typename !== (index === 1 ? "ConvertToDraftEvent" : "ReadyForReviewEvent") ||
+        (index > 0 && event.createdAt > events[index - 1].createdAt)
+      )
+        fail("Ready history is incomplete or inconsistent");
+      readyEventTime(event.createdAt);
+    }
+    return events.map((event) => event.createdAt);
+  }
+
   validateBody(body) {
     try {
       this.command("bash", [".codex/scripts/check-pr-body.sh"], {
@@ -362,7 +431,8 @@ export function observeSource(client, expected = {}) {
     const latest = latestRun(client.runs(workflow.id, identity.headSha), identity, workflow.id);
     if (
       !isDeepStrictEqual(runState(run), runState(attempt)) ||
-      !isDeepStrictEqual(runState(run), runState(latest))
+      !isDeepStrictEqual(runState(run), runState(latest)) ||
+      run.created_at !== latest.created_at
     )
       throw new ObservationChanged("Source run changed during observation");
   }
@@ -414,6 +484,19 @@ function sourceEvidence(client, identity, run, workflow, expected) {
     // A ready pull request without `ci:full` ran the merge lane; see ci-scope.mjs.
     sourceLane(scope, { forceFull: receipt.forceFull, pullRequest: true }),
   );
+  if (expected.draft === false && expected.readyAt === undefined) {
+    // An edit can cancel ready metadata before GitHub lists the new source run.
+    // A previous ready receipt on the same head is then stale. A synchronize or
+    // reopen must have been created strictly later, regardless of its retry time.
+    const [latest, , previous] = client.readyHistory(identity);
+    const marker = receipt.readyAt;
+    if (
+      marker !== undefined
+        ? marker !== latest || marker === previous
+        : latest !== undefined && readyEventTime(run.created_at) <= latest
+    )
+      throw new SourceSettling("The latest ready transition still needs source verification");
+  }
   return {
     state: "success",
     forceFull: receipt.forceFull,

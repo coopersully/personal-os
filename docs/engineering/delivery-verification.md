@@ -342,6 +342,14 @@ metadata. Both live PR reads must match the metadata event’s draft state. Ordi
 can still use existing version 1 receipts and new non-draft receipts. Live PR update time
 can change after an edit and is never used to identify a ready event.
 
+A second ready transition can reuse the same commit. Before accepting an edit on a
+non-draft PR, one GitHub GraphQL read checks the last three draft and ready transitions
+against the same repository, PR, head and base. A ready receipt must identify the latest
+transition unambiguously. A source run without that marker may qualify after a transition
+only when the original run was created strictly later. Retrying an older run does not
+advance its creation time. Missing or inconsistent history blocks the check. The observer
+then rechecks the source attempt and the live PR and Work map.
+
 The metadata job has a five-minute timeout including setup. GitHub API and artifact reads use
 the workflow’s read-only token over HTTPS. One two-minute observer budget covers bounded retries
 and one recollection if the PR or run changes. Each command has at most 15 seconds. The gate

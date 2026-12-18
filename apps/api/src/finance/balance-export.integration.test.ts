@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  auditEvents,
   createDatabaseClient,
   type DatabaseClient,
   type EncryptedCredentials,
@@ -13,6 +14,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
+import { recordDisclosure as actualRecordDisclosure } from "../scoped-read.js";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { createBalanceExport } from "./balance-export.js";
@@ -117,7 +119,7 @@ describe.sequential("Finance balance evidence", () => {
       cutoff: now(),
       accountIds,
     };
-    const recordDisclosure = vi.fn<Dependencies["recordDisclosure"]>().mockResolvedValue(undefined);
+    const recordDisclosure = vi.fn<Dependencies["recordDisclosure"]>(actualRecordDisclosure);
     const deps: Dependencies = {
       db: database.db,
       now,
@@ -217,6 +219,26 @@ describe.sequential("Finance balance evidence", () => {
       recordIds: page.records.map((row) => row.id),
       resultDigest: manifest.parts.at(-1)?.sha256,
     });
+    const receipts = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.requestId, manifest.id));
+    const retrievals = receipts.filter((row) => row.action === "finance.balance.export.retrieve");
+    expect(retrievals).toHaveLength(20);
+    expect(retrievals.map((row) => row.after?.resultDigest).sort()).toEqual(
+      manifest.parts.map((part) => part.sha256).sort(),
+    );
+    expect(receipts.filter((row) => row.action === "finance.balance.export.create")).toHaveLength(
+      20,
+    );
+    expect(receipts.filter((row) => row.action === "finance.balance.export.resume")).toHaveLength(
+      1,
+    );
+    expect(
+      retrievals.every(
+        (row) => row.after?.outcome === "allowed" && row.after.cutoff === manifest.cutoff,
+      ),
+    ).toBe(true);
     expect(await resumed.retrieve(principal, manifest.id, 19)).toEqual(page);
     api.grant.cutoff = now();
     const fresh = await api.create(principal, randomUUID());
@@ -255,6 +277,16 @@ describe.sequential("Finance balance evidence", () => {
     };
     await expect(api.retrieve(other.principal, id, 0)).rejects.toMatchObject(denied);
     expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).not.toHaveProperty("intentId");
+    const deniedRows = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, other.principal.userId));
+    const foreign = deniedRows.filter((row) => row.entityType === "disclosure");
+    expect(foreign).toHaveLength(1);
+    expect(foreign[0]?.after?.outcome).toBe("denied");
+    expect(foreign[0]?.after).not.toHaveProperty("recordIds");
+    expect(JSON.stringify(foreign)).not.toContain(id);
+    expect(JSON.stringify(foreign)).not.toContain(original.id);
     api.grant.entitlements = { userId: principal.userId, revision: 1, workspaces: ["finances"] };
     expect((await api.retrieve(principal, id, 0)).records).toMatchObject([
       { id: original.id, balanceCents: "-12345" },
@@ -293,6 +325,17 @@ describe.sequential("Finance balance evidence", () => {
       cutoff: new Date(first.cutoff),
       fields: [],
       recordIds: [],
+    });
+    const attempts = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.requestId, first.id));
+    const failures = attempts.filter((row) => row.after?.outcome === "failed");
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.after).toEqual({
+      outcome: "failed",
+      cutoff: first.cutoff,
+      scopeRevision: api.grant.scopeRevision,
     });
     api.deps.store.get = get;
     await expect(api.retrieve(principal, first.id, 0)).rejects.toMatchObject({ code: "forbidden" });

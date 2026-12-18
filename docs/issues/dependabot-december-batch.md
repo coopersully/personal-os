@@ -87,3 +87,16 @@ Branch `claude/project-thread-mife77-deps2`. Supersedes
   and mobile Mail: 6,951 of 6,954 passed. The disconnect ledger test times out at 5 s on main too in
   the same sandbox; the two `app.integration` cases passed when rerun with one worker.
 - [ ] Hosted CI and frozen-candidate verification before merge.
+
+## Main regression after the merge (Dec 18)
+
+Main CI on 2b863693 failed two browser acceptance specs on both viewports:
+
+- `account-recovery.spec.ts`: reicon-react 1.2.7 ships icon markup with indentation whitespace, which
+  becomes text content next to every icon, so `getByText(/^\d+-day streak$/)` no longer matched the
+  streak badge. reicon-react is pinned to 1.2.0 until upstream trims its markup.
+- `desktop-settings.spec.ts` floating chat: the pane animates into its corner for 190 ms after a drag,
+  and the spec measured it on the first frame. It now polls until the position settles. The send
+  button measurement polls the same way.
+- [x] Both specs pass locally on desktop and mobile Chromium, twice each.
+- [ ] Full browser acceptance green on the PR (`ci:full`) and on main after merge.

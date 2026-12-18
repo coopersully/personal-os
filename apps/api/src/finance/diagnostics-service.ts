@@ -23,7 +23,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type ActivityAccess, readActivity } from "../scoped-read.js";
+import { type ActivityAccess, activityWindow, readActivity } from "../scoped-read.js";
 import type { Principal } from "../types.js";
 import {
   financeAccountDuplicateEvidence,
@@ -32,6 +32,7 @@ import {
 import { repairPreviewTtlMs } from "./account-repair-service.js";
 
 type Options = {
+  activityCutoff?: string;
   activityAccess?: ActivityAccess;
   db: Database;
   now: () => Date;
@@ -82,6 +83,7 @@ export function createFinanceDiagnosticsService({
   db,
   now,
   getFinanceStatus,
+  activityCutoff,
   activityAccess,
 }: Options) {
   async function accountsFor(userId: string) {
@@ -602,13 +604,12 @@ export function createFinanceDiagnosticsService({
   }
 
   async function activityVolume(principal: Principal, days: number): Promise<ActivityVolume> {
-    const until = now();
-    const since = new Date(until.getTime() - days * day);
+    const {since,until}=await activityWindow(db, days, activityCutoff);
     const operation = "activity.volume";
     return readActivity(
       db,
       principal,
-      { operation, cutoff: until, access: activityAccess },
+      { operation, now, cutoff: until, access: activityAccess },
       async (tx, predicate) => {
         const rows = await tx
           .select({
@@ -618,7 +619,7 @@ export function createFinanceDiagnosticsService({
             count: sql<number>`count(*)::int`,
           })
           .from(auditEvents)
-          .where(and(predicate, gte(auditEvents.createdAt, since)))
+          .where(and(predicate, gte(auditEvents.createdAt, sql`${since}::timestamptz`)))
           .groupBy(auditEvents.action, auditEvents.entityType, auditEvents.actorType)
           .orderBy(
             desc(sql`count(*)`),
@@ -633,8 +634,8 @@ export function createFinanceDiagnosticsService({
         for (const row of rows)
           byAction.set(row.action, (byAction.get(row.action) ?? 0) + row.count);
         const volume: ActivityVolume = {
-          since: since.toISOString(),
-          until: until.toISOString(),
+          since,
+          until,
           total,
           groups: rows.slice(0, 50).map((row) => ({
             ...row,

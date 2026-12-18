@@ -6,6 +6,7 @@ import type {
   PlaidTransactionWindowInput,
 } from "@personal-os/connectors";
 import {
+  accessTokens,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
@@ -17,6 +18,7 @@ import {
   financeReviewCases,
   financeTransactions,
   migrateDatabase,
+  sessions,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
@@ -447,6 +449,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
+      activityCutoff:clock.toISOString(),
       getFinanceStatus: async () =>
         ({
           freshness: {
@@ -820,11 +823,41 @@ describe.sequential("Finance account repair and diagnostics", () => {
         entityId: account.id,
       })),
     );
-    const auditReader: Principal = { ...principal, scopes: new Set(["audit:read"]) };
+    const sessionId = crypto.randomUUID();
+    const authorizationConnectionId = crypto.randomUUID();
+    const actorId = crypto.randomUUID();
+    await database.db
+      .insert(sessions)
+      .values({
+        id: sessionId,
+        userId: user.id,
+        tokenHash: crypto.randomUUID(),
+        expiresAt: new Date(clock.getTime() + 60000),
+      });
+    await database.db
+      .insert(accessTokens)
+      .values({
+        id: actorId,
+        authorizationConnectionId,
+        userId: user.id,
+        name: "Activity",
+        tokenHash: crypto.randomUUID(),
+        scopes: ["audit:read"],
+      });
+    const auditReader: Principal = { ...principal, sessionId, scopes: new Set(["audit:read"]) };
     const volume = await diagnostics.activityVolume(auditReader, 7);
     expect(volume.noisy).toEqual(["finance.sync_completed"]);
     expect(volume.groups[0]).toMatchObject({ action: "finance.sync_completed", count: 200 });
-    const agentVolume = await diagnostics.activityVolume({ ...auditReader, actorType: "agent" }, 7);
+    const agentVolume = await diagnostics.activityVolume(
+      {
+        userId: user.id,
+        actorId,
+        authorizationConnectionId,
+        scopes: auditReader.scopes,
+        actorType: "agent",
+      },
+      7,
+    );
     expect(agentVolume.total).toBeGreaterThan(0);
     await expect(
       createFinanceDiagnosticsService({ db: database.db, now }).explainUpkeep(user.id),

@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { auditEvents, type Database } from "@personal-os/database";
+import { accessTokens, auditEvents, type Database, sessions, users } from "@personal-os/database";
 import type { AccountSetupWorkspace } from "@personal-os/domain";
-import { and, eq, inArray, lte, ne, notLike, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, ne, notLike, or, type SQL, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
 export type ReadPrincipal = Pick<Principal, "actorType" | "userId" | "actorId">;
 export type Disclosure = {
   operation: string;
-  outcome: "allowed" | "denied";
-  cutoff: Date;
+  outcome: "allowed" | "denied" | "failed";
+  cutoff: Date | string;
   scopeRevision: string;
   recordIds: readonly string[];
   fields: readonly string[];
@@ -40,7 +40,7 @@ export async function recordDisclosure(
       entityType: "disclosure",
       after: {
         outcome,
-        cutoff: cutoff.toISOString(),
+        cutoff: typeof cutoff === "string" ? cutoff : cutoff.toISOString(),
         scopeRevision,
         ...(outcome === "allowed"
           ? { fields, recordIds, resultDigest, nextBoundary: disclosure.nextBoundary }
@@ -78,6 +78,19 @@ export type ActivityAccess = {
   } | null>;
 };
 
+/** Audit events use PostgreSQL defaultNow. Use the same clock and precision for
+ * their window, independently of the authentication clock. Only a trusted
+ * server-side caller may pin a prior cutoff across services. */
+export async function activityWindow(db: Database, days: number, cutoff?: string) {
+  const at = cutoff === undefined ? sql`statement_timestamp()` : sql`${cutoff}::timestamptz`;
+  const {rows} = await db.execute<{since:string;until:string}>(sql`
+    select to_char((${at} - ${days} * interval '24 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
+           to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as until`);
+  const window=rows[0];
+  if(!window) throw new AppError("service_unavailable","Activity history is unavailable.");
+  return window;
+}
+
 type ActivityScope = {
   revision: string;
   predicate: SQL;
@@ -90,10 +103,9 @@ export function digest(value: unknown) {
 async function activityScope(
   db: Database,
   principal: Principal,
-  cutoff: Date,
+  cutoff: string,
   access?: ActivityAccess,
 ): Promise<ActivityScope | null> {
-  if (!principal.scopes.has("audit:read")) return null;
   // Until the entitlement producer is connected, preserve the existing audit:read
   // metadata contract. A configured producer returning no decision always denies.
   let revision = "audit:read";
@@ -117,7 +129,7 @@ async function activityScope(
   }
   const predicate = and(
     eq(auditEvents.userId, principal.userId),
-    lte(auditEvents.createdAt, cutoff),
+    sql`${auditEvents.createdAt} <= ${cutoff}::timestamptz`,
     principal.actorType === "user" ? undefined : notLike(auditEvents.action, "knowledge.%"),
     // Receipt manifests are protected evidence. In particular, a previous
     // disclosure must never re-expose identifiers after the source is revoked.
@@ -130,9 +142,49 @@ async function activityScope(
   return { revision, predicate };
 }
 
+// Lock in account → credential order, matching account removal. A successful
+// fence protects against concurrent sign-out, revocation and scope narrowing;
+// time still advances, so recheck expiry immediately before journaling.
+async function lockCredential(tx: Database, principal: Principal) {
+  if (!principal.scopes.has("audit:read")) return null;
+  const [owner] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, principal.userId))
+    .for("key share");
+  if (!owner) return null;
+  if (principal.actorType === "user") {
+    if (!principal.sessionId || principal.actorId !== owner.id) return null;
+    const [session] = await tx
+      .select({ expiresAt: sessions.expiresAt })
+      .from(sessions)
+      .where(and(eq(sessions.id, principal.sessionId), eq(sessions.userId, owner.id)))
+      .for("share");
+    return session;
+  }
+  if (!principal.authorizationConnectionId) return null;
+  const [token] = await tx
+    .select({
+      expiresAt: accessTokens.expiresAt,
+      revokedAt: accessTokens.revokedAt,
+      scopes: accessTokens.scopes,
+    })
+    .from(accessTokens)
+    .where(
+      and(
+        eq(accessTokens.userId, owner.id),
+        eq(accessTokens.id, principal.actorId),
+        eq(accessTokens.authorizationConnectionId, principal.authorizationConnectionId),
+      ),
+    )
+    .for("share");
+  return token && !token.revokedAt && token.scopes.includes("audit:read") ? token : null;
+}
+
 type ActivityRequest = {
+  now: () => Date;
   operation: "activity.read" | "activity.volume";
-  cutoff: Date;
+  cutoff: string;
   access: ActivityAccess | undefined;
   // null denotes an invalid continuation. Only caller-owned receipts supply a revision.
   resume?: { intentId: string; scopeRevision: string } | null | undefined;
@@ -141,7 +193,7 @@ type ActivityRequest = {
 export async function readActivity<T>(
   db: Database,
   principal: Principal,
-  { operation, cutoff, access, resume }: ActivityRequest,
+  { operation, cutoff, access, resume, now }: ActivityRequest,
   collect: (
     tx: Database,
     predicate: SQL,
@@ -168,6 +220,8 @@ export async function readActivity<T>(
         });
         return null;
       }
+      const credential = await lockCredential(tx, principal);
+      if (!credential || (credential.expiresAt && credential.expiresAt <= now())) return deny();
       const scope = await activityScope(tx, principal, cutoff, access);
       if (!scope || resume === null || (resume && resume.scopeRevision !== scope.revision))
         return deny();
@@ -177,6 +231,7 @@ export async function readActivity<T>(
         const current = await activityScope(tx, principal, cutoff, access);
         if (current?.revision !== scope.revision) return deny();
       }
+      if (credential.expiresAt && credential.expiresAt <= now()) return deny();
       await recordDisclosure(tx, principal, {
         ...attempt,
         ...manifest,

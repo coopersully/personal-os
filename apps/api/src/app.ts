@@ -590,7 +590,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
-  const audit = createAuditService(dependencies.db);
+  const audit = createAuditService(dependencies.db, { now });
   const executionPolicy = createExecutionPolicyService({ db: dependencies.db, now });
   const mail = createMailService({
     db: dependencies.db,

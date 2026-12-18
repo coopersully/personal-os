@@ -2,7 +2,7 @@ import { auditEvents, type Database } from "@personal-os/database";
 import { type ActorType, idSchema } from "@personal-os/domain";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { decodeExactCursor, encodeExactCursor, exactCreatedAtKey } from "./pagination.js";
-import { type ActivityAccess, readActivity } from "./scoped-read.js";
+import { type ActivityAccess, activityWindow, readActivity } from "./scoped-read.js";
 import type { Principal } from "./types.js";
 
 type AuditPrincipal = {
@@ -36,11 +36,11 @@ export function auditValues(input: AuditMutation): typeof auditEvents.$inferInse
 }
 
 const operation = "activity.read";
-type Options = { activityAccess?: ActivityAccess; now?: () => Date };
+type Options = { activityCutoff?: string; activityAccess?: ActivityAccess; now?: () => Date };
 
 export function createAuditService(
   db: Database,
-  { activityAccess, now = () => new Date() }: Options = {},
+  { activityCutoff, activityAccess, now = () => new Date() }: Options = {},
 ) {
   // A resume token points only to the caller's own disclosure. The cutoff, grants
   // and exact microsecond boundary never come from a client-supplied payload.
@@ -72,7 +72,7 @@ export function createAuditService(
     return {
       intentId: receipt.intentId,
       scopeRevision: manifest.scopeRevision,
-      cutoff: new Date(manifest.cutoff),
+      cutoff: manifest.cutoff,
       boundary: decodeExactCursor(manifest.nextBoundary),
     };
   }
@@ -83,11 +83,17 @@ export function createAuditService(
     },
     async listPage(principal: Principal, query: { cursor?: string | undefined; limit: number }) {
       const previous = query.cursor ? await resume(principal, query.cursor) : null;
-      const cutoff = previous?.cutoff ?? now();
+      const cutoff = previous?.cutoff ?? (await activityWindow(db,0,activityCutoff)).until;
       return readActivity(
         db,
         principal,
-        { operation, cutoff, access: activityAccess, resume: query.cursor ? previous : undefined },
+        {
+          operation,
+          now,
+          cutoff,
+          access: activityAccess,
+          resume: query.cursor ? previous : undefined,
+        },
         async (tx, predicate, attemptId) => {
           const records = await tx
             .select({ event: auditEvents, time: exactCreatedAtKey(auditEvents.createdAt) })

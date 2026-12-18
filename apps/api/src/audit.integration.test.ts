@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import {
+  accessTokens,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
+  sessions,
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -27,6 +29,32 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     await container?.stop();
   });
 
+  async function credential(userId: string, actorType: Principal["actorType"]): Promise<Principal> {
+    const common = {
+      userId,
+      tokenHash: crypto.randomUUID(),
+      expiresAt: new Date("2100-01-01T00:00:00Z"),
+    };
+    const scopes = new Set(["audit:read"] as const);
+    if (actorType === "user") {
+      const sessionId = crypto.randomUUID();
+      await database.db.insert(sessions).values({ ...common, id: sessionId });
+      return { actorType, actorId: userId, userId, sessionId, scopes };
+    }
+    const actorId = crypto.randomUUID();
+    const authorizationConnectionId = crypto.randomUUID();
+    await database.db
+      .insert(accessTokens)
+      .values({
+        ...common,
+        id: actorId,
+        name: "Activity",
+        scopes: [...scopes],
+        authorizationConnectionId,
+      });
+    return { actorType, userId, actorId, authorizationConnectionId, scopes };
+  }
+
   it("pages every event to the oldest, including same-millisecond events", async () => {
     const [owner] = await database.db
       .insert(users)
@@ -46,15 +74,13 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
         requestId: `r-${index}`,
         createdAt: sql`${`2026-12-16T10:00:00${stamps[index]}Z`}::timestamptz`,
       });
-    const audit = createAuditService(database.db, { now: () => new Date("2026-12-17T00:00:00Z") });
+    const audit = createAuditService(database.db, { activityCutoff:"2026-12-17T00:00:00Z" });
     const pageAll = async (actorType: "user" | "agent") => {
       const seen: string[] = [];
+      const reader = await credential(owner.id, actorType);
       let cursor: string | undefined;
       for (;;) {
-        const page = await audit.listPage(
-          { actorType, actorId: owner.id, userId: owner.id, scopes: new Set(["audit:read"]) },
-          { cursor, limit: 1 },
-        );
+        const page = await audit.listPage(reader, { cursor, limit: 1 });
         seen.push(...page.events.map((event) => event.action));
         if (!page.nextCursor) return seen;
         cursor = page.nextCursor;
@@ -65,12 +91,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     expect(await pageAll("agent")).toEqual(
       actions.filter((action) => !action.startsWith("knowledge.")),
     );
-    expect(
-      await audit.list(
-        { actorType: "user", actorId: owner.id, userId: owner.id, scopes: new Set(["audit:read"]) },
-        2,
-      ),
-    ).toHaveLength(2);
+    expect(await audit.list(await credential(owner.id, "user"), 2)).toHaveLength(2);
   });
   it("counts all eligible groups, follows a fixed cutoff, and stops on revocation", async () => {
     const db = database.db;
@@ -83,12 +104,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       })
       .returning();
     if (!owner) throw new Error("Missing owner");
-    const principal: Principal = {
-      scopes: new Set(["audit:read"]),
-      userId: owner.id,
-      actorId: crypto.randomUUID(),
-      actorType: "agent",
-    };
+    const principal = await credential(owner.id, "agent");
     const excluded = crypto.randomUUID();
     const source = crypto.randomUUID();
     let revision = 1;
@@ -112,8 +128,8 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
         sources: [{ workspace: "finances", entityType: "finance_account", entityIds: [source] }],
       }),
     };
-    const audit = createAuditService(db, { now, activityAccess });
-    const diagnostics = createFinanceDiagnosticsService({ db, now, activityAccess });
+    const audit = createAuditService(db, { now, activityCutoff: now().toISOString(), activityAccess });
+    const diagnostics = createFinanceDiagnosticsService({ db, now, activityCutoff:now().toISOString(), activityAccess });
     const event = {
       userId: owner.id,
       actorId: owner.id,
@@ -145,7 +161,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     expect(seen.every((e) => e.entityId === source && e.action.startsWith("finance.group"))).toBe(
       true,
     );
-    const stranger = { ...principal, actorId: crypto.randomUUID() };
+    const stranger = await credential(owner.id, "agent");
     await expect(
       audit.listPage(stranger, { limit: 50, cursor: first.nextCursor }),
     ).rejects.toMatchObject({ code: "forbidden" });
@@ -195,25 +211,18 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       })
       .returning();
     if (!owner) throw new Error("Missing owner");
-    const principal: Principal = {
-      actorId: owner.id,
-      userId: owner.id,
-      actorType: "user",
-      scopes: new Set(["audit:read"]),
-    };
+    const principal = await credential(owner.id, "user");
     const source = crypto.randomUUID();
-    await db
-      .insert(auditEvents)
-      .values({
-        userId: owner.id,
-        actorId: owner.id,
-        actorType: "user",
-        action: "mail.updated",
-        entityType: "mail_account",
-        entityId: source,
-        requestId: "sync",
-        createdAt: new Date(0),
-      });
+    await db.insert(auditEvents).values({
+      userId: owner.id,
+      actorId: owner.id,
+      actorType: "user",
+      action: "mail.updated",
+      entityType: "mail_account",
+      entityId: source,
+      requestId: "sync",
+      createdAt: new Date(0),
+    });
     let locked = false;
     const activityAccess: ActivityAccess = {
       getAccountEntitlements: async () => ({ userId: owner.id, revision: 1, workspaces: ["mail"] }),
@@ -244,6 +253,78 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     ).toEqual([expect.objectContaining({ outcome: "denied" })]);
   });
 
+  it("fences real session and token grants at every read without an entitlement fixture", async () => {
+    const db = database.db;
+    const [owner] = await db
+      .insert(users)
+      .values({
+        displayName: "Credentials",
+        email: "live-activity@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing owner");
+    const principal = await credential(owner.id, "agent");
+    const human = await credential(owner.id, "user");
+    const now = () => new Date("2026-12-17T00:00:00Z");
+    const audit = createAuditService(db, { now });
+    const diagnostics = createFinanceDiagnosticsService({ db, now });
+    await db
+      .insert(auditEvents)
+      .values(
+        ["first", "second"].map((action) => ({
+          action,
+          userId: owner.id,
+          actorType: "user" as const,
+          actorId: owner.id,
+          requestId: action,
+          entityType: "task",
+          entityId: crypto.randomUUID(),
+          createdAt: new Date(0),
+        })),
+      );
+    const { nextCursor } = await audit.listPage(principal, { limit: 1 });
+    if (!nextCursor || !human.sessionId) throw new Error("Missing credential fixture");
+    await db
+      .update(accessTokens)
+      .set({ revokedAt: now() })
+      .where(eq(accessTokens.id, principal.actorId));
+    await expect(audit.listPage(principal, { cursor: nextCursor, limit: 1 })).rejects.toMatchObject(
+      { code: "forbidden" },
+    );
+    await db
+      .update(accessTokens)
+      .set({ revokedAt: null, scopes: ["tasks:read"] })
+      .where(eq(accessTokens.id, principal.actorId));
+    await expect(diagnostics.activityVolume(principal, 7)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await db
+      .update(accessTokens)
+      .set({ scopes: ["audit:read"], expiresAt: now() })
+      .where(eq(accessTokens.id, principal.actorId));
+    await expect(audit.list(principal, 1)).rejects.toMatchObject({ code: "forbidden" });
+    await db
+      .update(accessTokens)
+      .set({ expiresAt: null })
+      .where(eq(accessTokens.id, principal.actorId));
+    await expect(
+      audit.list({ ...principal, authorizationConnectionId: crypto.randomUUID() }, 1),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(audit.list({ ...human, actorId: crypto.randomUUID() }, 1)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await audit.list(human, 1)).toHaveLength(1);
+    await db.delete(sessions).where(eq(sessions.id, human.sessionId));
+    await expect(audit.list(human, 1)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      audit.list(
+        { userId: owner.id, actorType: "user", actorId: owner.id, scopes: human.scopes },
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
   it("persists empty and denied reads and withholds results during a recorder outage", async () => {
     const db = database.db;
     const [owner] = await db
@@ -255,12 +336,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       })
       .returning();
     if (!owner) throw new Error("Missing owner");
-    const principal: Principal = {
-      scopes: new Set(["audit:read"]),
-      actorId: owner.id,
-      actorType: "user",
-      userId: owner.id,
-    };
+    const principal = await credential(owner.id, "user");
     const audit = createAuditService(db);
     expect(await audit.list(principal, 10)).toEqual([]);
     await expect(audit.list({ ...principal, scopes: new Set() }, 10)).rejects.toMatchObject({

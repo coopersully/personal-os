@@ -5,11 +5,14 @@ import {
   type DatabaseClient,
   financeAccounts,
   financeProviderItems,
+  financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
+import { createFinanceAccountService } from "./finance/account-service.js";
+import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
 import { encryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
@@ -365,6 +368,145 @@ describe.sequential("Finance fast sync requests", () => {
       nextSyncAt: later,
     });
     expect(syncTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it("fences a recovered provider response after the owner disconnects the expired recovery claim", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture({ nextSyncAt: now });
+    const target = eq(financeProviderItems.id, created.item.id);
+    const [account] = await database.db
+      .select()
+      .from(financeAccounts)
+      .where(eq(financeAccounts.providerItemRecordId, created.item.id));
+    if (!account) throw new Error("Missing recovery account");
+    const [history] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: account.id,
+        amount: 100,
+        direction: "expense",
+        merchant: "Retained history",
+        transactionDate: "2026-08-14",
+        userId: created.userId,
+      })
+      .returning();
+    await database.db
+      .update(financeProviderItems)
+      .set({
+        ...liveClaim,
+        syncClaimStartedAt: sql`NOW() - INTERVAL '6 minutes'`,
+        syncClaimExpiresAt: sql`NOW() - INTERVAL '1 minute'`,
+      })
+      .where(target);
+    let release!: () => void;
+    const gate = new Promise<void>((resolvePromise) => {
+      release = resolvePromise;
+    });
+    let entered!: () => void;
+    const inProvider = new Promise<void>((resolvePromise) => {
+      entered = resolvePromise;
+    });
+    const syncTransactions = vi.fn(async () => {
+      entered();
+      await gate;
+      return {
+        ...emptyPage("stale-recovery-cursor"),
+        added: [
+          {
+            accountId: `account-${created.providerItemId}`,
+            amount: 8.25,
+            currencyCode: "USD",
+            date: "2026-08-15",
+            merchantName: "Late response",
+            name: "LATE RESPONSE",
+            pending: false,
+            pendingTransactionId: null,
+            personalFinanceCategory: null,
+            transactionId: `late-${created.userId}`,
+          },
+        ],
+      };
+    });
+    const subject = service(
+      plaid({ getAccounts: accountsFor(created.providerItemId), syncTransactions }),
+    );
+    const running = subject.syncDueItems();
+    try {
+      await inProvider;
+      // The recovered worker has acquired a fresh claim. Ordinary disconnect must not race it.
+      const context = await loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: created.userId,
+          actorType: "user",
+          scopes: new Set(["finances:write"]),
+          userId: created.userId,
+        },
+        requestId: "disconnect-recovered-sync",
+      });
+      const accounts = createFinanceAccountService({ db: database.db, now: () => now });
+      await expect(
+        accounts.disconnect(account.id, "live-recovery-disconnect", context),
+      ).rejects.toMatchObject({ code: "conflict" });
+      // Simulate the recovered worker outliving its lease during the provider wait, not a direct deletion.
+      await database.db
+        .update(financeProviderItems)
+        .set({ syncClaimExpiresAt: sql`NOW() - INTERVAL '1 minute'` })
+        .where(target);
+      await database.db
+        .update(financeAccounts)
+        .set({ syncClaimExpiresAt: sql`NOW() - INTERVAL '1 minute'` })
+        .where(eq(financeAccounts.id, account.id));
+      await expect(
+        subject.requestSyncForProviderItem(created.providerItemId),
+      ).resolves.toMatchObject({ alreadyDue: 1 });
+      const disconnected = await accounts.disconnect(
+        account.id,
+        "expired-recovery-disconnect",
+        context,
+      );
+      expect(disconnected.data).toMatchObject({ status: "needs_reauth" });
+      const [stopped] = await database.db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.id, account.id));
+      expect(stopped).toMatchObject({
+        providerItemRecordId: null,
+        encryptedCredentials: null,
+        syncCursor: null,
+        nextSyncAt: null,
+        syncClaimId: null,
+        syncErrorCode: "finance_account_disconnected",
+      });
+      release();
+      await expect(running).resolves.toMatchObject({ succeeded: 0 });
+      expect(
+        await database.db.select().from(financeAccounts).where(eq(financeAccounts.id, account.id)),
+      ).toEqual([stopped]);
+      expect(
+        await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.accountId, account.id)),
+      ).toEqual([history]);
+      expect(await database.db.select().from(financeProviderItems).where(target)).toEqual([]);
+      // Replayed signals cannot restore credentials, a cursor, or scheduler work after owner revocation.
+      await expect(
+        subject.requestSyncForProviderItem(created.providerItemId),
+      ).resolves.toMatchObject({ requested: 0, inFlight: 0 });
+      await expect(subject.requestSyncForUser(created.userId)).resolves.toMatchObject({
+        requested: 0,
+        inFlight: 0,
+      });
+      await expect(subject.syncDueItems()).resolves.toMatchObject({ attempted: 0 });
+      expect(syncTransactions).toHaveBeenCalledTimes(1);
+      expect(await accounts.disconnect(account.id, "expired-recovery-disconnect", context)).toEqual(
+        disconnected,
+      );
+    } finally {
+      release();
+      await running;
+    }
   });
 
   it("never overrides backoff or repair and ignores unknown or account-less Items", async () => {

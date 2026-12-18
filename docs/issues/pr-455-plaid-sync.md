@@ -91,3 +91,21 @@ account.
   24/24 after it. The named mobile failures (Finance, Manage Mail, product and Mac sidebar specs)
   pass locally.
 - [ ] Hosted Browser acceptance on the PR (`ci:full`) and on main after merge.
+
+## F2 disconnect during recovered sync — December 18
+
+Owner: Finance recovery worker, isolated branch `cooper/plan-finance-recovery-054ed`, based on
+`6455c5361`. Added a PostgreSQL regression in
+`apps/api/src/finance-provider-item-fast-sync.integration.test.ts` using the ordinary scheduler,
+a simulated delayed Plaid page, and the production owner account-disconnect service.
+
+- [ ] Run the regression: recover an expired claim, confirm a live recovery still rejects disconnect,
+  then expire that recovery during the provider wait, queue a follow-up signal and disconnect as owner.
+  Release the response containing a new posting and cursor. Assert the retained account and history
+  are unchanged after disconnection, the credential-bearing Item is gone, no late posting or cursor
+  commits, and replayed webhook/app-open signals leave no attempted scheduler work or provider restart.
+- [ ] Independent review and frozen-candidate verification. Scoped formatting passes; executable
+  PostgreSQL evidence awaits the shared test slot. No production sync changes are included.
+- [ ] Rollout observation remains open: real provider delay, scheduler availability and institution
+  behavior are not proved by a simulated provider. Existing HTTPS/443 transport, grants, credentials,
+  webhook configuration and migrations are unchanged. No live Plaid requests or deployment performed.

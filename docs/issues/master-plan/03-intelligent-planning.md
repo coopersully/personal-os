@@ -8,6 +8,26 @@
 
 ## P1 · Explain the remaining day
 
+**Calendar occupancy and Next · Calendar owner · December 18 · partial.** At `bb7d45f75`,
+the owner-scoped reader combines visible and hidden busy intervals and returns revisioned
+windows only with complete coverage. Calendar Today filters hidden mirror and duplicate IDs.
+Next keeps same-day event details but temporarily hides capacity during background refresh,
+after failure and through offline recovery. At planning-zone midnight, yesterday’s answer
+gives way to a retry. iPhone widgets, Siri and the `get_calendar_today` help and generated
+dictionary distinguish unknown availability from a full day.
+
+The hidden-hour regression fell from 420 reported free minutes to the expected 360. Focused
+runs passed 13 PostgreSQL availability cases and 72 tests across Calendar Today, Next logic
+and workspace operations. The local mounted run could not load `expo-router`. An intact
+checkout of `bb7d45f75` passed all 19 mounted Next cases, including a deferred reconnect and
+day rollover. The standalone Swift decoder, cache and speech checks and strict Swift format
+lint passed. Full candidate checks, Xcode, device accessibility, Mac snapshots and live
+provider verification remain open.
+
+- [ ] **Calendar follow-up** Recheck the occupancy revision and coverage when committing a
+  reservation. Verify unresolved series recovery, protected time and the remaining day
+  calculation below.
+
 - [ ] Separate display selection from authorized occupancy. Hide a busy event, mirror it and leave a recurring exception unresolved. Count known time once without exposing titles. Return coverage gaps and block booking across unknown intervals.
 - [ ] Build an overfull day. Protect hard commitments, then actual deadlines, explicit priorities and flexible work. Explain the smallest remaining tradeoff. Recompute quietly on a meaningful change and verify a repeated sync creates no new interruption.
 - [ ] **Calendar** build a revisioned interval view of authorized occupancy sources in the planning zone. Collapse overlapping busy intervals, mirrored blocks and accepted holds. Subtract protected sleep, travel, meals and buffers once. Keep hard constraints separate from preferences.

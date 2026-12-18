@@ -21,6 +21,10 @@ struct CalendarNow: Codable, Equatable {
     var start: Date? { parseDate(startsAt) }
     var end: Date? { parseDate(endsAt) }
   }
+  struct Coverage: Codable, Equatable {
+    var complete: Bool
+    var reasons: [String]
+  }
   struct Span: Codable, Equatable {
     var startsAt: String
     var endsAt: String
@@ -77,6 +81,21 @@ struct CalendarNow: Codable, Equatable {
   var meals: [Meal]
   var overload: Span?
   var nothingLeft: Bool
+  // Older responses and widget caches have no coverage.
+  var coverage: Coverage? = nil
+  var hasCompleteAvailability: Bool { coverage?.complete == true }
+  var noNextLabel: String {
+    hasCompleteAvailability ? "no upcoming commitments shown" : "availability unconfirmed"
+  }
+
+  /// Siri includes the gap before the next event, unlike the widget's timeline rows.
+  func remainingFree(at now: Date) -> [(start: Date, end: Date)] {
+    guard hasCompleteAvailability else { return [] }
+    return freeBlocks.compactMap { block in
+      guard let start = block.start, let end = block.end, end > now else { return nil }
+      return (max(start, now), end)
+    }
+  }
 
   /// Event starts and ends, free block edges and check deadlines still ahead of `now`.
   func boundaries(after now: Date) -> [Date] {
@@ -104,7 +123,7 @@ struct CalendarNow: Codable, Equatable {
     var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
       e.start.map { ($0, .event(e)) }
     }
-    for block in freeBlocks {
+    for block in freeBlocks where hasCompleteAvailability {
       guard let start = block.start, let end = block.end, end > date, start >= after else {
         continue
       }
@@ -117,7 +136,8 @@ struct CalendarNow: Codable, Equatable {
       flag = .noBreak(minutes: overload.minutes, until: end)
     }
     return Moment(
-      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1), flag: flag)
+      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1),
+      flag: hasCompleteAvailability ? flag : nil)
   }
 
   /// Every title replaced by "Busy", for Lock Screen widgets when titles are hidden.
@@ -159,7 +179,10 @@ struct CalendarNow: Codable, Equatable {
       var occurrence: Occurrence
       var joinUrl: String?
     }
-    struct FreeTime: Decodable { var blocks: [Span] }
+    struct FreeTime: Decodable {
+      var blocks: [Span]
+      var coverage: Coverage?
+    }
     struct Checks: Decodable {
       struct MealCheck: Decodable {
         struct Window: Decodable { var endsAt: String }
@@ -185,8 +208,10 @@ struct CalendarNow: Codable, Equatable {
         next: next.map { $0.occurrence.asEvent(joinUrl: $0.joinUrl) },
         happeningNow: happeningNow.prefix(50).map { $0.asEvent() },
         later: later.prefix(50).map { $0.asEvent() }, freeBlocks: Array(freeTime.blocks.prefix(50)),
-        meals: checks.meals.map { Meal(meal: $0.meal, endsAt: $0.window.endsAt, hasRoom: $0.hasRoom) },
-        overload: checks.overload, nothingLeft: nothingLeft)
+        meals: checks.meals.map {
+          Meal(meal: $0.meal, endsAt: $0.window.endsAt, hasRoom: $0.hasRoom)
+        },
+        overload: checks.overload, nothingLeft: nothingLeft, coverage: freeTime.coverage)
     }
   }
 }
@@ -234,7 +259,8 @@ struct CalendarTodayCache {
   }
   func write(_ today: CalendarNow, identity: String) throws {
     let data = try JSONEncoder().encode(Entry(identity: identity, today: today))
-    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try data.write(
+      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
 }
@@ -253,7 +279,16 @@ enum CalendarTodayLoader {
     /// True when this is a cached answer because a fresh one could not be read.
     var stale: Bool
     /// True when the iPhone was locked, so the answer may be spoken or shown on a locked screen.
-    var locked = false
+    var locked: Bool
+
+    init(today: CalendarNow, stale: Bool, locked: Bool = false) {
+      self.today = today
+      self.stale = stale
+      self.locked = locked
+      // Retain cached events, but a failed refresh invalidates the old free-time evidence.
+      if stale { self.today.coverage = .init(complete: false, reasons: ["stale"]) }
+    }
+
     /// The answer as a locked screen may show it: every title "Busy" when this iPhone hides
     /// titles on the Lock Screen.
     var forDisplay: CalendarNow {
@@ -353,9 +388,11 @@ enum CalendarSpoken {
     let m = today.at(now)
     guard let next = m.next, let start = next.start else {
       if let current = m.current, let end = current.end {
-        return "\(current.title) until \(time(end)), then nothing else today."
+        return "\(current.title) until \(time(end))."
       }
-      return "Nothing left on your calendar today."
+      return today.hasCompleteAvailability
+        ? "No upcoming commitments on shown calendars."
+        : "No upcoming commitments shown. Free time is unconfirmed."
     }
     let minutes = max(1, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
     let when =
@@ -364,16 +401,9 @@ enum CalendarSpoken {
   }
 
   static func whenFree(_ today: CalendarNow, now: Date) -> String {
-    let m = today.at(now)
-    // Free time starting before the next event counts too: the gap you are in right now.
-    var blocks: [(start: Date, end: Date)] = []
-    for block in today.freeBlocks {
-      guard let start = block.start, let end = block.end, end > now else { continue }
-      blocks.append((max(start, now), end))
-    }
-    guard !blocks.isEmpty else {
-      return m.nothingLeft ? "Nothing left on your calendar today." : "No free time left today."
-    }
+    guard today.hasCompleteAvailability else { return "Free time is unconfirmed." }
+    let blocks = today.remainingFree(at: now)
+    guard !blocks.isEmpty else { return "No free blocks left in today’s work hours." }
     let parts = blocks.prefix(3).map { block -> String in
       let minutes = Int(block.end.timeIntervalSince(block.start) / 60)
       let from = block.start <= now ? "now" : time(block.start)
@@ -385,7 +415,8 @@ enum CalendarSpoken {
   static func failure(_ error: Error) -> String {
     switch error {
     case CalendarTodayLoader.Failure.signedOut: return "Open nohmi and sign in to check Calendar."
-    case CalendarTodayLoader.Failure.locked: return "Unlock your iPhone so nohmi can check Calendar."
+    case CalendarTodayLoader.Failure.locked:
+      return "Unlock your iPhone so nohmi can check Calendar."
     default: return "nohmi couldn't check Calendar right now."
     }
   }

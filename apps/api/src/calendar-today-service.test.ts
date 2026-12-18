@@ -2,6 +2,16 @@ import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createCalendarTodayService } from "./calendar-today-service.js";
 
+vi.mock("./calendar-availability.js", () => ({
+  readCalendarAvailability: async () => ({
+    conflicts: [{ from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") }],
+    timedConflicts: [
+      { from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") },
+    ],
+    coverage: { complete: true, reasons: [] },
+  }),
+}));
+
 vi.mock("./workspace-settings/service.js", () => ({
   createWorkspaceSettingsService: () => ({
     get: async () => ({ preferences: { weekStartsOn: "sunday" } }),
@@ -91,6 +101,13 @@ function service(input: {
 }
 
 describe("calendar today service", () => {
+  it("uses separate occupancy while showing only selected events", async () => {
+    const today = await service({ events: [] }).today(userId);
+    expect(today.next).toBeNull();
+    expect(today.freeTime.totalMinutes).toEqual(360);
+    expect(JSON.stringify(today)).not.toContain(hiddenId);
+  });
+
   it("reads only shown calendars and leaves out invitations their account declined", async () => {
     const today = await service({
       db: fakeDb({

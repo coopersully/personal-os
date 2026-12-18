@@ -25,6 +25,7 @@ import {
   sameLocalDate,
 } from "@personal-os/domain";
 import ICAL from "ical.js";
+import type { CalendarAvailability } from "./calendar-availability.js";
 
 /*
  * Calendar's today answer (NOH-187) and free time (NOH-188), computed from records the API
@@ -32,6 +33,11 @@ import ICAL from "ical.js";
  */
 
 type Range = { from: number; to: number };
+type Series = Pick<
+  CalendarEvent,
+  "allDay" | "provider" | "startsAt" | "endsAt" | "recurrence" | "timezone"
+>;
+type Occurrence<T extends Series> = Omit<CalendarOccurrence, "event"> & { event: T };
 
 /** Most occurrences one repeating event may yield while expanding; a guard against runaway rules. */
 const maximumIterations = 5_000;
@@ -65,7 +71,7 @@ function wallClock(instant: Date, timeZone: string) {
 }
 
 /** The local day an all-day event's start names. Provider all-day events are date-only. */
-function allDayStart(event: CalendarEvent, timeZone: string): LocalDate {
+function allDayStart(event: Series, timeZone: string): LocalDate {
   if (event.provider !== "local") {
     const [year, month, day] = event.startsAt.slice(0, 10).split("-").map(Number);
     return { year: year as number, month: month as number, day: day as number };
@@ -86,7 +92,7 @@ function allDayDays(occurrence: CalendarOccurrence, timeZone: string) {
   return { first: firstIso, last: last < firstIso ? firstIso : last };
 }
 
-function allDayInstant(event: CalendarEvent, date: LocalDate, timeZone: string) {
+function allDayInstant(event: Series, date: LocalDate, timeZone: string) {
   return event.provider === "local"
     ? localDateTimeToUtc(date, 0, timeZone)
     : new Date(`${localDateToIso(date)}T00:00:00.000Z`);
@@ -137,11 +143,11 @@ function exclusions(lines: readonly string[], eventTimeZone: string) {
  * the event's own timezone, so an occurrence keeps its wall-clock time across daylight saving.
  * Returns null when the rule cannot be expanded.
  */
-export function eventOccurrences(
-  event: CalendarEvent,
+export function eventOccurrences<T extends Series>(
+  event: T,
   range: Range,
   timeZone: string,
-): CalendarOccurrence[] | null {
+): Occurrence<T>[] | null {
   const overlaps = (start: number, end: number) => start < range.to && end > range.from;
   const rules = event.recurrence.filter((line) => /^RRULE:/i.test(line));
   if (!event.recurrence.length) {
@@ -176,7 +182,7 @@ export function eventOccurrences(
   } catch {
     return null;
   }
-  const result: CalendarOccurrence[] = [];
+  const result: Occurrence<T>[] = [];
   try {
     for (let index = 0; index < maximumIterations; index += 1) {
       const next = iterator.next();
@@ -310,6 +316,8 @@ export type CalendarTodayInput = {
   weekStartsOn: WeekStart;
   /** The person's planning window, in minutes after local midnight. */
   workday: { start: number; end: number };
+  /** Server-owned busy spans. Hidden event details never enter the display projection. */
+  occupancy?: Pick<CalendarAvailability, "conflicts" | "timedConflicts" | "coverage">;
   /** Shown (selected) calendars. */
   calendars: readonly Calendar[];
   /** Events on shown calendars from today to the end of the week, including repeating series. */
@@ -419,10 +427,21 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
   const shown = new Set(input.calendars.map((calendar) => calendar.id));
   const { occurrences, unexpanded } = expandOccurrences(
-    input.events.filter(
-      (event) =>
-        shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
-    ),
+    input.events
+      .filter(
+        (event) =>
+          shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
+      )
+      .map(({ sourceCalendarIds, blocks, ...event }) => {
+        // Calendar editing keeps source and mirror links across hidden calendars.
+        // Today only needs references that are part of its display selection.
+        const visibleSources = sourceCalendarIds?.filter((id) => shown.has(id));
+        return {
+          ...event,
+          blocks: blocks.filter((block) => shown.has(block.calendarId)),
+          ...(visibleSources?.length ? { sourceCalendarIds: visibleSources } : {}),
+        };
+      }),
     span,
     timeZone,
   );
@@ -459,13 +478,18 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const workEnd = localDateTimeToUtc(today, input.workday.end, timeZone).getTime();
   const window = { from: Math.max(workStart, current), to: Math.max(workStart, current, workEnd) };
   // Every own calendar counts, including linked blocks and repeating events; others' never do.
-  const busy = occurrences
-    .filter((occurrence) => own.has(occurrence.event.calendarId) && occupiesTime(occurrence))
-    .map((occurrence) => ({
-      from: Date.parse(occurrence.startsAt),
-      to: Date.parse(occurrence.endsAt),
-    }));
-  const blocks = freeBlocks(window, busy);
+  const busy =
+    input.occupancy?.conflicts.map(({ from, to }) => ({
+      from: from.getTime(),
+      to: to.getTime(),
+    })) ??
+    occurrences
+      .filter((occurrence) => own.has(occurrence.event.calendarId) && occupiesTime(occurrence))
+      .map((occurrence) => ({
+        from: Date.parse(occurrence.startsAt),
+        to: Date.parse(occurrence.endsAt),
+      }));
+  const blocks = input.occupancy?.coverage.complete === false ? [] : freeBlocks(window, busy);
 
   const aheadFrom = Date.parse(aheadRange.from);
   const aheadTo = Date.parse(aheadRange.to);
@@ -505,17 +529,22 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     timeZone,
     todayRange: { from: Date.parse(todayRange.from), to: Date.parse(todayRange.to) },
     // Timed commitments only: an all-day trip or day off is not a day without a meal or a break.
-    busy: occurrences
-      .filter(
-        (occurrence) =>
-          !occurrence.event.allDay &&
-          own.has(occurrence.event.calendarId) &&
-          occupiesTime(occurrence),
-      )
-      .map((occurrence) => ({
-        from: Date.parse(occurrence.startsAt),
-        to: Date.parse(occurrence.endsAt),
-      })),
+    busy:
+      input.occupancy?.timedConflicts.map(({ from, to }) => ({
+        from: from.getTime(),
+        to: to.getTime(),
+      })) ??
+      occurrences
+        .filter(
+          (occurrence) =>
+            !occurrence.event.allDay &&
+            own.has(occurrence.event.calendarId) &&
+            occupiesTime(occurrence),
+        )
+        .map((occurrence) => ({
+          from: Date.parse(occurrence.startsAt),
+          to: Date.parse(occurrence.endsAt),
+        })),
     tasks: input.tasks,
     freeMinutes: totalMinutes,
   });
@@ -543,6 +572,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       tasksIncluded: input.tasks !== null,
     },
     freeTime: {
+      ...(input.occupancy ? { coverage: input.occupancy.coverage } : {}),
       window: {
         startsAt: new Date(window.from).toISOString(),
         endsAt: new Date(window.to).toISOString(),

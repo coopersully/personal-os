@@ -284,13 +284,21 @@ export function useCalendarToday(enabled = true) {
   });
 }
 
-/** The current time, advanced every half minute while mounted. */
+/** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
 export function useNow(intervalMs = 30_000) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
+    const tick = () => setNow(new Date());
+    const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
+    const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
+    return () => clearTimeout(timer);
+  }, [intervalMs, now]);
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") setNow(new Date());
+    });
+    return () => listener.remove();
+  }, []);
   return now;
 }
 

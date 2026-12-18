@@ -60,21 +60,24 @@ struct CalendarSnippet: View {
           Spacer()
           Text(time(next.start)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         }
-      } else if m.now.isEmpty {
-        Text("nothing left today").foregroundStyle(.secondary)
+      } else if !showFree && m.now.isEmpty {
+        Text(today.noNextLabel).foregroundStyle(.secondary)
       }
-      let rows = showFree ? m.rows.filter { if case .free = $0 { return true } else { return false } } : m.rows
-      ForEach(Array(rows.prefix(4))) { row in
-        switch row {
-        case .event(let e):
-          HStack {
-            Text(e.title).font(.subheadline).lineLimit(1)
-            Spacer()
-            Text(time(e.start)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+      if showFree {
+        Text(CalendarSpoken.whenFree(today, now: now)).foregroundStyle(.secondary)
+      } else {
+        ForEach(Array(m.rows.prefix(4))) { row in
+          switch row {
+          case .event(let e):
+            HStack {
+              Text(e.title).font(.subheadline).lineLimit(1)
+              Spacer()
+              Text(time(e.start)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+          case .free(let until, let minutes):
+            Text("\(calendarDurationText(minutes: minutes)) free until \(time(until))")
+              .font(.subheadline).foregroundStyle(.secondary)
           }
-        case .free(let until, let minutes):
-          Text("\(calendarDurationText(minutes: minutes)) free until \(time(until))")
-            .font(.subheadline).foregroundStyle(.secondary)
         }
       }
     }

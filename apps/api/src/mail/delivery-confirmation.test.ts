@@ -1,0 +1,390 @@
+import { describe, expect, it } from "vitest";
+import {
+  cancelMailDelivery,
+  confirmMailDelivery,
+  type MailDeliveryCurrent,
+  type MailDeliveryDraft,
+  type MailDeliveryPort,
+  type MailDeliveryRecord,
+  type MailSendingEvidence,
+  pickupMailDelivery,
+  settleMailDelivery,
+} from "./delivery-confirmation.js";
+
+const draft = (): MailDeliveryDraft => ({
+  ownerId: "owner",
+  accountId: "account",
+  draftId: "draft",
+  revision: "r1",
+  aliasId: "alias",
+  aliasRevision: "a1",
+  parent: { messageId: "original-parent", threadId: "thread" },
+  to: ["recipient@example.com"],
+  cc: [],
+  bcc: ["blind@example.com"],
+  subject: "Reply",
+  bodyText: "Confirmed text",
+  bodyHtml: "<p>Confirmed text</p>",
+  files: [
+    {
+      id: "file",
+      ownerId: "owner",
+      filename: "invoice.pdf",
+      contentType: "application/pdf",
+      uploadComplete: true,
+      bytes: new Uint8Array([1, 2, 3]),
+    },
+  ],
+});
+const identity = (): Extract<MailSendingEvidence, { state: "verified" }> => ({
+  state: "verified",
+  ownerId: "owner",
+  accountId: "account",
+  aliasId: "alias",
+  aliasRevision: "a1",
+  address: "me@example.com",
+  authorityRevision: "grant1",
+  sendingSupported: true,
+});
+
+function fixture(reorderStoredKeys = false) {
+  const original = draft();
+  const confirmed = confirmMailDelivery({
+    id: "confirmation",
+    draft: original,
+    identity: identity(),
+    now: 1_000,
+    holdUntil: 2_000,
+    expiresAt: 10_000,
+  });
+  if (confirmed.state !== "confirmed") throw new Error("Confirmation fixture failed");
+  let record: MailDeliveryRecord | null = {
+    state: "confirmed",
+    confirmation: confirmed.confirmation,
+  };
+  if (reorderStoredKeys && record) {
+    const reverse = (_key: string, value: unknown) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).reverse())
+        : value;
+    record = JSON.parse(JSON.stringify(record, reverse)) as MailDeliveryRecord;
+  }
+  let current: MailDeliveryCurrent | null = {
+    now: 2_000,
+    draft: draft(),
+    identity: identity(),
+    parentAccessible: true,
+  };
+  let tail = Promise.resolve();
+  const port: MailDeliveryPort = {
+    // Simulates an owner-scoped row lock with current evidence read inside its fence.
+    transact<T>(
+      ownerId: string,
+      confirmationId: string,
+      change: (
+        record: MailDeliveryRecord | null,
+        current: MailDeliveryCurrent | null,
+      ) => {
+        record: MailDeliveryRecord | null;
+        result: T;
+      },
+    ): Promise<T> {
+      const operation = tail.then(() => {
+        const matches = ownerId === "owner" && confirmationId === "confirmation";
+        const next = change(matches ? record : null, matches ? current : null);
+        if (matches) record = next.record;
+        return next.result;
+      });
+      tail = operation.then(
+        () => undefined,
+        () => undefined,
+      );
+      return operation;
+    },
+  };
+  const pick = (ownerId = "owner", claimId = "claim") =>
+    pickupMailDelivery(port, {
+      ownerId,
+      confirmationId: "confirmation",
+      claimId,
+    });
+  return {
+    original,
+    confirmed: confirmed.confirmation,
+    port,
+    pick,
+    get record() {
+      return record;
+    },
+    get current() {
+      if (!current) throw new Error("Missing current fixture");
+      return current;
+    },
+    removeCurrent() {
+      current = null;
+    },
+    corruptStoredSnapshot() {
+      if (!record) throw new Error("Missing record");
+      record = {
+        ...record,
+        confirmation: {
+          ...record.confirmation,
+          snapshot: { ...record.confirmation.snapshot, subject: "Corrupted after confirmation" },
+        },
+      };
+    },
+    replaceRecordIdentity() {
+      if (!record) throw new Error("Missing record");
+      record = { ...record, confirmation: { ...record.confirmation, id: "another-confirmation" } };
+    },
+  };
+}
+
+describe("frozen Mail delivery confirmation", () => {
+  it("dispatches the confirmed parent and blind envelope despite a newer inbound message", async () => {
+    const f = fixture(true);
+    const thread = { latestMessageId: "new-inbound-parent" };
+    const picked = await f.pick();
+    expect(picked.state).toBe("submitted");
+    if (picked.state !== "submitted") throw new Error("Pickup failed");
+    const simulatedEnvelope = picked.confirmation.snapshot;
+    expect(simulatedEnvelope.parent?.messageId).toBe("original-parent");
+    expect(simulatedEnvelope.parent?.messageId).not.toBe(thread.latestMessageId);
+    expect(simulatedEnvelope.bcc).toEqual(["blind@example.com"]);
+    expect(f.record?.state).toBe("submitted");
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: picked.claimId,
+        receipt: { state: "accepted", providerReceipt: "provider-1" },
+      }),
+    ).toBe(true);
+    expect(f.record).toMatchObject({ state: "accepted", providerReceipt: "provider-1" });
+    expect(await f.pick()).toEqual({ state: "unavailable" });
+  });
+
+  it("freezes independent values and hashes file bytes, not mutable buffers", () => {
+    const f = fixture();
+    f.original.to = ["changed@example.com"];
+    f.original.files[0]?.bytes.fill(9);
+    expect(f.confirmed.snapshot.to).toEqual(["recipient@example.com"]);
+    expect(f.confirmed.snapshot.files[0]?.contentHash).toBe(
+      "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+    );
+    expect(Object.isFrozen(f.confirmed.snapshot.bcc)).toBe(true);
+    expect(Object.isFrozen(f.confirmed.snapshot.identity)).toBe(true);
+  });
+
+  it.each([
+    [
+      "body",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.bodyText = "Changed";
+      },
+    ],
+    [
+      "Bcc",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.bcc = ["other@example.com"];
+      },
+    ],
+    [
+      "parent",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.parent = { messageId: "new-parent", threadId: "thread" };
+      },
+    ],
+    [
+      "file bytes",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.files[0]?.bytes.fill(8);
+      },
+    ],
+    [
+      "upload",
+      (f: ReturnType<typeof fixture>) => {
+        const file = f.current.draft.files[0];
+        if (!file) throw new Error("Missing file");
+        f.current.draft.files = [{ ...file, uploadComplete: false }];
+      },
+    ],
+    [
+      "file owner",
+      (f: ReturnType<typeof fixture>) => {
+        const file = f.current.draft.files[0];
+        if (!file) throw new Error("Missing file");
+        f.current.draft.files = [{ ...file, ownerId: "other" }];
+      },
+    ],
+    [
+      "account",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.accountId = "other";
+      },
+    ],
+    [
+      "grant revision",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.identity = { ...identity(), state: "verified", authorityRevision: "grant2" };
+      },
+    ],
+    [
+      "alias revision",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.draft.aliasRevision = "a2";
+      },
+    ],
+    [
+      "parent access",
+      (f: ReturnType<typeof fixture>) => {
+        f.current.parentAccessible = false;
+      },
+    ],
+  ])("holds a changed %s for review", async (_name, change) => {
+    const f = fixture();
+    change(f);
+    expect(await f.pick()).toEqual({ state: "held", reason: "stale" });
+    expect(f.record?.state).toBe("held");
+  });
+
+  it.each(["revoked", "unknown"] as const)("holds %s sending evidence", async (state) => {
+    const f = fixture();
+    f.current.identity = { state };
+    expect(await f.pick()).toEqual({ state: "held", reason: state });
+  });
+
+  it("holds missing evidence, unsupported sending and an expired confirmation", async () => {
+    const missing = fixture();
+    missing.removeCurrent();
+    expect(await missing.pick()).toEqual({ state: "held", reason: "unknown" });
+    const unsupported = fixture();
+    unsupported.current.identity = { ...identity(), state: "verified", sendingSupported: false };
+    expect(await unsupported.pick()).toEqual({ state: "held", reason: "unknown" });
+    const expired = fixture();
+    expired.current.now = 10_000;
+    expect(await expired.pick()).toEqual({ state: "held", reason: "expired" });
+  });
+
+  it("waits for the server hold and cannot be picked up by another owner", async () => {
+    const f = fixture();
+    f.current.now = 1_999;
+    expect(await f.pick()).toEqual({ state: "waiting" });
+    expect(await f.pick("other")).toEqual({ state: "unavailable" });
+    expect(await cancelMailDelivery(f.port, "other", "confirmation")).toEqual({
+      state: "unavailable",
+    });
+    expect(f.record?.state).toBe("confirmed");
+  });
+
+  it("serializes cancellation before pickup and restores one original draft", async () => {
+    const f = fixture();
+    const [cancelled, picked] = await Promise.all([
+      cancelMailDelivery(f.port, "owner", "confirmation"),
+      f.pick(),
+    ]);
+    expect(cancelled).toEqual({ state: "cancelled", draftId: "draft" });
+    expect(picked).toEqual({ state: "unavailable" });
+    expect(await cancelMailDelivery(f.port, "owner", "confirmation")).toEqual({
+      state: "unavailable",
+    });
+  });
+
+  it("serializes pickup before cancellation and preserves unknown outcomes without retry", async () => {
+    const f = fixture();
+    const [picked, cancelled] = await Promise.all([
+      f.pick(),
+      cancelMailDelivery(f.port, "owner", "confirmation"),
+    ]);
+    expect(picked.state).toBe("submitted");
+    expect(cancelled).toEqual({ state: "unavailable" });
+    // Timeout after provider acceptance and crash after pickup both require reconciliation.
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "claim",
+        receipt: { state: "unknown" },
+      }),
+    ).toBe(true);
+    expect(f.record?.state).toBe("uncertain");
+    expect(await f.pick()).toEqual({ state: "unavailable" });
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "another-claim",
+        receipt: { state: "accepted", providerReceipt: "wrong" },
+      }),
+    ).toBe(false);
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "claim",
+        receipt: { state: "accepted", providerReceipt: "late" },
+      }),
+    ).toBe(true);
+    expect(f.record?.state).toBe("accepted");
+    expect(await f.pick()).toEqual({ state: "unavailable" });
+  });
+
+  it("rejects persisted snapshot corruption and mismatched confirmation identity", async () => {
+    const corrupt = fixture();
+    corrupt.corruptStoredSnapshot();
+    expect(await corrupt.pick()).toEqual({ state: "held", reason: "stale" });
+    const mismatched = fixture();
+    mismatched.replaceRecordIdentity();
+    expect(await mismatched.pick()).toEqual({ state: "unavailable" });
+    expect(await cancelMailDelivery(mismatched.port, "owner", "confirmation")).toEqual({
+      state: "unavailable",
+    });
+  });
+
+  it("fences provider receipts to the accepted pickup claim", async () => {
+    const f = fixture();
+    await f.pick();
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "other",
+        receipt: { state: "failed" },
+      }),
+    ).toBe(false);
+    expect(f.record?.state).toBe("submitted");
+    expect(
+      await settleMailDelivery(f.port, {
+        ownerId: "owner",
+        confirmationId: "confirmation",
+        claimId: "claim",
+        receipt: { state: "failed" },
+      }),
+    ).toBe(true);
+    expect(f.record?.state).toBe("failed");
+  });
+
+  it("refuses unverified identities and invalid hold windows before human confirmation", () => {
+    for (const state of ["revoked", "unknown"] as const)
+      expect(
+        confirmMailDelivery({
+          id: "c",
+          draft: draft(),
+          identity: { state },
+          now: 1,
+          holdUntil: 1,
+          expiresAt: 2,
+        }),
+      ).toEqual({ state: "held", reason: state });
+    expect(
+      confirmMailDelivery({
+        id: "c",
+        draft: draft(),
+        identity: identity(),
+        now: 2,
+        holdUntil: 1,
+        expiresAt: 3,
+      }),
+    ).toEqual({ state: "held", reason: "expired" });
+  });
+});

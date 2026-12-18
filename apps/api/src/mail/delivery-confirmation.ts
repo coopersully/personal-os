@@ -1,0 +1,331 @@
+import { createHash } from "node:crypto";
+
+/** Internal adapter contract; this module does not grant sending authority or persist work. */
+export type MailSendingEvidence =
+  | {
+      state: "verified";
+      ownerId: string;
+      accountId: string;
+      aliasId: string;
+      aliasRevision: string;
+      address: string;
+      authorityRevision: string;
+      sendingSupported: boolean;
+    }
+  | { state: "revoked" | "unknown" };
+
+export type MailDeliveryDraft = {
+  ownerId: string;
+  accountId: string;
+  draftId: string;
+  revision: string;
+  aliasId: string;
+  aliasRevision: string;
+  /** Fixed at composition; receiving newer mail never replaces this parent. */
+  parent: { messageId: string; threadId: string } | null;
+  /** Already expanded; the adapter must keep Bcc out of visible message headers. */
+  to: readonly string[];
+  cc: readonly string[];
+  bcc: readonly string[];
+  subject: string;
+  bodyText: string;
+  bodyHtml: string | null;
+  files: readonly {
+    id: string;
+    ownerId: string;
+    filename: string;
+    contentType: string;
+    uploadComplete: boolean;
+    bytes: Uint8Array;
+  }[];
+};
+
+type VerifiedIdentity = Extract<MailSendingEvidence, { state: "verified" }>;
+export type MailDeliveryHold = "stale" | "revoked" | "unknown" | "expired";
+type Snapshot = ReturnType<typeof snapshot>;
+export type MailDeliveryConfirmation = Readonly<{
+  id: string;
+  snapshot: Snapshot;
+  contentHash: string;
+  confirmedAt: number;
+  holdUntil: number;
+  expiresAt: number;
+}>;
+
+export type MailConfirmationResult =
+  | { state: "confirmed"; confirmation: MailDeliveryConfirmation }
+  | { state: "held"; reason: MailDeliveryHold };
+
+function hash(value: string | Uint8Array): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function snapshot(draft: MailDeliveryDraft, identity: VerifiedIdentity) {
+  return Object.freeze({
+    ownerId: draft.ownerId,
+    accountId: draft.accountId,
+    draftId: draft.draftId,
+    revision: draft.revision,
+    identity: Object.freeze({
+      state: identity.state,
+      ownerId: identity.ownerId,
+      accountId: identity.accountId,
+      aliasId: identity.aliasId,
+      aliasRevision: identity.aliasRevision,
+      address: identity.address,
+      authorityRevision: identity.authorityRevision,
+      sendingSupported: identity.sendingSupported,
+    }),
+    parent: draft.parent
+      ? Object.freeze({ messageId: draft.parent.messageId, threadId: draft.parent.threadId })
+      : null,
+    to: Object.freeze([...draft.to]),
+    cc: Object.freeze([...draft.cc]),
+    bcc: Object.freeze([...draft.bcc]),
+    subject: draft.subject,
+    bodyText: draft.bodyText,
+    bodyHtml: draft.bodyHtml,
+    files: Object.freeze(
+      draft.files.map((file) =>
+        Object.freeze({
+          id: file.id,
+          ownerId: file.ownerId,
+          filename: file.filename,
+          contentType: file.contentType,
+          size: file.bytes.byteLength,
+          contentHash: hash(file.bytes),
+        }),
+      ),
+    ),
+  });
+}
+
+/** Ordered tuples survive JSONB key reordering and exclude unrelated provider credentials. */
+function snapshotDigest(value: Snapshot): string {
+  const identity = value.identity;
+  return hash(
+    JSON.stringify([
+      value.ownerId,
+      value.accountId,
+      value.draftId,
+      value.revision,
+      [
+        identity.state,
+        identity.ownerId,
+        identity.accountId,
+        identity.aliasId,
+        identity.aliasRevision,
+        identity.address,
+        identity.authorityRevision,
+        identity.sendingSupported,
+      ],
+      value.parent ? [value.parent.messageId, value.parent.threadId] : null,
+      value.to,
+      value.cc,
+      value.bcc,
+      value.subject,
+      value.bodyText,
+      value.bodyHtml,
+      value.files.map((file) => [
+        file.id,
+        file.ownerId,
+        file.filename,
+        file.contentType,
+        file.size,
+        file.contentHash,
+      ]),
+    ]),
+  );
+}
+
+function evidenceProblem(
+  draft: MailDeliveryDraft,
+  identity: MailSendingEvidence,
+): MailDeliveryHold | null {
+  if (identity.state !== "verified") return identity.state;
+  if (!identity.sendingSupported) return "unknown";
+  if (
+    identity.ownerId !== draft.ownerId ||
+    identity.accountId !== draft.accountId ||
+    identity.aliasId !== draft.aliasId ||
+    identity.aliasRevision !== draft.aliasRevision ||
+    draft.files.some((file) => file.ownerId !== draft.ownerId || !file.uploadComplete)
+  )
+    return "stale";
+  return null;
+}
+
+/** Server time only. A human confirmation freezes content; it is not a provider receipt. */
+export function confirmMailDelivery(input: {
+  id: string;
+  draft: MailDeliveryDraft;
+  identity: MailSendingEvidence;
+  now: number;
+  holdUntil: number;
+  expiresAt: number;
+}): MailConfirmationResult {
+  const reason = evidenceProblem(input.draft, input.identity);
+  if (reason) return { state: "held", reason };
+  if (
+    ![input.now, input.holdUntil, input.expiresAt].every(Number.isFinite) ||
+    input.holdUntil < input.now ||
+    input.expiresAt <= input.holdUntil
+  )
+    return { state: "held", reason: "expired" };
+  if (input.identity.state !== "verified") return { state: "held", reason: "unknown" };
+  const frozen = snapshot(input.draft, input.identity);
+  return {
+    state: "confirmed",
+    confirmation: Object.freeze({
+      id: input.id,
+      snapshot: frozen,
+      contentHash: snapshotDigest(frozen),
+      confirmedAt: input.now,
+      holdUntil: input.holdUntil,
+      expiresAt: input.expiresAt,
+    }),
+  };
+}
+
+export type MailDeliveryRecord = {
+  confirmation: MailDeliveryConfirmation;
+  state: "confirmed" | "held" | "cancelled" | "submitted" | "accepted" | "uncertain" | "failed";
+  reason?: MailDeliveryHold;
+  claimId?: string;
+  providerReceipt?: string;
+};
+
+/** The owner-scoped row lock/CAS and its write must commit atomically. Never hold it over I/O.
+ * Implementations must load current evidence under the same authority fence as pickup.
+ */
+export type MailDeliveryCurrent = {
+  now: number;
+  draft: MailDeliveryDraft;
+  identity: MailSendingEvidence;
+  parentAccessible: boolean;
+};
+
+export type MailDeliveryPort = {
+  transact<T>(
+    ownerId: string,
+    confirmationId: string,
+    change: (
+      record: MailDeliveryRecord | null,
+      current: MailDeliveryCurrent | null,
+    ) => { record: MailDeliveryRecord | null; result: T },
+  ): Promise<T>;
+};
+
+export type MailDeliveryPickup =
+  | { state: "submitted"; claimId: string; confirmation: MailDeliveryConfirmation }
+  | { state: "held"; reason: MailDeliveryHold }
+  | { state: "waiting" | "unavailable" };
+
+/** Call only with freshly loaded evidence inside the transactional port's authority fence.
+ * Submitted is the irrevocable pickup point, before provider I/O. A lost process or timeout
+ * must settle uncertain; replay cannot pick it up again until independently reconciled.
+ */
+export function pickupMailDelivery(
+  port: MailDeliveryPort,
+  input: {
+    ownerId: string;
+    confirmationId: string;
+    claimId: string;
+  },
+): Promise<MailDeliveryPickup> {
+  return port.transact<MailDeliveryPickup>(
+    input.ownerId,
+    input.confirmationId,
+    (record, current) => {
+      if (
+        !record ||
+        record.confirmation.snapshot.ownerId !== input.ownerId ||
+        record.confirmation.id !== input.confirmationId ||
+        record.state !== "confirmed"
+      )
+        return { record, result: { state: "unavailable" } };
+      const confirmed = record.confirmation;
+      if (!current)
+        return {
+          record: { ...record, state: "held", reason: "unknown" },
+          result: { state: "held", reason: "unknown" },
+        };
+      let reason = evidenceProblem(current.draft, current.identity);
+      if (!Number.isFinite(current.now) || current.now >= confirmed.expiresAt) reason = "expired";
+      if (!reason && !current.parentAccessible) reason = "stale";
+      if (!reason && current.identity.state === "verified") {
+        if (
+          snapshotDigest(confirmed.snapshot) !== confirmed.contentHash ||
+          snapshotDigest(snapshot(current.draft, current.identity)) !== confirmed.contentHash
+        )
+          reason = "stale";
+      }
+      if (reason)
+        return { record: { ...record, state: "held", reason }, result: { state: "held", reason } };
+      if (current.now < confirmed.holdUntil) return { record, result: { state: "waiting" } };
+      return {
+        record: { ...record, state: "submitted", claimId: input.claimId },
+        result: { state: "submitted", claimId: input.claimId, confirmation: confirmed },
+      };
+    },
+  );
+}
+
+/** Returns the original draft identity once; clients restore that draft rather than copy it. */
+export function cancelMailDelivery(
+  port: MailDeliveryPort,
+  ownerId: string,
+  confirmationId: string,
+) {
+  return port.transact<{ state: "cancelled"; draftId: string } | { state: "unavailable" }>(
+    ownerId,
+    confirmationId,
+    (record) => {
+      if (
+        !record ||
+        record.confirmation.snapshot.ownerId !== ownerId ||
+        record.confirmation.id !== confirmationId ||
+        (record.state !== "confirmed" && record.state !== "held")
+      )
+        return { record, result: { state: "unavailable" } };
+      return {
+        record: { ...record, state: "cancelled" },
+        result: {
+          state: "cancelled",
+          draftId: record.confirmation.snapshot.draftId,
+        },
+      };
+    },
+  );
+}
+
+/** An adapter may report failed only when it can prove no provider effect occurred. */
+export type MailProviderReceipt =
+  { state: "accepted"; providerReceipt: string } | { state: "failed" } | { state: "unknown" };
+
+export function settleMailDelivery(
+  port: MailDeliveryPort,
+  input: { ownerId: string; confirmationId: string; claimId: string; receipt: MailProviderReceipt },
+) {
+  return port.transact<boolean>(input.ownerId, input.confirmationId, (record) => {
+    if (
+      !record ||
+      record.confirmation.snapshot.ownerId !== input.ownerId ||
+      record.confirmation.id !== input.confirmationId ||
+      (record.state !== "submitted" &&
+        !(record.state === "uncertain" && input.receipt.state === "accepted")) ||
+      record.claimId !== input.claimId
+    )
+      return { record, result: false };
+    return {
+      record: {
+        ...record,
+        state: input.receipt.state === "unknown" ? "uncertain" : input.receipt.state,
+        ...(input.receipt.state === "accepted"
+          ? { providerReceipt: input.receipt.providerReceipt }
+          : {}),
+      },
+      result: true,
+    };
+  });
+}

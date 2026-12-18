@@ -101,7 +101,7 @@ export function habitWeekProgress(input: HabitWeekInput): HabitWeekProgress {
   const history = readObservationHistory(input.observations, {
     ...scope,
     trackerIds: [week.trackerId],
-    search: undefined,
+    search: "",
   });
   if (!scope.trackerIds.includes(week.trackerId) || history.coverage !== "complete")
     return {

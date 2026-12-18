@@ -228,12 +228,16 @@ describe("revisioned observations", () => {
     };
     expect(applyObservation(state, direct, context).records).toHaveLength(2);
     expect(() =>
-      applyObservation(state, { ...direct, linkedObservationId: state.records[0]?.id }, context),
+      applyObservation(
+        state,
+        { ...direct, linkedObservationId: state.records[0]?.id ?? "missing" },
+        context,
+      ),
     ).toThrow("expected revision");
     expect(() =>
       applyObservation(
         state,
-        { ...direct, linkedObservationId: state.records[0]?.id, expectedRevision: 0 },
+        { ...direct, linkedObservationId: state.records[0]?.id ?? "missing", expectedRevision: 0 },
         context,
       ),
     ).toThrow("conflict");
@@ -269,7 +273,7 @@ describe("revisioned observations", () => {
         value: 15,
         requestId: "timer",
         source: { kind: "timer", id: "session" },
-        linkedObservationId: state.records[0]?.id,
+        linkedObservationId: state.records[0]?.id ?? "missing",
         expectedRevision: 1,
       },
       context,

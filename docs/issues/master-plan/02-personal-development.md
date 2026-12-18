@@ -17,6 +17,8 @@
 
 ## D2 · Observations and check-ins
 
+**Adapter evidence — Tasks owner.** The unregistered observation adapter preserves one owner/occurrence/step binding, explicit timer/direct links, source revisions and authoritative tracker grants. Focused tests cover the `0, 18, 15, 15, 0, 0` replay, old-request retries after correction, sensitive tracker denial, permission-filtered history and content-free erasure markers. Remaining: owner-locked durable storage, verified I1 context, chart/API/MCP wiring, Undo, Trash/restore, export and cross-device integration acceptance.
+
 - [ ] Bind confirmed chart steps to one observation per owner, occurrence and step across response revisions. Link direct entries and timers explicitly. Distinguish unanswered from No. Replay draft, confirm 18 minutes, correct to 15, retry offline, erase and rerun. Expect 0, 18, 15, 15, 0, 0.
 - [ ] Log a reliable observation with actor, source and Undo once across devices. Keep a sensitive observation private by default. Verify it cannot influence another workspace, a shared Project or an agent export without a specific grant.
 - [ ] **Tasks** introduce typed definitions and dated entries for yes/no, count, duration, rating, quantity with unit and short text. Record owner, observed time, zone, logging time, source and revision. Preserve units when editing a definition.
@@ -25,6 +27,8 @@
 - [ ] Add scoped API and MCP reads and writes with selected trackers, export, Trash, restore and erasure. Require opt-in for sensitive sharing. Test duplicate offline submission, correction after sync, unit changes and a denied tracker in search and totals.
 
 ## D3 · Habits that fit the day
+
+**Adapter evidence — Tasks owner.** Weekly progress uses explicit occurrence links, the supplied week boundary and persisted zone, with prospective targets and one count per eligible window. Focused tests distinguish logged, skipped, paused and unknown windows, preserve progress through corrections/travel and deny unselected or sensitive trackers. Remaining: habit editing/logging UI, durable week/occurrence storage, real C3/P1 integration, quiet-hours/device behavior and complete manual acceptance.
 
 - [ ] Build a habit from a definition, frequency, flexible window, cue and optional protected time. Reuse C3 prompts and P1 availability. “reserve 20 minutes tomorrow?” offers the least disruptive feasible slot. Skipping leaves tomorrow's plan intact.
 - [ ] Distinguish planned sessions from observations. Link an entry to a specific occurrence without inferring completion from a calendar block. Include pause, travel, restart and changing targets prospectively.
@@ -43,6 +47,8 @@
 
 ## D5 · Measure a session
 
+**Adapter evidence — Tasks owner.** The stopped-session confirmation bridge keeps preview/discard unlogged, preserves active minutes and explicit chart links, and guards every reconfirmation revision. Focused tests cover 18-to-15 correction, duplicate confirmation, stale/conflicting retries, denial and erasure. Remaining: C4 timer lifecycle, sleep/restart recovery, native controls, durable synchronization, weekly/Goal presentation and midnight/zone acceptance.
+
 [Tasks comparisons](standalone.md#tasks) · Reuse C4 timing and D2 observations from Habits.
 
 - [ ] Offer Start next to direct entry for a duration habit. Show elapsed time, Pause and Stop without opening a task. Recover one session across sleep and restart. Use a generic locked preview by default and require opt-in for more detail.
@@ -51,6 +57,8 @@
 - [ ] Verify a session spanning midnight, a device zone change, simultaneous stops and erasure. Show missing days as unknown. Keep D3’s one suggestion per week even after correcting a log.
 
 ## D6 · Habit and goal upkeep
+
+**Adapter evidence — Tasks owner.** The weekly adjustment adapter keeps one decision identity through correction, dismissal and device retries. Decisions store opaque digests of versioned references, and proposal/read/answer reload permitted progress and revalidate current authorized availability, deadlines and revision; an accepted retry produces no new scheduling action. Focused observation/ritual verification passes 85 tests with one worker. Remaining: durable uniqueness, real P1 availability, M3/Today/P4 handoffs, goal/Finance projections, quiet-hours and end-to-end upkeep acceptance. No checklist item is closed by these fixture-backed adapters.
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · These checks run within Tasks. Morning and evening charts remain voluntary inputs.
 

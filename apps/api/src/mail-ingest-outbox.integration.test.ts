@@ -36,9 +36,9 @@ type RemoteMessage = NonNullable<NormalizedRemoteMailThread["messages"]>[number]
 
 function message(
   id: string,
-  overrides: Partial<RemoteMessage> & { mailbox?: string } = {},
+  overrides: Partial<RemoteMessage> & { mailbox?: string; unverified?: boolean } = {},
 ): NormalizedRemoteMailThread {
-  const { mailbox = "INBOX", ...rest } = overrides;
+  const { mailbox = "INBOX", unverified = false, ...rest } = overrides;
   const projected: RemoteMessage = {
     attachments: [],
     authenticationResults: [
@@ -67,6 +67,7 @@ function message(
     to: [{ address: accountAddress, name: "Person" }],
     ...rest,
   };
+  if (unverified) delete projected.authenticationEvidence;
   return {
     bodyText: projected.bodyText,
     from: projected.from,
@@ -217,7 +218,7 @@ describe.sequential("mail ingest outbox", () => {
     await sync([
       message("no-header", {
         authenticationResults: [],
-        authenticationEvidence: undefined,
+        unverified: true,
         deliveredTo: null,
         messageId: null,
       }),

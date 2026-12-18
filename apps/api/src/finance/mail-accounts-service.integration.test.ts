@@ -51,6 +51,12 @@ function stamped(from: string) {
     `icloud.com; dmarc=pass header.from=${domain}`,
   ];
 }
+function unverified<
+  T extends { authenticationEvidence?: MailSearchMessage["authenticationEvidence"] },
+>(value: T) {
+  const { authenticationEvidence: _evidence, ...rest } = value;
+  return rest;
+}
 const page = (
   opened: MailSearchMessage[],
   cursor: string | null,
@@ -599,7 +605,7 @@ describe.sequential("Finance accounts found in Mail", () => {
       accept = request.open;
       return page(
         [
-          { ...statement, authenticationResults: [], authenticationEvidence: undefined },
+          { ...unverified(statement), authenticationResults: [] },
           {
             ...statement,
             remoteMessageId: "message-2",
@@ -610,11 +616,10 @@ describe.sequential("Finance accounts found in Mail", () => {
             },
           },
           {
-            ...statement,
+            ...unverified(statement),
             remoteMessageId: "message-3",
             // Written by the sender, not stamped by Gmail.
             authenticationResults: ["mx.evil.example; dmarc=pass header.from=chase.com"],
-            authenticationEvidence: undefined,
           },
         ],
         null,
@@ -648,8 +653,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     f.script(f.gmail.id, (request) => {
       expect(
         request.open({
-          ...header("alerts@chase.com"),
-          authenticationEvidence: undefined,
+          ...unverified(header("alerts@chase.com")),
           authenticationResults: [
             "mx.google.com; dkim=pass",
             "mx.google.com; dmarc=pass header.from=chase.com",
@@ -683,9 +687,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     f.script(
       f.gmail.id,
       (request) => {
-        expect(
-          request.open({ ...header("alerts@chase.com"), authenticationEvidence: undefined }),
-        ).toBe(false);
+        expect(request.open(unverified(header("alerts@chase.com")))).toBe(false);
         return page([], "next-page", 1, 2);
       },
       page([message(2, "alerts@discover.com", "Statement", "Card ending 7710")], null, 1, 2),
@@ -845,7 +847,7 @@ describe.sequential("Finance accounts found in Mail", () => {
         })),
       })
       .where(eq(financeMailScanRuns.userId, f.owner.id));
-    f.script(f.gmail.id, page([{ ...evidence, authenticationEvidence: undefined }], null));
+    f.script(f.gmail.id, page([unverified(evidence)], null));
     await f.service.runDueScans();
     const result = await f.service.getFinanceMailAccounts(f.owner.id);
     expect(result.finds).toEqual([]);

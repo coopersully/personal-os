@@ -39,6 +39,12 @@
 
 ## F4 · Finish the shared channel
 
+**Intelligence and audit** owns F4. The focused [PostgreSQL regression](../../../apps/api/src/finance/channel-parity.integration.test.ts)
+passed for the [read-only parity check](../../../scripts/finance-channel-parity.sql), including
+ordered reply sources, owner isolation and held conflicts. Responder bylines, live Claude and
+Codex continuation, and the [archive retirement gates](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release)
+still need evidence. Live SMS and provider checks require separate authorization.
+
 - [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.
 - [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
 - [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.

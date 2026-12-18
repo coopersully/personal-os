@@ -3,6 +3,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ItemReview, MailQuestionsReview, readWorkItems, reviewExit } from "./item-review";
 
@@ -28,6 +29,7 @@ const h = vi.hoisted(() => ({
   answerMailQuestion: vi.fn(),
   replace: vi.fn(),
   push: vi.fn(),
+  offerLink: vi.fn(),
   toast: {
     loading: vi.fn(() => "toast"),
     success: vi.fn(),
@@ -42,6 +44,7 @@ vi.mock("expo-router", () => ({
 vi.mock("../finances/data", () => ({
   useFinance: () => ({ api: h, owner: "demo", currentSession: () => h.live }),
 }));
+vi.mock("../links/pending", () => ({ offerLink: h.offerLink }));
 vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), h.toast) }));
 
 const id = "10000000-0000-4000-8000-000000000001";
@@ -83,8 +86,8 @@ const openQuestion = {
   ],
 };
 
-function show(children: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const freshClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function show(children: ReactNode, client = freshClient()) {
   return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
 }
 
@@ -102,6 +105,7 @@ function expectNoInlineResult() {
 
 beforeEach(() => {
   h.live = true;
+  Platform.OS = "web";
 });
 afterEach(() => {
   cleanup();
@@ -413,4 +417,106 @@ it("shows an item without its own action as a card that can only wait", async ()
   show(<ItemReview workspace="tasks" item={`reconnect:tasks:${id}`} />);
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
   expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Later"]);
+});
+
+/** A client whose cache already holds a workspace's work items, read a moment ago. */
+function cachedClient(workspace: string, items: unknown[]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
+  client.setQueryData(["decisions", "demo", "work-items", workspace], {
+    items,
+    unavailable: false,
+  });
+  return client;
+}
+
+it("reads afresh on open even when a recent page without the item is cached", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention]));
+  h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />, cachedClient("tasks", []));
+  expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
+  expect(h.listAgentAccessWorkItems).toHaveBeenCalledTimes(1);
+  expect(h.replace).not.toHaveBeenCalled();
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("keeps the review open with Retry when the fresh read fails over a cached page", async () => {
+  h.listAgentAccessWorkItems.mockRejectedValueOnce(Error("offline"));
+  show(<ItemReview workspace="tasks" item={`attention:${id}`} />, cachedClient("tasks", []));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this review", expect.anything()),
+  );
+  expect(h.replace).not.toHaveBeenCalled();
+  expect(h.toast.info).not.toHaveBeenCalled();
+  // A successful read that confirms the item is gone still closes the review.
+  h.listAgentAccessWorkItems.mockResolvedValue(page([]));
+  const [, options] = h.toast.error.mock.calls[0] as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks/decisions"));
+  expect(h.toast.info).toHaveBeenCalledWith("Review unavailable", expect.anything());
+});
+
+it("waits for a fresh read before saying no Mail questions are waiting", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  show(<MailQuestionsReview />, cachedClient("mail", []));
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  expect(h.replace).not.toHaveBeenCalled();
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("does not leave the questions when their fresh read fails", async () => {
+  h.listAgentAccessWorkItems.mockRejectedValue(Error("offline"));
+  show(<MailQuestionsReview />, cachedClient("mail", []));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this review", expect.anything()),
+  );
+  expect(h.replace).not.toHaveBeenCalled();
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("offers Retry when an item's own details can't be read", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([attention]));
+  h.listAttentionItems
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue([{ id, version: 2 }]);
+  const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this item", {
+      id: `attention-demo-${id}`,
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
+  );
+  expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+  const [, options] = h.toast.error.mock.calls[0] as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mark resolved" })).toBeEnabled());
+  view.unmount();
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockRejectedValueOnce(Error("offline")).mockResolvedValue(openQuestion);
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t load this question", {
+      id: `mail-question-demo-${id}`,
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
+  );
+  const [, retry] = h.toast.error.mock.calls.at(-1) as [
+    string,
+    { action: { onClick: () => void } },
+  ];
+  retry.action.onClick();
+  expect(await screen.findByRole("button", { name: "Yes" })).toBeVisible();
+  expectNoInlineResult();
+});
+
+it("opens the question's conversation through the native link opener on iPhone", async () => {
+  Platform.OS = "ios";
+  h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  show(<ItemReview workspace="mail" item={`mail-question:${id}`} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }));
+  expect(h.offerLink).toHaveBeenCalledWith({ kind: "conversation", id: thread });
+  expect(h.push).not.toHaveBeenCalled();
 });

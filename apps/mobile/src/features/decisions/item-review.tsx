@@ -4,11 +4,12 @@ import type { AgentAccessWorkItem, MailStewardshipQuestion } from "@personal-os/
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { dispatch } from "../../navigation/dispatch";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
+import { offerLink } from "../links/pending";
 import { answerFailure } from "../mail/logic";
 
 /** The workspaces whose review links open their decisions screen (inventory A-T7, A-C5, A-M5). */
@@ -17,6 +18,31 @@ type Api = ReturnType<typeof useFinance>["api"];
 
 const unavailableTitle = "Review unavailable";
 const unavailableDetail = "This review is no longer available. It may already be resolved.";
+
+/** A read made on this screen that succeeded: a cached page or a failed reread proves nothing. */
+function freshlyRead(query: {
+  isSuccess: boolean;
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+}) {
+  return query.isSuccess && query.isFetchedAfterMount && !query.isFetching;
+}
+
+/** One retryable Sonner error while a scoped read fails; the shared read toast stays silent. */
+function useReadFailure(
+  query: { isError: boolean; refetch: () => Promise<unknown> },
+  id: string,
+  title: string,
+) {
+  const { isError, refetch } = query;
+  useEffect(() => {
+    if (isError)
+      actionToast(title).error({
+        id,
+        action: { label: "Retry", onClick: () => void refetch() },
+      });
+  }, [isError, refetch, id, title]);
+}
 
 /** Every waiting work item of one workspace, read page by page as the web review session did. */
 export async function readWorkItems(api: Api, workspace: ReviewWorkspace) {
@@ -56,15 +82,11 @@ function useWorkItems(workspace: ReviewWorkspace) {
     queryKey: ["decisions", owner, "work-items", workspace],
     queryFn: () => readWorkItems(api, workspace),
     enabled: !!owner,
+    // A focused review reads afresh even when a recent page is cached: that page can predate it.
+    refetchOnMount: "always",
     meta: { scopedReadFeedback: true },
   });
-  useEffect(() => {
-    if (query.isError)
-      actionToast("Couldn’t load this review").error({
-        id: `work-items-${owner}-${workspace}`,
-        action: { label: "Retry", onClick: () => void query.refetch() },
-      });
-  }, [query.isError, query.refetch, owner, workspace]);
+  useReadFailure(query, `work-items-${owner}-${workspace}`, "Couldn’t load this review");
   return query;
 }
 
@@ -92,8 +114,9 @@ export function ItemReview({
     settled.current = true;
     router.replace(reviewExit(workspace, returnTo) as Href);
   };
-  // A cached page can predate a new item, so only a read made on this screen can say it is gone.
-  const missing = !!query.data && query.isFetchedAfterMount && !query.isFetching && !found;
+  // Only a successful read made on this screen can say the item is gone; a failed one keeps the
+  // review open with its Retry.
+  const missing = freshlyRead(query) && !found;
   const unchecked = missing && query.data?.unavailable;
   useEffect(() => {
     if (!missing || settled.current) return;
@@ -129,6 +152,7 @@ export function ItemReview({
 export function MailQuestionsReview() {
   const query = useWorkItems("mail");
   const empty =
+    freshlyRead(query) &&
     !!query.data &&
     !query.data.unavailable &&
     !query.data.items.some((entry) => entry.id.startsWith("mail-question:"));
@@ -259,6 +283,7 @@ function AttentionAnswer({
     enabled: !!owner,
     meta: { scopedReadFeedback: true },
   });
+  useReadFailure(current, `attention-${owner}-${id}`, "Couldn’t load this item");
   const entry = current.data?.find((candidate) => candidate.id === id);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -342,6 +367,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
     enabled: !!owner,
     meta: { scopedReadFeedback: true },
   });
+  useReadFailure(query, `mail-question-${owner}-${id}`, "Couldn’t load this question");
   const question: MailStewardshipQuestion | undefined =
     query.data?.status === "open" ? query.data : undefined;
   const [typed, setTyped] = useState("");
@@ -416,12 +442,18 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
           />
         </>
       )}
-      <Button
-        label="Open conversation"
-        onPress={() => router.push(`/mail?thread=${question.threadId}` as Href)}
-      />
+      <Button label="Open conversation" onPress={() => openConversation(question.threadId)} />
     </View>
   );
+}
+
+/**
+ * The browser opens a conversation at its canonical Mail address; native Mail reads no `thread`
+ * key, so the iPhone hands it to the link opener, which reads and shows the conversation.
+ */
+function openConversation(threadId: string) {
+  if (Platform.OS === "web") router.push(`/mail?thread=${threadId}` as Href);
+  else offerLink({ kind: "conversation", id: threadId });
 }
 
 /** Keeps the review behind the opened screen, and says so when the link had to be recovered. */

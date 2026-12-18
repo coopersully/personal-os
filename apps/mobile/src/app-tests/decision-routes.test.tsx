@@ -23,7 +23,7 @@ const upkeep = vi.hoisted(() => ({ schedules: [{ state: "active" }] }));
 vi.mock("../features/mail/data", () => ({
   useMailUpkeep: () => ({ data: upkeep, isPending: false }),
 }));
-const params = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+const params = vi.hoisted(() => ({ current: {} as Record<string, string | string[]> }));
 vi.mock("react-native", () => import("../../test/native"));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => params.current,
@@ -37,14 +37,17 @@ vi.mock("../features/decisions/finance-decisions", () => ({
     workspace,
     list,
     preferredMailThread,
+    requestedMailRule,
   }: {
     workspace?: string;
     list?: boolean;
     preferredMailThread?: string;
+    requestedMailRule?: string;
   }) => (
     <p>
       {workspace ?? "all"} {list ? "list" : "stack"}
-      {preferredMailThread ? ` focused ${preferredMailThread}` : ""}
+      {preferredMailThread ? ` thread ${preferredMailThread}` : ""}
+      {requestedMailRule ? ` rule ${requestedMailRule}` : ""}
     </p>
   ),
 }));
@@ -151,7 +154,7 @@ it("opens Mail reviews and questions without the Mail agent and focuses a rule i
     expect(screen.queryByRole("link", { name: "Continue" })).toBeNull();
     params.current = { review: "mail-rule:rule-1" };
     view.rerender(<Mail />);
-    expect(screen.getByText("mail stack focused rule-1")).toBeVisible();
+    expect(screen.getByText("mail stack rule rule-1")).toBeVisible();
     params.current = { view: "questions" };
     view.rerender(<Mail />);
     expect(screen.getByText("mail questions")).toBeVisible();
@@ -159,4 +162,29 @@ it("opens Mail reviews and questions without the Mail agent and focuses a rule i
   } finally {
     upkeep.schedules = [{ state: "active" }];
   }
+});
+
+it.each([
+  [Calendar, "calendar list"],
+  [Tasks, "tasks list"],
+] as const)("treats repeated or empty review parameters as absent", (Route, scope) => {
+  params.current = { review: ["attention:a", "attention:b"], return: "" };
+  const view = render(<Route />);
+  expect(screen.queryByText(/^review/)).toBeNull();
+  expect(screen.getByText(scope)).toBeVisible();
+  params.current = { review: "attention:a", return: ["/tasks", "/tasks?view=all"] };
+  view.rerender(<Route />);
+  expect(screen.getByText(/^review \w+ attention:a none$/)).toBeVisible();
+});
+
+it("reads repeated Mail parameters as absent instead of failing", () => {
+  params.current = {
+    review: ["mail-rule:a", "mail-rule:b"],
+    view: ["questions", "questions"],
+    thread: ["t1", "t2"],
+  };
+  render(<Mail />);
+  expect(screen.getByText("mail stack")).toBeVisible();
+  expect(screen.queryByText("mail questions")).toBeNull();
+  expect(screen.queryByText(/^review/)).toBeNull();
 });

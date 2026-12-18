@@ -346,8 +346,13 @@ Sonner toast with a ten-second Undo that reopens it; `mail-question:<id>` shows 
 reason with its choices or a typed answer and **Open conversation**; `mail-rule:<id>` is the rule
 card the Mail deck focuses first; `mail-run:<id>` shows the turn with every open Mail question;
 `reconnect:<workspace>:<account>` and any other item offer the owner's action through dispatch
-(Settings stays web, package 20). An item not in the workspace's work items closes with one Sonner
-notice; when a source could not be read it says so instead. **Later** closes without answering.
+(Settings stays web, package 20). The work items are read afresh when the
+review opens; only a successful read made on that screen can close it as gone, with one Sonner
+notice (when a source could not be read it says so instead), and a failed read keeps it open with a
+Sonner Retry, as do failed reads of an item's own details. A requested Mail rule shows even after
+"Remind me tomorrow". On iPhone, **Open conversation** goes through the link opener. A repeated or
+empty `review`, `return` or `view` route parameter reads as absent. **Later** closes without
+answering.
 
 Aliases accept only the keys shown; anything extra stays with the family's normal rule. A
 conversation whose last message was removed (404, 403 or 410 on reread) now asks an open reply's

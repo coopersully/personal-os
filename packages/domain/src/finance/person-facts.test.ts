@@ -113,6 +113,13 @@ describe("inferFinanceCommitments", () => {
     });
     // 2025-01-01 is a Wednesday; the first Wednesday after 2026-12-10 is 2026-12-16.
     expect(weekly.basis).toContain("before the next payday on 2026-12-16");
+    const monthEnd = inferFinanceCommitments({
+      ...base,
+      today: "2025-03-01",
+      incomeStreams: [{ status: "active", cadence: "monthly", nextExpectedDate: "2020-03-31" }],
+    });
+    // A February hop must not move a payday on the 31st to the 28th.
+    expect(monthEnd.basis).toContain("before the next payday on 2025-03-31");
   });
 });
 

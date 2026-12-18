@@ -166,7 +166,9 @@ function nextPayAfter(nextExpectedDate: string, cadence: string, today: string):
   }
   // The occurrence helper walks at most 60 steps from its start, so a date older than that is
   // first moved forward in 60-step hops (each hop restarts from the last occurrence on or before
-  // today) until today is within reach.
+  // today) until today is within reach. The stored date stays the anchor, so a monthly payday on
+  // the 31st is not pulled to the 28th by a February hop.
+  const anchor = nextExpectedDate;
   let start = nextExpectedDate;
   for (let hop = 0; hop < 100; hop += 1) {
     const next = financeSetupOccurrencesBetween(
@@ -174,9 +176,16 @@ function nextPayAfter(nextExpectedDate: string, cadence: string, today: string):
       cadence,
       addDays(today, 1),
       addDays(today, 400),
+      anchor,
     )[0];
     if (next) return next;
-    const passed = financeSetupOccurrencesBetween(start, cadence, start, addDays(today, 1)).at(-1);
+    const passed = financeSetupOccurrencesBetween(
+      start,
+      cadence,
+      start,
+      addDays(today, 1),
+      anchor,
+    ).at(-1);
     if (!passed || passed <= start) return null;
     start = passed;
   }

@@ -8,6 +8,15 @@
 
 ## D1 · One goal and its next action
 
+**Owner:** Goals mapping. Read-only owner-scoped Finance adapter and receipt-backed snapshot
+transforms preserve Finance IDs, budget/Knowledge links and money values without name merges.
+Canonical Goal projections omit amounts; removed records and identity conflicts fail closed.
+`finance-mapping.test.ts` and `finance-mapping-reader.test.ts`: eight passed on identical files,
+including retry, rollback, owner denial and removed-record shortcuts.
+Remaining: durable associations/receipts, transactional migration and rollback, archive semantics,
+Finance-authorized service wiring and full candidate/release verification. This slice performs no
+persistent migration and does not complete D1.
+
 - [ ] Map owner-scoped Finance goal records and allocations to canonical Goal IDs. Dry-run, migrate twice and roll back with two same-name goals. Reconcile budgets, balances, evidence and Knowledge links without name-based merging.
 - [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
 - [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.

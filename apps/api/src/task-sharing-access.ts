@@ -11,8 +11,9 @@ export async function sharedProjectOwner(
   db: Reader,
   projectId: string,
   userId: string,
+  lock?: "share",
 ): Promise<string | null> {
-  const [row] = await db
+  const query = db
     .select({ ownerUserId: projectMembers.ownerUserId })
     .from(projectMembers)
     .innerJoin(
@@ -31,6 +32,7 @@ export async function sharedProjectOwner(
       ),
     )
     .limit(1);
+  const [row] = await (lock ? query.for(lock, { of: projectMembers }) : query);
   return row?.ownerUserId ?? null;
 }
 

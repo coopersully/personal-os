@@ -21,7 +21,7 @@ import {
   taskWorkspaceQuerySchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -600,6 +600,81 @@ describe.sequential("friends and shared Projects", () => {
       legacyStatus: "inbox",
     });
     await sharing.leave(project.id, as("sam"));
+  });
+
+  it("rechecks membership on create and never replays a Task moved into private work", async () => {
+    const projects = createTaskProjectService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "secret",
+    });
+    const { id } = await projects.create(
+      createTaskProjectInputSchema.parse({
+        listId,
+        name: "Packing plan",
+        idempotencyKey: crypto.randomUUID(),
+      }),
+      as("avery"),
+    );
+    const rejoin = async () => {
+      const link = await sharing.createInviteLink(id, as("avery"));
+      await sharing.acceptInvite({ token: link.token }, as("sam"));
+    };
+    await rejoin();
+    const request = { projectId: id, title: "Get boxes", idempotencyKey: crypto.randomUUID() };
+    const created = await createTask("sam", { ...request, listId });
+    expect(await createTask("sam", request)).toEqual(created);
+
+    // Hold new work at its destination lock and a replay at its idempotency lock
+    // until both requests have observed membership, then revoke it.
+    const { waiting } = await database.db.transaction(async (tx) => {
+      await tx.select().from(taskProjects).where(eq(taskProjects.id, id)).for("update");
+      const key = `task-create:${ids.avery}:${request.idempotencyKey}`;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      const waiting = Promise.allSettled([
+        createTask("sam", { projectId: id, title: "No longer allowed" }),
+        createTask("sam", { ...request, listId }),
+      ]);
+      await vi.waitFor(
+        async () => {
+          const locks = await tx.execute(sql`
+          SELECT DISTINCT pid FROM pg_locks
+          WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `);
+          expect(locks.rowCount).toBe(2);
+        },
+        { timeout: 10_000 },
+      );
+      await sharing.leave(id, as("sam"));
+      return { waiting };
+    });
+    for (const result of await waiting) {
+      expect(result).toMatchObject({ status: "rejected", reason: { code: "not_found" } });
+    }
+    expect((await listTasks("avery", { projectId: id })).items.map((task) => task.id)).toEqual([
+      created.id,
+    ]);
+
+    const personal = { title: "Buy tape", listId, idempotencyKey: crypto.randomUUID() };
+    const own = await createTask("avery", personal);
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    const destination = { destinationListId: inbox.id };
+    for (const task of [created, own]) {
+      const { previewToken } = await tasks.previewMove(task.id, destination, as("avery"));
+      await tasks.move(task.id, { ...destination, previewToken }, as("avery"));
+    }
+    await tasks.update(created.id, { title: "Private follow-up" }, as("avery"));
+    await rejoin();
+    await expect(createTask("sam", { ...request, listId })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(createTask("sam", request)).rejects.toMatchObject({ code: "not_found" });
+    expect(await createTask("avery", personal)).toMatchObject({ id: own.id, listId: inbox.id });
+    await sharing.leave(id, as("sam"));
   });
 
   it("expires links after seven days", async () => {

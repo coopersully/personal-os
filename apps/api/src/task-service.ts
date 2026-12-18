@@ -429,6 +429,17 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return project;
   }
 
+  async function requireSharedCreatorAccess(
+    transaction: DbTransaction,
+    projectId: string,
+    ownerId: string,
+    viewerId: string,
+  ) {
+    if ((await sharedProjectOwner(transaction, projectId, viewerId, "share")) !== ownerId) {
+      throw new AppError("not_found", "The destination task Project was not found.");
+    }
+  }
+
   async function resolveExistingReplay(
     transaction: DbTransaction,
     input: CreateTaskInput,
@@ -436,7 +447,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     viewerId: string,
   ): Promise<Task | null> {
     if (!input.idempotencyKey) return null;
-    const replay = (
+    const existing = (
       await transaction
         .select()
         .from(reminders)
@@ -449,7 +460,36 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         )
         .limit(1)
     )[0];
-    if (!replay) return null;
+    if (!existing) return null;
+
+    // A key identifies an earlier write, not current access. Recheck the original
+    // member and lock the Task in that Project before consulting its creation audit.
+    let replay = existing;
+    if (userId !== viewerId) {
+      if (
+        !input.projectId ||
+        existing.taskProjectId !== input.projectId ||
+        existing.createdByUserId !== viewerId
+      ) {
+        throw new AppError("not_found", "The Task was not found.");
+      }
+      await requireSharedCreatorAccess(transaction, input.projectId, userId, viewerId);
+      const [current] = await transaction
+        .select()
+        .from(reminders)
+        .where(
+          and(
+            eq(reminders.id, existing.id),
+            eq(reminders.userId, userId),
+            eq(reminders.taskProjectId, input.projectId),
+            eq(reminders.createdByUserId, viewerId),
+            isNull(reminders.deletedAt),
+          ),
+        )
+        .for("share");
+      if (!current) throw new AppError("not_found", "The Task was not found.");
+      replay = current;
+    }
 
     let originalListId = input.listId;
     if (!originalListId) {
@@ -459,7 +499,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           .from(auditEvents)
           .where(
             and(
-              eq(auditEvents.userId, userId),
+              eq(auditEvents.userId, viewerId),
               eq(auditEvents.entityType, "task"),
               eq(auditEvents.entityId, replay.id),
               eq(auditEvents.action, "task.created"),
@@ -706,6 +746,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 destination.id,
               )
             : null;
+          if (sharedOwner && project) {
+            await requireSharedCreatorAccess(
+              transaction,
+              project.id,
+              sharedOwner,
+              context.principal.userId,
+            );
+          }
           const activeReminder =
             input.activeReminder ??
             (await readActiveReminderPreferences(transaction, context.principal.userId))

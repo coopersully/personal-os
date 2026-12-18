@@ -767,6 +767,154 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(2);
   });
 
+  it.each([
+    { attestedAnswer: null, legacyAnswer: null },
+    { attestedAnswer: "not_mine" as const, legacyAnswer: null },
+    { attestedAnswer: null, legacyAnswer: "closed" as const },
+    { attestedAnswer: "not_mine" as const, legacyAnswer: "closed" as const },
+  ])(
+    "forward compatibility with pre-existing mixed keys %j",
+    async ({ attestedAnswer, legacyAnswer }) => {
+      const f = await fixture();
+      f.script(
+        f.gmail.id,
+        page([message(1, "alerts@discover.com", "Statement", "Card ending 7710")], null),
+      );
+      await f.service.scanFinanceMailAccounts(f.context);
+      await f.drain();
+      const find = required((await f.service.getFinanceMailAccounts(f.owner.id)).finds[0]);
+      if (attestedAnswer)
+        await f.service.answerFinanceMailAccount(
+          find.id,
+          { revision: find.revision, answer: attestedAnswer },
+          f.context,
+        );
+      const [attested] = await database.db
+        .select()
+        .from(financeMailAccountFinds)
+        .where(eq(financeMailAccountFinds.id, find.id));
+      const original = required(attested);
+      const legacyId = crypto.randomUUID();
+      await database.db.insert(financeMailAccountFinds).values({
+        ...original,
+        id: legacyId,
+        findKey: original.findKey.replace(/^attested:v2:/, ""),
+        sender: "unverified@example.net",
+        answer: legacyAnswer,
+        answeredAt: legacyAnswer ? start : null,
+        revision: 1,
+      });
+      f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+      f.script(
+        f.gmail.id,
+        page([message(2, "alerts@discover.com", "Statement", "Card ending 7710", 20)], null),
+      );
+      await f.service.scanFinanceMailAccounts(f.context);
+      await expect(f.service.runDueScans()).resolves.toMatchObject({ claimed: 1 });
+      expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+        state: "done",
+        mailboxes: [expect.objectContaining({ state: "done", failure: null })],
+      });
+      const stored = await database.db
+        .select()
+        .from(financeMailAccountFinds)
+        .where(eq(financeMailAccountFinds.userId, f.owner.id));
+      expect(stored).toHaveLength(2);
+      expect(stored.filter((row) => row.findKey.startsWith("attested:v2:"))).toHaveLength(1);
+      expect(stored.find((row) => row.id === find.id)).toMatchObject({
+        findKey: original.findKey,
+        sender: original.sender,
+      });
+      expect(stored.find((row) => row.id === legacyId)).toMatchObject({
+        findKey: original.findKey.replace(/^attested:v2:/, ""),
+        sender: "unverified@example.net",
+        answer: legacyAnswer,
+      });
+      const actionable = (await f.service.getFinanceMailAccounts(f.owner.id)).finds;
+      expect(actionable).toHaveLength(attestedAnswer || legacyAnswer ? 0 : 1);
+      if (actionable.length) expect(actionable[0]?.id).toBe(find.id);
+      if (legacyAnswer) {
+        const current = required(stored.find((row) => row.id === find.id));
+        await expect(
+          f.service.answerFinanceMailAccount(
+            find.id,
+            { revision: current.revision, answer: "closed" },
+            f.context,
+          ),
+        ).rejects.toMatchObject({ code: "conflict" });
+        await f.service.answerFinanceMailAccount(
+          legacyId,
+          { revision: 1, answer: null },
+          f.context,
+        );
+        expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(
+          attestedAnswer ? 0 : 1,
+        );
+        await expect(
+          f.service.answerFinanceMailAccount(legacyId, { revision: 1, answer: null }, f.context),
+        ).rejects.toMatchObject({ code: "conflict" });
+        const [undone] = await database.db
+          .select()
+          .from(financeMailAccountFinds)
+          .where(eq(financeMailAccountFinds.id, legacyId));
+        expect(undone).toMatchObject({
+          id: legacyId,
+          revision: 2,
+          answer: null,
+          sender: "unverified@example.net",
+          findKey: original.findKey.replace(/^attested:v2:/, ""),
+        });
+      }
+      if (!attestedAnswer && !legacyAnswer) {
+        const other = await fixture();
+        expect((await other.service.getFinanceMailAccounts(other.owner.id)).finds).toEqual([]);
+        await expect(
+          other.service.answerFinanceMailAccount(
+            find.id,
+            { revision: find.revision, answer: "closed" },
+            other.context,
+          ),
+        ).rejects.toMatchObject({ code: "not_found" });
+      }
+    },
+  );
+
+  it("revalidates at most one of two raw key formats without dropping history", async () => {
+    const f = await fixture();
+    const evidence = message(1, "alerts@discover.com", "Statement", "Card ending 7710");
+    f.script(f.gmail.id, page([evidence], null));
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const find = required((await f.service.getFinanceMailAccounts(f.owner.id)).finds[0]);
+    const [original] = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.id, find.id));
+    const first = required(original),
+      secondId = crypto.randomUUID();
+    await database.db
+      .update(financeMailAccountFinds)
+      .set({ findKey: first.findKey.replace(/^attested:v2:/, "") })
+      .where(eq(financeMailAccountFinds.id, first.id));
+    await database.db
+      .insert(financeMailAccountFinds)
+      .values({ ...first, id: secondId, findKey: "discover:7710", sender: "legacy@example.net" });
+    for (let n = 0; n < 2; n++) {
+      f.advance(financeMailScanTiming.reuseFinishedMs + 1);
+      f.script(f.gmail.id, page([evidence], null));
+      await f.service.scanFinanceMailAccounts(f.context);
+      await f.drain();
+      expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan?.state).toBe("done");
+    }
+    const stored = await database.db
+      .select()
+      .from(financeMailAccountFinds)
+      .where(eq(financeMailAccountFinds.userId, f.owner.id));
+    expect(stored.map((row) => row.id).sort()).toEqual([first.id, secondId].sort());
+    expect(stored.filter((row) => row.findKey.startsWith("attested:v2:"))).toHaveLength(1);
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toHaveLength(1);
+  });
+
   it("invalidates a visible sibling once when a hidden legacy product is revalidated", async () => {
     const f = await fixture();
     const card = message(1, "alerts@discover.com", "Statement", "Card ending 7710");

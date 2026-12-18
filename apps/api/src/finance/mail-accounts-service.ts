@@ -30,7 +30,7 @@ import {
   findFinanceMailAccount,
   mailProviderAuthentication,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import type { ConnectedMailGateway, MailboxScanOutcome } from "../connector-service.js";
 import { AppError } from "../errors.js";
@@ -73,14 +73,40 @@ export const financeMailScanTiming = {
 // The last four alone cannot identify a product. Without a suffix the strongest
 // source available is one provider thread in one of the owner's mailboxes.
 const VERIFIED_FIND_PREFIX = "attested:v2:";
-const legacyFindKey = (find: Found) =>
-  JSON.stringify([
+type FindIdentity = Pick<
+  Found,
+  "institutionKey" | "kind" | "last4" | "mailAccountId" | "remoteThreadId"
+>;
+const identityParts = (find: FindIdentity) =>
+  [
     find.institutionKey,
     find.kind,
-    find.last4 ?? [find.mailAccountId, find.remoteThreadId],
-  ]);
+    find.last4 ?? ([find.mailAccountId, find.remoteThreadId] as const),
+  ] as const;
+const legacyFindKey = (find: FindIdentity) => JSON.stringify(identityParts(find));
+const findKey = (find: FindIdentity) => VERIFIED_FIND_PREFIX + legacyFindKey(find);
+const equivalentFindWhere = (userId: string, find: FindIdentity) => {
+  const [institution, kind, suffix] = identityParts(find);
+  return and(
+    eq(financeMailAccountFinds.userId, userId),
+    eq(financeMailAccountFinds.institutionKey, institution),
+    eq(financeMailAccountFinds.kind, kind),
+    typeof suffix === "string"
+      ? eq(financeMailAccountFinds.last4, suffix)
+      : and(
+          isNull(financeMailAccountFinds.last4),
+          eq(financeMailAccountFinds.mailAccountId, suffix[0]),
+          eq(financeMailAccountFinds.remoteThreadId, suffix[1]),
+        ),
+  );
+};
 
-const findKey = (find: Found) => VERIFIED_FIND_PREFIX + legacyFindKey(find);
+const legacyDecisionWhere = (userId: string, find: FindIdentity) =>
+  and(
+    equivalentFindWhere(userId, find),
+    isNotNull(financeMailAccountFinds.answer),
+    sql`${financeMailAccountFinds.findKey} NOT LIKE ${`${VERIFIED_FIND_PREFIX}%`}`,
+  );
 
 function value(row: Row): FinanceMailAccountFind {
   return {
@@ -221,9 +247,20 @@ export function createFinanceMailAccountsService({
       .select()
       .from(financeMailAccountFinds)
       .where(
-        and(eq(financeMailAccountFinds.userId, userId), isNull(financeMailAccountFinds.answer)),
+        and(
+          eq(financeMailAccountFinds.userId, userId),
+          or(
+            isNull(financeMailAccountFinds.answer),
+            sql`${financeMailAccountFinds.findKey} NOT LIKE ${`${VERIFIED_FIND_PREFIX}%`}`,
+          ),
+        ),
       )
       .orderBy(desc(financeMailAccountFinds.receivedAt), desc(financeMailAccountFinds.id));
+    const legacyDecisions = new Set(
+      rows
+        .filter((row) => row.answer !== null && !row.findKey.startsWith(VERIFIED_FIND_PREFIX))
+        .map(findKey),
+    );
     const enabledIds = new Set(enabled.map((row) => row.id));
     const run = await latestRun(userId);
     const unchecked = enabled.filter(
@@ -236,7 +273,12 @@ export function createFinanceMailAccountsService({
         : {}),
       // A bank linked since the scan answers its own find.
       finds: rows
-        .filter((row) => row.findKey.startsWith(VERIFIED_FIND_PREFIX))
+        .filter(
+          (row) =>
+            row.answer === null &&
+            row.findKey.startsWith(VERIFIED_FIND_PREFIX) &&
+            !legacyDecisions.has(findKey(row)),
+        )
         .filter((row) => enabledIds.has(row.mailAccountId))
         .filter((row) => !financeMailAccountIsLinked(row, linked))
         .map(value),
@@ -409,26 +451,36 @@ export function createFinanceMailAccountsService({
                 eq(table.remoteThreadId, find.remoteThreadId),
               ),
         );
+        // All writers lock the attested row before related legacy decision rows.
+        const [attested] = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(and(eq(table.userId, run.userId), eq(table.findKey, key)))
+          .for("update");
         const legacy = await tx
-          .select({ answer: table.answer })
+          .select({ id: table.id, answer: table.answer })
           .from(table)
           .where(legacyMatches)
+          .orderBy(asc(table.createdAt), asc(table.id))
           .for("update");
         if (legacy.some((row) => row.answer !== null)) continue;
-        const revalidated = await tx
-          .update(table)
-          .set({
-            findKey: key,
-            revision: sql`${table.revision} + 1`,
-            institution: find.institution,
-            mailAccountId: find.mailAccountId,
-            sender: find.sender,
-            remoteThreadId: find.remoteThreadId,
-            receivedAt: find.receivedAt,
-            updatedAt: stamp,
-          })
-          .where(and(legacyMatches, isNull(table.answer)))
-          .returning({ id: table.id });
+        const revalidateId = !attested ? legacy[0]?.id : undefined;
+        const revalidated = revalidateId
+          ? await tx
+              .update(table)
+              .set({
+                findKey: key,
+                revision: sql`${table.revision} + 1`,
+                institution: find.institution,
+                mailAccountId: find.mailAccountId,
+                sender: find.sender,
+                remoteThreadId: find.remoteThreadId,
+                receivedAt: find.receivedAt,
+                updatedAt: stamp,
+              })
+              .where(and(legacyMatches, eq(table.id, revalidateId), isNull(table.answer)))
+              .returning({ id: table.id })
+          : [];
         const [row] = await tx
           .insert(financeMailAccountFinds)
           .values({
@@ -853,6 +905,31 @@ export function createFinanceMailAccountsService({
       context: FinanceMutationContext,
     ): Promise<{ find: FinanceMailAccountFind }> {
       return db.transaction(async (tx) => {
+        // Discover identity without locking, then lock canonical before legacy on Undo.
+        const [candidate] = await tx
+          .select()
+          .from(financeMailAccountFinds)
+          .where(
+            and(
+              eq(financeMailAccountFinds.id, id),
+              eq(financeMailAccountFinds.userId, context.userId),
+            ),
+          );
+        if (
+          candidate &&
+          input.answer === null &&
+          !candidate.findKey.startsWith(VERIFIED_FIND_PREFIX)
+        )
+          await tx
+            .select({ id: financeMailAccountFinds.id })
+            .from(financeMailAccountFinds)
+            .where(
+              and(
+                eq(financeMailAccountFinds.userId, context.userId),
+                eq(financeMailAccountFinds.findKey, findKey(candidate)),
+              ),
+            )
+            .for("update");
         const [before] = await tx
           .select()
           .from(financeMailAccountFinds)
@@ -872,6 +949,18 @@ export function createFinanceMailAccountsService({
             "conflict",
             "This account needs verified Mail evidence before it can be answered.",
           );
+        if (input.answer !== null && before.findKey.startsWith(VERIFIED_FIND_PREFIX)) {
+          const [prior] = await tx
+            .select({ id: financeMailAccountFinds.id })
+            .from(financeMailAccountFinds)
+            .where(legacyDecisionWhere(context.userId, before))
+            .for("share");
+          if (prior)
+            throw new AppError(
+              "conflict",
+              "A previous answer already covers this account. Undo that answer before reviewing it again.",
+            );
+        }
         const [enabled] = await tx
           .select({ id: calendarAccounts.id })
           .from(calendarAccounts)
@@ -898,6 +987,22 @@ export function createFinanceMailAccountsService({
           .where(eq(financeMailAccountFinds.id, before.id))
           .returning();
         if (!after) throw new AppError("internal_error", "The answer could not be saved.");
+        if (
+          input.answer === null &&
+          before.answer !== null &&
+          !before.findKey.startsWith(VERIFIED_FIND_PREFIX)
+        )
+          await tx
+            .update(financeMailAccountFinds)
+            .set({ revision: sql`${financeMailAccountFinds.revision} + 1`, updatedAt: stamp })
+            .where(
+              and(
+                eq(financeMailAccountFinds.userId, context.userId),
+                eq(financeMailAccountFinds.findKey, findKey(before)),
+                isNull(financeMailAccountFinds.answer),
+              ),
+            );
+
         await tx.insert(auditEvents).values(
           auditValues({
             action: "finance.mail_account_answered",

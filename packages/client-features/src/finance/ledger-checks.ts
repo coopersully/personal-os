@@ -1,6 +1,7 @@
 import type { FinanceAccount, FinanceLedgerHealth } from "@personal-os/domain";
 
-type AccountLabel = Pick<FinanceAccount, "id" | "name" | "currencyCode">;
+type AccountLabel = Pick<FinanceAccount, "id" | "name" | "currencyCode"> &
+  Partial<Pick<FinanceAccount, "institution" | "accountMask">>;
 
 /** Present server evidence without recomputing reconciliation or scoring forecasts on a client. */
 export function financeLedgerEvidence(health: FinanceLedgerHealth, accounts: readonly AccountLabel[]) {
@@ -12,7 +13,9 @@ export function financeLedgerEvidence(health: FinanceLedgerHealth, accounts: rea
       : "incomplete";
   const rows = (balances ?? []).map((row) => {
     const account = accounts.find((account) => account.id === row.accountId);
-    const title = account?.name ?? `Account ${row.accountId}`;
+    const title = account
+      ? [account.name, account.institution, account.accountMask ? `••${account.accountMask}` : `Account ${account.id}`].filter(Boolean).join(" · ")
+      : `Account ${row.accountId}`;
     if (row.state === "unverifiable") {
       const reasons: Record<string, { status: string; description: string }> = {
         too_few_snapshots: {

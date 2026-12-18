@@ -21,7 +21,7 @@ describe("ledger evidence presentation", () => {
       { state: "broken", accountId: "cash", gapCents: -1234, from: "2026-12-01", through: "2026-12-16" },
     ] }, accounts);
     expect(result.coverage).toBe("broken");
-    expect(result.balances.rows[0]).toMatchObject({ title: "Checking", status: "Balance mismatch" });
+    expect(result.balances.rows[0]).toMatchObject({ title: "Checking · Account cash", status: "Balance mismatch" });
     expect(result.balances.rows[0]?.description).toContain("2026-12-01 through 2026-12-16");
     expect(result.balances.rows[0]?.description).toContain("-12.34 USD");
   });
@@ -74,4 +74,19 @@ describe("ledger evidence presentation", () => {
     ] }, accounts);
     expect(result.coverage).toBe("reconciled");
   });
+});
+
+it("distinguishes same-name accounts by institution and masked suffix or identity", () => {
+  const result = financeLedgerEvidence({ ...health, balanceReconciliation: [
+    { state: "unverifiable", accountId: "a", reason: "too_few_snapshots" },
+    { state: "unverifiable", accountId: "b", reason: "too_few_snapshots" },
+    { state: "unverifiable", accountId: "c", reason: "too_few_snapshots" },
+  ] }, [
+    { id: "a", name: "Checking", institution: "Bank One", accountMask: "1234", currencyCode: "USD" },
+    { id: "b", name: "Checking", institution: "Bank Two", accountMask: "9876", currencyCode: "USD" },
+    { id: "c", name: "Checking", institution: "Bank One", currencyCode: "USD" },
+  ]);
+  expect(result.balances.rows.map(row => row.title)).toEqual([
+    "Checking · Bank One · ••1234", "Checking · Bank Two · ••9876", "Checking · Bank One · Account c",
+  ]);
 });

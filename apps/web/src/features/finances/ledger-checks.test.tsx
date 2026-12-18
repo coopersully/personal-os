@@ -23,11 +23,11 @@ it("makes a mismatch visible before disclosure and exposes its window and signed
   }} />);
   expect(screen.getByText("1 need attention")).toBeVisible();
   expect(screen.queryByText("All checks clear")).not.toBeInTheDocument();
-  const disclosure = screen.getByRole("button", { name: "Review 1 ledger check" });
+  const disclosure = screen.getByRole("button", { name: "Review ledger evidence" });
   expect(disclosure).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(disclosure);
   expect(disclosure).toHaveAttribute("aria-expanded", "true");
-  const broken = screen.getByRole("article", { name: "Checking: Balance mismatch" });
+  const broken = screen.getByRole("article", { name: "Checking · Account cash: Balance mismatch" });
   expect(broken).toHaveTextContent("2026-12-01 through 2026-12-16");
   expect(broken).toHaveTextContent("-100.00 USD");
   expect(screen.getByRole("article", { name: "Account legacy: Insufficient settled history" })).toBeVisible();
@@ -41,7 +41,7 @@ it("makes a mismatch visible before disclosure and exposes its window and signed
 it("explains missing optional fields from an older API instead of claiming checks clear", () => {
   render(<FinanceLedgerHealthDisclosure accounts={accounts} health={health} />);
   expect(screen.getByText("Balance evidence incomplete")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Review 0 ledger checks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review ledger evidence" }));
   expect(screen.getByText(/Balance reconciliation is unavailable/)).toBeVisible();
   expect(screen.getByText(/Forecast accuracy is unavailable/)).toBeVisible();
   expect(screen.queryByText("Hits")).not.toBeInTheDocument();
@@ -51,7 +51,22 @@ it("keeps zero measured accuracy distinct from no measured periods", () => {
   render(<FinanceLedgerHealthDisclosure accounts={accounts} health={{ ...health,
     forecastAccuracy: { scored: 1, hits: 0, hitRate: 0, unmeasured: 0, pending: 0 },
   }} />);
-  fireEvent.click(screen.getByRole("button", { name: "Review 0 ledger checks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review ledger evidence" }));
   expect(screen.getByText(/0% of 1 measured periods/)).toBeVisible();
   expect(screen.queryByText(/No measured periods yet/)).not.toBeInTheDocument();
+});
+
+it.each([
+  ["missing score", undefined],
+  ["all measured forecasts missed", { scored: 2, hits: 0, hitRate: 0, unmeasured: 0, pending: 0 }],
+])("scopes reconciled evidence to assessed accounts with %s", (_name, forecastAccuracy) => {
+  render(<FinanceLedgerHealthDisclosure accounts={[...accounts, { id: "manual", name: "Wallet", currencyCode: "USD" }]} health={{ ...health,
+    balanceReconciliation: [{ state: "reconciled", accountId: "cash", from: "2026-12-01", through: "2026-12-16" }],
+    ...(forecastAccuracy ? { forecastAccuracy } : {}),
+  }} />);
+  expect(screen.getByText("1 of 1 assessed account balances reconciled")).toBeVisible();
+  expect(screen.queryByText("All checks clear")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Review ledger evidence" }));
+  if (forecastAccuracy) expect(screen.getByText(/0% of 2 measured periods/)).toBeVisible();
+  else expect(screen.getByText(/Forecast accuracy is unavailable/)).toBeVisible();
 });

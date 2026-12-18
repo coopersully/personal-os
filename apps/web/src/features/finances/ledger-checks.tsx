@@ -15,7 +15,7 @@ import {
 
 export function FinanceLedgerHealthDisclosure({ health, accounts }: {
   health: FinanceLedgerHealth;
-  accounts: readonly Pick<FinanceAccount, "id" | "name" | "currencyCode">[];
+  accounts: readonly (Pick<FinanceAccount, "id" | "name" | "currencyCode"> & Partial<Pick<FinanceAccount, "institution" | "accountMask">>)[];
 }) {
   const evidence = financeLedgerEvidence(health, accounts);
   const affectedChecks = [
@@ -29,7 +29,8 @@ export function FinanceLedgerHealthDisclosure({ health, accounts }: {
   ].filter((count) => count > 0).length;
   const brokenAccounts = evidence.balances.rows.filter((row) => row.state === "broken").length;
   const attentionCount = affectedChecks + brokenAccounts;
-  const checkLabel = `${attentionCount} ledger ${attentionCount === 1 ? "check" : "checks"}`;
+  const reconciledCount = evidence.balances.rows.filter((row) => row.state === "reconciled").length;
+  const comparisonCount = evidence.balances.rows.length;
 
   return (
     <ShadcnCollapsible asChild>
@@ -38,12 +39,12 @@ export function FinanceLedgerHealthDisclosure({ health, accounts }: {
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="text-sm font-medium">Ledger health</h2>
             <ShadcnBadge variant={attentionCount > 0 ? "destructive" : "secondary"}>
-              {attentionCount > 0 ? `${attentionCount} need attention` : evidence.coverage === "incomplete" ? "Balance evidence incomplete" : "All checks clear"}
+              {attentionCount > 0 ? `${attentionCount} need attention` : evidence.coverage === "incomplete" ? "Balance evidence incomplete" : `${reconciledCount} of ${comparisonCount} assessed account balances reconciled`}
             </ShadcnBadge>
           </div>
           <ShadcnCollapsibleTrigger asChild>
             <ShadcnButton size="sm" variant="outline">
-              Review {checkLabel}
+              Review ledger evidence
             </ShadcnButton>
           </ShadcnCollapsibleTrigger>
         </div>

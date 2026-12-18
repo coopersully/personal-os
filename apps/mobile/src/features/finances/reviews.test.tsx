@@ -934,6 +934,39 @@ it("keeps an archived review read-only with no transaction to open", async () =>
 
 // Ledger checks and alerts
 
+it("recovers a failed first account read when running ledger checks again", async () => {
+  h.api.listFinanceAccounts.mockRejectedValueOnce(new Error("offline"));
+  h.api.getFinanceLedgerHealth.mockResolvedValue({ ...health,
+    balanceReconciliation: [{ state: "broken", accountId: account.id, from: "2026-12-01", through: "2026-12-16", gapCents: -10000 }],
+  });
+  open("checks");
+  expect(await screen.findByText("Retry loading")).toBeTruthy();
+  expect(screen.queryByText("Balance mismatch")).toBeNull();
+  press("Run checks again");
+  expect(await screen.findByText(/Cash wallet · Cash · Account manual-1/)).toBeTruthy();
+  expect(screen.getByText(/Unexplained balance change: -100.00 USD/)).toBeTruthy();
+  expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Ledger checks updated", { id: "feedback" }));
+  expectNoInlineResult();
+});
+
+it("hides cached account names and currency evidence after account access is denied", async () => {
+  h.api.getFinanceLedgerHealth.mockResolvedValue({ ...health,
+    balanceReconciliation: [{ state: "broken", accountId: account.id, from: "2026-12-01", through: "2026-12-16", gapCents: -10000 }],
+  });
+  open("checks");
+  expect(await screen.findByText(/Cash wallet · Cash · Account manual-1/)).toBeTruthy();
+  h.api.listFinanceAccounts.mockRejectedValue(rejection(403));
+  press("Run checks again");
+  expect(await screen.findByText("Retry loading")).toBeTruthy();
+  expect(screen.queryByText(/Cash wallet · Cash · Account manual-1/)).toBeNull();
+  expect(screen.queryByText(/Unexplained balance change/)).toBeNull();
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t run the ledger checks. The figures shown may be out of date.", { id: "feedback" },
+  ));
+  expectNoInlineResult();
+});
+
 it("shows account reconciliation evidence and distinguishes unmeasured forecasts", async () => {
   h.api.getFinanceLedgerHealth.mockResolvedValue({
     ...health,

@@ -40,7 +40,7 @@ export function LedgerChecks() {
     setRunning(true);
     const id = actionToast("Running ledger checks…").loading();
     try {
-      const results = await Promise.all([health.refetch(), alerts.refetch()]);
+      const results = await Promise.all([health.refetch(), alerts.refetch(), accounts.refetch()]);
       if (!current()) return void dismissToast(id);
       if (results.some((result) => result.isError))
         actionToast("Couldn’t run the ledger checks. The figures shown may be out of date.").error({
@@ -97,6 +97,7 @@ export function LedgerChecks() {
       <Stack.Screen options={{ title: "ledger checks" }} />
       <SettingsAccentProvider workspace="finances">
         <ReadState query={health}>
+          <ReadState query={accounts}>
           {checks ? (
             <>
               <Card rows>
@@ -176,6 +177,7 @@ export function LedgerChecks() {
           ) : (
             <Copy secondary>Ledger checks are unavailable.</Copy>
           )}
+          </ReadState>
         </ReadState>
         <Actions inset={false}>
           <Action label="Run checks again" disabled={locked} onPress={() => void run()} />

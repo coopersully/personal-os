@@ -401,8 +401,10 @@ describe("frozen Mail delivery confirmation", () => {
     const f = fixture(true);
     const picked = await f.pick();
     if (picked.state !== "submitted") throw new Error("Missing pickup");
-    f.corruptStoredSnapshot();
+    Object.assign(f.record?.confirmation.snapshot ?? {}, { subject: "Mutated hydrated record" });
+    Object.assign(f.record?.confirmation.snapshot.identity ?? {}, { address: "other@example.com" });
     expect(picked.confirmation.snapshot.subject).toBe("Reply");
+    expect(picked.confirmation.snapshot.identity.address).toBe("me@example.com");
     expect(() => Object.assign(picked.confirmation.snapshot, { subject: "Changed" })).toThrow();
     const prepared = await prepareMailDeliveryFiles(picked, async () => ({
       objectRevision: "object-v1",

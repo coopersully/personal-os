@@ -11310,7 +11310,7 @@
             "user_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -11966,7 +11966,7 @@
             "user_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "finance_conversation_turn_messages_reply_fk": {
@@ -11981,7 +11981,7 @@
             "user_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

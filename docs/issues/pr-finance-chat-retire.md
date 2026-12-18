@@ -54,6 +54,27 @@ channel the message store: every reader and writer moved, and nothing writes
   a held channel lock, deferred post replay, and channel-store uniqueness.
 - [ ] Contract migration (gated below).
 
+#### Review fixes (independent review, December 18)
+
+- [x] Overlap drain no longer orphans a channel row: `copy_finance_channel_message` skips only an
+  exact replay (`ON CONFLICT (user_id, id)`). An archive row whose Finance key, sequence or
+  operation a current-release message already holds raises 23505, rolls back its channel row and is
+  held for an operator (runbook below). Test: colliding idempotency key → held conflict, no orphan.
+- [x] Text limit matches the archive exactly: `financeChatTextLength` trims only ASCII spaces and
+  counts code points, and a `BEFORE INSERT` trigger on the facts
+  (`finance_chat_message_facts_text_check`, 23514) enforces `length(btrim(body)) BETWEEN 1 AND 10000`
+  on the channel body for any writer. The channel itself gets no new constraint. Tests: emoji at
+  10000/10001, space-only, empty and newline-only text, and a raw insert that bypasses the store.
+- [x] `deferFinanceChatPost` checks the facts for the agent key first and reserves nothing when the
+  result is already in the chat, so the approval audit records `messageId: null` as it did before
+  this PR, never an id that is never stored.
+- [x] Turn and batch members now cascade from their facts. The test for owner deletion with batch
+  members showed it failed with 23503 (also on the pre-0231 archive keys: the message's NO ACTION
+  check ran before the run → batch → member cascade). Facts are only removed with their channel row,
+  so cascading loses no ledger record. Tests: owner deletion with turn and batch members, review-case
+  deletion clearing the facts' case link, and an old-instance turn or batch member for an undrained
+  message failing its foreign key (23503) until the drain delivers it.
+
 ### What stays Finance-owned, and why
 
 | Finance concept | Where it lives after step 2 | Why |
@@ -138,7 +159,35 @@ its own tables.
 
 During the switch an old instance may still insert into the archive; its outbox row delivers the
 message and its facts on the next drain. If an old instance writes a turn or batch member for a
-message not yet drained, that write fails its new foreign key and the host retries.
+message not yet drained, that write fails its new foreign key (23503) and the host retries. If the
+old instance's message collides with one this release stored (same Finance key), the drain holds it
+as a conflict; see the runbook below.
+
+### Held overlap conflict (operator runbook)
+
+An outbox row held with `last_error_code = '23505'` after 0231 means the previous release wrote an
+archive message that collides with a message this release already stored: same channel id with
+different content (step 1 case), or the same Finance idempotency key, sequence or source operation.
+Nothing is half-delivered: the channel row rolled back with the facts. In an authorized session:
+
+1. Find the collision without reading message text:
+   ```sql
+   SELECT o.message_id, m.author_kind, m.sequence, m.idempotency_key, m.source_operation_id,
+          f.id AS existing_id, f.sequence AS existing_sequence
+   FROM finance_channel_outbox o
+   JOIN finance_conversation_messages m ON m.id = o.message_id
+   LEFT JOIN finance_chat_message_facts f ON f.user_id = m.user_id AND (
+     f.id = m.id OR f.sequence = m.sequence OR f.source_operation_id = m.source_operation_id
+     OR (f.author_kind = m.author_kind AND f.idempotency_key = m.idempotency_key))
+   WHERE o.last_error_code = '23505';
+   ```
+2. Same key or operation as `existing_id`: both instances handled one retried request, and the
+   stored message is authoritative. Delete the archive row
+   (`DELETE FROM finance_conversation_messages WHERE id = $1;`); its outbox row cascades.
+3. Same channel id, different content: remove the stray channel row as in step 1 of the rollout.
+4. A sequence collision with a different key should not occur (both releases allocate from
+   `finance_conversations`). Do not edit facts; keep both records and escalate.
+5. Confirm `SELECT count(*) FROM finance_channel_outbox;` reaches zero before the contract step.
 
 ## Rollback (step 2)
 
@@ -200,6 +249,17 @@ remove the Finance branch of the step 2 overlap note and the outbox drain from `
 ## Verification
 
 ### Step 2
+
+Review-fix run log (December 18, PostgreSQL 17.5 Testcontainers):
+
+- The focused suite below plus the step 1 command, `conversation-service.test.ts`,
+  `review-action-service.test.ts`, the batch approval suites, `conversation-evidence-service`,
+  the unit activity tests and `app.edges`: 70 files, 869 tests passed. `channel-outbox` now has
+  8 tests (4 new); the overlap test fails with the previous `ON CONFLICT DO NOTHING` (reproduced).
+- The pre-0231 schema also fails owner deletion with a batch member (23503, reproduced in a
+  scratch test against migrations without 0231); 0231 now cascades members from their facts.
+- `drizzle-kit generate` reports no schema changes against snapshot 0036. `tsc --noEmit` passed
+  for apps/api, integration and packages/database; Biome passed on changed files.
 
 Run log (December 18, PostgreSQL 17.5 Testcontainers):
 

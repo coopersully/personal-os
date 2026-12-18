@@ -32,6 +32,12 @@ export type FinanceChatMessageInsert = {
   createdAt: Date;
 };
 
+/**
+ * The length Finance chat limits, as PostgreSQL's `length(btrim(text))` counts it: only ASCII
+ * spaces are trimmed from both ends, and characters are Unicode code points.
+ */
+export const financeChatTextLength = (text: string) => [...text.replace(/^ +| +$/g, "")].length;
+
 const channelAuthor = (author: "user" | "agent") =>
   author === "user" ? ("person" as const) : ("agent" as const);
 
@@ -67,7 +73,7 @@ export async function insertFinanceChatMessages(
   if (!values.length) return [];
   const rows = values.map((value) => ({ ...value, id: value.id ?? randomUUID() }));
   for (const row of rows) {
-    const length = row.text.trim().length;
+    const length = financeChatTextLength(row.text);
     if (length < 1 || length > 10000)
       throw Object.assign(new Error("A Finance chat message needs 1 to 10000 characters."), {
         code: "23514",
@@ -169,10 +175,11 @@ export async function nextFinanceChatSequence(
 /**
  * Queues an agent post that must not wait on the shared channel, inside the caller's transaction.
  * The message id is reserved now so the caller can record it; `postDeferredFinanceChatMessages`
- * stores it later. Returns null when a post with this key is already queued.
+ * stores it later. Returns null, reserving nothing, when a post with this key is already queued
+ * or already in the chat (where the post would be dropped).
  */
 export async function deferFinanceChatPost(
-  tx: Pick<Database, "insert">,
+  tx: Pick<Database, "insert" | "select">,
   input: {
     userId: string;
     text: string;
@@ -181,6 +188,19 @@ export async function deferFinanceChatPost(
     createdAt: Date;
   },
 ): Promise<string | null> {
+  // Reads only Finance-owned facts, so it never waits on the shared channel.
+  const [posted] = await tx
+    .select({ id: financeChatMessageFacts.id })
+    .from(financeChatMessageFacts)
+    .where(
+      and(
+        eq(financeChatMessageFacts.userId, input.userId),
+        eq(financeChatMessageFacts.authorKind, "agent"),
+        eq(financeChatMessageFacts.idempotencyKey, input.idempotencyKey),
+      ),
+    )
+    .limit(1);
+  if (posted) return null;
   const [row] = await tx
     .insert(financeChatDeferredPosts)
     .values({ ...input, id: randomUUID(), authorKind: "agent", nextAttemptAt: input.createdAt })

@@ -121,13 +121,19 @@ BEGIN
     (message.user_id, 'finances', message.id, message.sequence, message.author_kind,
      message.case_id, message.case_owner_id, message.source_message_ids, message.run_id,
      message.source_operation_id, message.idempotency_key)
-  ON CONFLICT DO NOTHING;
+  -- Only an exact replay of this message is skipped. A different message already holding this
+  -- Finance key, sequence or operation (written by this release) raises 23505, which rolls back
+  -- the channel row above and leaves the outbox row held as a conflict for an operator.
+  ON CONFLICT (user_id, id) DO NOTHING;
 END
 $$;
 --> statement-breakpoint
-ALTER TABLE "finance_conversation_batch_messages" ADD CONSTRAINT "finance_conversation_batch_messages_message_fk" FOREIGN KEY ("user_id","message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "finance_conversation_turn_messages" ADD CONSTRAINT "finance_conversation_turn_messages_source_fk" FOREIGN KEY ("user_id","message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "finance_conversation_turn_messages" ADD CONSTRAINT "finance_conversation_turn_messages_reply_fk" FOREIGN KEY ("user_id","reply_message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+-- Members follow their facts. The archive's NO ACTION keys made deleting an owner with batch
+-- members fail, because the message check ran before the batch cascade removed the member; facts
+-- are only ever removed with their channel row, so cascading here loses no ledger record.
+ALTER TABLE "finance_conversation_batch_messages" ADD CONSTRAINT "finance_conversation_batch_messages_message_fk" FOREIGN KEY ("user_id","message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "finance_conversation_turn_messages" ADD CONSTRAINT "finance_conversation_turn_messages_source_fk" FOREIGN KEY ("user_id","message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "finance_conversation_turn_messages" ADD CONSTRAINT "finance_conversation_turn_messages_reply_fk" FOREIGN KEY ("user_id","reply_message_id") REFERENCES "public"."finance_chat_message_facts"("user_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 -- Finance chat stays an immutable causal ledger on the channel. A Finance message's content and
 -- facts never change; only a review case's deletion may clear its case link (ON DELETE SET NULL).
 -- Delivery columns on the channel row remain writable for the channel's own leases.
@@ -164,6 +170,27 @@ BEGIN
   RETURN NEW;
 END
 $$;
+--> statement-breakpoint
+-- The archive checked a Finance message's text; the facts cannot see it, so this trigger checks
+-- the channel body the facts row describes, exactly as the archive did.
+CREATE FUNCTION public.finance_chat_message_facts_check_text() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  -- A missing channel row is left to the facts' foreign key.
+  IF EXISTS (
+    SELECT 1 FROM public.workspace_chat_messages c
+    WHERE c.user_id = NEW.user_id AND c.workspace = NEW.workspace AND c.id = NEW.id
+      AND length(btrim(c.body)) NOT BETWEEN 1 AND 10000
+  ) THEN
+    RAISE EXCEPTION 'A Finance chat message needs 1 to 10000 characters'
+      USING ERRCODE = '23514', CONSTRAINT = 'finance_chat_message_facts_text_check';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER finance_chat_message_facts_text BEFORE INSERT ON public.finance_chat_message_facts
+FOR EACH ROW EXECUTE FUNCTION public.finance_chat_message_facts_check_text();
 --> statement-breakpoint
 CREATE TRIGGER finance_chat_channel_immutable BEFORE UPDATE ON public.workspace_chat_messages
 FOR EACH ROW WHEN (OLD.workspace = 'finances')

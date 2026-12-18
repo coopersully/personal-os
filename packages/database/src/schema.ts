@@ -7064,7 +7064,7 @@ export const financeConversationBatchMessages = pgTable(
       name: "finance_conversation_batch_messages_message_fk",
       columns: [table.userId, table.messageId],
       foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
-    }),
+    }).onDelete("cascade"),
     check(
       "finance_conversation_batch_messages_ack_check",
       sql`${table.acknowledgedAt} IS NULL OR (${table.deliveredAt} IS NOT NULL AND ${table.acknowledgedAt} >= ${table.deliveredAt})`,
@@ -7670,12 +7670,12 @@ export const financeConversationTurnMessages = pgTable(
       name: "finance_conversation_turn_messages_source_fk",
       columns: [table.userId, table.messageId],
       foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
-    }),
+    }).onDelete("cascade"),
     foreignKey({
       name: "finance_conversation_turn_messages_reply_fk",
       columns: [table.userId, table.replyMessageId],
       foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
-    }),
+    }).onDelete("cascade"),
     check(
       "finance_conversation_turn_messages_ack_check",
       sql`${table.acknowledgedAt} IS NULL OR ${table.deliveredAt} IS NOT NULL`,

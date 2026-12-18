@@ -759,16 +759,59 @@ it("saves edited reply text without sending and reports unconfirmed delivery sep
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
   fireEvent.click(btn("Send"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Delivery is unconfirmed"), {
+    expect(h.error).toHaveBeenCalledWith("Delivery is unconfirmed", {
       id: "toast",
+      description: "Check Sent Mail before retrying.",
     }),
   );
+  expect(screen.queryByText("Delivery is unconfirmed")).toBeNull();
   expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
     expectedVersion: 3,
     candidateId: "write_my_own",
     body: "I am free Wednesday.",
   });
 });
+
+it.each([
+  ["conflict", 409, undefined, "Mail changed", "Check Sent Mail before retrying."],
+  ["invalid_request", 400, undefined, "Reply not sent", "Check the recipients and reply fields."],
+  ["forbidden", 403, undefined, "Reply not sent", "Check your Mail access."],
+  [
+    "service_unavailable",
+    503,
+    { retrySafe: true, partialEffect: false },
+    "Reply not sent",
+    "Your mail provider declined the reply.",
+  ],
+  [
+    "service_unavailable",
+    503,
+    { partialEffect: true },
+    "Delivery is unconfirmed",
+    "Check Sent Mail before retrying.",
+  ],
+] as const)(
+  "refreshes and closes confirmation after %s (%j, %j)",
+  async (code, status, details, title, description) => {
+    const { ApiClientError } = await import("@personal-os/api-client");
+    mockDraftWrites();
+    h.sendManagedMailDecision.mockRejectedValueOnce(
+      new ApiClientError({ code, status, details, message: "Private server details" }),
+    );
+    mountWorkspace("mail");
+    await screen.findByText(jo.title);
+    fireEvent.click(btn("Save draft"));
+    await screen.findByText("Review reply");
+    const reads = h.getManagedMailState.mock.calls.length;
+    fireEvent.click(btn("Send"));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(title, { id: "toast", description }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Send" })).toBeNull());
+    expect(h.getManagedMailState.mock.calls.length).toBeGreaterThan(reads);
+    expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(description)).toBeNull();
+  },
+);
 
 it("keeps an edited reply for explicit review when the agent publishes a newer decision", async () => {
   h.listMailRules.mockResolvedValue([]);

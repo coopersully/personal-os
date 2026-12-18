@@ -16,10 +16,31 @@ import { RowActions } from "../../components/row-actions";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useMail, useMailThreadRead } from "../mail/data";
+import { sendNotAccepted } from "../mail/draft-logic";
 import { MailReader } from "../mail/reader";
 import { mailChatDraft } from "../manager/conversation-draft";
 import type { FinanceDecisionReply } from "./finance-decisions";
 import { ReplyFieldPicker } from "./reply-field-picker";
+
+function sendFailure(error: unknown) {
+  // A conflict can also happen while settling an already delivered reply.
+  const checkSent = "Check Sent Mail before retrying.";
+  if (error instanceof ApiClientError) {
+    if (error.code === "conflict") return { title: "Mail changed", description: checkSent };
+    if (sendNotAccepted(error)) {
+      return { title: "Reply not sent", description: "Your mail provider declined the reply." };
+    }
+    if (error.details === undefined) {
+      if (error.code === "invalid_request" && error.status === 400) {
+        return { title: "Reply not sent", description: "Check the recipients and reply fields." };
+      }
+      if (error.code === "unauthorized" || error.code === "forbidden") {
+        return { title: "Reply not sent", description: "Check your Mail access." };
+      }
+    }
+  }
+  return { title: "Delivery is unconfirmed", description: checkSent };
+}
 
 const ownId = "write_my_own";
 const ownReply = (value = ""): ManagedMailCandidate => ({
@@ -269,13 +290,16 @@ export function MailReplyCard({
       );
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      actionToast(
-        action === "send"
-          ? "Delivery is unconfirmed. Check Sent Mail before retrying."
-          : action === "not_this_kind" && error instanceof Error && error.message
+      if (action === "send") {
+        const { title, description } = sendFailure(error);
+        actionToast(title).error({ id, description });
+      } else {
+        actionToast(
+          action === "not_this_kind" && error instanceof Error && error.message
             ? error.message
             : "Couldn’t save this decision. Check for updated mail.",
-      ).error({ id });
+        ).error({ id });
+      }
       await refresh();
     } finally {
       if (action === "send") setReviewVersion(null);

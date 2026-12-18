@@ -17,6 +17,7 @@ import {
   financeProfiles,
   financeProviderItems,
   financeRecurringObligations,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -34,6 +35,7 @@ import {
   readFinancePlanningDate,
   readPaydayBasis,
 } from "./payday-read.js";
+import { createFinancePositionService } from "./position-service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
@@ -532,6 +534,256 @@ describe.sequential("Finances glance", () => {
       remainingBills: [{ date: "2027-02-28", amountCents: 130_000 }],
     });
     expect(view.forecast).toMatchObject({ upcomingObligations: 130_000 });
+  });
+
+  it.each([
+    ["included", 10_000, false],
+    ["not_included", 10_000, false],
+    ["not_included", 12_000, true],
+  ] as const)(
+    "keeps position and payday equal through pending debit replacement (%s, %i, in place %s)",
+    async (reflection, postedAmount, inPlace) => {
+      const person = await owner();
+      const db = database.db;
+      const balance = reflection === "included" ? 50_000 : 60_000;
+      const account = await checking(person.id, { balance });
+      await payday(person.id, account.id);
+      const day = "2026-12-07";
+      const scope = { from: day, through: day, accountIds: [account.id] };
+      await db.insert(financeTransactionCoverage).values({
+        userId: person.id,
+        accountId: account.id,
+        timezone: "America/New_York",
+        currencyCode: "USD",
+        recordedAt: lastSynced,
+        evidenceRef: "fixture",
+        fromDate: day,
+        throughDate: day,
+      });
+      const charge = {
+        userId: person.id,
+        accountId: account.id,
+        amount: 10_000,
+        direction: "expense" as const,
+        providerDirection: "expense" as const,
+        merchant: "Pending",
+        transactionDate: day,
+        currencyCode: "USD",
+      };
+      const [hold] = await db
+        .insert(financeTransactions)
+        .values({
+          ...charge,
+          pending: true,
+          providerTransactionId: `hold-${person.id}`,
+        })
+        .returning();
+      const position = createFinancePositionService({ db, now });
+      const read = () => position.readSnapshot(person.id, scope);
+      const forecast = () => readPaydayBasis(db, db, person.id, firstRead);
+      expect((await read()).pendingReserve.cents).toBeNull();
+      expect((await forecast()).left.verdict).toMatchObject({
+        state: "unknown",
+        reason: "balance_review",
+      });
+      const [basis] = await db
+        .insert(financeCashBalanceBases)
+        .values({
+          userId: person.id,
+          actorUserId: person.id,
+          accountId: account.id,
+          basisRevision: 1,
+          accountContextualRevision: account.contextualRevision,
+          amountCents: balance,
+          kind: "current",
+          currencyCode: "USD",
+          asOf: lastSynced,
+          recordedAt: lastSynced,
+          validUntil: firstRead,
+        })
+        .returning();
+      await db.insert(financeBalanceInclusions).values({
+        userId: person.id,
+        basisId: required(basis).id,
+        transactionId: required(hold).id,
+        transactionContextualRevision: required(hold).contextualRevision,
+        reimbursementRelationshipRevision: required(hold).reimbursementRelationshipRevision,
+        recordedAt: lastSynced,
+        reflection,
+      });
+      const before = await read();
+      expect(before.position.pendingExposure.cents).toBe(10_000);
+      expect(before.position.spendingCash?.cents).toBe(balance);
+      expect(before.pendingReserve.cents).toBe(balance - 50_000);
+      expect((await forecast()).left.verdict).toMatchObject({ amountCents: 50_000 });
+      const replacement = {
+        ...charge,
+        amount: postedAmount,
+        pending: false,
+        providerTransactionId: `posted-${person.id}`,
+        pendingTransactionId: required(hold).providerTransactionId,
+        updatedAt: firstRead,
+      };
+      const [postedRow] = inPlace
+        ? await db
+            .update(financeTransactions)
+            .set(replacement)
+            .where(eq(financeTransactions.id, required(hold).id))
+            .returning()
+        : await db.insert(financeTransactions).values(replacement).returning();
+      // A posting alone never says whether the bank has refreshed its balance.
+      expect((await read()).pendingReserve.cents).toBeNull();
+      expect((await forecast()).left.verdict).toMatchObject({
+        state: "unknown",
+        reason: "balance_review",
+      });
+      const updatedBalance = 60_000 - postedAmount;
+      const [updated] = await db
+        .update(financeAccounts)
+        .set({ balance: updatedBalance })
+        .where(eq(financeAccounts.id, account.id))
+        .returning();
+      const [current] = await db
+        .insert(financeCashBalanceBases)
+        .values({
+          userId: person.id,
+          actorUserId: person.id,
+          accountId: account.id,
+          basisRevision: 2,
+          accountContextualRevision: required(updated).contextualRevision,
+          amountCents: updatedBalance,
+          kind: "current",
+          currencyCode: "USD",
+          asOf: firstRead,
+          recordedAt: firstRead,
+          validUntil: firstRead,
+        })
+        .returning();
+      await db.insert(financeBalanceInclusions).values({
+        userId: person.id,
+        basisId: required(current).id,
+        transactionId: required(postedRow).id,
+        transactionContextualRevision: required(postedRow).contextualRevision,
+        reimbursementRelationshipRevision: required(postedRow).reimbursementRelationshipRevision,
+        recordedAt: firstRead,
+        reflection: "included",
+      });
+      const posted = await read();
+      expect(posted.position.postedSpend.cents).toBe(postedAmount);
+      expect(posted.position.pendingExposure.cents).toBe(0);
+      expect(posted.pendingReserve.cents).toBe(0);
+      expect(posted.position.spendingCash?.cents).toBe(updatedBalance);
+      expect((await forecast()).left.verdict).toMatchObject({
+        amountCents: updatedBalance,
+        pendingCents: 0,
+      });
+    },
+  );
+
+  it("keeps an old category correction on a second account out of the first account's hold", async () => {
+    const person = await owner();
+    const db = database.db;
+    const first = await checking(person.id, { balance: 60_000 });
+    const second = await checking(person.id, {
+      balance: 20_000,
+      institution: "Other bank",
+      name: "Other account",
+    });
+    await payday(person.id, first.id);
+    const charge = {
+      userId: person.id,
+      amount: 10_000,
+      merchant: "Hold",
+      direction: "expense" as const,
+      currencyCode: "USD",
+    };
+    const [hold] = await db
+      .insert(financeTransactions)
+      .values({
+        ...charge,
+        accountId: first.id,
+        providerTransactionId: "shared",
+        pending: true,
+        transactionDate: "2026-12-07",
+      })
+      .returning();
+    await db.insert(financeTransactions).values({
+      ...charge,
+      accountId: second.id,
+      providerTransactionId: "posted",
+      pendingTransactionId: "shared",
+      pending: false,
+      transactionDate: "2026-11-15",
+      category: "Dining",
+      createdAt: new Date("2026-11-16T12:00:00Z"),
+      updatedAt: firstRead,
+    });
+    const [basis] = await db
+      .insert(financeCashBalanceBases)
+      .values({
+        userId: person.id,
+        actorUserId: person.id,
+        accountId: first.id,
+        basisRevision: 1,
+        accountContextualRevision: first.contextualRevision,
+        amountCents: 60_000,
+        kind: "current",
+        currencyCode: "USD",
+        asOf: lastSynced,
+        recordedAt: lastSynced,
+        validUntil: firstRead,
+      })
+      .returning();
+    await db.insert(financeBalanceInclusions).values({
+      userId: person.id,
+      basisId: required(basis).id,
+      transactionId: required(hold).id,
+      transactionContextualRevision: required(hold).contextualRevision,
+      reimbursementRelationshipRevision: required(hold).reimbursementRelationshipRevision,
+      recordedAt: lastSynced,
+      reflection: "not_included",
+    });
+    expect((await readPaydayBasis(db, db, person.id, firstRead)).left.verdict).toMatchObject({
+      amountCents: 70_000,
+      pendingCents: 10_000,
+    });
+  });
+
+  it("keeps the raw payday low separate from protected room in forecast and glance", async () => {
+    const person = await owner();
+    const db = database.db;
+    const account = await checking(person.id, { balance: 50_000 });
+    await payday(person.id, account.id);
+    await db
+      .update(financeIncomeStreams)
+      .set({ expectedAmount: 20_000 })
+      .where(eq(financeIncomeStreams.accountId, account.id));
+    await bill(person.id, account.id, "Rent", 45_000, "2026-12-11");
+    await db.insert(financeCashBalanceBases).values({
+      userId: person.id,
+      actorUserId: person.id,
+      accountId: account.id,
+      basisRevision: 1,
+      accountContextualRevision: account.contextualRevision,
+      amountCents: 50_000,
+      kind: "current",
+      currencyCode: "USD",
+      asOf: lastSynced,
+      recordedAt: lastSynced,
+      validUntil: firstRead,
+      protectedFloorCents: 10_000,
+    });
+    await expect(createFinanceService({ db, now }).getForecast(person.id)).resolves.toMatchObject({
+      lowestProjectedBalance: 50,
+      lowestProjectedDate: "2026-12-11",
+      safeToSpend: 0,
+      projectedBalanceAtNextPayday: 250,
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "heads_up",
+      reason: expect.stringContaining("protected minimum"),
+      leftToSpend: { amountCents: -5_000 },
+    });
   });
 
   it("reserves only unreflected debits and reflected credits through local payday", async () => {

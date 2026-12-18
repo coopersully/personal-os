@@ -12,6 +12,7 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  classifyFinanceSpendingAccounts,
   type FinanceMoneyFact,
   type FinancePersonFactId,
   type FinancePositionEvidence,
@@ -19,11 +20,13 @@ import {
   financePersonFactIds,
   financePositionEvidenceSchema,
   financeProvenanceSchema,
+  financeSpendingAccount,
   isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
+import { readBalanceReservations } from "./balance-reservations.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
@@ -194,6 +197,20 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           (account) => account.includeInPlanning && scope.accountIds.includes(account.id),
         );
         const planningIds = new Set(planningAccounts.map((account) => account.id));
+        const { spendingIds } = classifyFinanceSpendingAccounts(
+          accounts.map(financeSpendingAccount),
+        );
+        const spending = accountRows.filter(
+          (row) => planningIds.has(row.id) && spendingIds.includes(row.id),
+        );
+        const reservations = await readBalanceReservations(
+          tx,
+          userId,
+          at,
+          spending,
+          spending.map((row) => row.id),
+          today,
+        );
         const coverage = coverageRows.filter(
           (row) =>
             planningIds.has(row.accountId) &&
@@ -334,6 +351,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             asOf,
             scope,
             period: { from: scope.from, through: observedThrough },
+            pendingReservations: "reason" in reservations ? null : reservations.pendingReservations,
             activitySource: { id: userId, revision: activityRevision },
             activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
           },

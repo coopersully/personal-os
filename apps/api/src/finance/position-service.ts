@@ -26,7 +26,7 @@ import {
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
-import { readBalanceReservations } from "./balance-reservations.js";
+import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
@@ -211,6 +211,14 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           spending.map((row) => row.id),
           today,
         );
+        const basisFloor =
+          "reason" in reservations
+            ? undefined
+            : protectedCashFloor(spending, reservations.basisByAccount, at);
+        const basisIds =
+          "reason" in reservations
+            ? []
+            : [...reservations.basisByAccount.values()].map((basis) => basis.id).sort();
         const coverage = coverageRows.filter(
           (row) =>
             planningIds.has(row.accountId) &&
@@ -352,6 +360,9 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             scope,
             period: { from: scope.from, through: observedThrough },
             pendingReservations: "reason" in reservations ? null : reservations.pendingReservations,
+            ...(basisFloor !== undefined
+              ? { basisFloor: { cents: basisFloor, revision: positionRevision(basisIds) } }
+              : {}),
             activitySource: { id: userId, revision: activityRevision },
             activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
           },

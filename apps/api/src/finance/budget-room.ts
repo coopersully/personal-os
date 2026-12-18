@@ -211,6 +211,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       reasons.add("payday_scope_mismatch");
     if (
       forecast.protectedFloor.status !== "confirmed" ||
+      !Number.isSafeInteger(forecast.lowestIntradayBalance?.amountMinorUnits) ||
       !Number.isSafeInteger(forecast.protectedFloor.lowestIntradayMarginMinorUnits)
     )
       reasons.add("protection_unknown");
@@ -251,12 +252,19 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     !reasons.size &&
     forecast?.status === "estimated" &&
     forecast.protectedFloor.status === "confirmed" &&
-    position?.spendable.cents !== null
+    forecast.lowestIntradayBalance &&
+    position &&
+    position.protected.cents !== null &&
+    position.spendable.cents !== null
   ) {
+    // The two policies protect the same funding pool. Respect the stricter
+    // minimum at the low point without summing it with the other reserve.
+    const ownerMargin = forecast.lowestIntradayBalance.amountMinorUnits - position.protected.cents;
     for (const row of categories.values())
       row.estimatedUsableCents = Math.min(
         row.observedRemainingCents as number,
-        position?.spendable.cents as number,
+        position.spendable.cents,
+        ownerMargin,
         forecast.protectedFloor.lowestIntradayMarginMinorUnits as number,
       );
   }

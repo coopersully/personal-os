@@ -518,3 +518,24 @@ it("withholds room from an older projection missing the intraday floor margin", 
     categories: [{ estimatedUsableCents: null }],
   });
 });
+
+it.each([
+  [2_000, -500],
+  [1_000, 500],
+  [500, 500],
+] as const)(
+  "intersects a verified owner floor of %i with the same account's basis floor once",
+  (floor, expected) => {
+    const input = fixture(18_500);
+    const position = required(input.position);
+    position.protected.cents = floor;
+    position.spendable.cents = 20_000 - 17_000 - floor;
+    expect(projectFinanceBudgetRoom(input).categories[0]?.estimatedUsableCents).toBe(expected);
+    position.protected.quality = "qualified";
+    expect(projectFinanceBudgetRoom(input)).toMatchObject({
+      state: "unavailable",
+      reasons: expect.arrayContaining(["protection_unknown"]),
+      categories: [{ estimatedUsableCents: null }],
+    });
+  },
+);

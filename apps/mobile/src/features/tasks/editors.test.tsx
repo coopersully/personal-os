@@ -52,6 +52,7 @@ const h = vi.hoisted(() => ({
     archiveTaskProject: vi.fn(),
     createTask: vi.fn(),
     updateTask: vi.fn(),
+    assignTask: vi.fn(),
     createReminder: vi.fn(),
     updateReminder: vi.fn(),
     previewTaskMove: vi.fn(),
@@ -526,6 +527,53 @@ it.each([null, "peer"])(
     );
     const edits = h.api.updateTask.mock.calls[0]?.[1];
     for (const key of ["scheduledAt", "timezone", "dueAt"]) expect(edits).not.toHaveProperty(key);
+  },
+);
+
+it.each(["reassign", "undo"])(
+  "keeps the draft title without reviving a released reservation after %s",
+  async (method) => {
+    const projectId = "00000000-0000-4000-8000-000000000003";
+    const owner = { userId: "peer", displayName: "Sam" };
+    const me = { userId: "user-a", displayName: "Alex" };
+    h.sharedProjects = [
+      { id: projectId, access: "member", name: "Move", owner, members: [owner, me] },
+    ];
+    h.params = { kind: "task", id: garden.id };
+    const task = { ...existingTask(), projectId, assigneeUserId: me.userId };
+    h.record = { ...task, scheduledAt: "2026-12-01T11:00:00Z" };
+    h.api.assignTask
+      .mockResolvedValueOnce({ ...task, assigneeUserId: owner.userId, revision: 5 })
+      .mockResolvedValueOnce({ ...task, revision: 6 });
+    render(<TaskEditorScreen />);
+    const reserved = "Reserved time (ISO date/time)";
+    expect(screen.getByLabelText(reserved)).toHaveValue("2026-12-01T11:00:00Z");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Assigned to, Alex (you)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sam" }));
+    const assigned = await screen.findByRole("button", { name: "Assigned to, Sam" });
+    await waitFor(() => expect(assigned).toBeEnabled());
+    expect(screen.queryByLabelText(reserved)).not.toBeInTheDocument();
+    if (method === "undo") {
+      const undo = h.success.mock.calls.at(-1)?.[1].action;
+      expect(undo.label).toBe("Undo");
+      await act(async () => undo.onClick());
+    } else {
+      fireEvent.click(assigned);
+      fireEvent.click(screen.getByRole("button", { name: "Alex (you)" }));
+    }
+    expect(await screen.findByLabelText(reserved)).toHaveValue("");
+    expect(h.api.assignTask).toHaveBeenLastCalledWith(garden.id, {
+      assigneeUserId: me.userId,
+      expectedRevision: 5,
+    });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(h.api.updateTask).toHaveBeenCalledWith(
+        garden.id,
+        expect.objectContaining({ title: "My title", expectedRevision: 6, scheduledAt: null }),
+      ),
+    );
   },
 );
 

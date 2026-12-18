@@ -183,7 +183,10 @@ function TaskEditor({
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
   const [priority, setPriority] = useDraftField(initial?.priority ?? "medium", markEdited);
   const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? null, markEdited);
-  const [scheduledAt, setScheduledAt] = useDraftField(task?.scheduledAt ?? null, markEdited);
+  const [scheduledAt, setScheduledAt, initializeScheduledAt] = useDraftField(
+    task?.scheduledAt ?? null,
+    markEdited,
+  );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
   const [estimate, setEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
@@ -512,7 +515,10 @@ function TaskEditor({
               task={task}
               project={sharedProject}
               disabled={busy || readOnly}
-              onChange={setPersisted}
+              onChange={(assigned) => {
+                setPersisted(assigned);
+                initializeScheduledAt(assigned.scheduledAt);
+              }}
               onError={handleError}
             />
           )}

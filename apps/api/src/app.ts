@@ -70,6 +70,10 @@ import {
   drainFinanceChannelOutbox,
   type FinanceChannelOutboxDrainResult,
 } from "./finance/channel-outbox.js";
+import {
+  type FinanceChatDeferredPostResult,
+  postDeferredFinanceChatMessages,
+} from "./finance/chat-messages.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import {
@@ -251,7 +255,9 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
   dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
-  dispatchFinanceChannelOutbox: () => Promise<FinanceChannelOutboxDrainResult>;
+  dispatchFinanceChannelOutbox: () => Promise<
+    FinanceChannelOutboxDrainResult & FinanceChatDeferredPostResult
+  >;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -2151,11 +2157,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async dispatchFinanceChannelOutbox() {
       const signal = dependencies.runtimeLifecycle?.signal;
-      return drainFinanceChannelOutbox({
+      // Deferred Finance chat posts (such as approved batch results) first, then any message an
+      // API instance from the previous release wrote to the archived Finance table.
+      const posts = await postDeferredFinanceChatMessages({
         db: dependencies.db,
         now,
         ...(signal ? { signal } : {}),
       });
+      const drained = await drainFinanceChannelOutbox({
+        db: dependencies.db,
+        now,
+        ...(signal ? { signal } : {}),
+      });
+      return { ...drained, ...posts };
     },
     async dispatchDueMailMaintenance() {
       const blocked = await mailMaintenance.resumeClearedBlocked(5);

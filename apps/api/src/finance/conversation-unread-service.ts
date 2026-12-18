@@ -1,6 +1,6 @@
 import {
   type Database,
-  financeConversationMessages,
+  financeChatMessages,
   financeConversationReadCursors,
 } from "@personal-os/database";
 import {
@@ -22,7 +22,7 @@ export function createFinanceConversationUnreadService({ db }: { db: Database })
         from (select coalesce((select ${financeConversationReadCursors.readThroughSequence}
                from ${financeConversationReadCursors}
                where ${financeConversationReadCursors.userId} = ${owner}), 0::bigint) as read_sequence) c
-        left join ${financeConversationMessages} m on m.user_id = ${owner} and m.author_kind = 'agent'
+        left join ${financeChatMessages} m on m.user_id = ${owner} and m.author_kind = 'agent'
         group by c.read_sequence
       `);
       return financeConversationUnreadSchema.parse(result.rows[0]);

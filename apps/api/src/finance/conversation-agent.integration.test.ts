@@ -5,7 +5,7 @@ import {
   auditEvents,
   createDatabaseClient,
   financeAccounts,
-  financeConversationMessages,
+  financeChatMessages,
   financeReviewBatchRuns,
   financeTransactions,
   migrateDatabase,
@@ -276,8 +276,8 @@ describe.sequential("authorized Finance agent cards", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.context.principal.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.context.principal.userId)),
     ).toHaveLength(1);
   });
   it("publishes only this agent's own batch or correction preview, never without its connection", async () => {
@@ -332,8 +332,8 @@ describe.sequential("authorized Finance agent cards", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.context.principal.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.context.principal.userId)),
     ).toHaveLength(1);
   });
   it("rejects foreign references, spoofed authors and revoked grants before writing", async () => {
@@ -358,8 +358,8 @@ describe.sequential("authorized Finance agent cards", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.context.principal.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.context.principal.userId)),
     ).toHaveLength(0);
   });
 });

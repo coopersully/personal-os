@@ -1,11 +1,7 @@
-import {
-  financeAccounts,
-  financeConversationMessages,
-  financeTransactions,
-  workspaceChatMessages,
-} from "@personal-os/database";
+import { financeAccounts, financeTransactions, workspaceChatMessages } from "@personal-os/database";
 import { and, eq } from "drizzle-orm";
 import { drainFinanceChannelOutbox } from "../../apps/api/src/finance/channel-outbox.js";
+import { insertFinanceChatMessages } from "../../apps/api/src/finance/chat-messages.js";
 import { workspaceChat } from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
@@ -278,28 +274,25 @@ describe("Shared workspace channel", () => {
   it("copies every Finance chat message into the Finance channel under the same id", async () => {
     const transactionId = crypto.randomUUID();
     const createdAt = new Date("2026-12-08T12:00:00.000Z");
-    const [person, agent] = await f.db
-      .insert(financeConversationMessages)
-      .values([
-        {
-          userId: f.owner.id,
-          sequence: 900n,
-          authorKind: "user",
-          text: "Why is dining over?",
-          idempotencyKey: "finance-person",
-          createdAt,
-        },
-        {
-          userId: f.owner.id,
-          sequence: 901n,
-          authorKind: "agent",
-          text: "Three dinners out this week.",
-          idempotencyKey: "finance-agent",
-          recordRefs: [{ kind: "transaction", id: transactionId }],
-          createdAt: new Date(createdAt.getTime() + 1000),
-        },
-      ])
-      .returning();
+    const [person, agent] = await insertFinanceChatMessages(f.db, [
+      {
+        userId: f.owner.id,
+        sequence: 900n,
+        authorKind: "user",
+        text: "Why is dining over?",
+        idempotencyKey: "finance-person",
+        createdAt,
+      },
+      {
+        userId: f.owner.id,
+        sequence: 901n,
+        authorKind: "agent",
+        text: "Three dinners out this week.",
+        idempotencyKey: "finance-agent",
+        recordRefs: [{ kind: "transaction", id: transactionId }],
+        createdAt: new Date(createdAt.getTime() + 1000),
+      },
+    ]);
     // Finance writes only queue delivery; the drain copies them in its own transaction.
     await drainFinanceChannelOutbox({ db: f.db, userId: f.owner.id });
     const channel = await f.db

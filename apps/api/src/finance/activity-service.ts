@@ -5,8 +5,8 @@ import {
   agentAccounts,
   auditEvents,
   type Database,
+  financeChatMessages,
   financeContextualAnswers,
-  financeConversationMessages,
   financeMutationRecords,
 } from "@personal-os/database";
 import {
@@ -31,9 +31,10 @@ import {
   readFinanceActivityEvidence,
 } from "./activity-effect-store.js";
 import { listFinanceNotificationActivity } from "./activity-notification-store.js";
+import { financeChatMessageFields } from "./chat-messages.js";
 
 type Audit = typeof auditEvents.$inferSelect;
-type Message = typeof financeConversationMessages.$inferSelect;
+type Message = typeof financeChatMessages.$inferSelect;
 type Receipt = typeof financeMutationRecords.$inferSelect;
 type Answer = typeof financeContextualAnswers.$inferSelect;
 export type FinanceActivityDecisionSource = {
@@ -274,20 +275,20 @@ export function createFinanceActivityService({
           ? await db
               .select({
                 audit: auditEvents,
-                message: financeConversationMessages,
+                message: financeChatMessageFields,
                 receipt: financeMutationRecords,
                 answer: financeContextualAnswers,
                 cursorAt: sql<string>`to_char(${auditEvents.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
               })
               .from(auditEvents)
               .innerJoin(
-                financeConversationMessages,
+                financeChatMessages,
                 and(
-                  eq(financeConversationMessages.userId, auditEvents.userId),
-                  eq(financeConversationMessages.authorKind, "user"),
-                  sql`${financeConversationMessages.sourceOperationId}::text = ${auditEvents.after}->>'operationId'`,
-                  sql`${financeConversationMessages.idempotencyKey} = 'answer:' || (${auditEvents.after}->>'operationId')`,
-                  sql`${financeConversationMessages.recordRefs} @> jsonb_build_array(jsonb_build_object('kind','contextual_question','id',${auditEvents.entityId}::text))`,
+                  eq(financeChatMessages.userId, auditEvents.userId),
+                  eq(financeChatMessages.authorKind, "user"),
+                  sql`${financeChatMessages.sourceOperationId}::text = ${auditEvents.after}->>'operationId'`,
+                  sql`${financeChatMessages.idempotencyKey} = 'answer:' || (${auditEvents.after}->>'operationId')`,
+                  sql`${financeChatMessages.recordRefs} @> jsonb_build_array(jsonb_build_object('kind','contextual_question','id',${auditEvents.entityId}::text))`,
                 ),
               )
               .innerJoin(
@@ -321,9 +322,9 @@ export function createFinanceActivityService({
                   sql`length(${auditEvents.requestId}) > 0`,
                   sql`${auditEvents.after}->>'state' = 'accepted'`,
                   sql`${auditEvents.after}->>'answerId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
-                  sql`(${financeContextualAnswers.id} IS NULL OR (${financeContextualAnswers.operationId}::text = ${auditEvents.after}->>'operationId' AND ${financeContextualAnswers.questionId} = ${auditEvents.entityId} AND ${financeContextualAnswers.actorType} = 'user' AND ${financeContextualAnswers.actorId} = ${userId} AND ${financeContextualAnswers.requestId} = ${auditEvents.requestId} AND ${financeContextualAnswers.text} = ${financeConversationMessages.text} AND ${financeContextualAnswers.resultingWorkRevision}::text = ${auditEvents.after}->>'revision'))`,
+                  sql`(${financeContextualAnswers.id} IS NULL OR (${financeContextualAnswers.operationId}::text = ${auditEvents.after}->>'operationId' AND ${financeContextualAnswers.questionId} = ${auditEvents.entityId} AND ${financeContextualAnswers.actorType} = 'user' AND ${financeContextualAnswers.actorId} = ${userId} AND ${financeContextualAnswers.requestId} = ${auditEvents.requestId} AND ${financeContextualAnswers.text} = ${financeChatMessages.text} AND ${financeContextualAnswers.resultingWorkRevision}::text = ${auditEvents.after}->>'revision'))`,
                   query.recordId
-                    ? sql`${financeConversationMessages.recordRefs} @> jsonb_build_array(jsonb_build_object('id',${query.recordId}::text))`
+                    ? sql`${financeChatMessages.recordRefs} @> jsonb_build_array(jsonb_build_object('id',${query.recordId}::text))`
                     : undefined,
                   query.from
                     ? sql`${auditEvents.createdAt} >= ${query.from}::timestamptz`

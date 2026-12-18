@@ -253,6 +253,13 @@
       "when": 1797557122457,
       "tag": "0230_calendar_agent_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797563843871,
+      "tag": "0231_finance_chat_on_channel",
+      "breakpoints": true
     }
   ]
 }

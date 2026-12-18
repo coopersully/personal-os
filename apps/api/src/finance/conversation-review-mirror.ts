@@ -1,7 +1,7 @@
 import {
   accessTokens,
   auditEvents,
-  financeConversationMessages,
+  financeChatMessages,
   financeLedgerChallenges,
   type financeReviewActionRequests,
   type financeReviewCases,
@@ -141,25 +141,25 @@ export async function mirrorAcceptedMaintenanceReviewAnswer(
 ) {
   if (input.actorType !== "user" || input.actorId !== input.userId) return null;
   const [question] = await tx
-    .select({ id: financeConversationMessages.id })
-    .from(financeConversationMessages)
+    .select({ id: financeChatMessages.id })
+    .from(financeChatMessages)
     .innerJoin(
       auditEvents,
       and(
-        eq(auditEvents.userId, financeConversationMessages.userId),
+        eq(auditEvents.userId, financeChatMessages.userId),
         eq(auditEvents.action, "finance.review_question.created"),
         eq(auditEvents.entityId, input.caseId),
         eq(auditEvents.actorType, "agent"),
         sql`${auditEvents.after}->>'requestId' = ${input.requestId}`,
-        sql`${auditEvents.after}->>'operationId' = ${financeConversationMessages.sourceOperationId}::text`,
-        sql`${auditEvents.after}->>'prompt' = ${financeConversationMessages.text}`,
+        sql`${auditEvents.after}->>'operationId' = ${financeChatMessages.sourceOperationId}::text`,
+        sql`${auditEvents.after}->>'prompt' = ${financeChatMessages.text}`,
       ),
     )
     .where(
       and(
-        eq(financeConversationMessages.userId, input.userId),
-        eq(financeConversationMessages.authorKind, "agent"),
-        sql`${financeConversationMessages.recordRefs} @> ${JSON.stringify([
+        eq(financeChatMessages.userId, input.userId),
+        eq(financeChatMessages.authorKind, "agent"),
+        sql`${financeChatMessages.recordRefs} @> ${JSON.stringify([
           { kind: "review_case", id: input.caseId },
           { kind: "transaction", id: input.transactionId },
         ])}::jsonb`,

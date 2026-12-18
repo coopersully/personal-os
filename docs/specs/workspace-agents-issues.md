@@ -19,4 +19,4 @@ other agents now share.
 | 7 | Finance instructions as steps behind the shared loader; the person turns steps off, rewords or adds them | #607, #614 | Merged: steps split (#607); editable steps on iPhone, API and MCP (#614); loader move next |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | [branch `claude/automations-calendar`](../issues/pr-calendar-agent.md) | #633; migration 0230 (journal idx 35) |
-| 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | #632 | First step merged: channel outbox, migration 0229 ([checklist](../issues/pr-finance-chat-retire.md)); readers and drop remain |
+| 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | #632, [branch `claude/automations-finledger`](../issues/pr-finance-chat-retire.md) | #632 merged (outbox, 0229). Branch: channel is the message store, readers and writers moved, migration 0231 (journal idx 36). Contract drop of the archive is gated on production evidence |

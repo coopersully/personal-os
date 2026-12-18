@@ -12,7 +12,8 @@ const LOCK_TIMEOUT = "2s";
 const STATEMENT_TIMEOUT = "5s";
 const CONFLICT_RETRY_MS = 6 * 60 * 60_000;
 
-function sqlState(error: unknown): string {
+/** The SQLSTATE of a database error, looking through wrapped causes; never its message. */
+export function sqlState(error: unknown): string {
   let current: unknown = error;
   for (let depth = 0; current && depth < 4; depth += 1) {
     const code = (current as { code?: unknown }).code;

@@ -6886,7 +6886,11 @@ export const financeConversations = pgTable(
   (table) => [check("finance_conversations_sequence_check", sql`${table.nextSequence} >= 0`)],
 );
 
-export const financeConversationMessages = pgTable(
+/**
+ * Frozen archive of Finance chat before the shared channel became its message store (0231).
+ * Nothing writes it; the contract migration drops it once the release is past rollback.
+ */
+export const legacyFinanceConversationMessages = pgTable(
   "finance_conversation_messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -6946,6 +6950,68 @@ export const financeConversationMessages = pgTable(
   ],
 );
 
+/**
+ * Finance-owned facts about each message in the shared Finance channel. The channel row holds the
+ * message itself (body, author, record links, time); this side table holds what the channel cannot
+ * represent: the owner's gapless sequence, Finance idempotency, every reply source, and the run,
+ * operation and review-case links that effect receipts and evidence validate against.
+ */
+export const financeChatMessageFacts = pgTable(
+  "finance_chat_message_facts",
+  {
+    userId: uuid("user_id").notNull(),
+    workspace: text("workspace").$type<"finances">().notNull().default("finances"),
+    id: uuid("id").notNull(),
+    sequence: bigint("sequence", { mode: "bigint" }).notNull(),
+    authorKind: text("author_kind").$type<"user" | "agent">().notNull(),
+    caseId: uuid("case_id"),
+    caseOwnerId: uuid("case_owner_id"),
+    sourceMessageIds: jsonb("source_message_ids").$type<string[]>().notNull().default([]),
+    runId: uuid("run_id"),
+    sourceOperationId: uuid("source_operation_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    foreignKey({
+      name: "finance_chat_message_facts_channel_fk",
+      columns: [table.userId, table.workspace, table.id],
+      foreignColumns: [
+        workspaceChatMessages.userId,
+        workspaceChatMessages.workspace,
+        workspaceChatMessages.id,
+      ],
+    }).onDelete("cascade"),
+    uniqueIndex("finance_chat_message_facts_sequence_idx").on(table.userId, table.sequence),
+    uniqueIndex("finance_chat_message_facts_idempotency_idx").on(
+      table.userId,
+      table.authorKind,
+      table.idempotencyKey,
+    ),
+    uniqueIndex("finance_chat_message_facts_operation_idx").on(
+      table.userId,
+      table.sourceOperationId,
+    ),
+    foreignKey({
+      name: "finance_chat_message_facts_case_fk",
+      columns: [table.caseOwnerId, table.caseId],
+      foreignColumns: [financeReviewCases.userId, financeReviewCases.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "finance_chat_message_facts_run_fk",
+      columns: [table.runId, table.userId],
+      foreignColumns: [workspaceMaintenanceRuns.id, workspaceMaintenanceRuns.userId],
+    }),
+    check("finance_chat_message_facts_workspace_check", sql`${table.workspace} = 'finances'`),
+    check(
+      "finance_chat_message_facts_case_owner_check",
+      sql`(${table.caseId} IS NULL AND ${table.caseOwnerId} IS NULL) OR (${table.caseId} IS NOT NULL AND ${table.caseOwnerId} IS NOT NULL AND ${table.caseOwnerId} = ${table.userId})`,
+    ),
+    check("finance_chat_message_facts_sequence_check", sql`${table.sequence} > 0`),
+    check("finance_chat_message_facts_author_check", sql`${table.authorKind} IN ('user', 'agent')`),
+  ],
+);
+
 export const financeConversationBatches = pgTable(
   "finance_conversation_batches",
   {
@@ -6997,7 +7063,7 @@ export const financeConversationBatchMessages = pgTable(
     foreignKey({
       name: "finance_conversation_batch_messages_message_fk",
       columns: [table.userId, table.messageId],
-      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+      foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
     }),
     check(
       "finance_conversation_batch_messages_ack_check",
@@ -7603,12 +7669,12 @@ export const financeConversationTurnMessages = pgTable(
     foreignKey({
       name: "finance_conversation_turn_messages_source_fk",
       columns: [table.userId, table.messageId],
-      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+      foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
     }),
     foreignKey({
       name: "finance_conversation_turn_messages_reply_fk",
       columns: [table.userId, table.replyMessageId],
-      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+      foreignColumns: [financeChatMessageFacts.userId, financeChatMessageFacts.id],
     }),
     check(
       "finance_conversation_turn_messages_ack_check",
@@ -8609,6 +8675,69 @@ export const workspaceChatMessages = pgTable(
   ],
 );
 
+/**
+ * Finance chat as Finance reads it: each shared-channel message joined to its Finance facts.
+ * Content comes from the channel; sequence, idempotency and causal links from the facts.
+ */
+export const financeChatMessages = pgView("finance_chat_messages", {
+  id: uuid("id").notNull(),
+  userId: uuid("user_id").notNull(),
+  sequence: bigint("sequence", { mode: "bigint" }).notNull(),
+  authorKind: text("author_kind").$type<"user" | "agent">().notNull(),
+  text: text("text").notNull(),
+  caseId: uuid("case_id"),
+  caseOwnerId: uuid("case_owner_id"),
+  recordRefs: jsonb("record_refs").$type<FinanceConversationSendInput["recordRefs"]>().notNull(),
+  sourceMessageIds: jsonb("source_message_ids").$type<string[]>().notNull(),
+  runId: uuid("run_id"),
+  sourceOperationId: uuid("source_operation_id"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull(),
+  // Defined by migration 0231; drizzle-kit does not manage this view.
+}).existing();
+
+/**
+ * Finance chat messages whose post must not wait on the shared channel, such as an approved
+ * batch's result, written in the same transaction as the approval's terminal state. The id is
+ * reserved up front; a drain posts each row to the channel in its own short transaction.
+ */
+export const financeChatDeferredPosts = pgTable(
+  "finance_chat_deferred_posts",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: uuid("id").notNull(),
+    authorKind: text("author_kind").$type<"agent">().notNull(),
+    text: text("text").notNull(),
+    recordRefs: jsonb("record_refs")
+      .$type<FinanceConversationSendInput["recordRefs"]>()
+      .notNull()
+      .default([]),
+    idempotencyKey: text("idempotency_key").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    /** SQLSTATE of the last failed post; never message content. */
+    lastErrorCode: text("last_error_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    uniqueIndex("finance_chat_deferred_posts_idempotency_idx").on(
+      t.userId,
+      t.authorKind,
+      t.idempotencyKey,
+    ),
+    index("finance_chat_deferred_posts_due_idx").on(t.nextAttemptAt),
+    check("finance_chat_deferred_posts_author_check", sql`${t.authorKind} = 'agent'`),
+    check(
+      "finance_chat_deferred_posts_text_check",
+      sql`length(btrim(${t.text})) BETWEEN 1 AND 10000`,
+    ),
+    check("finance_chat_deferred_posts_attempts_check", sql`${t.attempts} >= 0`),
+  ],
+);
+
 // The Finance mirror handles new inserts while one serialized scan drains old messages.
 export const financeChannelCopyProgress = pgTable(
   "finance_channel_copy_progress",
@@ -8641,7 +8770,10 @@ export const financeChannelOutbox = pgTable(
     foreignKey({
       name: "finance_channel_outbox_message_fk",
       columns: [t.userId, t.messageId],
-      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+      foreignColumns: [
+        legacyFinanceConversationMessages.userId,
+        legacyFinanceConversationMessages.id,
+      ],
     }).onDelete("cascade"),
     index("finance_channel_outbox_due_idx").on(t.nextAttemptAt),
     check("finance_channel_outbox_attempts_check", sql`${t.attempts} >= 0`),

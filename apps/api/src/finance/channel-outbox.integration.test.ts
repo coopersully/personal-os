@@ -4,6 +4,12 @@ import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@per
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { createFinanceBatchApprovalService } from "./batch-approval-service.js";
 import { drainFinanceChannelOutbox } from "./channel-outbox.js";
+import {
+  deferFinanceChatPost,
+  insertFinanceChatMessage,
+  insertFinanceChatMessages,
+  postDeferredFinanceChatMessages,
+} from "./chat-messages.js";
 
 const fingerprint = `sha256:${"b".repeat(64)}`;
 
@@ -95,52 +101,137 @@ describe.sequential("Finance channel outbox", () => {
         )
       ).rows;
       expect(approval).toEqual({ state: "completed", failures: 0, failure_code: null });
-      const [message] = (
+      // The result waits in the Finance-owned queue under the id the audit recorded. The
+      // immediate post attempt hit the lock and backed off instead of failing Finance.
+      const [queued] = (
         await database.pool.query(
-          "SELECT id, text FROM finance_conversation_messages WHERE user_id=$1 AND idempotency_key=$2",
+          "SELECT id, text, attempts, last_error_code FROM finance_chat_deferred_posts WHERE user_id=$1 AND idempotency_key=$2",
           [owner, `approved-batch-result:${approvalId}`],
         )
       ).rows;
-      expect(message.text).toBe("Batch finished: 1 changes applied.");
-      expect(await outbox()).toEqual([
-        { message_id: message.id, attempts: 0, last_error_code: null },
-      ]);
-
-      // A drain during the contention keeps the row and backs off instead of failing Finance.
-      await expect(drainFinanceChannelOutbox({ db: database.db })).resolves.toEqual({
-        delivered: 0,
-        retried: 1,
-        conflicts: 0,
+      expect(queued).toMatchObject({
+        text: "Batch finished: 1 changes applied.",
+        attempts: 1,
+        last_error_code: "55P03",
       });
-      expect(await outbox()).toEqual([
-        { message_id: message.id, attempts: 1, last_error_code: "55P03" },
-      ]);
+      const [audit] = (
+        await database.pool.query(
+          "SELECT after->>'messageId' AS message_id FROM audit_events WHERE user_id=$1 AND action='finance_review_batch.continuation_completed'",
+          [owner],
+        )
+      ).rows;
+      expect(audit.message_id).toBe(queued.id);
       // Not due yet: the backoff holds the row even after the lock clears.
       await blocker.query("ROLLBACK");
-      await expect(drainFinanceChannelOutbox({ db: database.db })).resolves.toEqual({
-        delivered: 0,
-        retried: 0,
-        conflicts: 0,
+      await expect(postDeferredFinanceChatMessages({ db: database.db })).resolves.toEqual({
+        posted: 0,
+        rescheduled: 0,
       });
-      await expect(drainFinanceChannelOutbox({ db: database.db, now: later(5) })).resolves.toEqual({
-        delivered: 1,
-        retried: 0,
-        conflicts: 0,
-      });
-      expect(await outbox()).toEqual([]);
-      expect(await channel(message.id)).toEqual([
+      expect(await channel(queued.id)).toEqual([]);
+      await expect(
+        postDeferredFinanceChatMessages({ db: database.db, now: later(5) }),
+      ).resolves.toEqual({ posted: 1, rescheduled: 0 });
+      expect((await database.pool.query("SELECT 1 FROM finance_chat_deferred_posts")).rows).toEqual(
+        [],
+      );
+      expect(await channel(queued.id)).toEqual([
         {
           body: "Batch finished: 1 changes applied.",
           author_kind: "agent",
           record_refs: [{ kind: "review_batch", id: batchId }],
         },
       ]);
+      const [message] = (
+        await database.pool.query(
+          "SELECT id, sequence, author_kind FROM finance_chat_messages WHERE user_id=$1 AND idempotency_key=$2",
+          [owner, `approved-batch-result:${approvalId}`],
+        )
+      ).rows;
+      expect(message).toEqual({ id: queued.id, sequence: "1", author_kind: "agent" });
+      expect(
+        (
+          await database.pool.query(
+            "SELECT kind FROM native_push_events WHERE user_id=$1 AND source_id=$2",
+            [owner, queued.id],
+          )
+        ).rows,
+      ).toEqual([{ kind: "reply" }]);
+      // Nothing touches the archived Finance table or its outbox.
+      expect(await outbox()).toEqual([]);
       // The approval is not claimed again; its outcome never depended on delivery.
       await expect(service.processApproved()).resolves.toEqual({ inspected: 0 });
     } finally {
       await blocker.query("ROLLBACK").catch(() => undefined);
       blocker.release();
     }
+  }, 30_000);
+
+  it("posts a queued result once and drops a replay whose key is already in the chat", async () => {
+    const now = new Date();
+    const first = await database.db.transaction((tx) =>
+      deferFinanceChatPost(tx, {
+        userId: owner,
+        text: "Queued once",
+        recordRefs: [],
+        idempotencyKey: "deferred-replay",
+        createdAt: now,
+      }),
+    );
+    expect(first).toEqual(expect.any(String));
+    // The same key cannot queue twice.
+    await expect(
+      database.db.transaction((tx) =>
+        deferFinanceChatPost(tx, {
+          userId: owner,
+          text: "Queued once",
+          recordRefs: [],
+          idempotencyKey: "deferred-replay",
+          createdAt: now,
+        }),
+      ),
+    ).resolves.toBeNull();
+    await expect(postDeferredFinanceChatMessages({ db: database.db, ids: [] })).resolves.toEqual({
+      posted: 0,
+      rescheduled: 0,
+    });
+    await expect(
+      postDeferredFinanceChatMessages({ db: database.db, userId: owner, now: later(1) }),
+    ).resolves.toEqual({ posted: 1, rescheduled: 0 });
+    // A post whose key already reached the chat (for example a lost commit acknowledgment)
+    // is removed without a second message.
+    await database.pool.query(
+      `INSERT INTO finance_chat_deferred_posts(user_id,id,author_kind,text,idempotency_key,created_at,next_attempt_at)
+       VALUES ($1,$2,'agent','Queued once','deferred-replay',now(),now())`,
+      [owner, randomUUID()],
+    );
+    await expect(
+      postDeferredFinanceChatMessages({ db: database.db, now: later(1) }),
+    ).resolves.toEqual({ posted: 1, rescheduled: 0 });
+    expect(
+      (
+        await database.pool.query(
+          "SELECT count(*)::int AS count FROM finance_chat_messages WHERE user_id=$1 AND idempotency_key='deferred-replay'",
+          [owner],
+        )
+      ).rows,
+    ).toEqual([{ count: 1 }]);
+    expect((await database.pool.query("SELECT 1 FROM finance_chat_deferred_posts")).rows).toEqual(
+      [],
+    );
+    const aborted = new AbortController();
+    aborted.abort();
+    await database.db.transaction((tx) =>
+      deferFinanceChatPost(tx, {
+        userId: owner,
+        text: "Waits",
+        recordRefs: [],
+        idempotencyKey: "deferred-aborted",
+        createdAt: now,
+      }),
+    );
+    await expect(
+      postDeferredFinanceChatMessages({ db: database.db, now: later(1), signal: aborted.signal }),
+    ).resolves.toEqual({ posted: 0, rescheduled: 0 });
   }, 30_000);
 
   it("keeps both records on a conflicting channel ID and replays an identical copy", async () => {
@@ -186,4 +277,64 @@ describe.sequential("Finance channel outbox", () => {
     ]);
     expect(await outbox()).toEqual([]);
   }, 30_000);
+
+  it("stores Finance chat in the channel with its facts and honours Finance uniqueness", async () => {
+    const at = new Date("2026-12-18T10:00:00.123456Z");
+    const base = { userId: owner, authorKind: "user" as const, createdAt: at };
+    await expect(
+      insertFinanceChatMessage(database.db, {
+        ...base,
+        sequence: 5000n,
+        text: "   ",
+        idempotencyKey: "blank",
+      }),
+    ).rejects.toMatchObject({ code: "23514" });
+    const stored = await insertFinanceChatMessage(database.db, {
+      ...base,
+      sequence: 5000n,
+      text: "Stored once",
+      idempotencyKey: "store-once",
+    });
+    expect(stored).toMatchObject({
+      sequence: 5000n,
+      text: "Stored once",
+      recordRefs: [],
+      sourceMessageIds: [],
+      createdAt: new Date("2026-12-18T10:00:00.123Z"),
+    });
+    // The same channel id or the same Finance key is skipped, and leaves no stray channel row.
+    await expect(
+      insertFinanceChatMessages(
+        database.db,
+        [
+          {
+            ...base,
+            id: String(stored?.id),
+            sequence: 5001n,
+            text: "Same id",
+            idempotencyKey: "other",
+          },
+          { ...base, sequence: 5002n, text: "Same key", idempotencyKey: "store-once" },
+        ],
+        { onConflict: "nothing" },
+      ),
+    ).resolves.toEqual([]);
+    expect(
+      (
+        await database.pool.query(
+          "SELECT count(*)::int AS count FROM workspace_chat_messages WHERE user_id=$1 AND body IN ('Same id','Same key')",
+          [owner],
+        )
+      ).rows,
+    ).toEqual([{ count: 0 }]);
+    await expect(
+      insertFinanceChatMessage(database.db, {
+        ...base,
+        sequence: 5003n,
+        text: "Strict",
+        idempotencyKey: "store-once",
+      }),
+    ).rejects.toMatchObject({ cause: expect.objectContaining({ code: "23505" }) });
+    await expect(insertFinanceChatMessages(database.db, [])).resolves.toEqual([]);
+  });
 });

@@ -2,9 +2,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import {
   auditEvents,
   type Database,
+  financeChatMessages,
   financeConversationBatches,
   financeConversationBatchMessages,
-  financeConversationMessages,
   financeConversations,
   financeConversationTurnMessages,
   type workspaceMaintenanceRuns,
@@ -14,6 +14,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { getCurrentFinanceExecutionProof } from "./execution-proof.js";
 import { requireHostRunAuthority } from "./host-run-authority.js";
 
@@ -225,7 +226,7 @@ export const postgresConversationBatchStore: ConversationBatchStore<Transaction>
       capturedAt: new Date(batch.capturedAt),
     });
     await tx.execute(sql`INSERT INTO ${financeConversationBatchMessages} (user_id, run_id, message_id)
-      SELECT ${userId}::uuid, ${batch.runId}::uuid, m.id FROM ${financeConversationMessages} m
+      SELECT ${userId}::uuid, ${batch.runId}::uuid, m.id FROM ${financeChatMessages} m
       WHERE m.user_id = ${userId}::uuid AND m.author_kind = 'user' AND m.sequence <= ${batch.cutoffSequence}::bigint
       AND NOT EXISTS (SELECT 1 FROM ${financeConversationBatchMessages} old WHERE old.user_id = m.user_id AND old.message_id = m.id)
       AND NOT EXISTS (SELECT 1 FROM ${financeConversationTurnMessages} chat WHERE chat.user_id = m.user_id AND chat.message_id = m.id)`);
@@ -290,11 +291,11 @@ export async function recordFinanceConversationSmsContext(
   const key = `sms-context:${input.claimId}`;
   const [existing] = await tx
     .select()
-    .from(financeConversationMessages)
+    .from(financeChatMessages)
     .where(
       and(
-        eq(financeConversationMessages.userId, input.userId),
-        eq(financeConversationMessages.sourceOperationId, input.claimId),
+        eq(financeChatMessages.userId, input.userId),
+        eq(financeChatMessages.sourceOperationId, input.claimId),
       ),
     );
   if (existing) {
@@ -319,9 +320,8 @@ export async function recordFinanceConversationSmsContext(
     .returning();
   if (!conversation)
     throw new AppError("internal_error", "The SMS message sequence was not allocated.");
-  const [message] = await tx
-    .insert(financeConversationMessages)
-    .values({
+  const [message] = await insertFinanceChatMessages(tx, [
+    {
       userId: input.userId,
       sequence: conversation.nextSequence,
       authorKind: "user",
@@ -329,8 +329,8 @@ export async function recordFinanceConversationSmsContext(
       sourceOperationId: input.claimId,
       idempotencyKey: key,
       createdAt: input.recordedAt,
-    })
-    .returning();
+    },
+  ]);
   if (!message) throw new AppError("internal_error", "The admitted SMS message was not recorded.");
   return message;
 }
@@ -352,12 +352,12 @@ export async function recordFinanceConversationAcceptedAnswer(
   const key = `answer:${input.operationId}`;
   const [existing] = await tx
     .select()
-    .from(financeConversationMessages)
+    .from(financeChatMessages)
     .where(
       and(
-        eq(financeConversationMessages.userId, input.userId),
-        eq(financeConversationMessages.authorKind, "user"),
-        eq(financeConversationMessages.idempotencyKey, key),
+        eq(financeChatMessages.userId, input.userId),
+        eq(financeChatMessages.authorKind, "user"),
+        eq(financeChatMessages.idempotencyKey, key),
       ),
     );
   if (existing) {
@@ -373,24 +373,24 @@ export async function recordFinanceConversationAcceptedAnswer(
   let sourceMessageIds = input.sourceMessageIds ?? [];
   if (input.questionId && !input.sourceMessageIds) {
     const [question] = await tx
-      .select({ id: financeConversationMessages.id })
-      .from(financeConversationMessages)
+      .select({ id: financeChatMessages.id })
+      .from(financeChatMessages)
       .innerJoin(
         auditEvents,
         and(
-          eq(auditEvents.userId, financeConversationMessages.userId),
+          eq(auditEvents.userId, financeChatMessages.userId),
           eq(auditEvents.action, "finance.contextual_question.created"),
           eq(auditEvents.entityId, input.questionId),
           eq(auditEvents.actorType, "agent"),
-          sql`${auditEvents.after}->>'operationId' = ${financeConversationMessages.sourceOperationId}::text`,
-          sql`${auditEvents.after}->>'prompt' = ${financeConversationMessages.text}`,
+          sql`${auditEvents.after}->>'operationId' = ${financeChatMessages.sourceOperationId}::text`,
+          sql`${auditEvents.after}->>'prompt' = ${financeChatMessages.text}`,
         ),
       )
       .where(
         and(
-          eq(financeConversationMessages.userId, input.userId),
-          eq(financeConversationMessages.authorKind, "agent"),
-          sql`${financeConversationMessages.recordRefs} @> ${JSON.stringify([
+          eq(financeChatMessages.userId, input.userId),
+          eq(financeChatMessages.authorKind, "agent"),
+          sql`${financeChatMessages.recordRefs} @> ${JSON.stringify([
             { kind: "contextual_question" as const, id: input.questionId },
             { kind: "review_case", id: input.caseId },
           ])}::jsonb`,
@@ -411,9 +411,8 @@ export async function recordFinanceConversationAcceptedAnswer(
     .returning();
   if (!conversation)
     throw new AppError("internal_error", "The answer message sequence was not allocated.");
-  const [message] = await tx
-    .insert(financeConversationMessages)
-    .values({
+  const [message] = await insertFinanceChatMessages(tx, [
+    {
       userId: input.userId,
       sequence: conversation.nextSequence,
       authorKind: "user",
@@ -431,8 +430,8 @@ export async function recordFinanceConversationAcceptedAnswer(
       ],
       sourceMessageIds,
       createdAt: input.recordedAt,
-    })
-    .returning();
+    },
+  ]);
   if (!message)
     throw new AppError("internal_error", "The canonical answer message was not recorded.");
   return message;

@@ -26,14 +26,18 @@ schema, provider connection, recurring schedule, rich-text control or outbound a
 
 `confirmMailDelivery` freezes the owner, account, verified sending alias and authority revisions,
 original parent, expanded To/Cc/Bcc, plain/HTML content, completed file byte hashes and metadata,
-and server-side hold/expiry. Its ordered hash representation survives JSONB key reordering.
+and server-side hold/expiry. The confirmation ID, confirmed-at, hold and expiry timestamps all
+participate in the digest. Hydration checks finite timestamps and confirmed-at ≤ hold < expiry;
+changed metadata requires fresh confirmation. Its ordered hash representation survives JSONB key reordering.
 Callers must authorize the principal, validate recipients/content, establish the verified identity,
 finish uploads and show this exact snapshot before confirmation. The type alone grants no authority.
 
 `MailDeliveryPort.transact` must supply the owner-scoped record and freshly validated draft,
 identity, original-parent access and server time within the same transactional authority fence.
 `pickupMailDelivery` verifies both stored and current snapshot hashes, keeps changed/revoked/unknown
-material held for review and never replaces the sender or parent. Cancellation and pickup serialize:
+material held for review and never replaces the sender or parent. Verified-but-unsupported sending
+has a distinct `unsupported` hold reason. Cancellation verifies stored integrity before returning
+any draft restoration identity. Cancellation and pickup serialize:
 a successful cancellation returns the existing draft identity once, while successful pickup records
 submitted and removes cancellation before provider I/O. The store adapter must actually restore
 that editable draft, commit atomically and release the transaction before crossing the provider boundary.

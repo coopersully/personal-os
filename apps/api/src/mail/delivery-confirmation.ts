@@ -41,7 +41,7 @@ export type MailDeliveryDraft = {
 };
 
 type VerifiedIdentity = Extract<MailSendingEvidence, { state: "verified" }>;
-export type MailDeliveryHold = "stale" | "revoked" | "unknown" | "expired";
+export type MailDeliveryHold = "stale" | "revoked" | "unknown" | "unsupported" | "expired";
 type Snapshot = ReturnType<typeof snapshot>;
 export type MailDeliveryConfirmation = Readonly<{
   id: string;
@@ -138,12 +138,33 @@ function snapshotDigest(value: Snapshot): string {
   );
 }
 
+function confirmationDigest(value: Omit<MailDeliveryConfirmation, "contentHash">): string {
+  return hash(
+    JSON.stringify([
+      value.id,
+      value.confirmedAt,
+      value.holdUntil,
+      value.expiresAt,
+      snapshotDigest(value.snapshot),
+    ]),
+  );
+}
+
+function confirmationIntact(value: MailDeliveryConfirmation): boolean {
+  return (
+    [value.confirmedAt, value.holdUntil, value.expiresAt].every(Number.isFinite) &&
+    value.confirmedAt <= value.holdUntil &&
+    value.holdUntil < value.expiresAt &&
+    confirmationDigest(value) === value.contentHash
+  );
+}
+
 function evidenceProblem(
   draft: MailDeliveryDraft,
   identity: MailSendingEvidence,
 ): MailDeliveryHold | null {
   if (identity.state !== "verified") return identity.state;
-  if (!identity.sendingSupported) return "unknown";
+  if (!identity.sendingSupported) return "unsupported";
   if (
     identity.ownerId !== draft.ownerId ||
     identity.accountId !== draft.accountId ||
@@ -174,16 +195,16 @@ export function confirmMailDelivery(input: {
     return { state: "held", reason: "expired" };
   if (input.identity.state !== "verified") return { state: "held", reason: "unknown" };
   const frozen = snapshot(input.draft, input.identity);
+  const confirmation = {
+    id: input.id,
+    snapshot: frozen,
+    confirmedAt: input.now,
+    holdUntil: input.holdUntil,
+    expiresAt: input.expiresAt,
+  };
   return {
     state: "confirmed",
-    confirmation: Object.freeze({
-      id: input.id,
-      snapshot: frozen,
-      contentHash: snapshotDigest(frozen),
-      confirmedAt: input.now,
-      holdUntil: input.holdUntil,
-      expiresAt: input.expiresAt,
-    }),
+    confirmation: Object.freeze({ ...confirmation, contentHash: confirmationDigest(confirmation) }),
   };
 }
 
@@ -245,6 +266,11 @@ export function pickupMailDelivery(
       )
         return { record, result: { state: "unavailable" } };
       const confirmed = record.confirmation;
+      if (!confirmationIntact(confirmed))
+        return {
+          record: { ...record, state: "held", reason: "stale" },
+          result: { state: "held", reason: "stale" },
+        };
       if (!current)
         return {
           record: { ...record, state: "held", reason: "unknown" },
@@ -255,8 +281,10 @@ export function pickupMailDelivery(
       if (!reason && !current.parentAccessible) reason = "stale";
       if (!reason && current.identity.state === "verified") {
         if (
-          snapshotDigest(confirmed.snapshot) !== confirmed.contentHash ||
-          snapshotDigest(snapshot(current.draft, current.identity)) !== confirmed.contentHash
+          confirmationDigest({
+            ...confirmed,
+            snapshot: snapshot(current.draft, current.identity),
+          }) !== confirmed.contentHash
         )
           reason = "stale";
       }
@@ -285,7 +313,8 @@ export function cancelMailDelivery(
         !record ||
         record.confirmation.snapshot.ownerId !== ownerId ||
         record.confirmation.id !== confirmationId ||
-        (record.state !== "confirmed" && record.state !== "held")
+        (record.state !== "confirmed" && record.state !== "held") ||
+        !confirmationIntact(record.confirmation)
       )
         return { record, result: { state: "unavailable" } };
       return {

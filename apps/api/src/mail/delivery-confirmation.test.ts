@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cancelMailDelivery,
   confirmMailDelivery,
+  type MailDeliveryConfirmation,
   type MailDeliveryCurrent,
   type MailDeliveryDraft,
   type MailDeliveryPort,
@@ -133,6 +134,20 @@ function fixture(reorderStoredKeys = false) {
         },
       };
     },
+    corruptDraftIdentity() {
+      if (!record) throw new Error("Missing record");
+      record = {
+        ...record,
+        confirmation: {
+          ...record.confirmation,
+          snapshot: { ...record.confirmation.snapshot, draftId: "wrong-draft" },
+        },
+      };
+    },
+    corruptSchedule(patch: Partial<MailDeliveryConfirmation>) {
+      if (!record) throw new Error("Missing record");
+      record = { ...record, confirmation: { ...record.confirmation, ...patch } };
+    },
     replaceRecordIdentity() {
       if (!record) throw new Error("Missing record");
       record = { ...record, confirmation: { ...record.confirmation, id: "another-confirmation" } };
@@ -260,7 +275,7 @@ describe("frozen Mail delivery confirmation", () => {
     expect(await missing.pick()).toEqual({ state: "held", reason: "unknown" });
     const unsupported = fixture();
     unsupported.current.identity = { ...identity(), state: "verified", sendingSupported: false };
-    expect(await unsupported.pick()).toEqual({ state: "held", reason: "unknown" });
+    expect(await unsupported.pick()).toEqual({ state: "held", reason: "unsupported" });
     const expired = fixture();
     expired.current.now = 10_000;
     expect(await expired.pick()).toEqual({ state: "held", reason: "expired" });
@@ -339,6 +354,42 @@ describe("frozen Mail delivery confirmation", () => {
     expect(await cancelMailDelivery(mismatched.port, "owner", "confirmation")).toEqual({
       state: "unavailable",
     });
+  });
+
+  it("cannot restore a tampered stored draft identity on cancellation", async () => {
+    const f = fixture();
+    f.corruptDraftIdentity();
+    expect(await cancelMailDelivery(f.port, "owner", "confirmation")).toEqual({
+      state: "unavailable",
+    });
+    expect(f.record?.state).toBe("confirmed");
+  });
+
+  it.each([
+    { confirmedAt: 500 },
+    { holdUntil: 1_500 },
+    { expiresAt: 20_000 },
+    { confirmedAt: Number.NaN },
+    { holdUntil: Number.POSITIVE_INFINITY },
+    { holdUntil: 999 },
+    { expiresAt: 1_999 },
+  ])("holds altered or invalid stored schedule metadata %j", async (patch) => {
+    const f = fixture();
+    f.corruptSchedule(patch);
+    expect(await f.pick()).toEqual({ state: "held", reason: "stale" });
+  });
+
+  it("distinguishes unsupported verified sending at confirmation", () => {
+    expect(
+      confirmMailDelivery({
+        id: "c",
+        draft: draft(),
+        identity: { ...identity(), sendingSupported: false },
+        now: 1,
+        holdUntil: 1,
+        expiresAt: 2,
+      }),
+    ).toEqual({ state: "held", reason: "unsupported" });
   });
 
   it("fences provider receipts to the accepted pickup claim", async () => {

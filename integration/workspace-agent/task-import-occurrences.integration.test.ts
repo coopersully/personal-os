@@ -59,19 +59,7 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
       },
     });
     const dueAt = "2026-12-19T13:00:00.000Z";
-    async function copy(accountId: string) {
-      const runId = randomUUID();
-      const result = await imports.copy(
-        {
-          runId,
-          provider: "apple_reminders",
-          accountId,
-          items: [
-            { key, version: "v1", title: "Renew permit", completed: false, dueAt, timezone: "UTC" },
-          ],
-        },
-        context,
-      );
+    async function readBinding(accountId: string, runId: string) {
       const {
         rows: [binding],
       } = await database.pool.query<Binding>(
@@ -88,6 +76,22 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
         [owner, accountId, runId, key],
       );
       if (!binding) throw new Error("Missing source binding");
+      return binding;
+    }
+    async function copy(accountId: string) {
+      const runId = randomUUID();
+      const result = await imports.copy(
+        {
+          runId,
+          provider: "apple_reminders",
+          accountId,
+          items: [
+            { key, version: "v1", title: "Renew permit", completed: false, dueAt, timezone: "UTC" },
+          ],
+        },
+        context,
+      );
+      const binding = await readBinding(accountId, runId);
       expect(result.items).toEqual([
         {
           key,
@@ -98,18 +102,18 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
           occurrenceId: binding.occurrenceId,
         },
       ]);
-      return binding;
+      return { binding, reread: () => readBinding(accountId, runId) };
     }
-    const home = await copy(accounts[0]);
-    const work = await copy(accounts[1]);
+    const { binding: home, reread: readHome } = await copy(accounts[0]);
+    const { binding: work, reread: readWork } = await copy(accounts[1]);
     expect(home.taskId).not.toBe(work.taskId);
     expect(home.occurrenceId).not.toBe(work.occurrenceId);
     await expect(tasks.get(home.taskId, other, true)).rejects.toMatchObject({ code: "not_found" });
 
     const serverUrl = "https://fixture.invalid";
-    async function reconcile(pending: PendingDueAlert[]) {
+    async function reconcile(bindings: Binding[], pending: PendingDueAlert[]) {
       const rows = await Promise.all(
-        [home, work].map(async (binding) => {
+        bindings.map(async (binding) => {
           // The service checks the recipient and reads the current revision and deadline.
           // Device permission and preferences are fixed to allow alerts in this rehearsal.
           const task = await tasks.get(binding.taskId, owner, true);
@@ -141,7 +145,7 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
       expect(result.plans).toHaveLength(2);
       return result.plans;
     }
-    const initial = await reconcile([]);
+    const initial = await reconcile([home, work], []);
     const pending = initial.map((plan) => {
       if (!plan.schedule) throw new Error("Expected a due prompt");
       expect(plan.schedule.dueAt).toBe(dueAt);
@@ -151,12 +155,9 @@ it("keeps account-scoped import identities when one deadline moves", async () =>
     if (!original) throw new Error("Missing original alert");
     const moved = "2026-12-20T15:00:00.000Z";
     await tasks.update(home.taskId, { dueAt: moved, expectedRevision: home.taskRevision }, context);
-    const stored = await database.pool.query(
-      "SELECT task_id, occurrence_id FROM task_import_sources WHERE user_id=$1 AND account_id=$2 AND external_id=$3",
-      [owner, accounts[0], key],
-    );
-    expect(stored.rows).toEqual([{ task_id: home.taskId, occurrence_id: home.occurrenceId }]);
-    const after = await reconcile(pending);
+    const stored = await Promise.all([readHome(), readWork()]);
+    expect(stored).toEqual([home, work]);
+    const after = await reconcile(stored, pending);
     expect(after.find((p) => p.taskId === home.taskId)).toMatchObject({
       occurrenceId: home.occurrenceId,
       cancel: [original.identifier],

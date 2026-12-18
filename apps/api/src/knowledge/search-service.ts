@@ -218,11 +218,18 @@ export async function selectKnowledgeCandidates(
     )
       continue;
     const projection = await access.projectForRetrieval(tx, principal, revision, checked);
-    if (projection.state !== "available") {
+    if (projection.state === "denied") continue;
+    if (
+      workflow &&
+      (projection.effectiveSensitivity === "sensitive" ||
+        (workflow.workspace !== undefined &&
+          projection.effectiveWorkspaces.some((workspace) => workspace !== workflow.workspace)))
+    )
+      continue;
+    if (projection.state === "unavailable") {
       // We cannot text-match or inspect an unavailable body. Report an
       // incomplete source result only after current authorization passed.
       if (
-        projection.state === "unavailable" &&
         !refs.size &&
         matchesTags(revision.tags) &&
         (status
@@ -237,13 +244,6 @@ export async function selectKnowledgeCandidates(
         unavailable = true;
       continue;
     }
-    if (
-      workflow &&
-      (projection.effectiveSensitivity === "sensitive" ||
-        (workflow.workspace !== undefined &&
-          projection.effectiveWorkspaces.some((workspace) => workspace !== workflow.workspace)))
-    )
-      continue;
     const { record } = projection;
     const content = knowledgeClaimContent(record, metadata.generatedInference);
     const { exact, related } = entityMatches(record, content, refs);

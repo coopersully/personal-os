@@ -92,6 +92,8 @@
 
 - **Review repairs verified:** confirmation ID and all three server timestamps now participate in the ordered digest; hydration checks finite values and ordering before pickup, and cancellation verifies stored integrity before returning a draft ID. Verified-but-unsupported sending has its own `unsupported` hold reason at confirmation and pickup. New fixtures cover schedule/identity drift and corrupted draft restoration. The serialized `pnpm exec vitest run apps/api/src/mail/delivery-confirmation.test.ts --maxWorkers=1` run passed all 30 tests. This is fixture proof, not production adapter evidence.
 
+- **Upload boundary review:** pickup now detaches and deeply freezes an allowlisted hydrated envelope. The authority transaction compares complete owner-bound immutable upload descriptors (revision, size, server digest), without reading object bytes. The simulator retrieves and verifies exact object bytes outside that transaction and exposes compact immutable base64; changed objects or failed retrieval cannot replay pickup. Same-claim uncertain delivery can reconcile proven no-effect failure, with runtime negative-proof validation, while accepted outcomes remain terminal. The focused suite passed 32 tests; live object storage/provider adapters remain unintegrated.
+
 ## M7 · Find and finish a batch
 
 - [ ] Extend M1 search with editable sender, filename, date, attachment and account filters. Translate supported typed operators to the same visible controls. Preview matching messages within a thread. Save sort and grouping without creating another mailbox. Distinguish incomplete coverage from no match.

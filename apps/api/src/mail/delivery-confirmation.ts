@@ -36,7 +36,9 @@ export type MailDeliveryDraft = {
     filename: string;
     contentType: string;
     uploadComplete: boolean;
-    bytes: Uint8Array;
+    objectRevision: string;
+    size: number;
+    contentHash: string;
   }[];
 };
 
@@ -92,8 +94,9 @@ function snapshot(draft: MailDeliveryDraft, identity: VerifiedIdentity) {
           ownerId: file.ownerId,
           filename: file.filename,
           contentType: file.contentType,
-          size: file.bytes.byteLength,
-          contentHash: hash(file.bytes),
+          objectRevision: file.objectRevision,
+          size: file.size,
+          contentHash: file.contentHash,
         }),
       ),
     ),
@@ -131,6 +134,7 @@ function snapshotDigest(value: Snapshot): string {
         file.ownerId,
         file.filename,
         file.contentType,
+        file.objectRevision,
         file.size,
         file.contentHash,
       ]),
@@ -170,7 +174,15 @@ function evidenceProblem(
     identity.accountId !== draft.accountId ||
     identity.aliasId !== draft.aliasId ||
     identity.aliasRevision !== draft.aliasRevision ||
-    draft.files.some((file) => file.ownerId !== draft.ownerId || !file.uploadComplete)
+    draft.files.some(
+      (file) =>
+        file.ownerId !== draft.ownerId ||
+        !file.uploadComplete ||
+        !file.objectRevision ||
+        !Number.isSafeInteger(file.size) ||
+        file.size < 0 ||
+        !/^[a-f0-9]{64}$/.test(file.contentHash),
+    )
   )
     return "stale";
   return null;
@@ -291,9 +303,25 @@ export function pickupMailDelivery(
       if (reason)
         return { record: { ...record, state: "held", reason }, result: { state: "held", reason } };
       if (current.now < confirmed.holdUntil) return { record, result: { state: "waiting" } };
+      const detached = Object.freeze({
+        id: confirmed.id,
+        confirmedAt: confirmed.confirmedAt,
+        holdUntil: confirmed.holdUntil,
+        expiresAt: confirmed.expiresAt,
+        contentHash: confirmed.contentHash,
+        snapshot: snapshot(
+          {
+            ...confirmed.snapshot,
+            aliasId: confirmed.snapshot.identity.aliasId,
+            aliasRevision: confirmed.snapshot.identity.aliasRevision,
+            files: confirmed.snapshot.files.map((file) => ({ ...file, uploadComplete: true })),
+          },
+          confirmed.snapshot.identity,
+        ),
+      });
       return {
         record: { ...record, state: "submitted", claimId: input.claimId },
-        result: { state: "submitted", claimId: input.claimId, confirmation: confirmed },
+        result: { state: "submitted", claimId: input.claimId, confirmation: detached },
       };
     },
   );
@@ -330,19 +358,26 @@ export function cancelMailDelivery(
 
 /** An adapter may report failed only when it can prove no provider effect occurred. */
 export type MailProviderReceipt =
-  { state: "accepted"; providerReceipt: string } | { state: "failed" } | { state: "unknown" };
+  | { state: "accepted"; providerReceipt: string }
+  | { state: "failed"; proof: "no_provider_effect" }
+  | { state: "unknown" };
 
 export function settleMailDelivery(
   port: MailDeliveryPort,
   input: { ownerId: string; confirmationId: string; claimId: string; receipt: MailProviderReceipt },
 ) {
+  if (input.receipt.state === "failed" && input.receipt.proof !== "no_provider_effect")
+    return Promise.resolve(false);
   return port.transact<boolean>(input.ownerId, input.confirmationId, (record) => {
     if (
       !record ||
       record.confirmation.snapshot.ownerId !== input.ownerId ||
       record.confirmation.id !== input.confirmationId ||
       (record.state !== "submitted" &&
-        !(record.state === "uncertain" && input.receipt.state === "accepted")) ||
+        !(
+          record.state === "uncertain" &&
+          (input.receipt.state === "accepted" || input.receipt.state === "failed")
+        )) ||
       record.claimId !== input.claimId
     )
       return { record, result: false };
@@ -357,4 +392,33 @@ export function settleMailDelivery(
       result: true,
     };
   });
+}
+
+/** Read exact immutable objects after pickup releases its lock. No provider submission occurs here.
+ * A blocked result never releases the claim or authorizes automatic replay.
+ */
+export async function prepareMailDeliveryFiles(
+  picked: Extract<MailDeliveryPickup, { state: "submitted" }>,
+  load: (file: Snapshot["files"][number]) => Promise<{ objectRevision: string; bytes: Uint8Array }>,
+) {
+  try {
+    const files = [];
+    for (const file of picked.confirmation.snapshot.files) {
+      const object = await load(file);
+      const bytes = new Uint8Array(object.bytes);
+      if (
+        object.objectRevision !== file.objectRevision ||
+        bytes.byteLength !== file.size ||
+        hash(bytes) !== file.contentHash
+      )
+        return { state: "blocked", reason: "changed_file" } as const;
+      files.push(Object.freeze({ ...file, bytesBase64: Buffer.from(bytes).toString("base64") }));
+    }
+    return {
+      state: "ready",
+      envelope: Object.freeze({ ...picked.confirmation.snapshot, files: Object.freeze(files) }),
+    } as const;
+  } catch {
+    return { state: "blocked", reason: "unavailable" } as const;
+  }
 }

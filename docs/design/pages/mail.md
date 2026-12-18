@@ -49,7 +49,7 @@ the same claim without submission; a different claim cannot settle it. Crash det
 provider reconciliation remain required integration work. Before rollback disable the new dispatch
 adapter and retain submitted/uncertain records rather than replaying them through the old sender.
 
-The 30 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
+The 32 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
 revocation, unknown/unsupported evidence, hold/expiry metadata integrity, JSON key reordering,
 cancellation restoration identity, cancellation races and receipt fencing.
 They do not prove verified alias discovery, durable locking, upload authorization, Bcc MIME privacy,
@@ -450,3 +450,5 @@ decision reply), and published summaries each have their own account preference,
 Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
 omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
 session and opens the conversation, chat, or summary history.
+
+The simulated pickup boundary uses complete server-owned upload descriptors (object revision, size, digest) under the authority lock. Exact bytes are retrieved and verified afterward before simulated provider submission; returned bytes use immutable base64 strings. Hydrated pickup envelopes are detached and deeply frozen. Retrieval failure or mismatch never releases pickup for automatic replay. A same-claim uncertain result may become failed only with explicit runtime-validated no-provider-effect proof; accepted results remain terminal.

@@ -9,6 +9,7 @@ import {
   type MailDeliveryRecord,
   type MailSendingEvidence,
   pickupMailDelivery,
+  prepareMailDeliveryFiles,
   settleMailDelivery,
 } from "./delivery-confirmation.js";
 
@@ -33,7 +34,9 @@ const draft = (): MailDeliveryDraft => ({
       filename: "invoice.pdf",
       contentType: "application/pdf",
       uploadComplete: true,
-      bytes: new Uint8Array([1, 2, 3]),
+      objectRevision: "object-v1",
+      size: 3,
+      contentHash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
     },
   ],
 });
@@ -182,7 +185,7 @@ describe("frozen Mail delivery confirmation", () => {
   it("freezes independent values and hashes file bytes, not mutable buffers", () => {
     const f = fixture();
     f.original.to = ["changed@example.com"];
-    f.original.files[0]?.bytes.fill(9);
+    f.original.files = [];
     expect(f.confirmed.snapshot.to).toEqual(["recipient@example.com"]);
     expect(f.confirmed.snapshot.files[0]?.contentHash).toBe(
       "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
@@ -213,7 +216,9 @@ describe("frozen Mail delivery confirmation", () => {
     [
       "file bytes",
       (f: ReturnType<typeof fixture>) => {
-        f.current.draft.files[0]?.bytes.fill(8);
+        const file = f.current.draft.files[0];
+        if (!file) throw new Error("Missing file");
+        f.current.draft.files = [{ ...file, contentHash: "a".repeat(64) }];
       },
     ],
     [
@@ -392,6 +397,76 @@ describe("frozen Mail delivery confirmation", () => {
     ).toEqual({ state: "held", reason: "unsupported" });
   });
 
+  it("detaches hydrated pickup and verifies exact objects outside its transaction", async () => {
+    const f = fixture(true);
+    const picked = await f.pick();
+    if (picked.state !== "submitted") throw new Error("Missing pickup");
+    f.corruptStoredSnapshot();
+    expect(picked.confirmation.snapshot.subject).toBe("Reply");
+    expect(() => Object.assign(picked.confirmation.snapshot, { subject: "Changed" })).toThrow();
+    const prepared = await prepareMailDeliveryFiles(picked, async () => ({
+      objectRevision: "object-v1",
+      bytes: new Uint8Array([1, 2, 3]),
+    }));
+    expect(prepared.state).toBe("ready");
+    if (prepared.state === "ready") expect(prepared.envelope.files[0]?.bytesBase64).toBe("AQID");
+    for (const object of [
+      { objectRevision: "object-v2", bytes: new Uint8Array([1, 2, 3]) },
+      { objectRevision: "object-v1", bytes: new Uint8Array([8, 8, 8]) },
+    ])
+      expect(await prepareMailDeliveryFiles(picked, async () => object)).toEqual({
+        state: "blocked",
+        reason: "changed_file",
+      });
+    expect(
+      await prepareMailDeliveryFiles(picked, async () => {
+        throw new Error("Retrieval failed");
+      }),
+    ).toEqual({ state: "blocked", reason: "unavailable" });
+    expect(await f.pick()).toEqual({ state: "unavailable" });
+  });
+
+  it("reconciles proven absence on the same uncertain claim once and rejects stale negatives", async () => {
+    const f = fixture();
+    await f.pick();
+    const base = { ownerId: "owner", confirmationId: "confirmation", claimId: "claim" };
+    await settleMailDelivery(f.port, { ...base, receipt: { state: "unknown" } });
+    expect(
+      await settleMailDelivery(f.port, {
+        ...base,
+        claimId: "wrong",
+        receipt: { state: "failed", proof: "no_provider_effect" },
+      }),
+    ).toBe(false);
+    expect(
+      await settleMailDelivery(f.port, {
+        ...base,
+        receipt: { state: "failed", proof: "no_provider_effect" },
+      }),
+    ).toBe(true);
+    expect(
+      await settleMailDelivery(f.port, {
+        ...base,
+        receipt: { state: "failed", proof: "no_provider_effect" },
+      }),
+    ).toBe(false);
+    // @ts-expect-error Runtime adapters may hand in malformed receipts.
+    expect(await settleMailDelivery(f.port, { ...base, receipt: { state: "failed" } })).toBe(false);
+    expect(await f.pick()).toEqual({ state: "unavailable" });
+    const accepted = fixture();
+    await accepted.pick();
+    await settleMailDelivery(accepted.port, {
+      ...base,
+      receipt: { state: "accepted", providerReceipt: "receipt" },
+    });
+    expect(
+      await settleMailDelivery(accepted.port, {
+        ...base,
+        receipt: { state: "failed", proof: "no_provider_effect" },
+      }),
+    ).toBe(false);
+  });
+
   it("fences provider receipts to the accepted pickup claim", async () => {
     const f = fixture();
     await f.pick();
@@ -400,7 +475,7 @@ describe("frozen Mail delivery confirmation", () => {
         ownerId: "owner",
         confirmationId: "confirmation",
         claimId: "other",
-        receipt: { state: "failed" },
+        receipt: { state: "failed", proof: "no_provider_effect" },
       }),
     ).toBe(false);
     expect(f.record?.state).toBe("submitted");
@@ -409,7 +484,7 @@ describe("frozen Mail delivery confirmation", () => {
         ownerId: "owner",
         confirmationId: "confirmation",
         claimId: "claim",
-        receipt: { state: "failed" },
+        receipt: { state: "failed", proof: "no_provider_effect" },
       }),
     ).toBe(true);
     expect(f.record?.state).toBe("failed");

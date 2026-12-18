@@ -673,6 +673,10 @@ it.each([
   "//example.test/meeting",
   "Join Zoom https://example.test/?pwd=secret",
   "Room 4 token=secret",
+  "Room 4 access_code=890",
+  "Side door code 4321",
+  "Gate code 5678",
+  "Entry-pin 1234",
   "Room 4, meeting ID 123456, passcode 890",
   "Room 4\nEnter through the gate; access instructions below",
 ])("refuses unsafe meeting location %s", (location) => {

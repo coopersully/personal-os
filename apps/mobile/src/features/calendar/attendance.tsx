@@ -36,7 +36,7 @@ export function attendanceLinks(
   // A URL, including an unsupported scheme, is never treated as a street address.
   const physical =
     location &&
-    !/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|\b(?:pwd|password|token|passcode|meeting\s*id|access|instructions?|dial|pin)\b|[\r\n])/i.test(
+    !/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|\b(?:pwd|password|token|passcode|meeting\s*id|access(?:[_ -]?code)?|(?:door|gate|entry)[_ -]?(?:code|pin)|instructions?|dial|pin)\b|[\r\n])/i.test(
       location,
     );
   return {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   cancelMailDelivery,
   type MailDeliveryCurrent,
@@ -23,6 +23,10 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
   let container: StartedPostgreSqlContainer;
   let pool: Pool;
   const backends = new Set<number>();
+  let serverNow = 100;
+  beforeEach(() => {
+    serverNow = 100;
+  });
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine")
       .withLabels({ "nohmi.test.owner": "reply-delivery-rehearsal" })
@@ -61,7 +65,9 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
         [kind, owner, id],
       );
       const row = result.rows[0];
-      const next = operation(row?.record ?? null, row?.current ?? null);
+      // Server clock is read after locking; persisted caller timestamps are not authoritative.
+      const liveCurrent = row ? { ...row.current, now: serverNow } : null;
+      const next = operation(row?.record ?? null, liveCurrent);
       if (row && next.record !== null)
         await client.query(
           "UPDATE rehearsal SET record=$4 WHERE kind=$1 AND owner_id=$2 AND id=$3",
@@ -69,8 +75,9 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
         );
       if (kind === "approval" && row && next.record) {
         const approved = next.record as ReplyApprovalRecord;
-        if (approved.confirmation) {
-          const input = row.current as ReplyEnvelopeInput;
+        const before = row.record as ReplyApprovalRecord;
+        if (!before.consumed && approved.consumed && approved.confirmation) {
+          const input = liveCurrent as ReplyEnvelopeInput;
           const snapshot = approved.confirmation.snapshot;
           const delivery: MailDeliveryRecord = {
             confirmation: approved.confirmation,
@@ -82,8 +89,8 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
             parentAccessible: true,
             draft: { ...input.draft, to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc },
           };
-          await client.query(
-            "INSERT INTO rehearsal VALUES ('delivery',$1,$2,$3,$4) ON CONFLICT DO NOTHING",
+          const retained = await client.query(
+            "INSERT INTO rehearsal VALUES ('delivery',$1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING record",
             [
               approved.ownerId,
               approved.confirmation.id,
@@ -91,6 +98,20 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
               JSON.stringify(current),
             ],
           );
+          if (retained.rowCount === 0) {
+            const existing = await client.query<{ record: MailDeliveryRecord }>(
+              "SELECT record FROM rehearsal WHERE kind='delivery' AND owner_id=$1 AND id=$2 FOR UPDATE",
+              [approved.ownerId, approved.confirmation.id],
+            );
+            const original = existing.rows[0]?.record.confirmation;
+            if (
+              !original ||
+              original.contentHash !== approved.confirmation.contentHash ||
+              original.id !== approved.confirmation.id ||
+              original.snapshot.ownerId !== approved.ownerId
+            )
+              throw new Error("Conflicting delivery confirmation identity");
+          }
         }
       }
       if (options.crash) {
@@ -122,8 +143,8 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
     consume: (owner, id, operation) => transaction("approval", owner, id, operation, { crash }),
   });
 
-  async function fixture() {
-    const id = randomUUID(),
+  async function fixture(options: { id?: string; body?: string; scheduled?: number } = {}) {
+    const id = options.id ?? randomUUID(),
       claim = randomUUID();
     const input: ReplyEnvelopeInput = {
       id,
@@ -163,12 +184,15 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
         cc: [],
         bcc: [],
         subject: "Reply",
-        bodyText: "Reviewed",
+        bodyText: options.body ?? "Reviewed",
         bodyHtml: null,
         files: [],
       },
       now: 100,
-      timing: { kind: "immediate" },
+      timing:
+        options.scheduled === undefined
+          ? { kind: "immediate" }
+          : { kind: "scheduled", holdUntil: options.scheduled },
       expiresAt: 200,
     };
     const review = prepareReplyEnvelope(input);
@@ -229,6 +253,43 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
     expect(await count()).toBe(1);
     expect(await crashed.confirm()).toEqual({ state: "unavailable" });
     expect(backends.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it("rolls back a distinct approval that collides with an existing confirmation identity", async () => {
+    const first = await fixture();
+    await first.approve();
+    const changed = await fixture({ id: first.id, body: "Different reviewed content" });
+    await expect(changed.confirm()).rejects.toThrow("Conflicting delivery confirmation identity");
+    const approval = await pool.query(
+      "SELECT record FROM rehearsal WHERE kind='approval' AND id=$1",
+      [changed.claim],
+    );
+    expect(approval.rows[0]?.record).toMatchObject({ consumed: false });
+    expect(approval.rows[0]?.record).not.toHaveProperty("confirmation");
+    const delivery = await pool.query(
+      "SELECT record FROM rehearsal WHERE kind='delivery' AND id=$1",
+      [first.id],
+    );
+    expect(delivery.rows).toHaveLength(1);
+    expect(delivery.rows[0]?.record.confirmation.snapshot.bodyText).toBe("Reviewed");
+  });
+
+  it("uses fresh server time for scheduled waiting, due pickup and expired restart", async () => {
+    const scheduled = await fixture({ scheduled: 150 });
+    await scheduled.approve();
+    serverNow = 120;
+    expect(await scheduled.pick()).toEqual({ state: "waiting" });
+    serverNow = 160;
+    expect((await scheduled.pick()).state).toBe("submitted");
+    serverNow = 100;
+    const expired = await fixture({ scheduled: 150 });
+    await expired.approve();
+    serverNow = 201;
+    expect(await expired.pick(deliveryPort())).toEqual({ state: "held", reason: "expired" });
+    serverNow = 100;
+    const approval = await fixture();
+    serverNow = 201;
+    expect(await approval.confirm()).toMatchObject({ state: "held", reason: "stale_review" });
   });
 
   it("serializes pickup against cancellation from separate connections", async () => {
@@ -311,8 +372,30 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
       const requested = new Promise<void>((resolve) => {
         entered = resolve;
       });
-      const pickup = f.pick(deliveryPort(entered));
+      let pickupPid = 0;
+      const pickup = f.pick(
+        deliveryPort(entered, (pid) => {
+          pickupPid = pid;
+        }),
+      );
       await requested;
+      const lockerIdentity = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const blocker = lockerIdentity.rows[0]?.pid;
+      let blocked = false;
+      const deadline = performance.now() + 5_000;
+      while (performance.now() < deadline) {
+        const observation = await pool.query<{ blocked: boolean }>(
+          "SELECT $1::int = ANY(pg_blocking_pids($2)) AS blocked",
+          [blocker, pickupPid],
+        );
+        if (observation.rows[0]?.blocked) {
+          blocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(blocked).toBe(true);
+
       await locker.query(
         "UPDATE rehearsal SET current=$2 WHERE kind='delivery' AND owner_id='owner' AND id=$1",
         [f.id, JSON.stringify({ ...current, identity: { state: "revoked" } })],

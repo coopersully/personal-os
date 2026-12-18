@@ -296,7 +296,7 @@ describe.sequential("signed SMS child admission", () => {
       .values({
         userId: f.userId,
         connectionId: f.connection.id,
-        body: "Purpose",
+        body: "1: Purpose",
         direction: "inbound",
         status: "delivered",
         occurredAt: f.outbound.providerSubmittedAt,
@@ -1034,7 +1034,7 @@ describe.sequential("signed SMS child admission", () => {
     },
   );
 
-  it("attaches an exact selector-looking choice only when it has one interpretation", async () => {
+  it("does not reinterpret historical literal choices as numbered answers", async () => {
     const exact = await fixture("1:1");
     const [binding] = await database.db.transaction((tx) =>
       createTextReplyBindings(tx, exact.userId, exact.connection, exact.outbound.id, [
@@ -1057,8 +1057,8 @@ describe.sequential("signed SMS child admission", () => {
     );
     if (!binding) throw new Error("Missing exact choice binding");
     expect(await bindInboundReply(database.db, exact.userId, exact.inbound.id)).toMatchObject({
-      state: "pending",
-      children: [{ bindingId: binding.id, answer: "1:1" }],
+      state: "unavailable",
+      reason: "ambiguous",
     });
 
     const collision = await fixture("1:1");
@@ -1141,7 +1141,7 @@ describe.sequential("signed SMS child admission", () => {
       .values({
         userId: f.userId,
         connectionId: f.connection.id,
-        body: "Purpose",
+        body: "1: Purpose",
         direction: "inbound",
         status: "delivered",
         occurredAt: new Date(),

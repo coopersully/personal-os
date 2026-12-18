@@ -5,6 +5,7 @@ import {
   financeSmsCompletions,
   notificationPreferences,
   textInboundClaims,
+  textingConnections,
   textMessages,
   textReplyBindings,
   users,
@@ -43,6 +44,17 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
     const rows = await options.db
       .select({ claim: textInboundClaims, completion: financeSmsCompletions })
       .from(textInboundClaims)
+      // A stale receipt must not interrupt delivery to unrelated current owners.
+      // The locked send path still revalidates consent before creating a message.
+      .innerJoin(
+        textingConnections,
+        and(
+          eq(textingConnections.userId, textInboundClaims.userId),
+          eq(textingConnections.id, textInboundClaims.connectionId),
+          eq(textingConnections.consentEpoch, textInboundClaims.consentEpoch),
+          eq(textingConnections.state, "active"),
+        ),
+      )
       .leftJoin(
         financeSmsCompletions,
         and(
@@ -142,30 +154,33 @@ export function createFinanceSmsAcknowledgementDispatcher(options: {
           const effective = notificationPreferencesSchema.parse(
             preferences.find((item) => item.scope === "finances")?.preferences ?? global,
           );
-          if (
-            !owner ||
-            !global.enabled ||
-            notificationEligibility({
+          if (!owner || !global.enabled) return null;
+          const eligibility = notificationEligibility({
+            work: {
               work: {
-                work: {
-                  domain: "finances",
-                  kind: "question",
-                  id: row.id,
-                  revision: "1",
-                  actionRevision: "1",
-                },
-                active: true,
-                expiresAt: null,
-                disclosure: "minimal",
-                context: null,
-                occurredAt: null,
-                destination: "/finances?review=open",
+                domain: "finances",
+                kind: "question",
+                id: row.id,
+                revision: "1",
+                actionRevision: "1",
               },
-              preferences: effective,
-              timeZone: owner.planningTimezone,
-              now: options.now(),
-              attempts: [],
-            }) !== "eligible"
+              active: true,
+              expiresAt: null,
+              disclosure: "minimal",
+              context: null,
+              occurredAt: null,
+              destination: "/finances?review=open",
+            },
+            preferences: effective,
+            timeZone: owner.planningTimezone,
+            now: options.now(),
+            attempts: [],
+          });
+          // A direct request for clarification answers the inbound SMS immediately.
+          // Consent, disabled preferences and every other eligibility gate still apply.
+          if (
+            eligibility !== "eligible" &&
+            !(eligibility === "quiet_hours" && row.financeDisposition === "clarification_required")
           )
             return null;
           const [chatMessage] =

@@ -201,6 +201,7 @@ describe.sequential("Texting agent lifecycle", () => {
         consentVersion: "2026-10-07-v2",
       });
       await texting.checkVerification(userId, challenge.id, "123456");
+      current = new Date(current.getTime() + 1000);
     }
     const service = createTextingAgentService({
       encryptionKey,

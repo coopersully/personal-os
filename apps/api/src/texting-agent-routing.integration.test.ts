@@ -7,6 +7,7 @@ import {
   type DatabaseClient,
   financeSmsCompletions,
   migrateDatabase,
+  notificationPreferences,
   textInboundClaims,
   textingAgentQueue,
   textingAgentSettings,
@@ -15,7 +16,7 @@ import {
   textReplyBindings,
   users,
 } from "@personal-os/database";
-import { textingConsentVersion } from "@personal-os/domain";
+import { defaultNotificationPreferences, textingConsentVersion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
@@ -124,6 +125,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
       modes: ("choices" | "free_text")[],
       submitted = true,
       lifetimes: number[] = [],
+      vocabulary: string[] = ["yes", "no"],
     ) {
       const [outbound] = await database.db
         .insert(textMessages)
@@ -153,7 +155,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
           workRevision: "1",
           actionRevision: "1",
           answerMode,
-          answerVocabulary: answerMode === "choices" ? ["yes", "no"] : null,
+          answerVocabulary: answerMode === "choices" ? vocabulary : null,
           expiresAt: new Date(current.getTime() + (lifetimes[index] ?? 7_200_000)),
           operationId: crypto.randomUUID(),
           createdAt: now(),
@@ -212,7 +214,8 @@ describe.sequential("general SMS and Finance reply admission", () => {
       createFinanceSmsAcknowledgementDispatcher({
         db: database.db,
         enabled: () => true,
-        now: () => new Date("2026-11-05T16:00:00Z"),
+        // 1 am local time. This is a reply to a direct message.
+        now: () => new Date("2026-11-05T06:00:00Z"),
         recovery,
         texting: service,
       })();
@@ -277,7 +280,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
     expect(await text.legacyReply()).toMatchObject({ state: "pending" });
   });
   it.each([true, false])(
-    "clarifies once even if a sibling expires before recovery (enrolled %s)",
+    "clarifies once during quiet hours even if a sibling expires before recovery (enrolled %s)",
     async (enabled) => {
       const f = await fixture(enabled);
       await f.questions(["choices", "choices"], true, [3000]);
@@ -299,6 +302,49 @@ describe.sequential("general SMS and Finance reply admission", () => {
     },
   );
 
+  it.each(["global", "finances", "revoked"] as const)(
+    "keeps direct clarification suppressed when %s is disabled",
+    async (scope) => {
+      const f = await fixture();
+      await f.questions(["choices", "choices"]);
+      await f.inbound("yes");
+      if (scope === "revoked") await f.inbound("STOP");
+      else
+        await database.db
+          .insert(notificationPreferences)
+          .values({
+            userId: f.userId,
+            scope,
+            revision: 1,
+            preferences: { ...defaultNotificationPreferences, enabled: false },
+          });
+      await f.acknowledge();
+      expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+      expect(await f.completions()).toMatchObject([
+        { disposition: "clarification_required", acknowledgementMessageId: null },
+      ]);
+    },
+  );
+  it("preserves a literal selector-looking choice from a fresh, single-item prompt", async () => {
+    const f = await fixture();
+    await f.questions(["choices"], true, [], ["1:1"]);
+    await f.inbound("1:1");
+    expect(await f.bindings()).toMatchObject([
+      { state: "pending", canonicalAnswer: "1:1", inboundClaimId: expect.any(String) },
+    ]);
+    expect(await f.queue()).toHaveLength(0);
+  });
+  it.each(["1. approve", "1) yes", "1, 2"])(
+    "clarifies a malformed selector %s without enqueuing work",
+    async (body) => {
+      const f = await fixture();
+      await f.questions(["choices", "choices"]);
+      await f.inbound(body);
+      expect(await f.queue()).toHaveLength(0);
+      expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
+      expect((await f.bindings()).every((row) => row.state === "open")).toBe(true);
+    },
+  );
   it.each([1, 2])(
     "requires the surviving item's number when item %i expires before receipt",
     async (expired) => {
@@ -392,6 +438,67 @@ describe.sequential("general SMS and Finance reply admission", () => {
     expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
     expect(await f.queue()).toHaveLength(0);
   });
+  it.each(["reverify", "restart", "reassign"])(
+    "rejects ordinary SMS when the number changes during provider lookup (%s)",
+    async (action) => {
+      const f = await fixture();
+      let owner = f.userId;
+      const sid = `SM${crypto.randomUUID()}`;
+      vi.mocked(f.twilio.getMessageOccurredAt).mockImplementationOnce(async () => {
+        if (action === "restart") {
+          await f.inbound("STOP");
+          await f.inbound("START");
+        } else {
+          if (action === "reassign") {
+            owner = crypto.randomUUID();
+            await f.service.disconnect(f.userId);
+            await database.db
+              .insert(users)
+              .values({
+                id: owner,
+                email: `${owner}@example.test`,
+                displayName: "New owner",
+                passwordHash: "unused",
+              });
+          }
+          const challenge = await f.service.startVerification(owner, {
+            country: "US",
+            phoneNumber: f.phone,
+            consentAccepted: true,
+            consentVersion: textingConsentVersion,
+          });
+          await f.service.checkVerification(owner, challenge.id, "123456");
+        }
+        // Independently prove that an epoch change wins even if provider time is ahead.
+        return new Date(f.now().getTime() + 1000);
+      });
+      await f.inbound("Prior owner private request", sid);
+      expect(
+        await database.db.query.textMessages.findFirst({
+          where: eq(textMessages.providerMessageSid, sid),
+        }),
+      ).toBeUndefined();
+      const boundary = f.now();
+      for (const offset of [-1000, 0]) {
+        vi.mocked(f.twilio.getMessageOccurredAt).mockResolvedValueOnce(
+          new Date(boundary.getTime() + offset),
+        );
+        await f.inbound("Late private request", sid);
+        expect(
+          await database.db.query.textMessages.findFirst({
+            where: eq(textMessages.providerMessageSid, sid),
+          }),
+        ).toBeUndefined();
+      }
+      const fresh = `SM${crypto.randomUUID()}`;
+      await f.inbound("New request", fresh);
+      expect(
+        await database.db.query.textMessages.findFirst({
+          where: eq(textMessages.providerMessageSid, fresh),
+        }),
+      ).toMatchObject({ userId: owner });
+    },
+  );
   it("records HELP without creating executable reply work", async () => {
     const f = await fixture();
     await f.questions(["free_text"]);

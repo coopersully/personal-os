@@ -38,7 +38,7 @@ describe("inbound SMS routing", () => {
   });
   it("keeps ambiguous or malformed replies away from both execution paths", () => {
     const batch = [choice, { ...choice, id: "other", itemNumber: 2 }];
-    for (const body of ["yes", "1 yes, 1 no", "3 yes", "approve"])
+    for (const body of ["yes", "1 yes, 1 no", "3 yes", "approve", "1. approve", "1) yes", "1, 2"])
       expect(classifyInboundText(body, batch)).toMatchObject({ state: "unavailable" });
     for (const body of [
       "1:15 lunch",

@@ -191,7 +191,7 @@ export function classifyInboundText(
   bindings: Parameters<typeof parseTextReply>[1],
 ): TextReplyParseResult | { state: "request" } {
   const text = body.trim();
-  const numbered = /^\d(?:\s|:)/u.test(text);
+  const numbered = /^\d+(?:\s|[.:),;])/u.test(text);
   const direct = /^(?:yes|no|unsure|approve|reject)\b/iu.test(text);
   const exact = /^(?:yes|no|unsure|approve|reject)[.!?]?$/iu.test(text);
   if (!bindings.length)

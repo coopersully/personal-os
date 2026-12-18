@@ -997,6 +997,30 @@ export function createTextingService(options: Options) {
         }
         return;
       }
+      // The provider lookup runs outside the lock. A reused phone number cannot
+      // transfer a message across owners, verification or opt-out boundaries.
+      // STOP/START above must continue to follow provider ordering independently.
+      if (
+        row.id !== routed.id ||
+        row.userId !== routed.userId ||
+        row.consentEpoch !== routed.consentEpoch ||
+        row.state !== "active" ||
+        !row.verifiedAt ||
+        !(occurredAt > row.verifiedAt)
+      )
+        return;
+      const [restart] = await tx
+        .select({ occurredAt: textingConsentEvents.occurredAt })
+        .from(textingConsentEvents)
+        .where(
+          and(
+            eq(textingConsentEvents.phoneFingerprint, row.phoneFingerprint),
+            eq(textingConsentEvents.kind, "provider_start"),
+          ),
+        )
+        .orderBy(desc(textingConsentEvents.occurredAt))
+        .limit(1);
+      if (restart && occurredAt <= restart.occurredAt) return;
       const [inserted] = await tx
         .insert(textMessages)
         .values({
@@ -1016,7 +1040,7 @@ export function createTextingService(options: Options) {
       // This method is registered only behind the signature-validating inbound route.
       // Consent keywords never reach this branch. Disabled Texting keeps transport history
       // while preventing new reply work from becoming agent-readable.
-      if (options.enabled && row.state === "active" && keyword !== "HELP") {
+      if (options.enabled && keyword !== "HELP") {
         const [claim] = await tx
           .insert(textInboundClaims)
           .values({
@@ -1052,14 +1076,12 @@ export function createTextingService(options: Options) {
         } else if (result.state === "request" && !agent) {
           // Preserve request ownership across enrollment changes. Never dispatch
           // historical requests or let a new Finance question adopt them.
-          await tx
-            .insert(textingAgentQueue)
-            .values({
-              claimId: claim.id,
-              userId: row.userId,
-              availableAt: now(),
-              cancelledAt: now(),
-            });
+          await tx.insert(textingAgentQueue).values({
+            claimId: claim.id,
+            userId: row.userId,
+            availableAt: now(),
+            cancelledAt: now(),
+          });
         } else if (result.state === "request") {
           const availableAt = new Date(now().getTime() + 5000);
           // Debounce the owner's unclaimed burst without shortening provider backoff.

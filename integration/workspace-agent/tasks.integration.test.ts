@@ -265,7 +265,11 @@ describe("Tasks and Reminders through MCP", () => {
         const call = async (name: string, args: Record<string, unknown>) => {
           const result = await viewer.client.callTool({ name, arguments: args });
           expect(result.isError, JSON.stringify(result)).not.toBe(true);
-          return result.structuredContent?.result;
+          const content = result.structuredContent;
+          if (!content || typeof content !== "object" || !("result" in content)) {
+            throw new Error(`${name} returned no structured MCP result`);
+          }
+          return content.result;
         };
         expect(await call("get_task", { id })).toMatchObject(expected);
         expect(await call("list_tasks", window)).toMatchObject({

@@ -87,3 +87,30 @@ Branch `claude/project-thread-mife77-deps2`. Supersedes
   and mobile Mail: 6,951 of 6,954 passed. The disconnect ledger test times out at 5 s on main too in
   the same sandbox; the two `app.integration` cases passed when rerun with one worker.
 - [ ] Hosted CI and frozen-candidate verification before merge.
+
+## Main regression after the merge (Dec 18, PR 645)
+
+Main CI on 2b863693 failed two browser acceptance specs on both viewports:
+
+- `account-recovery.spec.ts`: reicon-react 1.2.7 ships icon markup with indentation whitespace, which
+  becomes text content next to every icon, so `getByText(/^\d+-day streak$/)` no longer matched the
+  streak badge. reicon-react is pinned to 1.2.0 until upstream trims its markup.
+- `desktop-settings.spec.ts` floating chat: the pane animates into its corner for 190 ms after a drag,
+  and the spec measured it on the first frame. It now polls until the position settles. The send
+  button measurement polls the same way.
+- [x] Both specs pass locally on desktop and mobile Chromium, twice each.
+- [ ] Full browser acceptance green on the PR (`ci:full`) and on main after merge.
+- Node tests shard 3 failed twice under load, on different tests: `ritual-settings.views.test.tsx` on
+  main and `account-setup.test.tsx` on PR 645. Both asserted a side effect (a toast, a sessionStorage
+  write) in the same tick the UI appeared. Each now waits for it with `waitFor`; the expected values
+  are unchanged.
+- The Expo web release (`expo-export` renderer) rendered a blank page: sonner-native 0.28.0's
+  `getSwipeOffset` worklet captures `elasticResistance` before it is defined, so the bundle throws
+  `Cannot access '_' before initialization` on load. Main never reached this step because the first
+  browser batch failed first. PR 648 fixed it on main with a pnpm patch for sonner-native 0.28.0, so
+  PR 645 keeps 0.28 rather than pinning 0.27.
+- After #647 moved the macOS desktop jobs to the Expo renderer, the Expo export ran out of Node's
+  default heap (`Reached heap limit`) in `tauri build`, on both `Desktop (macos-15)` and the Intel
+  package job. `rendererEnvironment` in `apps/desktop/scripts/expo-renderer.mjs` now adds
+  `--max-old-space-size=4096` unless a heap size is already set, covering CI, local and release
+  builds. Local `expo-renderer.mjs build` succeeds and its unit test covers the merge.

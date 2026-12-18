@@ -48,6 +48,15 @@ test("the export is kept apart from the browser export and built with the shell 
   assert.equal(env.EXPO_PUBLIC_API_BASE_URL, "");
   assert.equal(env.EXPO_NO_DOTENV, "1");
   assert.equal(env.PATH, "/bin");
+  assert.equal(env.NODE_OPTIONS, "--max-old-space-size=4096");
+  assert.equal(
+    rendererEnvironment({ NODE_OPTIONS: "--max-old-space-size=8192" }).NODE_OPTIONS,
+    "--max-old-space-size=8192",
+  );
+  assert.equal(
+    rendererEnvironment({ NODE_OPTIONS: "--enable-source-maps" }).NODE_OPTIONS,
+    "--enable-source-maps --max-old-space-size=4096",
+  );
 });
 
 function exportDir({ files = {}, html = "<html><head></head><body></body></html>" } = {}) {

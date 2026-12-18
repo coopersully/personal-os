@@ -283,9 +283,14 @@ requirement. Use one extension containing both widgets:
 
 1. **Tasks & Reminders Today:** small, medium and large families; native typography,
    accent heading/count, circular completion controls and compact rows resembling
-   Apple's Reminders widget conventions. Include tasks and reminders due today;
-   identify earlier overdue work separately. App Intents perform authenticated
-   completion through the same API contract with accurate success/failure behavior.
+   Apple's Reminders widget conventions. Combine active tasks and reminders. Show work
+   reserved or due today in time order in the planning time zone, preferring today's
+   reservation for a task with both. Carry earlier unfinished work forward once. Mark
+   a task "late" only after its deadline, including earlier today. The header counts
+   remaining snapshot rows. Show overflow as "N more" and an empty list as "clear for today".
+   Schedule timeline entries for visible deadlines, staleness and planning midnight.
+   App Intents must verify the account and displayed version before completion and
+   remove only the confirmed version. See the [Mac checklist](../../issues/pr-499-mac-checklist.md).
 2. **Today at a Glance:** medium and large families; current/next event, due counts,
    all-day context and compact selected-workspace summaries. Calendar, tasks and
    reminders default on; finance and other workspaces are configurable. Each

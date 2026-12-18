@@ -934,6 +934,48 @@ it("keeps an archived review read-only with no transaction to open", async () =>
 
 // Ledger checks and alerts
 
+it("shows account reconciliation evidence and distinguishes unmeasured forecasts", async () => {
+  h.api.getFinanceLedgerHealth.mockResolvedValue({
+    ...health,
+    balanceReconciliation: [
+      { state: "broken", accountId: account.id, from: "2026-12-01", through: "2026-12-16", gapCents: -10000 },
+      { state: "unverifiable", accountId: "legacy", reason: "too_few_snapshots" },
+      { state: "unverifiable", accountId: "new", reason: "future_reason" },
+    ],
+    forecastAccuracy: { scored: 2, hits: 0, hitRate: 0, unmeasured: 3, pending: 4 },
+  });
+  open("checks");
+  expect(await screen.findByText("Balance mismatch")).toBeTruthy();
+  expect(await screen.findByText(/Unexplained balance change: -100.00 USD/)).toBeTruthy();
+  expect(screen.getByText(/2026-12-01 through 2026-12-16/)).toBeTruthy();
+  expect(screen.getByText("Insufficient settled history")).toBeTruthy();
+  expect(screen.getByText("Evidence unavailable")).toBeTruthy();
+  expect(screen.getByText(/0% of 2 measured periods were hits/)).toBeTruthy();
+  for (const title of ["Hits", "Misses", "Unmeasured periods", "Pending periods"])
+    expect(screen.getByText(title)).toBeTruthy();
+  expect(screen.getByText(/they are not misses/)).toBeTruthy();
+});
+
+it("does not fabricate reconciliation or scores when an older API omits evidence", async () => {
+  open("checks");
+  expect(await screen.findByText(/Balance reconciliation is unavailable/)).toBeTruthy();
+  expect(screen.getByText(/Forecast accuracy is unavailable/)).toBeTruthy();
+  expect(screen.queryByText("Hits")).toBeNull();
+  expect(screen.queryByText("Reconciled")).toBeNull();
+});
+
+it("keeps a manual account's unmeasured history distinct from forecast misses", async () => {
+  h.api.getFinanceLedgerHealth.mockResolvedValue({ ...health,
+    balanceReconciliation: [],
+    forecastAccuracy: { scored: 0, hits: 0, hitRate: null, unmeasured: 2, pending: 1 },
+  });
+  open("checks");
+  expect(await screen.findByText(/No measured periods yet/)).toBeTruthy();
+  expect(screen.getByText(/legacy manual accounts/)).toBeTruthy();
+  expect(screen.getByText(/No account balance evidence/)).toBeTruthy();
+  expect(screen.queryByText(/0%/)).toBeNull();
+});
+
 it("shows the ledger checks and runs them again on request", async () => {
   open("checks");
   expect(await screen.findByText("Unconfirmed transfers")).toBeTruthy();

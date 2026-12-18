@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { financeLedgerEvidence } from "@personal-os/client-features/finance";
 import type { FinanceAlert } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
@@ -17,6 +18,7 @@ export function LedgerChecks() {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const health = useFinanceRead(["ledger-health"], (api) => api.getFinanceLedgerHealth());
+  const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const alerts = useFinanceRead(["alerts"], (api) => api.listFinanceAlerts());
   const [running, setRunning] = useState(false);
   const [deciding, setDeciding] = useState<string | null>(null);
@@ -87,6 +89,7 @@ export function LedgerChecks() {
   }
 
   const checks = health.data;
+  const evidence = checks ? financeLedgerEvidence(checks, accounts.data?.accounts ?? []) : null;
   const locked = running || deciding !== null;
   const flag = (value: number) => (value > 0 ? ("attention" as const) : undefined);
   return (
@@ -147,6 +150,26 @@ export function LedgerChecks() {
                   }
                 />
               </Card>
+              <Section title="Balance reconciliation">
+                {evidence?.balances.message ? <Copy secondary>{evidence.balances.message}</Copy> : null}
+                {evidence?.balances.rows.map((row) => (
+                  <Card key={row.accountId}>
+                    <Copy>{row.title}</Copy>
+                    <Copy>{row.status}</Copy>
+                    <Copy secondary>{row.description}</Copy>
+                  </Card>
+                ))}
+              </Section>
+              <Section title="Forecast accuracy">
+                {evidence?.forecast.counts.length ? (
+                  <Card rows>
+                    {evidence.forecast.counts.map((row) => (
+                      <FinanceRow key={row.title} title={row.title} value={row.value} icon="history" />
+                    ))}
+                  </Card>
+                ) : null}
+                <Copy secondary>{evidence?.forecast.description}</Copy>
+              </Section>
               <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
               <RepairSuggestions suggestions={checks.repairSuggestions ?? []} disabled={locked} />
             </>

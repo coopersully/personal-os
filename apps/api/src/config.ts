@@ -292,6 +292,8 @@ export type AppConfig = {
   sessionCookieName: string;
   sessionTtlDays: number;
   trustProxy?: boolean;
+  /** Accept public waitlist requests; only a release with the confirmation page sets this. */
+  waitlistRequests?: boolean;
   texting?: {
     accountSid: string;
     authToken: string;

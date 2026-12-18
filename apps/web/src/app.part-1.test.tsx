@@ -748,6 +748,33 @@ describe("Personal OS web app", () => {
     await browser.type(await screen.findByLabelText("Verification code"), "654321");
     await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
     await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
+    mocks.register
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: "invalid_request",
+          status: 400,
+          message: "Check the verification code and try again.",
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: "invalid_request",
+          status: 400,
+          message: "Request a new phone verification code.",
+        }),
+      );
+    const code = screen.getByLabelText("Verification code");
+    await browser.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(code).toHaveAttribute("aria-invalid", "true"));
+    expect(code).toHaveAccessibleDescription(
+      "That code didn’t match. Check the code from your text message.",
+    );
+    await browser.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(code).toHaveAccessibleDescription(
+        "This code can no longer be used. Select Send another code.",
+      ),
+    );
     await browser.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() =>
       expect(mocks.register).toHaveBeenCalledWith(

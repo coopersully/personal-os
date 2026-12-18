@@ -81,6 +81,8 @@ import {
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
+import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
@@ -344,6 +346,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
 
+        WaitlistRequest: z.toJSONSchema(waitlistInput, { io: "input" }),
+        WaitlistConfirmation: z.toJSONSchema(waitlistConfirmInput, { io: "input" }),
+        InvitationPhoneVerification: z.toJSONSchema(invitationPhoneInput, { io: "input" }),
+        InvitationPhoneChallenge: z.toJSONSchema(invitationPhoneChallenge),
         AgentAccount: z.toJSONSchema(agentAccountSchema),
         AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
@@ -1136,6 +1142,15 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/waitlist": {
         post: {
           security: [],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/WaitlistRequest" } },
+              "application/x-www-form-urlencoded": {
+                schema: { $ref: "#/components/schemas/WaitlistRequest" },
+              },
+            },
+          },
           responses: {
             200: { description: "Confirmation email accepted for a form submission" },
             204: { description: "Confirmation email accepted for a JSON submission" },
@@ -1148,6 +1163,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/waitlist/confirm": {
         post: {
           security: [],
+          requestBody: jsonRequest("WaitlistConfirmation"),
           responses: {
             204: { description: "Email confirmed" },
             400: { description: "Expired or invalid confirmation" },
@@ -1158,8 +1174,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/auth/invitations/phone": {
         post: {
           security: [],
+          requestBody: jsonRequest("InvitationPhoneVerification"),
           responses: {
-            200: { description: "Phone verification challenge issued for a waitlist invitation" },
+            200: {
+              description: "Phone verification challenge issued for a waitlist invitation",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/InvitationPhoneChallenge" },
+                },
+              },
+            },
           },
         },
       },

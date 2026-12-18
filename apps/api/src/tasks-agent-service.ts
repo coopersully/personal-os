@@ -702,13 +702,16 @@ export function createTasksAgentService({
             title: `Week of ${input.weekOf}`,
           });
         if (!open.length) return;
-        const titles = new Map(open.map((task) => [task.id, task.title]));
+        // The channel outlives Project access. Resolve shared titles only on a fresh week read.
+        const titles = new Map(
+          open.filter((task) => !task.assigneeUserId).map((task) => [task.id, task.title]),
+        );
         await postToChannel(tx, userId, {
           text: `For the week of ${day(`${input.weekOf}T12:00:00Z`, null)}: ${ids
-            .map((id) => `“${titles.get(id)}”`)
+            .map((id) => (titles.has(id) ? `“${titles.get(id)}”` : "a shared task"))
             .join(", ")}. Calendar will suggest when.`,
           idempotencyKey: `tasks-agent-week:${input.weekOf}:${digest}`,
-          recordRefs: ids.map((id) => ({ kind: "task", id })),
+          recordRefs: ids.filter((id) => titles.has(id)).map((id) => ({ kind: "task", id })),
         });
       });
       return (await weekPicks(userId, input.weekOf)) as WeekTaskPicks;

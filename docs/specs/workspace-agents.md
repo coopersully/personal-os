@@ -237,15 +237,20 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   them in the Tasks channel; `list_week_task_picks` (Tasks read, so Calendar can call it) returns
   the eligible picks in order with reasons, priority, deadlines and nullable estimates. Keep the
   latest-week read for older clients. The coordinator requests an explicit Monday in the person's
-  planning zone. An unknown estimate stays unknown. Omit closed, reserved, delegated, unavailable
-  and blocked tasks. A declined slot suppresses that task revision for the slot's local week.
+  planning zone. An unknown estimate stays unknown. Omit closed, reserved, unavailable and
+  blocked tasks. Include shared work only for its current assignee with active access. Keep
+  shared titles and links out of the persistent personal channel. A declined slot suppresses
+  that task revision for the slot's week in the assignee's planning zone.
 - **Reservation handoff.** The existing weekly item supplies `pickId` and `pickRevision`. Each
   pick carries `taskId`, `taskRevision` and `readinessRevision`. Until the prerequisite reader is
   connected, a null readiness revision permits manual review only. Before writing a hold, Calendar
   must recheck authority and lock the List, Project and task in Tasks order. In that transaction
   call `checkWeekPick` with the intended week and the selected preview. It locks the weekly item
-  and task. The prerequisite reader must lock the selected dependency set in reserve mode. A
-  mismatch stops only that hold. Calendar owns availability, the hold and its confirmation.
+  and task, then locks existing proposals for the task and planner in ID order before rechecking
+  declines. New proposal creation must take the same task lock first. Calendar still needs to
+  integrate that lock and the hold check before enabling automatic reservations. The prerequisite
+  reader must lock the selected dependency set in reserve mode. A mismatch stops only that hold.
+  Calendar owns availability, the hold and its confirmation.
 - **Answers and Undo.** The person answers cards in the app (`POST
   /v1/tasks/agent/items/:id/answer`) or through `answer_tasks_agent_item`; the Tasks agent's own
   grant is refused. An answer is undone only by whoever gave it within `DECISION_UNDO_WINDOW_MS`,

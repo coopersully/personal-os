@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import { prepareReplyEnvelope, type ReplyEnvelopeInput } from "./reply-envelope.js";
+
+const fixture = (): ReplyEnvelopeInput => ({
+  id: "confirmation",
+  mode: "reply_all",
+  expectedParentRevision: "p1",
+  parent: {
+    ownerId: "owner",
+    accountId: "personal",
+    messageId: "parent",
+    threadId: "thread",
+    revision: "p1",
+    from: "sender@example.com",
+    to: ["ME@example.com", "friend@example.com"],
+    cc: ["Friend@example.com", "cc@example.com", "alias@example.com"],
+    replyTo: { state: "verified", addresses: ["reply@example.com"] },
+  },
+  own: {
+    ownerId: "owner",
+    state: "verified",
+    revision: "own1",
+    addresses: ["me@example.com", "alias@example.com", "work@example.com"],
+  },
+  identity: {
+    state: "verified",
+    ownerId: "owner",
+    accountId: "personal",
+    aliasId: "alias",
+    aliasRevision: "a1",
+    address: "alias@example.com",
+    authorityRevision: "g1",
+    sendingSupported: true,
+  },
+  draft: {
+    ownerId: "owner",
+    accountId: "personal",
+    draftId: "draft",
+    revision: "d1",
+    aliasId: "alias",
+    aliasRevision: "a1",
+    parent: { messageId: "parent", threadId: "thread" },
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "Reply",
+    bodyText: "Body",
+    bodyHtml: null,
+    files: [],
+  },
+  now: 100,
+  timing: { kind: "immediate" },
+  expiresAt: 200,
+});
+
+describe("reply envelope preparation", () => {
+  it("preserves Reply-To and visible Cc, deduplicates all personal aliases, and ignores parent Bcc", () => {
+    const input = fixture();
+    Object.assign(input.parent, { bcc: ["secret@example.com"] });
+    const result = prepareReplyEnvelope(input);
+    expect(result.state).toBe("review");
+    if (!("preview" in result)) throw new Error("No preview");
+    expect(result.preview.snapshot.to).toEqual(["reply@example.com", "friend@example.com"]);
+    expect(result.preview.snapshot.cc).toEqual(["cc@example.com"]);
+    expect(result.preview.snapshot.bcc).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain("secret@example.com");
+    expect(result.outsideRecipients).toEqual(["reply@example.com"]);
+    expect(result).not.toHaveProperty("confirmation");
+  });
+
+  it("Reply selects one target and outgoing replies select another party rather than self", () => {
+    const input = fixture();
+    input.mode = "reply";
+    expect(prepareReplyEnvelope(input)).toMatchObject({
+      preview: { snapshot: { to: ["reply@example.com"], cc: [] } },
+    });
+    input.parent.from = "alias@example.com";
+    expect(prepareReplyEnvelope(input)).toMatchObject({
+      preview: { snapshot: { to: ["friend@example.com"] } },
+    });
+    input.mode = "reply_all";
+    expect(prepareReplyEnvelope(input)).toMatchObject({
+      preview: { snapshot: { to: ["friend@example.com"], cc: ["cc@example.com"] } },
+    });
+  });
+
+  it("preserves edited envelope and requires exact consent including body and added outside recipients", () => {
+    const input = fixture();
+    input.edited = {
+      to: ["outside@example.net"],
+      cc: ["cc@example.com"],
+      bcc: ["private@example.net"],
+    };
+    const review = prepareReplyEnvelope(input);
+    if (!("reviewHash" in review)) throw new Error("No review");
+    expect(review.outsideRecipients).toEqual(["outside@example.net", "private@example.net"]);
+    expect(prepareReplyEnvelope({ ...input, consentHash: review.reviewHash }).state).toBe(
+      "confirmed",
+    );
+    input.draft.bodyText = "Changed";
+    expect(prepareReplyEnvelope({ ...input, consentHash: review.reviewHash }).state).toBe("review");
+    expect(prepareReplyEnvelope({ ...input, consentHash: "other" }).state).toBe("review");
+  });
+
+  it("keeps review consent stable as server time advances without shifting hold or expiry", () => {
+    const input = fixture();
+    input.timing = { kind: "scheduled", holdUntil: 150 };
+    const review = prepareReplyEnvelope(input);
+    if (review.state !== "review") throw new Error("Missing preview");
+    const confirmed = prepareReplyEnvelope({ ...input, now: 120, consentHash: review.reviewHash });
+    expect(confirmed.state).toBe("confirmed");
+    if (confirmed.state !== "confirmed") throw new Error("Missing confirmation");
+    expect(confirmed.confirmation).toMatchObject({
+      confirmedAt: 120,
+      holdUntil: 150,
+      expiresAt: 200,
+    });
+    expect(
+      prepareReplyEnvelope({ ...input, now: 151, consentHash: review.reviewHash }),
+    ).toMatchObject({ state: "held", reason: "expired" });
+    expect(
+      prepareReplyEnvelope({
+        ...input,
+        timing: { kind: "scheduled", holdUntil: 160 },
+        consentHash: review.reviewHash,
+      }).state,
+    ).toBe("review");
+    expect(prepareReplyEnvelope({ ...input, now: 201, consentHash: review.reviewHash }).state).toBe(
+      "held",
+    );
+  });
+
+  it("confirms explicit immediate intent after human review but never defaults missing timing", () => {
+    const input = fixture();
+    const preview = prepareReplyEnvelope(input);
+    if (preview.state !== "review") throw new Error("Missing preview");
+    expect(preview.preview.terms).toEqual({
+      id: "confirmation",
+      timing: { kind: "immediate" },
+      expiresAt: 200,
+    });
+    const approved = prepareReplyEnvelope({ ...input, now: 120, consentHash: preview.reviewHash });
+    expect(approved.state).toBe("confirmed");
+    if (approved.state === "confirmed")
+      expect(approved.confirmation).toMatchObject({
+        confirmedAt: 120,
+        holdUntil: 120,
+        expiresAt: 200,
+      });
+    const { timing: _timing, ...missing } = input;
+    // @ts-expect-error Timing intent is required, including at runtime.
+    expect(prepareReplyEnvelope(missing)).toMatchObject({
+      state: "held",
+      reason: "missing_timing",
+    });
+  });
+
+  it("holds stale parent, unverified Reply-To, revoked aliases and another account without fallback", () => {
+    const stale = fixture();
+    stale.parent.revision = "p2";
+    expect(prepareReplyEnvelope(stale)).toMatchObject({ state: "held", reason: "stale_parent" });
+    const unknown = fixture();
+    unknown.parent.replyTo = { state: "unknown" };
+    expect(prepareReplyEnvelope(unknown)).toMatchObject({ state: "held", reason: "unknown" });
+    const revoked = fixture();
+    revoked.identity = { state: "revoked" };
+    expect(prepareReplyEnvelope(revoked)).toMatchObject({ state: "held", reason: "revoked" });
+    const other = fixture();
+    other.parent.accountId = "work";
+    expect(prepareReplyEnvelope(other)).toMatchObject({
+      state: "held",
+      reason: "identity_mismatch",
+    });
+    const owner = fixture();
+    owner.own.ownerId = "other";
+    expect(prepareReplyEnvelope(owner)).toMatchObject({ state: "held" });
+  });
+
+  it("supports a second account only with its own matching verified identity", () => {
+    const input = fixture();
+    input.parent.accountId = input.draft.accountId = "work";
+    if (input.identity.state !== "verified") throw new Error("Missing fixture");
+    input.identity.accountId = "work";
+    input.identity.address = "work@example.com";
+    input.parent.replyTo = { state: "absent", addresses: [] };
+    expect(prepareReplyEnvelope(input)).toMatchObject({
+      state: "review",
+      preview: {
+        snapshot: { accountId: "work", to: ["sender@example.com", "friend@example.com"] },
+      },
+    });
+    input.edited = { to: ["bad\r\nBcc: injected"], cc: [], bcc: [] };
+    expect(prepareReplyEnvelope(input)).toMatchObject({
+      state: "held",
+      reason: "invalid_recipient",
+    });
+  });
+});

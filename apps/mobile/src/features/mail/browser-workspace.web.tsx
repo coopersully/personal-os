@@ -11,6 +11,7 @@ import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
+import { useMacCompose } from "../shell/mac-window";
 import {
   browserMailScope,
   type MailFolder,
@@ -231,6 +232,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
       />
     </div>
   );
+  // The Mac File menu's New Message opens the same composer as the floating button.
+  useMacCompose(sender && destination.compose !== "new" ? () => go({ compose: "new" }) : null);
   const replyEnds = destination.compose === "reply" ? { compose: null } : {};
   const open = (thread: string | null) => {
     if (!thread) return close();

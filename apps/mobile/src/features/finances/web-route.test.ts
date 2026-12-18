@@ -59,6 +59,10 @@ it("keeps Finance's specialist and supported detail views on Expo", () => {
     ["/finances/assistant", "?view=Activity"],
     ["/finances/assistant", `?view=Conversation&transactionId=${id}`],
     ["/finances/transactions", `?transactionId=${id}`],
+    // The ledger with the filters it honors (NOH-155); `ledger-url.test.ts` covers each key.
+    ["/finances/transactions", ""],
+    ["/finances/transactions", `?search=coffee&accountId=${id}&reviewState=needs_review`],
+    ["/finances/transactions", `?transactionId=${id}&sortBy=amount&pending=posted`],
   ] as const)
     expect(isExpoFinanceRoute(path, query), `${path}${query}`).toBe(true);
 });
@@ -73,9 +77,10 @@ it("preserves recovery, reference, bulk, and expanded browser views", () => {
     ["/finances/accounts", "?layout=expanded"],
     ["/finances/assistant", "?view=Settings"],
     ["/finances/assistant", "?transactionId=nope"],
-    // The ledger, its filters and its tools stay with the compatibility renderer.
-    ["/finances/transactions", ""],
+    // The ledger's tools, cards and exact spending evidence stay with the compatibility renderer.
     ["/finances/transactions", "?transactionId=nope"],
+    ["/finances/transactions", "?checks=1"],
+    ["/finances/transactions", `?review=finance-action:${id}`],
     ["/finances/transactions", `?transactionId=${id}&layout=expanded`],
     ["/finances/transactions", `?transactionId=${id}&transactionId=${id}`],
     ["/finances/transactions", "?import=1"],

@@ -3,6 +3,11 @@ import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
+import {
+  dockOverlap,
+  hasWorkspaceDock,
+  WorkspaceClearance,
+} from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
@@ -294,6 +299,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const wide = width >= wideShellWidth;
   const docked = width >= dockedManagerWidth;
   const owner = shellOwner(path);
+  const showDock = !wide && hasWorkspaceDock(path);
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
   // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
   const mac = macGlassBridge() !== undefined;
@@ -352,15 +358,25 @@ export function ShellFrame({ children }: PropsWithChildren) {
           {titleBar && chat ? null : <ManagerPaneToggle docked={docked} />}
         </View>
         <View role="main" style={styles.content}>
-          {children}
+          {/* The row is in flow on web. Only the fade extends into the page. */}
+          <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
+            {children}
+          </WorkspaceClearance.Provider>
         </View>
-        {!wide && paged ? (
+        {showDock ? (
           <View role="navigation" aria-label="Page navigation">
             <WorkspaceDock />
           </View>
         ) : null}
       </View>
-      {docked ? <ManagerPane /> : null}
+      {docked ? (
+        <ManagerPane
+          leading={
+            (controls.railOpen ? styles.rail.width : 0) +
+            (controls.sidebarOpen && paged ? styles.sidebar.width : 0)
+          }
+        />
+      ) : null}
     </View>
   );
 }

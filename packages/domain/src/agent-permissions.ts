@@ -115,7 +115,11 @@ export function resolveAgentPermission(
     ? agentOperationDefinitions[action.operation]
     : undefined;
   const definition =
-    action.workspace === null ? (registered?.coordinatorVariant ?? registered) : registered;
+    action.workspace === null
+      ? (registered?.coordinatorVariant ?? registered)
+      : action.workspace === "calendar"
+        ? (registered?.calendarVariant ?? registered)
+        : registered;
   if (!policy.fullAccess) {
     if (policy.adoption === "legacy") return deny("legacy_policy");
     if (definition) {

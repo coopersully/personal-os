@@ -1,13 +1,13 @@
 import { financeActionTarget } from "@personal-os/client-features/navigation";
 import { idSchema } from "@personal-os/domain";
+import { readLedger } from "./ledger-url";
 import { readSpendingOrigin } from "./spending-origin";
 
 /**
  * Accepted values per query key: a fixed list, any single value (`true`), or a record id (`"id"`).
- * A location missing a `required` key stays with the compatibility renderer.
  */
 type Field = readonly string[] | true | "id";
-type View = { fields: Readonly<Record<string, Field>>; required?: readonly string[] };
+type View = { fields: Readonly<Record<string, Field>> };
 
 const views: Record<string, View> = {
   "/finances": { fields: {} },
@@ -26,9 +26,6 @@ const views: Record<string, View> = {
   },
   // `message` is the referenced source message the transcript opens at.
   "/finances/chat": { fields: { message: "id" } },
-  // Only the single-transaction link (search, association file, server work) is Expo's; the
-  // ledger itself, with its filters, imports and checks, stays with the compatibility renderer.
-  "/finances/transactions": { fields: { transactionId: "id" }, required: ["transactionId"] },
 };
 
 /** Keep the active section when opening the browser's expanded Finance tools. */
@@ -60,16 +57,16 @@ const accepts = (field: Field | undefined, value: string) =>
   (field === "id" ? idSchema.safeParse(value).success : !!field && field.includes(value));
 
 export function isExpoFinanceRoute(path: string, search: string) {
+  // The ledger owns its filter vocabulary (`ledger-url.ts`); imports, checks, exact spending
+  // evidence, cards and grouping stay with the compatibility renderer (inventory I-3).
+  if (path === "/finances/transactions") return readLedger(search) !== null;
   const view = views[path];
   if (!view) return false;
   const params = new URLSearchParams(search);
   if (params.has("origin") && !readSpendingOrigin(params.get("origin"))) return false;
   if (params.has("review") && !financeActionTarget(params.get("review") ?? undefined)) return false;
-  return (
-    (view.required ?? []).every((field) => params.has(field)) &&
-    [...params].every(
-      ([field, value]) => params.getAll(field).length === 1 && accepts(view.fields[field], value),
-    )
+  return [...params].every(
+    ([field, value]) => params.getAll(field).length === 1 && accepts(view.fields[field], value),
   );
 }
 

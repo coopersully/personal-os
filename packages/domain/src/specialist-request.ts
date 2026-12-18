@@ -9,6 +9,10 @@ export const coordinatorChannelsSchema = z
           z.object({
             id: z.uuid(),
             authorKind: z.enum(["person", "agent"]),
+            /** On agent messages: the agent the message speaks as, such as "mail". */
+            author: z.string().optional(),
+            /** On agent replies: which registered run answered, or null when unknown. */
+            answeredBy: z.string().nullable().optional(),
             text: z.string().max(500),
             truncated: z.boolean(),
           }),

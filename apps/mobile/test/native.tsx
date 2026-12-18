@@ -23,13 +23,38 @@ export const View = ({
   accessibilityLabel,
   role,
   "aria-label": ariaLabel,
-}: Props & { role?: string; "aria-label"?: string }) => {
+  "aria-hidden": ariaHidden,
+  tabIndex,
+  onKeyDown,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+}: Props & {
+  role?: string;
+  "aria-label"?: string;
+  "aria-hidden"?: boolean;
+  tabIndex?: number;
+} & Partial<
+    Record<
+      "onKeyDown" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel",
+      // biome-ignore lint/suspicious/noExplicitAny: the adapter forwards DOM events untyped, as React Native Web does.
+      (event: any) => void
+    >
+  >) => {
   const label = ariaLabel ?? accessibilityLabel;
   return (
     <div
       data-testid={testID}
       role={role ?? accessibilityRole ?? (label ? "group" : undefined)}
       {...(label ? { "aria-label": label } : {})}
+      aria-hidden={ariaHidden}
+      tabIndex={tabIndex}
+      onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
     >
       {children}
     </div>

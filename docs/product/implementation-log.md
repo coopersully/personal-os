@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-17 — iPhone Tasks checklist widget
+
+[PR #508 — iPhone checklist](https://github.com/coopersully/personal-os/pull/508) adds a small and
+medium Home Screen checklist alongside the other widgets. The personal Tasks workspace supplies
+assigned tasks and reminders. Items due or reserved today appear first, then earlier unfinished
+items. Only tasks due before today say “late”. Medium also shows the nearest upcoming deadline.
+Rows open the item and the header opens Today. The circle checks off the displayed revision.
+
+The widget shows only a count when reading a locked session. A refused session invalidates its
+cache and an incomplete read cannot report a clear day. See the
+[Markdown checklist](../engineering/issues/2026-12-09-tasks-widgets-siri.md) for evidence and
+remaining device checks. Not yet tried on a device.
+
 ## 2026-12-17 — Agents record stated categories without per-call approval
 
 - Decided by Cooper: an agent with full Finance access (`finances:read`, `finances:write`,
@@ -832,7 +845,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
 
 ## Active cards reconciliation on the feature branch
 
-The current baseline uses 0232 and 0233 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
+The current baseline uses 0233 and 0234 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
 The daily brief, desktop card inventory and fallback source reads filter shared Tasks by assignment.
 These changes are pending release.
 

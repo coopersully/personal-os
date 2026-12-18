@@ -66,12 +66,11 @@ export function durationSessionObservation(input: {
     throw new Error("Invalid confirmation time");
   const minutes = confirmation.correctedMinutes ?? session.activeDurationMs / 60_000;
   if (!Number.isFinite(minutes) || minutes < 0) throw new Error("Invalid confirmed duration");
-  if (
-    (confirmation.correctedMinutes !== undefined || confirmation.linkedObservationId) &&
-    confirmation.expectedObservationRevision === undefined &&
-    confirmation.revision > 1
-  )
-    throw new Error("Correction requires expected observation revision");
+  // Even a reconfirmation without an edited value can overwrite a later correction
+  // with the original measurement. Every subsequent confirmation must bind to the
+  // current observation revision, which D2 checks atomically before applying it.
+  if (confirmation.revision > 1 && confirmation.expectedObservationRevision === undefined)
+    throw new Error("Confirmation requires expected observation revision");
   return {
     kind: "record",
     ownerId: session.ownerId,

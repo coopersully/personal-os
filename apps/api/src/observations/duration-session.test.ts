@@ -140,6 +140,25 @@ describe("stopped duration confirmation bridge", () => {
     });
     const next = applyObservation(state, corrected, context);
     expect(readObservationHistory(next, read).total).toBe(15);
+    // A later stop/reconfirmation must not silently restore the original 18.
+    expect(() =>
+      durationSessionObservation({
+        ...input,
+        confirmation: { ...confirmation, revision: 3 },
+      }),
+    ).toThrow("expected observation revision");
+    expect(() =>
+      applyObservation(
+        next,
+        durationSessionObservation({
+          ...input,
+          confirmation: { ...confirmation, revision: 3, expectedObservationRevision: 1 },
+        }),
+        context,
+      ),
+    ).toThrow("conflict");
+    expect(readObservationHistory(next, read).total).toBe(15);
+    expect(next.records[0]?.history.map((row) => row.value)).toEqual([18, 15]);
     expect(() =>
       applyObservation(
         next,

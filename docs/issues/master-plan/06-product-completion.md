@@ -26,7 +26,7 @@
 ## F3 · Financial planning and close
 
 - [ ] **Finances** add OFX import beside CSV and manual records. Preview mappings, date, amount sign, currency and duplicate candidates. Re-import a corrected statement without silently replacing reviewed work.
-- [ ] Audit category, flexible, envelope and zero-based allocation, targets, rollover and forecast inputs. Close gaps in scenario comparison, watchlists and recurring changes. Tie under- and over-plan findings to stated priorities. Save drafts separately from exact human-approved budgets.
+- [ ] Audit category, flexible, envelope and zero-based allocation, targets, rollover and forecast inputs. Close gaps in scenario comparison, watchlists and recurring changes. Tie under- and over-plan findings to stated priorities. Keep drafts separate from approved budgets. Record the exact approved version and the actual approver under the [Finance approval policy](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 - [ ] Produce a monthly close from reconciled postings, unresolved cases, subscription changes, goal progress and carry-over. Preserve a versioned snapshot. Reopen a corrected month explicitly and show its effect on subsequent balances.
 - [ ] Add historical wealth comparisons only over reliable observations with ownership, liabilities, investments, cost and missing coverage visible. Verify missing days create gaps rather than invented returns.
 - [ ] Compare the [Finance audit](sources/finance-rethink-audit.md) with implemented behavior. Validate grouped questions and merchant corrections, review backlog age, forecast calibration and seeded errors against independent evidence. Keep sampled assumptions distinct from facts. Never promote an audit suggestion to automatic authority.
@@ -97,7 +97,20 @@
 - [ ] From an unfamiliar posting show the account, date, merchant, amount and related receipts. Offer a verified handoff to the institution. Keep a private case reference, evidence and follow-up date. Mark bank status only from attributed evidence. No credentials, filing, payment or transfers through nohmi.
 - [ ] Reconcile a provisional credit, reversal or final refund through F9. Surface a later charge after a confirmed stop once. Let the person reopen or dismiss the match. Test a renamed merchant, two subscriptions at one merchant and a broken handoff.
 
+## F12 · Finances upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
+
+- [ ] Bind the run to selected accounts, authorized receipt sources, budget period, currency, goals and latest approved plan. Inspect freshness and independent balance evidence first. Retry supported repairs under existing authority. Surface one actionable reconnect per broken source. Never call missing coverage a healthy position.
+- [ ] Match pending replacements, refunds, reimbursements, receipt evidence, transfers, card payments and recurring bills. Preserve statement amounts and user edits. Require a unique supported pairing with conserved amounts and currency. Test a vault round-up, unrelated same-day debit and ambiguous person-to-person payment.
+- [ ] Resolve exact stated category instructions with evidence and Undo. Challenge proposed bookkeeping before settlement. Preview one versioned batch with exceptions excluded. With bypass off require owner approval for gated changes. With bypass on verify exact write and execute grants, policy and revisions before applying eligible changes. Verify actor attribution in both cases.
+- [ ] Group unresolved purchases only where one answer applies. Show amount, merchant, reason and an exclusion control. Keep the bounded question view linked to every pending item. A corrected exception must survive regrouping. Recheck the affected spending, upcoming bills and goal progress after settlement.
+- [ ] Check commitments and protection floor provenance before forecasting. Where supported, expose the estimate and one confirm-or-correct question. Never replace a supplied fact. Verify the fallback when the estimate is unavailable. Continue unaffected analysis and withhold unsupported figures.
+- [ ] On confirmed pay, prepare P5 once. Show only unresolved tradeoffs or required approval. Distinguish a forecast suggestion from an active budget change. Recheck reversed pay, a price increase, a threatened bill and a late refund across month end. Record the new verdict, coverage and first low day. Only actionable exceptions reach M3.
+- [ ] Produce a brief close with totals, forecast misses and unresolved cases linked to F3 and I8. Keep a clean close in Activity. Verify a bank handoff, cancellation link or savings recommendation never creates a financial effect or invented confirmation.
+
 ## Acceptance journey
 
+- [ ] A card payment matches both bank legs, one ambiguous transfer remains and a bill rises from $12 to $18. Settle only eligible items, show the unresolved payment and bill impact once each, and keep exact approvals separate. Replay with fewer grants and a stale balance. No duplicate posting, unsupported verdict or automatic payment.
 - [ ] Start with $500 cleared and a $100 protected minimum. A $450 bill leaves $50, which is $50 below the minimum. Move it past payday in a scenario and verify the live figure stays put. Trace a later $20 refund to the original charge and verify a $430 net cost without rewriting either statement.
 - [ ] From an invited account, recover a disconnected bank, explain one withheld forecast, finish a monthly review and resume a queued task across an upgrade. Repeat with manual accounts and no agent. Exercise a failed release recovery and trace each affected record. Close under the [shared gates](README.md#how-to-close-a-slice).

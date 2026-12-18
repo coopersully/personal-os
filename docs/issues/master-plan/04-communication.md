@@ -27,6 +27,13 @@
 
 ## M3 · One decision inbox
 
+[Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
+
+- [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.
+- [ ] Rank time-sensitive consequences and blockers before optional improvements. Enforce Today’s five-need limit without losing the full Reviews queue. Test a sixth item, a bounded Finance batch, deterministic ordering without a coordinator and an empty queue with a stale source.
+- [ ] Show recommendation, reason, consequence and source before acceptance. Support No, Edit and Later where meaningful. Preview recipients and outward effects separately. Preserve nonbinary provider replies. Deduplicate related questions without combining distinct decisions or approval scopes.
+- [ ] Recheck owner, access, proposal version, source and outcome on answer. Reflect pending, confirmed, failed and superseded states across every surface. A stale tap changes nothing. Clear pending alerts on resolution. Test Undo after a later edit, two simultaneous answers and a materially changed consequence.
+
 - [ ] Replay a mixed day with ordinary receipts, one missing invoice and a changed recurring bill. Apply only approved rules. Surface the two exceptions once each with evidence, a proposed answer and an edit path. Resolve one from its workspace and confirm the inbox and notification queue update without another prompt.
 
 - [ ] **Reviews** bring the outstanding choices into one authenticated decision inbox with exact links back to domain decisions. Keep existing scoped views. Preserve filters, source health, stable pagination and focus. Never expose excluded counts or revert to an unrelated account screen.
@@ -65,8 +72,19 @@
 - [ ] Insert a private snippet by name or shortcut. Preview resolved values in the current account, leave unknown fields editable and prevent accidental placeholder delivery. Do not change recipients or silently send. Check an account switch after insertion.
 - [ ] On send, offer “remind me Friday if no one replies”. Start only on confirmed dispatch. Match replies by conversation and participant, distinguish bounces and auto-replies, and reconcile late sync before resurfacing. Reuse the Mail obligation and suppress duplicate Today cards.
 
+## M8 · Mail upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.
+
+- [ ] At setup, show a real permitted example of needs a reply, waiting and handled. Save corrections, enabled lists, inbox goal and interruption preference. Keep the existing rule-based inbox working after disconnection.
+- [ ] Scan changed conversations and due obligations across selected accounts, including filed mail. Match the latest human response, aliases and duplicate deliveries. Preserve a new request inside a receipt or newsletter. Keep a stale account visible without blocking other accounts.
+- [ ] Protect prior screening answers and manual returns to Inbox. Exercise an unknown sender, an automated invoice, an already answered thread and a forward from a known sender. Broader sender rules need I5 examples and exceptions. Test the same message with no rule, an exact active rule and a revoked rule.
+- [ ] Build a private brief with the ask, facts, date and source link. A Reply decision opens M5 and preserves the obligation on cancellation. Verify no autonomous composition, send, unsubscribe or trash, even with execution scopes. A genuine reply retires M7 follow-ups across devices.
+- [ ] Show one handled recap grouped by outcome with account identity, checked times and supported Undo. Test provider uncertainty and recovery. A corrected filing stays corrected on the next run. Feed mistaken filings and missed obligations into I8.
+
 ## Acceptance journey
 
+- [ ] Mix 20 routine receipts with one request for a missing invoice from a known sender. Expect one reply choice, no duplicate task and no outgoing message. Reply on another device and rerun. The choice clears and the recap links every handled thread.
 - [ ] With two similar invoices in different accounts, find the PDF, answer from the right alias with a corrected file, cancel from a second device and reschedule. Verify one accepted copy, one restored search position and no follow-up after a human reply.
 - [ ] Queue Mail and Finance questions during quiet hours. Resolve one on desktop before morning. Confirm one alert for the survivor, answer it twice and observe one effect. Repeat with notifications disabled and resolve from Reviews.
 - [ ] Run one mixed request on each supported host, interrupt one child and resume it. Verify linked receipts, a single final answer, no data from unauthorized sources and a usable [recovery path](README.md#how-to-close-a-slice).

@@ -62,8 +62,19 @@
 - [ ] For an in-person event show travel mode, origin, estimate age and proposed leave time. Support a manual buffer without location access. Recompute after a move, count the interval once in P1 and retire a stale departure cue through M2.
 - [ ] Test a declined proposal, removed guest access, changed conference link, duplicate invitation and unavailable route. Never auto-send an alternative, start recording or infer attendance from opening a link.
 
+## P8 · Calendar upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#calendar-upkeep) · Extend P1–P4 and P6–P7 around the existing agent’s agreed-time evidence and conflict records.
+
+- [ ] Confirm selected calendars, destination, accepted evidence kinds, planning zone, working hours, meals, buffers and sharing preferences. Preserve free-time checks without an agent. Explain incomplete coverage before offering alternatives.
+- [ ] Validate bookings against source, UID, organizer, sequence, occurrence and existing events. Test a ticket, an explicit acceptance, a forwarded duplicate, a tentative suggestion and a changed booking. Create only an enabled private event with the given time and Undo. No guessed time or guest effect.
+- [ ] Recompute after updates, cancellations, travel changes and task revisions. Collapse each conflict set into one decision with its affected records. Keep accepted fixed events intact. Never offer a stale slot or double-count travel and mirrored busy time.
+- [ ] Rank feasible alternatives by hard constraints and disruption. Show the proposed local move and what gets displaced. On yes, recheck both ends of C5 and the selected calendar. If the slot disappeared, recompute without writing. Keep outward replies and publication in the explicit P3 or P7 flow.
+- [ ] Feed candidate times into the coordinator’s Sunday review. Preserve the incoming limit of seven proposed cards and half the free waking time, subject to tighter current capacity and Tasks limits. Deduct accepted holds once. Show what could not fit without creating a second task or appointment.
+
 ## Acceptance journey
 
+- [ ] A confirmed booking and a tentative reschedule arrive together. Add only the confirmed time. Offer one clash repair. Before accepting, cancel the booking at the provider. The proposal expires, the task stays put and nobody receives an RSVP.
 - [ ] Create a meeting across midnight in two zones. Find a conflict, propose an alternative and accept an organizer revision. Confirm one occurrence, one updated departure cue and no private note in the invitation. Repeat as a remote meeting and join directly.
 - [ ] Run a Sunday proposal, receive a booking across a time change, repair the day, decline one suggestion and undo another. Verify no hard event moves, no duplicated time, and an honest partial result when the provider fails.
 - [ ] Replay a paycheck twice and reopen Today on another device. Confirm one payday decision set, one recorded answer and no budget mutation without approval. Measure orientation under [F8](06-product-completion.md#f8--release-and-research).

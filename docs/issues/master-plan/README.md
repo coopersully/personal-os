@@ -15,6 +15,14 @@ The [December 18 workspace comparison](standalone.md) reconciles newer main and 
 
 [Auditability and access to your data](../../product/master-plan.md#auditability-and-access-to-your-data) apply from the first increment. Start [I6 action history](05-personal-intelligence.md#i6--trace-every-action) and [I7 source access and export](05-personal-intelligence.md#i7--inspect-and-export-all-data) alongside I1. Each domain owns its record coverage. Run [I8 periodic audits](05-personal-intelligence.md#i8--run-a-periodic-audit) against the same snapshots. C6, D4, P2, M1 and F9 carry the domain tests. F7 covers recovery.
 
+### Upkeep delivery
+
+Use the [workspace operating rules](../../product/workspace-stewardship.md#upkeep-by-workspace) to decide what happens on each pass. The [19-product comparison](standalone.md) identifies the direct work each automation should save. The [incoming automation notes](https://github.com/coopersully/personal-os/blob/767a46f9e6510f3b234e15aa467d9e1b0d6f9af2/docs/knowledge/agents-and-automations.md) from [PR #652 — Consolidate the knowledge base](https://github.com/coopersully/personal-os/pull/652) describe one recommended automation per workspace and a separate coordinator. Proposed autonomy levels remain open. Use existing execution policy and explicit grants.
+
+1. **Establish controls.** [I9](05-personal-intelligence.md#i9--upkeep-controls-and-run-history) uses I1, I3, I5 and I6. Build the [M3 inbox](04-communication.md#m3--one-decision-inbox) against the same decision and receipt IDs. Keep M2 notification settings independent.
+2. **Exercise each owner.** Run [Mail M8](04-communication.md#m8--mail-upkeep), [Tasks C9](01-commitments.md#c9--tasks-upkeep) with [habits and goals D6](02-personal-development.md#d6--habit-and-goal-upkeep), [Calendar P8](03-intelligent-planning.md#p8--calendar-upkeep) and [Finances F12](06-product-completion.md#f12--finances-upkeep) independently before combining their results.
+3. **Combine outcomes.** P4 assembles the Sunday plan with the coordinator. P5 consumes confirmed pay from F12. Test both against the same inbox, then repeat with one source unavailable and one prior decision corrected.
+
 ### Where the new work fits
 
 | Start from | Build the direct path | Then extend it |
@@ -56,12 +64,12 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 
 | Sections | Existing owner | First integration check |
 | --- | --- | --- |
-| C1–C8 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
-| D1–D5 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
-| P1–P7 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
-| M1–M7 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
-| I1–I8 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
-| F1–F11 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
+| C1–C9 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
+| D1–D6 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
+| P1–P8 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
+| M1–M8 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
+| I1–I9 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
+| F1–F12 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
 
 ## Reconcile the original plan
 
@@ -70,15 +78,15 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | 0 · Contracts, migration and design system | F5 inventory and F6 platform consistency |
 | 1 · Identity, access, privacy and audit | I1–I2, I6–I8, F7 recovery |
 | 2 · Connectors and reconciliation | F2 common recovery, C1 imports, P2–P3 Calendar, M1 Mail |
-| 3 · Commitment graph | C1–C8, D2–D3 for observations |
-| 4 · Calendar | P1–P4, P6–P7 |
-| 5 · Mail | M1, M5–M7, C6 and P4 for source handoffs |
-| 6 · Agent policy and reviews | I1–I5, I8, M2–M4 and F4 |
+| 3 · Commitment graph | C1–C9, D2–D3 for observations |
+| 4 · Calendar | P1–P4, P6–P8 |
+| 5 · Mail | M1, M5–M8, C6 and P4 for source handoffs |
+| 6 · Agent policy and reviews | I1–I5, I8–I9, M2–M4 and F4 |
 | 7 · Capacity and Today | P1, P4–P5, C4 focus |
-| 8 · Knowledge, goals and habits | D1–D5 and I2 |
-| 9 · Finance | F1–F4, F9–F11, P5 payday |
+| 8 · Knowledge, goals and habits | D1–D6 and I2 |
+| 9 · Finance | F1–F4, F9–F12, P5 payday |
 | 10 · Devices and communication | C3, C7, M2–M4, F5–F7 |
-| 11 · Assisted workflows | P4–P5 daily planning, M1 triage, P3 Calendar, C6 Tasks, D4 reflection, F3 monthly close, M4 texting, I3–I5 hosts |
+| 11 · Assisted workflows | [Workspace upkeep](#upkeep-delivery), P4–P5 planning, D4 reflection, F3 monthly close, M4 texting, I3–I5 hosts |
 | 12 · Launch | F5–F8 and every epic's acceptance journey |
 
 ### Knowledge and decisions
@@ -103,6 +111,7 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 
 ### Integrated acceptance
 
+- [ ] **Coordinator** replay the [flight receipt](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces). With full grants expect one confirmed private event, one verified charge match, one filed message and one scheduling choice. A later amount mismatch belongs only to Finances. Repeat after hand correction and verify no repeated decision or notification.
 - [ ] **Planning lead** replays the booking journey above with a duplicate message, stale calendar and concurrent task edit. Verify one linked event and no silent overwrite.
 - [ ] **Knowledge lead** repeats a weekly review after excluding a workspace and revoking a host. No private fact leaks through a count, explanation, widget, notification or retry.
 - [ ] **Messaging lead** interrupts a multi-workspace request after one success, restores service and resumes only unresolved work. One receipt per effect and one coherent reply.

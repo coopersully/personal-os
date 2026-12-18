@@ -17,6 +17,32 @@ Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goa
 
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
 
+## Everyday upkeep and the decision inbox
+
+**The job of upkeep is to finish everything it safely can and ask only what still needs the
+person.** One recommended automation per workspace uses the latest authorized instructions.
+The coordinator ranks and routes. A person can inspect and correct every result without an
+agent. These are proposed responsibilities, subject to current grants and the
+[per-action rules](workspace-stewardship.md#upkeep-by-workspace).
+
+| Workspace | Quiet work on each pass | What can become a decision |
+| --- | --- | --- |
+| [Mail](workspace-stewardship.md#mail-upkeep) · M8 | Sort locally, track replies and promises, apply exact approved filing rules, prepare a private brief. | Screen a new sender, answer an exception or follow up when due. A reply opens the composer. Upkeep never sends. |
+| [Tasks](workspace-stewardship.md#tasks-upkeep) · C9 and D6 | Find commitments, match duplicates, close eligible work with direct proof and Undo, check habits and prepare weekly picks. | Accept a new promise or changed due date, clarify completion, defer stale work or adjust a habit. |
+| [Calendar](workspace-stewardship.md#calendar-upkeep) · P8 | Match confirmed times, add an eligible private event with Undo, check travel and capacity, find feasible alternatives. | Resolve a time ambiguity, move a conflicting block or respond to an invitation. Confirm anything that reaches another person. |
+| [Finances](workspace-stewardship.md#finances-upkeep) · F12 | Reconcile accounts, match payments, apply authorized bookkeeping, check bills and budget pace, verify the forecast. | Clarify an ambiguous charge, confirm a missing fact, address a shortfall or approve an exact plan when required. |
+
+**One decision can appear in several places.** The [decision inbox](workspace-stewardship.md#one-inbox-across-four-workspaces)
+shows a single live choice everywhere. Keep routine successes in Activity, waiting in status
+and nonurgent patterns in the review. Surface a repair only when the person can fix it. Never
+hide missing coverage behind an empty inbox. Keep notification eligibility separate from whether
+a decision exists.
+
+The coordinator assembles the Sunday plan from Tasks priorities and Calendar availability.
+Finances owns payday. Both reuse the same stack on Today. The morning and evening charts stay
+rituals. See [the delivery sequence](../issues/master-plan/README.md#upkeep-delivery) for the
+shared I9 controls, M3 inbox and end-to-end acceptance tests.
+
 ## Auditability and access to your data
 
 **100% of user and agent actions in nohmi must be auditable.** This is a release requirement for
@@ -405,6 +431,9 @@ delivery plan maps current capabilities and remaining work into independently re
 
 ### Epic 11 — Domain-owned assisted workflows
 
+Apply the [workspace upkeep rules](workspace-stewardship.md#upkeep-by-workspace) to every workflow
+below. Test quiet completion, a decision, a blocked source and a correction on the next run.
+
 **Implement these as domain features or generated views, never as client-authored workflow logic:**
 
 External schedulers—including ChatGPT or Codex scheduled tasks, Claude recurring tasks or routines,
@@ -423,7 +452,8 @@ coalesce compatible overlapping invocations without restricting the person's cho
 
 Each workspace also needs a domain-owned guided setup flow that lets the person describe an ideal
 workflow in ordinary language, converts it into explicit proposed source meanings, configuration,
-review cadence, notifications, and rules, and keeps consequential approvals human-owned. Setup and
+review cadence, notifications, and rules, and preserves the owner's consent and each operation's
+approval policy. Setup and
 maintenance create durable typed questions, approvals, reviews, recovery steps, follow-ups, and
 completed-work summaries; later runs reuse their resolutions and reinforced knowledge to reduce
 unnecessary questions.
@@ -445,11 +475,11 @@ an action rule.
 | Daily brief | schedule, selected sources, privacy | Now/Next/remaining/triage, schedule health, chosen priorities. |
 | Midday reset | capacity, focus state | re-plan remaining work, preserve hard commitments, low-friction reset. |
 | Nightly cleanup | completed/unfinished material | task deferral proposal, inbox cleanup preview, tomorrow prep. |
-| Daily mail triage | unread mail/rules | categories, digest, archive/label/unsubscribe/reply/task/event proposals. |
+| Mail triage | changed threads, unanswered obligations, rules | Local filing, approved actions, reply briefs and due follow-ups. Tasks and Calendar independently inspect authorized sources. |
 | Calendar manager | events/invites/preferences | RSVP recommendation, conflict/buffer/meal analysis, scheduling proposals. |
 | Task planner | commitments/capacity | estimate, prioritize, split, timebox, defer proposals. |
 | Goals coach | goals/motives/habits | progress review, motivational framing, next actions, no clinical claims. |
-| Finance categorizer | new transactions/rules | high-confidence categories, uncertain-review queue, recurring/subscription changes. |
+| Finance upkeep | accounts, transactions, rules, plans | Evidence-backed settlement, bill changes, unresolved exceptions and one review per eligible payday. |
 | Weekly review | selected consented domains | completed work, time allocation, goals/habits, inbox/finance open loops, next-week plan. |
 | Monthly finance close | financial data/budget | uncategorized reconciliation, recurring changes, budget/cash-flow report, review queue. |
 | General texting inbox | inbound conversation, work nodes, settings, scopes | route free-form and cross-workspace requests, collect durable child results, answer or request clarification, and reconcile delivery. |

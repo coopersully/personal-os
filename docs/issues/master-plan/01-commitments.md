@@ -67,8 +67,19 @@
 - [ ] Add a “blocked by” link within a project. Reject cycles, show the reason and expose the first actionable step in the project and saved filters. Keep blocked deadlines visible. Recompute after reopening, deletion or loss of access without leaking a private title.
 - [ ] Pass readiness to P4 so a blocked step gets no automatic slot. Let a person inspect and change the link. Verify two prerequisites finishing in opposite orders unlock the step once without completing or scheduling it.
 
+## C9 · Tasks upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · Reuse the shared agent’s suggestion, close-out and weekly pick records. Apply C6 across manual, imported and shared work.
+
+- [ ] Confirm eligible lists, source permissions, reminder handling and available suggestion capacity. Match new promises to existing tasks and prior answers by source, owner and obligation. A message that only asks for a reply belongs to Mail.
+- [ ] Show the proposed task, due date and source before creation. Consolidate related evidence into one suggestion. Preserve distinct steps in the preview. Never let an agent accept its own card. On a revised deadline show the delta on the existing task.
+- [ ] Check completion evidence against the requested outcome, current assignee, open steps, occurrence and latest revision. Test a submitted form receipt against an invitation to fill it out. Require direct proof for autonomous close-out, preserve Undo and never reclose a manually reopened task.
+- [ ] Keep ordinary rollover, due reminders and unblocked work on the list. Distinguish Keep, Someday, deadline change and cancellation. Preserve the meaning of older cards on migration. A declined proposal leaves the task intact. Honor cooldowns and suppress repeats across runs.
+- [ ] Exclude completed, blocked, declined and already reserved work from new time requests. Supply ranked eligible picks and reasons to P4. If a task becomes ineligible, withdraw its unaccepted proposal without silently changing existing holds.
+
 ## Acceptance journey
 
+- [ ] Import a task, receive the same promise by email, then receive direct proof of completion. Expect no duplicate suggestion, one authorized close-out and one receipt. Reopen manually. Replaying the evidence leaves it open and preserves its deadline.
 - [ ] Capture a travel link without leaving the source flow. Reuse a packing project twice. Move the second trip’s packing to tonight while keeping Friday’s cutoff, the first trip and Calendar unchanged. Complete a prerequisite offline and confirm the next step appears once.
 - [ ] Import twice, attach a source, reserve time, edit a single repetition and complete it from a widget. Confirm one history entry, one next occurrence and no stale alert. Undo from another device while offline, reconnect and resolve a version conflict without losing either edit.
 - [ ] Repeat without agent access. The same capture, organization, scheduling and completion operations still work. Verify with [shared gates](README.md#how-to-close-a-slice).

@@ -44,8 +44,18 @@
 - [ ] Open a weekly total to see the contributing sessions by day and time, the target in effect and any pauses. Provide a readable list alongside the chart. Let a person correct one session and see the weekly and goal totals update together.
 - [ ] Verify a session spanning midnight, a device zone change, simultaneous stops and erasure. Show missing days as unknown. Keep D3’s one suggestion per week even after correcting a log.
 
+## D6 · Habit and goal upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · These checks run within Tasks. Morning and evening charts remain voluntary inputs.
+
+- [ ] Load only permitted goals, habit definitions, effective targets and observations for the relevant local week. Distinguish paused, skipped, unreported and logged sessions. Show an existing goal’s next action without inventing a commitment.
+- [ ] Deduplicate direct entries, chart answers, D5 timers and permitted evidence. Never infer a successful workout from a reservation alone. Trace an automatic entry to its source and let the owner correct or remove it without reimport on the next run.
+- [ ] Compare remaining opportunities with the target and P1 availability. Offer one viable adjustment per slipping habit per week at most. Respect dismissal, travel, quiet hours and partial weeks. A yes to a suggested session never logs it as completed.
+- [ ] Route goal conflicts to the weekly review with one tradeoff. Reuse the Finances projection for money goals. Do not expose balances to Tasks without permission or change a plan from a goal suggestion.
+
 ## Acceptance journey
 
+- [ ] With two walks recorded against a goal of three, propose one feasible slot. Decline, change devices and rerun during the same week. Expect no repeated nudge or failed day. Confirm a later direct log updates progress once.
 - [ ] Pause a walk at 18 minutes, restart the app and record it once. Correct it to 15 minutes from the weekly chart and verify the shared Goal changes by exactly three minutes without manufacturing a task or a failed day.
 - [ ] Link “walk three times a week” to a goal. Log two walks, correct one, skip a cue and leave another day unknown. Show the exact supporting entries and one optional next step. Remove Calendar access and reopen the review. No private time or inferred habit leaks.
 - [ ] Export the history, trash and restore an entry, then erase it and verify derived totals and search update under the [shared gates](README.md#how-to-close-a-slice).

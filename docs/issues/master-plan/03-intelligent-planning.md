@@ -87,6 +87,21 @@ remain open; this evidence does not establish zone comparison or series editing 
   candidate verification remain outstanding. The Calendar outcome lead owns acceptance and
   integration; these focused tests are draft-publication evidence, not merge or runtime proof.
 
+- Isolated editor correction: existing timed/series drafts retain their stored originating IANA
+  zone through cross-client editing, metadata-only saves and overlap/gap validation. New drafts
+  still use the account zone. Local all-day conversion uses account-zone boundaries for
+  serialization, preview and readback, retaining the timed source zone for toggle back.
+  Calendar-owned time-only controls use UTC so today's native DST transition cannot normalize
+  another event date's valid clock; selected-date validation still uses the real source zone.
+  Return navigation uses the account zone; calendar moves/display switching are unchanged.
+- Correction evidence: source/test bytes match the editor paths of integrated candidate
+  `8cd187f1`, where one `nice -n 15 pnpm exec vitest run` with `--maxWorkers=1` passed **138 tests
+  across five Calendar suites** in 106.21 seconds, including the actual iOS picker implementation
+  under a simulated transition-day clock. No isolated-base rerun is claimed. The isolated
+  correction contains no P1/P7 commits or merge history. Shared picker code is unchanged.
+  Provider recurrence/exception expansion, bad/missing provider-zone provenance, native device
+  appearance, real multi-client behavior and complete verification remain outstanding.
+
 ## P7 · Negotiate and attend
 
 - [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.

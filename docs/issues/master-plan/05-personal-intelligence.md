@@ -8,7 +8,15 @@
 
 ## I1 · Authority people can inspect
 
-**Intelligence and audit · local implementation.** Activity rechecks the live session or token on each read. [PostgreSQL tests](../../../apps/api/src/audit.integration.test.ts) cover revocation during traversal and exclusion of nested account details. Workspace, source and time restrictions use fixtures until Clients supplies F8 entitlements and each domain supplies its grant adapter and revocation locks. Existing `audit:read` access still applies in the app.
+**Intelligence and audit · I1 and I6–I8.** [PR #658 — Audit Activity reads and preserve balance history](https://github.com/coopersully/personal-os/pull/658) published revision `26addc4c2`. All 15 focused PostgreSQL tests passed locally.
+
+```sh
+CI=1 pnpm exec vitest run --maxWorkers=1 apps/api/src/audit.integration.test.ts apps/api/src/finance/balance-export.integration.test.ts
+```
+
+At release, the Intelligence and audit owner checks denied reads, missing receipts and retained balances after maintenance. If verification fails, suspend affected reads and roll back the API while keeping the 400-day deletion disabled. No schema migration is required.
+
+Activity rechecks the live session or token on each read. [PostgreSQL tests](../../../apps/api/src/audit.integration.test.ts) cover revocation during traversal and exclusion of nested account details. Workspace, source and time restrictions use fixtures until Clients supplies F8 entitlements and each domain supplies its grant adapter and revocation locks. Existing `audit:read` access still applies in the app.
 
 - [ ] Register a Tasks-only coordinator. Put eight excluded messages ahead of an eligible summary. Apply current grants before reading, counting or limiting results. Revoke mid-run and invalidate derived context and cached rankings. No hidden content or count survives.
 - [ ] Apply a global preset, workspace override and narrower capability control. Show the effective authority for the next operation. Recheck existing grants, denials, approvals and excluded sources across clients. Verify no migration silently elevates access or permits social actions, credential changes or self-escalation.
@@ -69,7 +77,7 @@
 
 Use the [workspace data inventory](../../product/workspaces.md#source-data-and-history) and I1 scopes. The [current Finance CSV collector](../../../apps/mobile/src/features/finances/transaction-csv.ts) stops at 5,000 rows. A bounded quick export cannot satisfy Export all.
 
-**Intelligence and audit · local evidence.** The original volume calculation counted 50 of 51 eligible groups. The regression verifies 51 with one excluded source and 50 displayed. All seven Activity and eight [balance export tests](../../../apps/api/src/finance/balance-export.integration.test.ts) passed together, including resume after edits, 5,001 rows on a fresh export, expiry and revocation. Production still needs export authority, encrypted staging and app, API and MCP integration. Only the balance adapter was exercised. Exporting retained data before Finance setup remains open.
+**Intelligence and audit · local evidence.** The original volume calculation counted 50 of 51 eligible groups. The regression verifies 51 with one excluded source and 50 displayed. The [balance export tests](../../../apps/api/src/finance/balance-export.integration.test.ts) cover resume after edits, 5,001 rows on a fresh export, expiry and revocation. Production still needs export authority, encrypted staging and app, API and MCP integration. Only the balance adapter was exercised. Exporting retained data before Finance setup remains open.
 
 - [ ] Use the same scope predicate and cutoff across Activity, MCP, audits and exports. Seed 51 eligible groups and one excluded source. Aggregate before the 50-group display limit. Reconcile the final page, revoke mid-export and deny further access. Record inspection of history once outside its own cutoff to avoid recursion.
 - [ ] Start with indefinite retention. Set a shorter period for one source, disconnect another and explicitly erase a third. Reconcile history, files, caches, derived knowledge, staged exports and restore behavior. Keep only permitted content-free markers for erased data.

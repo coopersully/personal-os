@@ -10,6 +10,7 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  type FinanceBudgetRolloverMonth,
   type FinanceBudgetRolloverRead,
   type FinanceRolloverBillPayment,
   type FinanceRolloverChainMonth,
@@ -31,6 +32,7 @@ import {
   isFinanceAccountSourceIdentified,
 } from "./account-source-current.js";
 import { approvedBudgetVersion, latestBudgetApprovalFirst } from "./applicable-budget.js";
+import { type CloseBasis, closeBasisSchema } from "./budget-close-snapshot.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -56,13 +58,7 @@ export async function readFinanceRolloverSettings(reader: Reader, userId: string
   return financeRolloverSettings(resolveWorkspaceSettings("finances", row).preferences);
 }
 
-/**
- * Rebuilds month closes from approved budgets and observed spending. For each closed month in
- * the lookback, its approved budget version (the one effective that month) is closed in order,
- * starting with what the month before carried out. Spending counts pending charges and
- * subtracts refunds, like "Spent this month". Pure read in the caller's transaction.
- */
-export async function readFinanceBudgetRollover(input: {
+type RolloverInput = {
   db: Database;
   tx: FinanceTransaction;
   userId: string;
@@ -71,7 +67,22 @@ export async function readFinanceBudgetRollover(input: {
   month?: string;
   /** The accounts this month's budget scope reads; null reads every account. */
   accountIds: string[] | null;
-}): Promise<FinanceBudgetRolloverRead> {
+};
+
+/** Reads never create a close. Keep unrecorded months as posted-only projections. */
+export async function readFinanceBudgetRollover(
+  input: RolloverInput,
+): Promise<FinanceBudgetRolloverRead> {
+  return (await projectBudgetHistory(input)).read;
+}
+
+/** The caller supplies only already authorized, exact-scope revisions from the same transaction. */
+export async function projectBudgetHistory(
+  input: RolloverInput,
+  recorded: ReadonlyMap<string, FinanceBudgetRolloverMonth> = new Map(),
+  captureMonth?: string,
+) {
+  let basis: CloseBasis | undefined;
   const { db, tx, userId, asOf } = input;
   const settings = await readFinanceRolloverSettings(tx, userId);
   const [owner] = await tx
@@ -80,7 +91,11 @@ export async function readFinanceBudgetRollover(input: {
     .where(eq(users.id, userId));
   const timezone = owner?.timezone ?? "UTC";
   const currentMonth = input.month ?? budgetPlanningDate(asOf, timezone).slice(0, 7);
-  const earliest = shiftFinanceMonth(currentMonth, -financeRolloverLookbackMonths);
+  // Recording needs only this month and the preceding approval. A frozen predecessor
+  // already carries all earlier money, even outside the interactive history window.
+  const earliest = captureMonth
+    ? shiftFinanceMonth(captureMonth, -1)
+    : shiftFinanceMonth(currentMonth, -financeRolloverLookbackMonths);
   const versions = await tx
     .select({ version: financeBudgetVersions })
     .from(financeBudgetVersions)
@@ -130,6 +145,7 @@ export async function readFinanceBudgetRollover(input: {
       .filter((row) => row.budgetVersionId === versionId)
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((row) => ({
+        allocationId: row.id,
         key: row.allocationKey,
         // Historical category-linked rows can be identified without guessing from a name.
         lineIdentity:
@@ -143,7 +159,9 @@ export async function readFinanceBudgetRollover(input: {
         goalPriority: row.goalId ? (priorityOf.get(row.goalId) ?? null) : null,
         budgetedCents: row.amount,
       }));
-  const closedMonths = [...byMonth.keys()].filter((month) => month < currentMonth).sort();
+  const closedMonths = [...new Set([...byMonth.keys(), ...recorded.keys()])]
+    .filter((month) => month >= earliest && month < currentMonth)
+    .sort();
   const first = closedMonths[0];
   const chainMonths: string[] = [];
   if (first)
@@ -153,16 +171,21 @@ export async function readFinanceBudgetRollover(input: {
   const billPaymentsByMonth = new Map<string, Map<string, FinanceRolloverBillPayment[]>>();
   const uncertain = new Set<string>();
   let evidence: FinanceBudgetRolloverRead["evidence"] = { coverage: "none", freshness: null };
-  const last = chainMonths.at(-1);
-  if (first && last) {
+  const live = chainMonths.filter((month) => !recorded.has(month) && byMonth.has(month));
+  if (!live.length && chainMonths.some((month) => recorded.has(month))) {
+    evidence = { coverage: "complete", freshness: null };
+  }
+  const start = live[0];
+  const last = live.at(-1);
+  if (start && last) {
     const scope = {
-      from: `${first}-01`,
+      from: `${start}-01`,
       through: finalDayOfMonth(last),
       timezone,
       accountIds: input.accountIds,
       categoryIds: null,
       basis: "personal_cost" as const,
-      includePending: true,
+      includePending: false,
       subtractRefunds: true,
     };
     const ledger = await loadFinanceSpendingEvidence(tx, userId, asOf.toISOString(), scope);
@@ -197,6 +220,7 @@ export async function readFinanceBudgetRollover(input: {
       );
     evidence = { coverage: spending.coverage, freshness: fresh ? "current" : "unavailable" };
     for (const bin of spending.bins) {
+      if (recorded.has(bin.date.slice(0, 7))) continue;
       if (!fresh || bin.coverage !== "complete" || bin.provisional)
         uncertain.add(bin.date.slice(0, 7));
     }
@@ -209,10 +233,9 @@ export async function readFinanceBudgetRollover(input: {
       : [];
     const byId = new Map(bills.map((bill) => [bill.id, bill]));
     const linesByMonth = new Map(
-      [...byMonth].map(([month, version]) => [
-        month,
-        linesFor(version.id).filter((row) => row.setAside),
-      ]),
+      [...byMonth]
+        .filter(([month]) => !recorded.has(month))
+        .map(([month, version]) => [month, linesFor(version.id).filter((row) => row.setAside)]),
     );
     for (const [month, lines] of linesByMonth)
       if (
@@ -295,6 +318,72 @@ export async function readFinanceBudgetRollover(input: {
       ]);
       billPaymentsByMonth.set(month, map);
     }
+    const plan = captureMonth ? byMonth.get(captureMonth) : null;
+    if (
+      captureMonth &&
+      plan?.approvedAt &&
+      plan.approvedByActorType &&
+      plan.approvedByActorId &&
+      plan.approvedAt <= asOf &&
+      !uncertain.has(captureMonth) &&
+      owner?.timezone &&
+      selected.every((row) => row.ownershipType !== "unknown" && row.ownershipShareBps !== null)
+    ) {
+      const lines = linesFor(plan.id);
+      const coverage = ledger.coverageIntervals.filter(
+        (row) =>
+          row.fromDate <= finalDayOfMonth(captureMonth) &&
+          row.throughDate >= `${captureMonth}-01` &&
+          row.currencyCode === "USD" &&
+          row.evidenceRef.trim(),
+      );
+      const snapshot = closeBasisSchema.safeParse({
+        month: captureMonth,
+        observedAt: asOf.toISOString(),
+        timezone,
+        currency: "USD",
+        accountIds: selected.map((row) => row.id).sort(),
+        accountEvidence: selected.map((row) => ({
+          id: row.id,
+          revision: row.contextualRevision.toString(),
+          ownershipShareBps: row.ownershipShareBps,
+        })),
+        plan: {
+          id: plan.planId,
+          resourcesCents: plan.expectedResources,
+          budgetVersionId: plan.id,
+          version: plan.version,
+          approvedAt: plan.approvedAt.toISOString(),
+          approvedByActorType: plan.approvedByActorType,
+          approvedByActorId: plan.approvedByActorId,
+          lines,
+        },
+        settings,
+        activeGoalIds,
+        coverage: coverage.map((row) => ({
+          id: row.id,
+          accountId: row.accountId,
+          evidenceRef: row.evidenceRef,
+          from: row.fromDate,
+          through: row.throughDate,
+          recordedAt: row.recordedAt.toISOString(),
+        })),
+        postings: spending.contributions
+          .filter((item) => item.date.slice(0, 7) === captureMonth)
+          .map((contribution) => {
+            const txRow = transactions.get(contribution.transactionId);
+            return {
+              contribution,
+              transactionRevision: txRow?.contextualRevision.toString(),
+              reimbursementRevision: txRow?.reimbursementRelationshipRevision.toString(),
+            };
+          }),
+        billPayments: lines
+          .filter((row) => row.setAside)
+          .map(({ key }) => [key, billPaymentsByMonth.get(captureMonth)?.get(key) ?? []]),
+      });
+      if (snapshot.success) basis = snapshot.data;
+    }
   }
   const months: FinanceRolloverChainMonth[] = chainMonths.map((month) => {
     const version = byMonth.get(month);
@@ -312,7 +401,15 @@ export async function readFinanceBudgetRollover(input: {
         : new Map(),
     };
   });
-  const chain = projectFinanceRolloverChain({ months, settings, activeGoalIds });
+  const openingClose =
+    recorded.get(shiftFinanceMonth(first ?? currentMonth, -1))?.close ?? undefined;
+  const chain = projectFinanceRolloverChain({
+    months,
+    settings,
+    activeGoalIds,
+    recorded,
+    openingClose,
+  });
   const current = byMonth.get(currentMonth);
   const placed = current
     ? financeRolloverCarryIn(chain.carry, linesFor(current.id))
@@ -327,6 +424,10 @@ export async function readFinanceBudgetRollover(input: {
   // depends on each earlier close. A missing budget resets that chain.
   const provisionalMonths: string[] = [];
   for (const month of chain.months) {
+    if (month.revision) {
+      provisionalMonths.length = 0;
+      continue;
+    }
     if (!month.budget) {
       provisionalMonths.length = 0;
       month.verification = "no_budget";
@@ -350,7 +451,7 @@ export async function readFinanceBudgetRollover(input: {
       })),
     unplacedCents: placed.unplacedCarryInCents,
   };
-  return financeBudgetRolloverReadSchema.parse({
+  const read = financeBudgetRolloverReadSchema.parse({
     currentMonth,
     settings,
     accountIds: input.accountIds,
@@ -363,6 +464,7 @@ export async function readFinanceBudgetRollover(input: {
         }
       : { carriedIntoCurrent: projected }),
   });
+  return { read, basis };
 }
 
 /** Carried-in cents for this month's spending lines, by category. */

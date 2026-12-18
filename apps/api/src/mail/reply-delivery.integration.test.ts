@@ -98,20 +98,10 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
               JSON.stringify(current),
             ],
           );
-          if (retained.rowCount === 0) {
-            const existing = await client.query<{ record: MailDeliveryRecord }>(
-              "SELECT record FROM rehearsal WHERE kind='delivery' AND owner_id=$1 AND id=$2 FOR UPDATE",
-              [approved.ownerId, approved.confirmation.id],
-            );
-            const original = existing.rows[0]?.record.confirmation;
-            if (
-              !original ||
-              original.contentHash !== approved.confirmation.contentHash ||
-              original.id !== approved.confirmation.id ||
-              original.snapshot.ownerId !== approved.ownerId
-            )
-              throw new Error("Conflicting delivery confirmation identity");
-          }
+          // Replays are stopped by consumed=true. A different approval claim has no
+          // handoff identity authorizing reuse, even when its snapshot is byte-identical.
+          if (retained.rowCount === 0)
+            throw new Error("Conflicting delivery confirmation identity");
         }
       }
       if (options.crash) {
@@ -255,24 +245,27 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
     expect(backends.size).toBeGreaterThanOrEqual(2);
   });
 
-  it("rolls back a distinct approval that collides with an existing confirmation identity", async () => {
-    const first = await fixture();
-    await first.approve();
-    const changed = await fixture({ id: first.id, body: "Different reviewed content" });
-    await expect(changed.confirm()).rejects.toThrow("Conflicting delivery confirmation identity");
-    const approval = await pool.query(
-      "SELECT record FROM rehearsal WHERE kind='approval' AND id=$1",
-      [changed.claim],
-    );
-    expect(approval.rows[0]?.record).toMatchObject({ consumed: false });
-    expect(approval.rows[0]?.record).not.toHaveProperty("confirmation");
-    const delivery = await pool.query(
-      "SELECT record FROM rehearsal WHERE kind='delivery' AND id=$1",
-      [first.id],
-    );
-    expect(delivery.rows).toHaveLength(1);
-    expect(delivery.rows[0]?.record.confirmation.snapshot.bodyText).toBe("Reviewed");
-  });
+  it.each(["Reviewed", "Different reviewed content"])(
+    "rolls back a distinct approval colliding with an existing identity: %s",
+    async (body) => {
+      const first = await fixture();
+      await first.approve();
+      const changed = await fixture({ id: first.id, body });
+      await expect(changed.confirm()).rejects.toThrow("Conflicting delivery confirmation identity");
+      const approval = await pool.query(
+        "SELECT record FROM rehearsal WHERE kind='approval' AND id=$1",
+        [changed.claim],
+      );
+      expect(approval.rows[0]?.record).toMatchObject({ consumed: false });
+      expect(approval.rows[0]?.record).not.toHaveProperty("confirmation");
+      const delivery = await pool.query(
+        "SELECT record FROM rehearsal WHERE kind='delivery' AND id=$1",
+        [first.id],
+      );
+      expect(delivery.rows).toHaveLength(1);
+      expect(delivery.rows[0]?.record.confirmation.snapshot.bodyText).toBe("Reviewed");
+    },
+  );
 
   it("uses fresh server time for scheduled waiting, due pickup and expired restart", async () => {
     const scheduled = await fixture({ scheduled: 150 });

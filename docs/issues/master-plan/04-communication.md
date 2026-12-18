@@ -111,6 +111,8 @@
 
 - **Rehearsal follow-up:** 6 focused PostgreSQL cases passed in 21.46 seconds with one worker. Delivery retention runs only on a pending-to-confirmed approval transition; a different reviewed payload colliding with the same confirmation ID rolls the approval back and retains the original delivery. Server time is read after each row lock, ignoring persisted timestamps; scheduled work waits before its hold, submits inside its window and holds after expiry on restart. Revocation is committed only after observing the competing backend in `pg_blocking_pids`, using a bounded wait and finally-unlock. No production adapter or schema is introduced.
 
+- **Final collision gate:** a new approval transition rejects every existing delivery identity, including byte-identical snapshot/IDs, because it has no independent handoff identity permitting reuse. Replays of an already consumed claim remain unavailable before insertion. The scoped PostgreSQL file passed 7 tests in 24.18 seconds with one worker; distinct-claim identical and different-content collisions both roll back consumption and preserve the original retained delivery. This supersedes the earlier identical-hash fixture tolerance and changes no production adapter.
+
 ## M7 · Find and finish a batch
 
 - [ ] Extend M1 search with editable sender, filename, date, attachment and account filters. Translate supported typed operators to the same visible controls. Preview matching messages within a thread. Save sort and grouping without creating another mailbox. Distinguish incomplete coverage from no match.

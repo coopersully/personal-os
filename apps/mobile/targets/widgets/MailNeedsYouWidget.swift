@@ -273,6 +273,7 @@ struct NohmiWidgets: WidgetBundle {
     MailWaitingOnWidget()
     CalendarNextWidget()
     CalendarNowWidget()
+    TodayChecklistWidget()
     RitualLiveActivity()
   }
 }

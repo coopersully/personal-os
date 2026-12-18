@@ -239,6 +239,13 @@
       "when": 1797540314688,
       "tag": "0228_workspace_agent_step_overlays",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797553054724,
+      "tag": "0229_finance_channel_outbox",
+      "breakpoints": true
     }
   ]
 }

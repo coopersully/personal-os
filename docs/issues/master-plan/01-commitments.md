@@ -47,6 +47,14 @@
 
 ## C6 · Evidence and collaboration
 
+**Close-outs · Tasks and commitments · December 18.** On `6455c5361` the agent closed a task
+when its event ended and closed unassigned shared work. On `399079e20` all 18 focused checks
+passed. [MCP and PostgreSQL tests](../../../integration/workspace-agent/tasks-agent.integration.test.ts)
+showed both refusals and reassignment left the task, audit log, receipts and channel unchanged.
+Historical Calendar receipts still replay and support Undo. Matching Mail and Reminder evidence
+to the exact action and occurrence, checking unresolved steps and verifying imported work after
+I3 remain open.
+
 - [ ] Rehome shared Lists and dependent rows transactionally or archive independently of the departing owner. Execute real deletion on fixtures with mixed outcomes. Preserve shared IDs and history across cascades. Roll back if a successor leaves.
 - [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.
 - [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Check that accepting an invitation exposes only the selected Project and never the owner’s private Lists.

@@ -183,6 +183,35 @@ export function parseTextReply(
   return { state: "matched", choices };
 }
 
+/** A free-text field alone is not evidence that an arbitrary SMS answers it.
+ * Recognize explicit selectors, bounded words and short direct answers before
+ * parsing. A malformed or ambiguous answer must never fall through to an agent. */
+export function classifyInboundText(
+  body: string,
+  bindings: Parameters<typeof parseTextReply>[1],
+): TextReplyParseResult | { state: "request" } {
+  const text = body.trim();
+  const numbered = /^\d+(?:\s|[.:),;])/u.test(text);
+  const direct = /^(?:yes|no|unsure|approve|reject)\b/iu.test(text);
+  const exact = /^(?:yes|no|unsure|approve|reject)[.!?]?$/iu.test(text);
+  if (!bindings.length)
+    return numbered || exact
+      ? { state: "unavailable", reason: "unsupported" }
+      : { state: "request" };
+  if (/^Finance(?: context)?:/iu.test(text)) return { state: "request" };
+  const bounded = bindings.some((row) =>
+    row.answerVocabulary?.some((word) => word.toLowerCase() === text.toLowerCase()),
+  );
+  if (text && !numbered && !direct && !bounded) return { state: "request" };
+  if (
+    bindings.length === 1 &&
+    bindings[0]?.answerMode === "free_text" &&
+    !/^\d\s*:(?!\d)/u.test(text)
+  )
+    return { state: "unavailable", reason: "ambiguous" };
+  return parseTextReply(body, bindings);
+}
+
 export const startTextingVerificationInputSchema = z.object({
   consentAccepted: z.literal(true),
   consentVersion: z.literal(textingConsentVersion, {

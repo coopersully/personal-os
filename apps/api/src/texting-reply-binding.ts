@@ -9,12 +9,11 @@ import {
   users,
 } from "@personal-os/database";
 import {
-  parseTextReply,
+  classifyInboundText,
   type TextReplyBindingInput,
-  type TextReplyParseResult,
   textReplyBindingInputSchema,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import {
   readTextingEnabled,
@@ -140,6 +139,7 @@ export async function bindInboundReply(
       .select()
       .from(textInboundClaims)
       .where(and(eq(textInboundClaims.userId, userId), eq(textInboundClaims.messageId, message.id)))
+      .for("update", { noWait: true })
       .limit(1);
     if (
       !claim ||
@@ -192,96 +192,203 @@ export async function bindInboundReply(
     }
     if (/^Finance(?: context)?:\s*/iu.test(message.body))
       return { state: "unavailable", reason: "unsupported" };
-    const candidates = await tx
-      .select()
+    const result = await matchInboundReply(
+      tx,
+      connection,
+      claim,
+      message,
+      enabled,
+      now,
+      "historical",
+    );
+    if (result.state === "request") {
+      // Enrollment today cannot authorize old, previously unclassified requests.
+      await tx
+        .insert(textingAgentQueue)
+        .values({ claimId: claim.id, userId, availableAt: now, cancelledAt: now });
+      return { state: "unavailable", reason: "unsupported" };
+    }
+    if (result.state === "unavailable" && ["ambiguous", "unsupported"].includes(result.reason))
+      await recordClarification(tx, claim);
+    return result;
+  });
+}
+
+/** The existing acknowledgment dispatcher locks this receipt before queuing one reply. */
+export async function recordClarification(
+  tx: TextingTransaction,
+  claim: typeof textInboundClaims.$inferSelect,
+) {
+  await tx.insert(financeSmsCompletions).values({
+    userId: claim.userId,
+    connectionId: claim.connectionId,
+    claimId: claim.id,
+    disposition: "clarification_required",
+  });
+}
+
+/** Share provider-time, item revision and consent checks between signed intake and
+ * recovery of historical claims that predate atomic routing. */
+export async function matchInboundReply(
+  tx: TextingTransaction,
+  connection: typeof textingConnections.$inferSelect,
+  claim: typeof textInboundClaims.$inferSelect,
+  message: typeof textMessages.$inferSelect,
+  enabled: () => boolean,
+  now: Date,
+  origin: "webhook" | "historical",
+): Promise<BindInboundResult | { state: "request" }> {
+  const userId = connection.userId;
+  const candidates = await tx
+    .select()
+    .from(textReplyBindings)
+    .where(
+      and(
+        eq(textReplyBindings.userId, userId),
+        eq(textReplyBindings.connectionId, connection.id),
+        eq(textReplyBindings.consentEpoch, connection.consentEpoch),
+        eq(textReplyBindings.state, "open"),
+        gt(textReplyBindings.expiresAt, now),
+        lt(textReplyBindings.createdAt, claim.createdAt),
+      ),
+    )
+    .orderBy(asc(textReplyBindings.itemNumber))
+    .limit(4);
+  const classification = classifyInboundText(message.body, candidates);
+  if (classification.state === "request") return classification;
+  if (candidates.some((row) => row.workKind === "repair"))
+    return { state: "unavailable", reason: "ambiguous" };
+  if (!candidates.length) return { state: "unavailable", reason: "unsupported" };
+  if (new Set(candidates.map((row) => row.outboundMessageId)).size !== 1 || candidates.length > 3)
+    return { state: "unavailable", reason: "ambiguous" };
+  const candidate = candidates[0];
+  if (!candidate) return { state: "unavailable", reason: "unsupported" };
+  const [outbound] = await tx
+    .select()
+    .from(textMessages)
+    .where(and(eq(textMessages.userId, userId), eq(textMessages.id, candidate.outboundMessageId)))
+    .for("share", { noWait: true })
+    .limit(1);
+  if (outbound?.direction !== "outbound" || outbound.connectionId !== connection.id)
+    return { state: "unavailable", reason: "missing" };
+  const delivery = replyDeliveryState(outbound);
+  if (delivery === "terminal") return { state: "unavailable", reason: "delivery_failed" };
+  if (delivery === "waiting") return { state: "waiting", reason: "delivery_unconfirmed" };
+  if (!outbound.providerSubmittedAt) return { state: "waiting", reason: "delivery_unconfirmed" };
+  if (outbound.providerSubmittedAt >= message.occurredAt)
+    return { state: "unavailable", reason: "unsupported" };
+  if (classification.state !== "matched") return classification;
+  if (message.replyToMessageIds.some((id) => id !== outbound.id))
+    return { state: "unavailable", reason: "ambiguous" };
+
+  // A literal choice such as "2 pm" can look numbered. Check the parsed
+  // answer rather than treating any leading digit as a selector.
+  const literal =
+    classification.choices.length === 1 &&
+    classification.choices[0]?.answer.toLowerCase() === message.body.trim().toLowerCase();
+  if (literal) {
+    // A historical claim cannot establish the original open set. For fresh
+    // messages count the original batch, including closed and expired rows.
+    if (origin === "historical" || candidate.itemNumber !== 1)
+      return { state: "unavailable", reason: "ambiguous" };
+    const [sibling] = await tx
+      .select({ id: textReplyBindings.id })
       .from(textReplyBindings)
       .where(
         and(
           eq(textReplyBindings.userId, userId),
-          eq(textReplyBindings.connectionId, connection.id),
-          eq(textReplyBindings.consentEpoch, connection.consentEpoch),
-          eq(textReplyBindings.state, "open"),
-          gt(textReplyBindings.expiresAt, now),
-          lt(textReplyBindings.createdAt, claim.createdAt),
+          eq(textReplyBindings.outboundMessageId, outbound.id),
+          ne(textReplyBindings.id, candidate.id),
         ),
       )
-      .orderBy(asc(textReplyBindings.itemNumber))
-      .limit(4);
-    if (!candidates.length) return { state: "unavailable", reason: "unsupported" };
-    if (new Set(candidates.map((row) => row.outboundMessageId)).size !== 1 || candidates.length > 3)
-      return { state: "unavailable", reason: "ambiguous" };
-    const candidate = candidates[0];
-    if (!candidate) return { state: "unavailable", reason: "unsupported" };
-    const [outbound] = await tx
-      .select()
-      .from(textMessages)
-      .where(and(eq(textMessages.userId, userId), eq(textMessages.id, candidate.outboundMessageId)))
-      .for("share", { noWait: true })
       .limit(1);
-    if (outbound?.direction !== "outbound" || outbound.connectionId !== connection.id)
-      return { state: "unavailable", reason: "missing" };
-    const delivery = replyDeliveryState(outbound);
-    if (delivery === "terminal") return { state: "unavailable", reason: "delivery_failed" };
-    if (delivery === "waiting") return { state: "waiting", reason: "delivery_unconfirmed" };
-    if (!outbound.providerSubmittedAt) return { state: "waiting", reason: "delivery_unconfirmed" };
-    if (outbound.providerSubmittedAt >= message.occurredAt)
-      return { state: "unavailable", reason: "unsupported" };
-    const parsed: TextReplyParseResult = parseTextReply(
-      message.body,
-      candidates.map((row) => ({
-        id: row.id,
-        itemNumber: row.itemNumber,
-        answerMode: row.answerMode,
-        answerVocabulary: row.answerVocabulary,
-      })),
-    );
-    if (parsed.state !== "matched") return parsed;
-    const ids = parsed.choices.map((choice) => choice.bindingId).sort();
-    const locked = await tx
-      .select()
-      .from(textReplyBindings)
-      .where(and(eq(textReplyBindings.userId, userId), inArray(textReplyBindings.id, ids)))
-      .orderBy(asc(textReplyBindings.id))
-      .for("update", { noWait: true });
-    if (
-      locked.length !== ids.length ||
-      !outbound.providerSubmittedAt ||
-      outbound.providerSubmittedAt >= message.occurredAt ||
-      locked.some(
-        (row) =>
-          row.state !== "open" ||
-          row.connectionId !== connection.id ||
-          row.consentEpoch !== connection.consentEpoch ||
-          row.expiresAt <= now ||
-          row.createdAt >= claim.createdAt,
-      )
+    if (sibling) return { state: "unavailable", reason: "ambiguous" };
+  }
+  const ids = classification.choices.map((choice) => choice.bindingId).sort();
+  const selected = candidates.filter((row) => ids.includes(row.id));
+  // Old webhooks can arrive after an overlapping batch has closed. A reused
+  // number is insufficient evidence when two messages could have owned it.
+  const [overlap] = await tx
+    .select({ id: textReplyBindings.id })
+    .from(textReplyBindings)
+    .where(
+      and(
+        eq(textReplyBindings.userId, userId),
+        eq(textReplyBindings.connectionId, connection.id),
+        eq(textReplyBindings.consentEpoch, connection.consentEpoch),
+        ne(textReplyBindings.outboundMessageId, outbound.id),
+        lt(textReplyBindings.createdAt, claim.createdAt),
+        or(
+          ...selected.map((row) =>
+            and(
+              eq(textReplyBindings.itemNumber, row.itemNumber),
+              gt(textReplyBindings.expiresAt, row.createdAt),
+              lt(textReplyBindings.createdAt, row.expiresAt),
+              or(
+                eq(textReplyBindings.state, "open"),
+                gte(textReplyBindings.updatedAt, row.createdAt),
+              ),
+            ),
+          ),
+        ),
+      ),
     )
-      throw retry();
-    if (!readTextingEnabled(enabled)) return { state: "waiting", reason: "texting_disabled" };
-    const children = [];
-    for (const row of locked) {
-      const choice = parsed.choices.find((item) => item.bindingId === row.id);
-      if (!choice) throw retry();
-      const [changed] = await tx
-        .update(textReplyBindings)
-        .set({
-          inboundClaimId: claim.id,
-          canonicalAnswer: choice.answer,
-          state: "pending",
-          updatedAt: now,
-        })
-        .where(and(eq(textReplyBindings.id, row.id), eq(textReplyBindings.state, "open")))
-        .returning({ id: textReplyBindings.id });
-      if (!changed) throw retry();
-      children.push({ bindingId: row.id, operationId: row.operationId, answer: choice.answer });
-    }
-    children.sort(
-      (left, right) =>
-        (candidates.find((row) => row.id === left.bindingId)?.itemNumber ?? 0) -
-        (candidates.find((row) => row.id === right.bindingId)?.itemNumber ?? 0),
-    );
-    return { state: "pending", children };
-  });
+    .limit(1);
+  if (overlap) return { state: "unavailable", reason: "ambiguous" };
+  const locked = await tx
+    .select()
+    .from(textReplyBindings)
+    .where(and(eq(textReplyBindings.userId, userId), inArray(textReplyBindings.id, ids)))
+    .orderBy(asc(textReplyBindings.id))
+    .for("update", { noWait: true });
+  if (
+    locked.length !== ids.length ||
+    !outbound.providerSubmittedAt ||
+    outbound.providerSubmittedAt >= message.occurredAt ||
+    locked.some(
+      (row) =>
+        row.state !== "open" ||
+        row.connectionId !== connection.id ||
+        row.consentEpoch !== connection.consentEpoch ||
+        row.expiresAt <= now ||
+        row.createdAt >= claim.createdAt,
+    )
+  )
+    throw retry();
+  if (!readTextingEnabled(enabled)) return { state: "waiting", reason: "texting_disabled" };
+  const children = [];
+  for (const row of locked) {
+    const choice = classification.choices.find((item) => item.bindingId === row.id);
+    if (!choice) throw retry();
+    const [changed] = await tx
+      .update(textReplyBindings)
+      .set({
+        inboundClaimId: claim.id,
+        canonicalAnswer: choice.answer,
+        state: "pending",
+        updatedAt: now,
+      })
+      .where(and(eq(textReplyBindings.id, row.id), eq(textReplyBindings.state, "open")))
+      .returning({ id: textReplyBindings.id });
+    if (!changed) throw retry();
+    children.push({ bindingId: row.id, operationId: row.operationId, answer: choice.answer });
+  }
+  children.sort(
+    (left, right) =>
+      (candidates.find((row) => row.id === left.bindingId)?.itemNumber ?? 0) -
+      (candidates.find((row) => row.id === right.bindingId)?.itemNumber ?? 0),
+  );
+  if (origin === "webhook")
+    await tx
+      .update(textMessages)
+      .set({
+        workspaces: ["finances"],
+        senderKind: "human",
+        classifiedAt: now,
+        replyToMessageIds: [outbound.id],
+      })
+      .where(and(eq(textMessages.userId, userId), eq(textMessages.id, message.id)));
+  return { state: "pending", children };
 }
 
 /** Persist a non-accepted result or retry state outside Finance; repeat safely after a crash. */

@@ -50,7 +50,7 @@ export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
         ),
       });
     }
-    return channels;
+    return { channels, expiresAt: null };
   },
 };
 
@@ -63,7 +63,7 @@ export function createCoordinatorHostService(
   if (access === undefined) return createWorkspaceAgentHostService(db, now, coordinatorHostConfig);
   return createWorkspaceAgentHostService(db, now, {
     ...coordinatorHostConfig,
-    readChannels: (tx, principal, context) => readTaskChannel(tx, principal, access, context),
+    readChannels: (tx, principal, context) => readTaskChannel(tx, principal, access, context, now),
     onChannelDenied: (tx, principal, context) =>
       recordChannelDenial(tx, principal, access, context),
     instructions: () =>

@@ -16,6 +16,8 @@ type TaskChannelGrant = {
   actorId: string;
   connectionId: string;
   revision: number;
+  /** Earliest expiry across the entitlement and sources. Null explicitly means no deadline. */
+  expiresAt: Date | null;
   /** Task revisions whose titles may be shown in coordinator summaries. */
   tasks: readonly { id: string; revision: number }[];
 };
@@ -92,10 +94,12 @@ export async function readTaskChannel(
   principal: Principal,
   access: CoordinatorChannelAccess,
   { requestId, cutoff }: { requestId: string; cutoff: Date },
-): Promise<CoordinatorChannels> {
+  now: () => Date,
+): Promise<{ channels: CoordinatorChannels; expiresAt: Date | null }> {
   const grant = await access.resolve(tx, principal, "read");
   if (
     !grant ||
+    (grant.expiresAt !== null && !(grant.expiresAt > now())) ||
     principal.actorType !== "agent" ||
     !principal.authorizationConnectionId ||
     grant.connectionId !== principal.authorizationConnectionId ||
@@ -140,7 +144,11 @@ export async function readTaskChannel(
     LIMIT 8
   `);
 
-  if (!isDeepStrictEqual(original, await access.resolve(tx, principal, "lock"))) throw denied();
+  if (
+    !isDeepStrictEqual(original, await access.resolve(tx, principal, "lock")) ||
+    (original.expiresAt !== null && !(original.expiresAt > now()))
+  )
+    throw denied();
   const channels: CoordinatorChannels = [
     {
       workspace: "tasks",
@@ -181,10 +189,11 @@ export async function readTaskChannel(
       original.connectionId,
       original.entitlements.revision,
       original.revision,
+      original.expiresAt,
     ]),
     recordIds: [],
     fields: ["title"],
     resultDigest: digest({ channels, sources }),
   });
-  return channels;
+  return { channels, expiresAt: original.expiresAt };
 }

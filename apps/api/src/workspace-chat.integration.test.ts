@@ -188,6 +188,7 @@ describe.sequential("workspace chat channel", () => {
       connectionId,
       revision: 1,
       tasks: [{ id: taskId, revision: 1 }],
+      expiresAt: null,
     };
     const storeManifest: CoordinatorChannelAccess["storeManifest"] = async (tx, manifest) => {
       await tx.execute(sql`INSERT INTO fixture_channel_sources VALUES (
@@ -257,7 +258,13 @@ describe.sequential("workspace chat channel", () => {
     for (const row of reads) {
       expect(row).toMatchObject({
         entityType: "disclosure",
-        after: { outcome: "denied", fields: [], recordIds: [], scopeRevision: "denied" },
+        after: {
+          outcome: "denied",
+          fields: [],
+          recordIds: [],
+          scopeRevision: "denied",
+          cutoff: "2026-12-18T12:00:00.000Z",
+        },
       });
       expect(row.after).not.toHaveProperty("resultDigest");
     }
@@ -380,14 +387,43 @@ describe.sequential("workspace chat channel", () => {
     ).toHaveLength(8);
   });
 
-  it("withholds summaries and rolls back the observation if recording fails or the token expires", async () => {
-    const { grant, load, principal, recordDisclosure, now } = await coordinator();
+  it("keeps the read cutoff when recording fails or the grant or token expires", async () => {
+    const { grant, load, principal, taskId, recordDisclosure, now } = await coordinator();
+    await database.db.insert(workspaceChatMessages).values({
+      userId: principal.userId,
+      workspace: "tasks",
+      authorKind: "agent",
+      body: "Private text",
+      recordRefs: [{ kind: "task", id: taskId }],
+      createdAt: new Date("2026-12-01"),
+    });
     const requestId = randomUUID();
     recordDisclosure.mockRejectedValueOnce(new Error("Recorder unavailable"));
     await expect(load(async () => grant, requestId)).rejects.toThrow("Recorder unavailable");
     recordDisclosure.mockRejectedValueOnce(new Error("Denial recorder unavailable"));
     await expect(load(async () => null, requestId)).rejects.toThrow("Denial recorder unavailable");
     await checkDenials(principal, 0);
+
+    // This token has no expiry. Only the source grant expires while its receipt is staged.
+    const write = recordDisclosure.getMockImplementation();
+    if (!write) throw new Error("Missing receipt writer");
+    const deadline = new Date("2026-12-18T12:01:00Z");
+    recordDisclosure.mockImplementationOnce(async (tx, actor, receipt) => {
+      expect(receipt.outcome).toBe("allowed");
+      await write(tx, actor, receipt);
+      now.mockReturnValue(deadline);
+    });
+    await expect(load(async () => ({ ...grant, expiresAt: deadline }))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await checkDenials(principal, 1);
+    now.mockReturnValue(new Date("2026-12-18T12:00:00Z"));
+    await expect(load(async () => ({ ...grant, expiresAt: now() }))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await checkDenials(principal, 2);
+
+    // An unrestricted source deadline cannot prolong the token.
     await database.db
       .update(accessTokens)
       .set({ expiresAt: new Date("2026-12-18T12:01:00Z") })
@@ -398,7 +434,7 @@ describe.sequential("workspace chat channel", () => {
         return grant;
       }, requestId),
     ).rejects.toMatchObject({ code: "forbidden" });
-    await checkDenials(principal, 1);
+    await checkDenials(principal, 3);
   });
 
   it("rolls back a revoked or changed projection and keeps coordinator registration exact", async () => {

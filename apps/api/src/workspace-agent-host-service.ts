@@ -69,7 +69,7 @@ export type WorkspaceAgentHostConfig = {
     tx: Tx,
     principal: Principal,
     context: { requestId: string; cutoff: Date },
-  ): Promise<CoordinatorChannels>;
+  ): Promise<{ channels: CoordinatorChannels; expiresAt: Date | null }>;
   /** Commit a redacted denial after the failed observation transaction rolls back. */
   onChannelDenied?(
     tx: Tx,
@@ -609,9 +609,11 @@ export function createWorkspaceAgentHostService(
     ) {
       // A client can choose x-request-id. Generate a trusted correlation ID before the load.
       const loadId = config.readChannels ? randomUUID() : requestId;
+      let readCutoff: Date | undefined;
       const loading = db.transaction(async (tx) => {
-        const at = now(),
-          row = await boundHost(tx, principal, input, at),
+        const at = new Date(now());
+        readCutoff = at;
+        const row = await boundHost(tx, principal, input, at),
           saved = row.schedule;
         if (
           saved.trigger.type === "event" ||
@@ -648,15 +650,20 @@ export function createWorkspaceAgentHostService(
             },
           }),
         );
-        const channels = await config.readChannels?.(tx, principal, {
+        const projection = await config.readChannels?.(tx, principal, {
           requestId: loadId,
           cutoff: at,
         });
-        // The grant row is locked through commit, but its expiry can pass during a channel read.
-        if (channels) await connection(tx, principal, now());
+        // Locks prevent replacement, not the passage of time while we stage evidence.
+        if (projection) {
+          await connection(tx, principal, now());
+          if (projection.expiresAt !== null && !(projection.expiresAt > now())) {
+            throw new AppError("forbidden", "Channel access expired during the read.");
+          }
+        }
         return {
           schedule,
-          ...(channels ? { channels } : {}),
+          ...(projection ? { channels: projection.channels } : {}),
           version: config.instructionVersion,
           instructions: config.instructions({
             scheduleId: row.id,
@@ -666,9 +673,15 @@ export function createWorkspaceAgentHostService(
       });
       // Commit only a redacted denial once the observation and any staged sources roll back.
       return loading.catch(async (error: unknown) => {
-        if (config.onChannelDenied && error instanceof AppError && error.code === "forbidden") {
+        const cutoff = readCutoff;
+        if (
+          cutoff &&
+          config.onChannelDenied &&
+          error instanceof AppError &&
+          error.code === "forbidden"
+        ) {
           const record = config.onChannelDenied;
-          await db.transaction((tx) => record(tx, principal, { requestId: loadId, cutoff: now() }));
+          await db.transaction((tx) => record(tx, principal, { requestId: loadId, cutoff }));
         }
         throw error;
       });

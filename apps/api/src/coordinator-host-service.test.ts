@@ -38,7 +38,7 @@ describe("coordinator channel excerpts", () => {
           ]
         : [],
     );
-    const channels = await coordinatorHostConfig.readChannels?.(
+    const projection = await coordinatorHostConfig.readChannels?.(
       {} as Parameters<NonNullable<typeof coordinatorHostConfig.readChannels>>[0],
       {
         userId: "user",
@@ -48,6 +48,7 @@ describe("coordinator channel excerpts", () => {
       },
       { requestId: "load", cutoff: new Date() },
     );
+    const channels = projection?.channels;
     const mail = channels?.find((channel) => channel.workspace === "mail")?.messages;
     expect(mail).toEqual([
       { id: A, authorKind: "person", text: "x".repeat(500), truncated: true },

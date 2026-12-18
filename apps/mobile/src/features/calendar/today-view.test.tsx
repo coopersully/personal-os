@@ -36,7 +36,6 @@ const h = vi.hoisted(() => ({
     getWorkspaceSettings: vi.fn(),
     setCalendarSelected: vi.fn(),
     getCalendarToday: vi.fn(),
-    getEvent: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({

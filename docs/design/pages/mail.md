@@ -389,6 +389,31 @@ domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image
 the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
 blur with a feathered lower edge and a light Mail tint.
 
+On an Expo managed reply card, swipe right or choose **Save draft** to save the wording
+as **Write my own** on the open decision. This private reply stays on the card. It creates
+no separate entry in Drafts or at the provider. Undo restores the previous reply options
+only for the same session and saved revision. Swiping left can snooze a reply.
+**Handled** and **Dismiss** require pressing the selected button.
+
+Review the recipients and message, then choose **Send** to confirm that exact revision.
+A gesture never sends mail. If the reply changes, review the latest version again. When
+delivery is uncertain, open **Check Sent Mail and Drafts**. Look in Sent, then open
+the matching draft marked **Needs review**. Record **It was sent** or **It was not sent**
+only after checking. Return to the card and choose **Check again** to read Mail’s latest
+record. This check sends nothing. A conflict can arrive after the provider accepted a reply.
+
+The device records an unresolved send by account, thread and revision, without message
+text or recipients. A missing draft alone cannot confirm that a timed-out request failed.
+If the app closed before Mail started sending or an unchanged draft remains after a
+refusal, choose **Cancel send and review**. Mail checks the attempt again and saves the
+same wording as a new revision. This prevents the earlier request from sending later.
+Review the new revision before pressing **Send**. If Mail already started sending, a
+different device changed the reply or cancellation cannot be verified, check delivery in
+Mail. A failed or stalled refresh leaves a confirmed save, Undo or send intact.
+The card uses Mail’s confirmed revision immediately after saving, undoing or cancelling
+so review can continue. A late response cannot restore a removed card or replace newer
+Mail information. A confirmed send stays closed to further sending.
+
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation
 advances locally. Archiving requires an explicit action on the conversation.

@@ -5,9 +5,10 @@ import {
   goals,
   migrateDatabase,
   reminders,
+  todayWeeklyReviews,
   users,
 } from "@personal-os/database";
-import type { TodayDashboard } from "@personal-os/domain";
+import { createTaskInputSchema, type TodayDashboard } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Hono } from "hono";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -305,6 +306,144 @@ it("snapshots a completed local week across DST and filters stored sources again
   principal = { ...principal, userId: other };
   expect((await app.request(path + "?periodStart=2026-11-01")).status).toBe(404);
 });
+it("saves a human Tasks-only review with private versioned evidence and honest source coverage", async () => {
+  clock = new Date("2027-01-10T15:00:00Z");
+  const taskService = createTaskService({
+    db: database.db,
+    now: () => clock,
+    movePreviewSecret: "test-secret",
+  });
+  const task = await taskService.create(
+    createTaskInputSchema.parse({
+      title: "Task evidence",
+      dueAt: "2027-01-05T15:00:00Z",
+    }),
+    {
+      principal: {
+        userId: other,
+        actorId: other,
+        actorType: "user",
+        scopes: new Set(["tasks:read", "tasks:write"]),
+      },
+      requestId: crypto.randomUUID(),
+    },
+  );
+  let principal: Principal = {
+    userId: other,
+    actorId: other,
+    actorType: "agent",
+    scopes: new Set(["today:read", "today:publish", "tasks:read"]),
+  };
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    await next();
+  });
+  app.onError(errorResponse);
+  registerWeeklyReview(
+    app,
+    database.db,
+    () => clock,
+    createTaskService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "test-secret",
+    }),
+  );
+  const path = "/v1/today/weekly-review";
+  expect((await app.request(path, { method: "POST" })).status).toBe(403);
+  principal = { ...principal, actorType: "user" };
+  const response = await app.request(path, { method: "POST" });
+  expect(response.status).toBe(200);
+  const saved = await response.json();
+  expect(saved).toMatchObject({
+    saved: true,
+    periodStart: "2027-01-03",
+    periodEnd: "2027-01-09",
+    tasks: { due: 1, completedByEnd: 0, completedDuringWeek: 0 },
+    reminders: null,
+    goals: null,
+    financeGoals: null,
+    coverage: {
+      tasks: "included",
+      reminders: "withheld",
+      goals: "withheld",
+      financeGoals: "withheld",
+    },
+  });
+  expect(saved).not.toHaveProperty("evidence");
+  expect(await (await app.request(path, { method: "POST" })).json()).toEqual(saved);
+  const rows = await database.db.select().from(todayWeeklyReviews);
+  const stored = rows.find((row) => row.userId === other && row.periodStart === saved.periodStart)!;
+  expect(stored.snapshot).toMatchObject({
+    evidence: {
+      version: 1,
+      references: [{ source: "tasks", id: task.id, revision: String(task.revision) }],
+    },
+  });
+  principal.scopes = new Set(["today:read", "finances:read"]);
+  const revoked = await (await app.request(path)).json();
+  expect(revoked).toMatchObject({
+    tasks: null,
+    financeGoals: null,
+    coverage: { tasks: "withheld", financeGoals: "not_recorded" },
+  });
+  expect(JSON.stringify(revoked)).not.toContain(task.id);
+  expect(revoked).not.toHaveProperty("evidence");
+});
+
+it("allowlists legacy review fields on reopening after source access is revoked", async () => {
+  const legacy = {
+    saved: true,
+    periodStart: "2025-12-28",
+    periodEnd: "2026-01-03",
+    timezone: "America/Chicago",
+    observedAt: "2026-01-04T15:00:00Z",
+    tasks: { due: 3, completedByEnd: 1, completedDuringWeek: 1, explanation: "sensitive-answer" },
+    reminders: null,
+    goals: [{ id: crypto.randomUUID(), title: "sensitive-answer", progress: 50 }],
+    financeGoals: null,
+    calendar: { count: 8, answer: "sensitive-answer" },
+    tracker: { answer: "sensitive-answer" },
+    explanation: "sensitive-answer",
+    evidence: { references: ["sensitive-answer"] },
+  };
+  await database.db
+    .insert(todayWeeklyReviews)
+    .values({ userId: other, periodStart: legacy.periodStart, snapshot: legacy });
+  const app = new Hono<AppEnv>();
+  let scopes: Principal["scopes"] = new Set(["today:read", "tasks:read"]);
+  app.use("*", async (c, next) => {
+    c.set("principal", { userId: other, actorId: other, actorType: "user", scopes });
+    await next();
+  });
+  app.onError(errorResponse);
+  registerWeeklyReview(
+    app,
+    database.db,
+    () => clock,
+    createTaskService({
+      db: database.db,
+      now: () => clock,
+      movePreviewSecret: "test-secret",
+    }),
+  );
+  const path = "/v1/today/weekly-review?periodStart=" + legacy.periodStart;
+  const permitted = await (await app.request(path)).json();
+  expect(permitted.tasks).toEqual({ due: 3, completedByEnd: 1, completedDuringWeek: 1 });
+  expect(JSON.stringify(permitted)).not.toContain("sensitive-answer");
+  expect(permitted).not.toHaveProperty("calendar");
+  expect(permitted).not.toHaveProperty("tracker");
+  expect(permitted).not.toHaveProperty("evidence");
+  scopes = new Set(["today:read"]);
+  const revoked = await (await app.request(path)).json();
+  expect(revoked.tasks).toBeNull();
+  expect(revoked.goals).toBeNull();
+  expect(revoked.coverage.tasks).toBe("withheld");
+  expect(JSON.stringify(revoked)).not.toContain("sensitive-answer");
+  expect(revoked).not.toHaveProperty("due");
+});
+
 it("allows one specialist answer per request, recovers an expired claim, and isolates workspace threads", async () => {
   const id = crypto.randomUUID();
   let principal: Principal = {

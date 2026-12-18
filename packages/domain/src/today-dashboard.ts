@@ -142,6 +142,11 @@ export type WeeklyCommitments = {
   completedDuringWeek: number;
 };
 export type WeeklyReview = {
+  /** Absent on legacy snapshots; recomputed from current access on every API read. */
+  coverage?: Record<
+    "tasks" | "reminders" | "goals" | "financeGoals",
+    "included" | "withheld" | "not_recorded"
+  >;
   saved: boolean;
   periodStart: string;
   periodEnd: string;

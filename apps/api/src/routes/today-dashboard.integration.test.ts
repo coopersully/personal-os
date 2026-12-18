@@ -623,6 +623,11 @@ it("withholds erased goal sources on reopen while retaining paused and completed
   );
   const path = "/v1/today/weekly-review?periodStart=" + periodStart;
   const historical = await (await app.request(path)).json();
+  expect(historical.goals).toEqual([{ id: goal.id, title: "erase-private-answer", progress: 18 }]);
+  expect(historical.financeGoals).toEqual([
+    { id: finance.id, name: "erase-finance-answer", targetAmount: 100, currentAmount: 15 },
+  ]);
+  expect(historical.coverage).toMatchObject({ goals: "included", financeGoals: "included" });
   for (const status of ["paused", "completed"] as const) {
     await database.db.update(goals).set({ status, progress: 99 }).where(eq(goals.id, goal.id));
     await database.db

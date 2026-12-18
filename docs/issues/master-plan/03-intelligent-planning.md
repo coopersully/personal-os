@@ -82,7 +82,8 @@ provider verification remain open.
 ### P6 delivery evidence · DST draft editing
 
 **Status: partial. Owner: Calendar editor implementation owner.** This slice handles timed
-wall-clock input in the existing Expo editor's account planning zone. The P6 outcome boxes above
+wall-clock input in the existing Expo editor. Existing timed events retain their originating IANA
+zone; new drafts use the account planning zone. The P6 outcome boxes above
 remain open; this evidence does not establish zone comparison or series editing completion.
 
 - Timed drafts reject skipped minutes without silently changing entered input. Repeated minutes
@@ -100,12 +101,20 @@ remain open; this evidence does not establish zone comparison or series editing 
   Sonner validation and absence of inline action-result copy. The source/test bytes, pinned
   dependency lock and test configuration are unchanged after rebasing onto the merged plan.
 - Remaining: quick-entry parsing, templates, second-zone rails and display-zone switching,
-  originating-zone and series-wall-time preservation, zone/calendar-set availability rechecks
-  and hidden busy-calendar integration. The current form still edits in the account zone.
+  broader provider series/exception reconciliation, zone/calendar-set availability rechecks
+  and hidden busy-calendar integration. Existing all-day drafts retain calendar-date semantics.
   Native picker interaction, narrow-screen layout, real assistive-technology inspection,
   production-equivalent provider behavior, independent final review and policy-complete frozen
   candidate verification remain outstanding. The Calendar outcome lead owns acceptance and
   integration; these focused tests are draft-publication evidence, not merge or runtime proof.
+
+- Integrated follow-up owner: Calendar editor implementation owner. Local baseline combines P1
+  `bcdbdf0b5`, P6 `d6ee301c` and P7 `7c619b897`; Today M3 consumer is inspected at `94ab1c1d3`
+  without integration changes. Timed edits now preserve the source IANA zone, repeated-hour choice
+  and skipped-hour validation independently of account/display zone; metadata-only saves omit
+  timing fields. Cross-client US/UK transition-week and mounted editor checks are pending the
+  shared focused test slot. Provider recurrence expansion and live multi-client/device behavior
+  remain unverified; all wider P6 checkboxes stay open.
 
 ## P7 · Negotiate and attend
 

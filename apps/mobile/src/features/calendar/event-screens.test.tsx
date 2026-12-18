@@ -1208,3 +1208,36 @@ it.each([
   expect(button(`Repeated start time, ${label}`)).toBeEnabled();
   expect(screen.getByText(`Times are in ${name}.`)).toBeVisible();
 });
+
+it("edits a London series in its source zone from a New York account without metadata timing writes", async () => {
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    timezone: "Europe/London",
+    startsAt: "2026-03-15T09:00:00.000Z",
+    endsAt: "2026-03-15T10:00:00.000Z",
+    recurrence: ["RRULE:FREQ=WEEKLY"],
+  });
+  await openStandup();
+  expect(field("Start time").value).toBe("09:00");
+  expect(
+    screen.getByText("Times are in Greenwich Mean Time. Changes apply to every occurrence."),
+  ).toBeVisible();
+  type("Location", "New room");
+  press("Save changes");
+  await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalledOnce());
+  expect(h.api.updateEvent.mock.calls[0]?.[1]).not.toHaveProperty("startsAt");
+  expect(h.api.updateEvent.mock.calls[0]?.[1]).not.toHaveProperty("timezone");
+});
+
+it("keeps the source-zone occurrence choices when the account has already changed clocks", async () => {
+  h.timezone = "Europe/London";
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    timezone: zone,
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  await openStandup();
+  expect(field("Start time").value).toBe("01:15");
+  expect(button("Repeated start time, Second · 01:15 GMT-5")).toBeEnabled();
+});

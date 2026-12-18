@@ -192,7 +192,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
 function EventForm({
   event: latest,
   calendars,
-  timeZone,
+  timeZone: accountTimeZone,
   initial,
   reload,
 }: FormScope & {
@@ -205,6 +205,7 @@ function EventForm({
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
+  const timeZone = draft.timeZone ?? accountTimeZone;
   const [edited, setEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
   useLeaveGuard(edited, (proceed) =>
@@ -246,7 +247,7 @@ function EventForm({
         : native.href,
     );
   };
-  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, timeZone));
+  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, accountTimeZone));
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {

@@ -33,6 +33,8 @@ export type EventDraft = {
   endTime: string;
   location: string;
   notes: string;
+  /** Existing timed events retain the source zone independently of the account display. */
+  timeZone?: string;
   /** Chosen instant only when a wall minute repeats; stale choices never resolve another time. */
   startInstant?: string;
   endInstant?: string;
@@ -93,6 +95,7 @@ export function wallTimeChoices(date: string, time: string, timeZone: string): r
 }
 
 function draftInstant(draft: EventDraft, edge: "start" | "end", timeZone: string): Date {
+  timeZone = draft.timeZone ?? timeZone;
   const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
   const selected = draft[`${edge}Instant`];
   if (choices.length === 1) return new Date(choices[0]);
@@ -196,11 +199,13 @@ export function draftFromEvent(event: CalendarEvent, timeZone: string): EventDra
       endTime: "10:00",
     };
   }
+  timeZone = event.timezone;
   const from = wallClock(new Date(event.startsAt), timeZone);
   const to = wallClock(new Date(event.endsAt), timeZone);
   return {
     ...shared,
     // The editor exposes whole wall minutes; normalize both endpoints before measuring.
+    timeZone,
     automaticDurationMinutes:
       Math.floor(Date.parse(event.endsAt) / 60_000) -
       Math.floor(Date.parse(event.startsAt) / 60_000),
@@ -223,6 +228,7 @@ export function withStart(
   change: { startDate?: string; startTime?: string; startInstant?: string },
   timeZone: string,
 ): EventDraft {
+  timeZone = draft.timeZone ?? timeZone;
   const next = { ...draft, ...change };
   if (draft.allDay) {
     const days = dayNumber(draft.endDate) - dayNumber(draft.startDate);
@@ -267,6 +273,7 @@ export function withOccurrence(
   instant: string,
   timeZone: string,
 ): EventDraft {
+  timeZone = draft.timeZone ?? timeZone;
   const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
   if (!choices.includes(instant)) return draft;
   if (edge === "end") return withEnd(draft, { endInstant: instant });
@@ -302,11 +309,10 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
     found.calendarId === draft.calendarId &&
     found.title.trim() === draft.title.trim() &&
     found.allDay === draft.allDay &&
-    found.startDate === draft.startDate &&
-    found.endDate === draft.endDate &&
-    (draft.allDay ||
-      (draftSpan(draft, event.provider, timeZone)?.startsAt === event.startsAt &&
-        draftSpan(draft, event.provider, timeZone)?.endsAt === event.endsAt))
+    (draft.allDay
+      ? found.startDate === draft.startDate && found.endDate === draft.endDate
+      : draftSpan(draft, event.provider, timeZone)?.startsAt === event.startsAt &&
+        draftSpan(draft, event.provider, timeZone)?.endsAt === event.endsAt)
   );
 }
 
@@ -334,6 +340,7 @@ export function draftProblem(draft: EventDraft, timeZone: string): string | null
  * the date in the event's timezone, while iCloud takes the UTC date.
  */
 export function eventTimes(draft: EventDraft, provider: Calendar["provider"], timeZone: string) {
+  timeZone = draft.timeZone ?? timeZone;
   if (!draft.allDay)
     return {
       allDay: false,

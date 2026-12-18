@@ -98,14 +98,15 @@ it("rolls a late-evening start into the next day", () => {
   });
 });
 
-it("reads a timed event in the account timezone, wherever it was set", () => {
+it("reads a timed event in its originating zone independently of the account", () => {
   expect(draftFromEvent(event({ location: "Room 4", notes: "Bring forms" }), tokyo)).toEqual(
     draft({
       startDate: "2026-11-13",
-      startTime: "23:00",
+      startTime: "09:00",
+      timeZone: zone,
       automaticDurationMinutes: 60,
-      endDate: "2026-11-14",
-      endTime: "00:00",
+      endDate: "2026-11-13",
+      endTime: "10:00",
       location: "Room 4",
       notes: "Bring forms",
     }),
@@ -548,3 +549,58 @@ it.each([
     expect(input).not.toHaveProperty("timezone");
   },
 );
+
+it.each(["2026-03-15", "2026-03-30"])(
+  "keeps London series wall time across clients on %s",
+  (date) => {
+    const summer = date === "2026-03-30";
+    const original = event({
+      timezone: "Europe/London",
+      startsAt: `${date}T${summer ? "08" : "09"}:00:00.000Z`,
+      endsAt: `${date}T${summer ? "09" : "10"}:00:00.000Z`,
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+    });
+    for (const accountZone of [zone, tokyo]) {
+      const opened = draftFromEvent(original, accountZone);
+      expect(opened).toMatchObject({
+        startTime: "09:00",
+        endTime: "10:00",
+        timeZone: "Europe/London",
+      });
+      expect(
+        updateInput({ ...opened, title: "Metadata only" }, original, accountZone),
+      ).not.toHaveProperty("startsAt");
+      const moved = withStart(opened, { startTime: "11:00" }, accountZone);
+      expect(updateInput(moved, original, accountZone)).toMatchObject({
+        timezone: "Europe/London",
+        startsAt: `${date}T${summer ? "10" : "11"}:00:00.000Z`,
+        endsAt: `${date}T${summer ? "11" : "12"}:00:00.000Z`,
+      });
+    }
+  },
+);
+
+it("uses the originating overlap and gap rules despite a different account zone", () => {
+  const original = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(original, "Europe/London");
+  expect(opened.startInstant).toBe(original.startsAt);
+  const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", "Europe/London");
+  expect(eventTimes(first, "google", "Europe/London").timezone).toBe(zone);
+  const gap = withStart(opened, { startDate: "2026-03-08", startTime: "02:30" }, "Europe/London");
+  expect(draftProblem(gap, "Europe/London")).toContain("does not exist in America/New_York");
+});
+
+it("matches a timed create by its instants when the provider reads back another zone and date", () => {
+  const created = draft({
+    startDate: "2026-03-15",
+    endDate: "2026-03-16",
+    startTime: "23:30",
+    endTime: "00:30",
+  });
+  const times = eventTimes(created, "google", zone);
+  const read = event({ ...times, timezone: "UTC" });
+  expect(matchesDraft(read, created, zone)).toBe(true);
+});

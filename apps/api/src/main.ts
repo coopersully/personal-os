@@ -59,9 +59,13 @@ runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
   await app.dispatchNativePush();
 });
 const scheduler = setInterval(() => {
-  runtimeLifecycle.startBackgroundTask("waitlist-expiry", () =>
-    purgeWaitlistChallenges(database.db, new Date()),
-  );
+  runtimeLifecycle.startBackgroundTask("waitlist-expiry", async () => {
+    await purgeWaitlistChallenges(database.db, new Date()).catch(() => {
+      // Never log the error itself: a database error can echo stored contact details.
+      process.stderr.write("[personal-os] waitlist expiry purge failed\n");
+      throw new Error("Waitlist expiry purge failed.");
+    });
+  });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {

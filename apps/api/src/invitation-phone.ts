@@ -1,10 +1,17 @@
 import type { TwilioConnector } from "@personal-os/connectors";
 import { type Database, textingConnections, users } from "@personal-os/database";
+import { validateInvitationInputSchema, waitlistPhoneSchema } from "@personal-os/domain";
 import { and, eq, ne, sql } from "drizzle-orm";
+import { z } from "zod";
 import { AppError } from "./errors.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
+
+export const invitationPhoneInput = validateInvitationInputSchema.extend({
+  phone: waitlistPhoneSchema,
+});
+export const invitationPhoneChallenge = z.object({ challenge: z.string() });
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -33,6 +40,12 @@ export async function assertPhoneAvailable(
     ),
   });
   if (account || connection) throw new AppError("conflict", "This phone is already in use.");
+}
+
+function isMissingVerification(error: unknown) {
+  if (typeof error !== "object" || error === null) return false;
+  const { status, code } = error as { status?: unknown; code?: unknown };
+  return status === 404 || code === 20404;
 }
 
 type Challenge = {
@@ -89,7 +102,16 @@ export function invitationPhoneVerification(
         challenge.expires <= now().getTime()
       )
         throw invalid();
-      if ((await provider().checkVerification(challenge.sid, code)) !== "approved")
+      let status: Awaited<ReturnType<TwilioConnector["checkVerification"]>>;
+      try {
+        status = await provider().checkVerification(challenge.sid, code);
+      } catch (error) {
+        // Verify deletes a verification once it is approved, expired or exhausted.
+        // That challenge can never succeed; other provider failures stay errors.
+        if (isMissingVerification(error)) throw invalid();
+        throw error;
+      }
+      if (status !== "approved")
         throw new AppError("invalid_request", "Check the verification code and try again.");
       return challenge.phone;
     },

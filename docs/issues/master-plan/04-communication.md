@@ -111,6 +111,22 @@
 
 [Card and session behavior](../../design/pages/decision-inbox.md#one-card-at-a-time) · Reuse the [shared card](../../../apps/mobile/src/features/decisions/decision-stack.tsx), [deferral API](../../../apps/api/src/routes/decision-deferrals.ts) and [existing inverses](../pr-undo-decision-stack.md).
 
+**Implementation owner — Today and decisions (Expo).** The [managed reply card](../../design/pages/mail.md)
+saves a private reply through Mail’s versioned edit. Sending requires a separate review.
+The shared stack keeps the current card through reordering. Finance notes stay with one
+account, proposal revision and transaction revision.
+
+**Focused checks.** From the repository root, reproduce the passing component checks with
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/{decision-stack,finance-stack,finance-decisions}.test.tsx`.
+The three files passed 50 tests. After adding send-failure cases,
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/finance-decisions.test.tsx`
+passed 35 tests. Fixtures cover Jo’s swipe without sending, Undo, stale confirmation,
+uncertain delivery, delayed gestures and editor isolation.
+
+**Still open.** Mail and Today must project the saved reply as direct work and verify
+seven needs, five decisions and the unchanged deadline together. Device accessibility,
+live provider recovery and release acceptance remain unverified.
+
 - [ ] Remove direct send from reply-card gestures. Swipe Yes on Jo’s suggestion and verify one reversible private draft, zero sends, seven remaining needs, five decisions and the same deadline. Require separate confirmation of the exact draft to send.
 - [ ] Use the workspace color for Yes plus explicit outcome labels. Verify Undo of both answers, restore the same choice and keep direct send, RSVP and repair outside swipe actions. Saving Jo’s draft leaves seven needs and five decisions.
 - [ ] Give every card a concrete title, consequence, domain action labels, supporting source and revision-safe edit path. Preserve accessible names when domain content supplies its own heading. Test one-tap binary answers, a category picker, a declined recommendation, three-way RSVP and a sensitive approval that requires opening its preview.

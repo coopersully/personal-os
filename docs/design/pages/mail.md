@@ -389,6 +389,16 @@ domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image
 the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
 blur with a feathered lower edge and a light Mail tint.
 
+On an Expo managed reply card, swipe right or choose **Save draft** to save the wording
+as **Write my own** on the open decision. This private reply stays on the card. It creates
+no separate entry in Drafts or at the provider. Undo restores the previous reply options
+only for the same session and saved revision. Reopening the same reply goes straight to review.
+
+Review the recipients and message, then choose **Send** to confirm that exact revision.
+A gesture never sends mail. If the reply changes, review the latest version again. When
+delivery is uncertain, check Sent Mail before retrying. A conflict can arrive even after
+the provider accepted the message.
+
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation
 advances locally. Archiving requires an explicit action on the conversation.

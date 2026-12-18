@@ -258,6 +258,72 @@ describe("Calendar availability", () => {
     expect((await readCalendarAvailability(db, movedSlot)).coverage.complete).toBe(true);
   });
 
+  it.each(["declined", "cancelled", "free"] as const)(
+    "checks an accepted exception before treating its %s weekly master as open",
+    async (kind) => {
+      const { db } = database;
+      const { event, request, email } = await fixture("icloud");
+      const property =
+        kind === "declined"
+          ? `ATTENDEE;PARTSTAT=DECLINED:mailto:${email}`
+          : kind === "cancelled"
+            ? "STATUS:CANCELLED"
+            : "TRANSP:TRANSPARENT";
+      const master = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:weekly",
+        "DTSTART:20260301T133000Z",
+        "DTEND:20260301T143000Z",
+        "RRULE:FREQ=WEEKLY",
+        property,
+        "END:VEVENT",
+      ];
+      const detached = [
+        "BEGIN:VEVENT",
+        "UID:weekly",
+        "RECURRENCE-ID:20260308T133000Z",
+        "DTSTART:20260308T133000Z",
+        "DTEND:20260308T143000Z",
+        "STATUS:CONFIRMED",
+        "TRANSP:OPAQUE",
+        `ATTENDEE;PARTSTAT=ACCEPTED:mailto:${email}`,
+        "END:VEVENT",
+      ];
+      await db.insert(calendarEvents).values({
+        ...event,
+        timezone: "UTC",
+        startsAt: new Date("2026-03-01T13:30:00Z"),
+        endsAt: new Date("2026-03-01T14:30:00Z"),
+        recurrence: ["RRULE:FREQ=WEEKLY"],
+        attendees:
+          kind === "declined"
+            ? [{ email, name: null, response: "declined", isOrganizer: false }]
+            : [],
+        status: kind === "cancelled" ? "cancelled" : "confirmed",
+        transparency: kind === "free" ? "free" : "busy",
+        raw: { data: [...master, ...detached, "END:VCALENDAR"].join("\r\n") },
+      });
+      const partial = await readCalendarAvailability(db, request);
+      expect(partial).toMatchObject({
+        windows: [],
+        coverage: { complete: false, reasons: ["recurrence_unresolved"] },
+      });
+      await db
+        .update(calendarEvents)
+        .set({ raw: { data: [...master, "END:VCALENDAR"].join("\r\n") } })
+        .where(eq(calendarEvents.id, event.id));
+      const known = await readCalendarAvailability(db, request);
+      expect(known).toMatchObject({
+        conflicts: [],
+        windows: [{ from, to }],
+        coverage: { complete: true, reasons: [] },
+      });
+      expect(known.revision).not.toBe(partial.revision);
+    },
+  );
+
   it.each([
     {
       name: "a detached occurrence before its series master",

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   auditEvents,
   type Database,
-  financeConversationMessages,
   financeReviewBatchApprovals,
   financeReviewBatchRuns,
 } from "@personal-os/database";
@@ -18,9 +17,8 @@ import {
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
-import { nextFinanceConversationSequence } from "./conversation-persistence.js";
+import { deferFinanceChatPost, postDeferredFinanceChatMessages } from "./chat-messages.js";
 import {
   assertFinanceDecisionNotDeclined,
   recordFinanceDecisionDecline,
@@ -379,6 +377,7 @@ export function createFinanceBatchApprovalService({
       permits.set(context, { approvalId: claim.id, claimId: claim.claimId });
       let result: FinanceReviewBatchRun | undefined;
       let failureCode: string | null = null;
+      let resultPost: string | undefined;
       try {
         result = await execute(
           claim.batchId,
@@ -451,28 +450,16 @@ export function createFinanceBatchApprovalService({
                   ? `Batch finished: ${applied} changes applied; ${other} need another look.`
                   : `Batch finished: ${applied} changes applied.`;
           const key = `approved-batch-result:${claim.id}`;
-          const [message] = await tx
-            .insert(financeConversationMessages)
-            .values({
-              userId: claim.userId,
-              sequence: await nextFinanceConversationSequence(tx, claim.userId),
-              authorKind: "agent",
-              text,
-              recordRefs: [{ kind: "review_batch", id: claim.batchId }],
-              sourceMessageIds: [],
-              idempotencyKey: key,
-              createdAt: now(),
-            })
-            .onConflictDoNothing()
-            .returning();
-          if (message)
-            await enqueueNativePushEvent(tx, {
-              userId: claim.userId,
-              sourceId: message.id,
-              kind: "reply",
-              sourceRevision: "1",
-              createdAt: message.createdAt,
-            });
+          // The result is queued, not written to the shared channel here: channel contention must
+          // never roll back this terminal state. It is posted right after this commit.
+          const messageId = await deferFinanceChatPost(tx, {
+            userId: claim.userId,
+            text,
+            recordRefs: [{ kind: "review_batch", id: claim.batchId }],
+            idempotencyKey: key,
+            createdAt: now(),
+          });
+          if (messageId) resultPost = messageId;
           await tx.insert(auditEvents).values(
             auditValues({
               ...context,
@@ -490,7 +477,7 @@ export function createFinanceBatchApprovalService({
                 source: "persisted_owner_approval",
                 state,
                 failureCode,
-                messageId: message?.id ?? null,
+                messageId,
               },
             }),
           );
@@ -523,6 +510,11 @@ export function createFinanceBatchApprovalService({
         });
         throw error;
       }
+      // A failed post stays queued; the Finance channel drain retries it with backoff.
+      if (resultPost)
+        await postDeferredFinanceChatMessages({ db, now, ids: [resultPost] }).catch(
+          () => undefined,
+        );
       return { inspected: 1 };
     },
   };

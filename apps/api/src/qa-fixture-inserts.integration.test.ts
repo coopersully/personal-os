@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { createDatabaseClient, financeChatMessages, migrateDatabase } from "@personal-os/database";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { expect, it, vi } from "vitest";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
@@ -35,7 +35,7 @@ it("loads empty and unbranded personas without submitting empty Finance inserts"
     transactionSpy.mockRestore();
     expect(await database.db.query.financeAccounts.findMany()).toHaveLength(4);
     expect(await database.db.query.financeProviderItems.findMany()).toHaveLength(0);
-    const messages = await database.db.query.financeConversationMessages.findMany();
+    const messages = await database.db.select().from(financeChatMessages);
     expect(messages).toHaveLength(6);
     const transaction = await database.db.query.financeTransactions.findFirst({
       where: (row, { eq }) => eq(row.id, messages[0]?.recordRefs[0]?.id ?? ""),

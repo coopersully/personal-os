@@ -87,7 +87,7 @@ export async function readFinanceAttentionSnapshot(
           AND NOT EXISTS (SELECT 1 FROM finance_decision_declines declined WHERE declined.user_id = ${userId}::uuid
             AND declined.target_kind = 'budget_start_preview' AND declined.target_id = p.id)
           AND p.expected_policy_revision >= COALESCE((SELECT MAX(revision) FROM finance_budget_start_policies WHERE user_id = ${userId}::uuid), 0)
-          AND EXISTS (SELECT 1 FROM finance_conversation_messages m WHERE m.user_id = ${userId}::uuid
+          AND EXISTS (SELECT 1 FROM finance_chat_messages m WHERE m.user_id = ${userId}::uuid
             AND m.author_kind = 'agent' AND m.record_refs @> jsonb_build_array(jsonb_build_object('kind','budget_start_preview','id',p.id::text)))
         UNION ALL
         SELECT 'batch:' || b.id::text || ':' || d.ordinal::text || ':' || leg.ordinal::text,
@@ -114,7 +114,7 @@ export async function readFinanceAttentionSnapshot(
             AND (a.state IS DISTINCT FROM 'completed_with_exceptions' OR t.needs_review
               OR EXISTS (SELECT 1 FROM finance_review_cases r WHERE r.user_id = b.user_id AND r.transaction_id = t.id AND r.status IN ('open','deferred')))
           ))
-          AND EXISTS (SELECT 1 FROM finance_conversation_messages m WHERE m.user_id = ${userId}::uuid
+          AND EXISTS (SELECT 1 FROM finance_chat_messages m WHERE m.user_id = ${userId}::uuid
             AND m.author_kind = 'agent' AND m.record_refs @> jsonb_build_array(jsonb_build_object('kind','review_batch','id',b.id::text)))
         UNION ALL
         SELECT 'correction:' || c.id::text || ':' || idx.value || ':' || COALESCE(leg.value->>'id', 'unknown'),
@@ -129,7 +129,7 @@ export async function readFinanceAttentionSnapshot(
           AND NOT EXISTS (SELECT 1 FROM finance_decision_declines declined WHERE declined.user_id = ${userId}::uuid
             AND declined.target_kind = 'review_batch_undo' AND declined.target_id = c.id)
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.outcomes) outcome WHERE outcome->>'index' = idx.value)
-          AND EXISTS (SELECT 1 FROM finance_conversation_messages m WHERE m.user_id = ${userId}::uuid
+          AND EXISTS (SELECT 1 FROM finance_chat_messages m WHERE m.user_id = ${userId}::uuid
             AND m.author_kind = 'agent' AND m.record_refs @> jsonb_build_array(jsonb_build_object('kind','review_batch_undo','id',c.id::text)))
       ), linked AS (
         -- Each relationship's members, expanded once instead of probed per work record.

@@ -3,7 +3,7 @@ import {
   accessTokens,
   auditEvents,
   executionPolicySettings,
-  financeConversationMessages,
+  financeChatMessages,
   financeConversations,
   financeLedgerChallenges,
   type financeReviewActionRequests,
@@ -17,6 +17,28 @@ import {
   mirrorAcceptedMaintenanceReviewAnswer,
   mirrorNewMaintenanceReviewQuestion,
 } from "./conversation-review-mirror.js";
+
+// These unit fixtures fake one Finance message table; route the channel store through it.
+vi.mock("./chat-messages.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./chat-messages.js")>();
+  const { financeChatMessages: messages } = await import("@personal-os/database");
+  return {
+    ...actual,
+    insertFinanceChatMessages: async (
+      tx: {
+        insert: (table: unknown) => {
+          values: (value: unknown) => { returning: () => Promise<unknown[]> };
+        };
+      },
+      values: unknown[],
+    ) => {
+      const rows = [];
+      for (const value of values)
+        rows.push(...(await tx.insert(messages).values(value).returning()));
+      return rows;
+    },
+  };
+});
 
 it("never turns agent settlement or a mismatched owner into a human answer", async () => {
   const input = {
@@ -203,7 +225,7 @@ describe("canonical ReviewCase conversation provenance", () => {
   ])("records accepted human text with only proven prior question link present=%s", async (present) => {
     const f = reviewFixture(),
       questionId = randomUUID();
-    f.queues.set(financeConversationMessages, [present ? [{ id: questionId }] : [], []]);
+    f.queues.set(financeChatMessages, [present ? [{ id: questionId }] : [], []]);
     const result = await mirrorAcceptedMaintenanceReviewAnswer(f.tx, f.answer);
     expect(result).toMatchObject({
       text: f.answer.text,
@@ -222,13 +244,13 @@ describe("canonical ReviewCase conversation provenance", () => {
       recordRefs: [{ kind: "review_case", id: f.answer.caseId }],
       text: f.answer.text,
     };
-    f.queues.set(financeConversationMessages, [[], [existing]]);
+    f.queues.set(financeChatMessages, [[], [existing]]);
     expect(await mirrorAcceptedMaintenanceReviewAnswer(f.tx, f.answer)).toBe(existing);
     expect(f.inserted.size).toBe(0);
   });
   it.each([
     financeConversations,
-    financeConversationMessages,
+    financeChatMessages,
   ])("rejects lost accepted-answer persistence rather than inventing history", async (table) => {
     const f = reviewFixture();
     f.omitted.add(table);

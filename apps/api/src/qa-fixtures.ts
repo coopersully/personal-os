@@ -21,7 +21,6 @@ import {
   financeCategories,
   financeCategoryRules,
   financeClassificationDecisions,
-  financeConversationMessages,
   financeConversations,
   financeEconomicEvents,
   financeEventTransactions,
@@ -70,6 +69,10 @@ import {
 } from "@personal-os/domain";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
+import {
+  type FinanceChatMessageInsert,
+  insertFinanceChatMessages,
+} from "./finance/chat-messages.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { fixtureFinanceConversation } from "./fixtures/finance-conversation.js";
 import { fixtureFinanceConversationPreview } from "./fixtures/finance-conversation-preview.js";
@@ -264,7 +267,7 @@ type FixtureData = {
   financeProfiles: Array<typeof financeProfiles.$inferInsert>;
   financeRecurringObligations: Array<typeof financeRecurringObligations.$inferInsert>;
   financeConversations: Array<typeof financeConversations.$inferInsert>;
-  financeConversationMessages: Array<typeof financeConversationMessages.$inferInsert>;
+  financeChatMessages: FinanceChatMessageInsert[];
   financeReviewBatchRuns: Array<typeof financeReviewBatchRuns.$inferInsert>;
   financeEventTransactions: Array<typeof financeEventTransactions.$inferInsert>;
   financeEconomicEvents: Array<typeof financeEconomicEvents.$inferInsert>;
@@ -332,7 +335,7 @@ function emptyFixtureData(): FixtureData {
     workspaceScheduleProposals: [],
     financeReviewCases: [],
     financeConversations: [],
-    financeConversationMessages: [],
+    financeChatMessages: [],
     financeTransactionCoverage: [],
     financeTransactions: [],
     goals: [],
@@ -2261,7 +2264,7 @@ export async function loadQaFixtures(
         ...(preview ? { previewRefs: preview.recordRefs } : {}),
       });
       data.financeConversations.push(conversation.conversation);
-      data.financeConversationMessages.push(...conversation.messages);
+      data.financeChatMessages.push(...conversation.messages);
       data.financeProfileVersions.push(planning.profile);
       data.financeBudgetPlans.push(planning.plan);
       data.financeBudgetVersions.push(planning.budget);
@@ -2562,10 +2565,8 @@ export async function loadQaFixtures(
       await transaction.insert(financeReviewBatchRuns).values(data.financeReviewBatchRuns);
     if (data.financeConversations.length)
       await transaction.insert(financeConversations).values(data.financeConversations);
-    if (data.financeConversationMessages.length)
-      await transaction
-        .insert(financeConversationMessages)
-        .values(data.financeConversationMessages);
+    if (data.financeChatMessages.length)
+      await insertFinanceChatMessages(transaction, data.financeChatMessages);
     if (data.financeCategoryRules.length)
       await transaction.insert(financeCategoryRules).values(data.financeCategoryRules);
     if (data.financeBudgets.length)

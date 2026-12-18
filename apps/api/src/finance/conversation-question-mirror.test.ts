@@ -3,10 +3,32 @@ import {
   accessTokens,
   type Database,
   executionPolicySettings,
-  financeConversationMessages,
+  financeChatMessages,
   financeConversations,
 } from "@personal-os/database";
 import { mirrorCreatedFinanceQuestion } from "./conversation-question-mirror.js";
+
+// These unit fixtures fake one Finance message table; route the channel store through it.
+vi.mock("./chat-messages.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./chat-messages.js")>();
+  const { financeChatMessages: messages } = await import("@personal-os/database");
+  return {
+    ...actual,
+    insertFinanceChatMessages: async (
+      tx: {
+        insert: (table: unknown) => {
+          values: (value: unknown) => { returning: () => Promise<unknown[]> };
+        };
+      },
+      values: unknown[],
+    ) => {
+      const rows = [];
+      for (const value of values)
+        rows.push(...(await tx.insert(messages).values(value).returning()));
+      return rows;
+    },
+  };
+});
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 function fixture() {
@@ -152,7 +174,7 @@ describe("canonical new question message mirror", () => {
       sourceOperationId: variant === "operation" ? randomUUID() : f.input.operationId,
       text: variant === "prompt" ? "Different" : f.input.prompt,
     };
-    f.rows.set(financeConversationMessages, [existing]);
+    f.rows.set(financeChatMessages, [existing]);
     const result = mirrorCreatedFinanceQuestion(f.tx, f.principal, f.input);
     if (variant === "exact") expect(await result).toBe(existing);
     else await expect(result).rejects.toMatchObject({ code: "conflict" });
@@ -160,20 +182,19 @@ describe("canonical new question message mirror", () => {
   });
   it.each([
     financeConversations,
-    financeConversationMessages,
+    financeChatMessages,
   ])("rejects missing storage results without reporting a mirrored question", async (table) => {
     const f = fixture();
     f.omitted.add(table);
     await expect(mirrorCreatedFinanceQuestion(f.tx, f.principal, f.input)).rejects.toMatchObject({
       code: "internal_error",
     });
-    if (table === financeConversations)
-      expect(f.inserted.has(financeConversationMessages)).toBe(false);
+    if (table === financeConversations) expect(f.inserted.has(financeChatMessages)).toBe(false);
   });
   it("propagates a transaction write failure instead of accepting fabricated history", async () => {
     const f = fixture(),
       failure = new Error("storage failed");
-    f.failures.set(financeConversationMessages, failure);
+    f.failures.set(financeChatMessages, failure);
     await expect(mirrorCreatedFinanceQuestion(f.tx, f.principal, f.input)).rejects.toBe(failure);
   });
 });

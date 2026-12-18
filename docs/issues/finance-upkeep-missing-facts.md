@@ -94,7 +94,8 @@ settable.
 - [x] Final boundary/MCP adoption batch: 38 passed, 2 unrelated query cases skipped. Covers
       anchored recurrence, inclusive 90-day floor, known payday calendar, USD fallback, foreign
       and reserve pay exclusions, revision/provenance isolation, cleared checkpoint and both
-      explicit owner-zero and genuinely unseeded MCP adoption paths.
+      manual zero via the API and genuinely unseeded MCP adoption. A redundant same-owner MCP
+      explicit-zero replay was removed after this batch; it is not evidence of a separate run.
       Command: `RAYON_NUM_THREADS=1 node node_modules/vitest/vitest.mjs run packages/domain/src/finance/person-facts.test.ts apps/api/src/finance/person-facts-service.integration.test.ts apps/api/src/finance-maintenance-person-facts.test.ts integration/workspace-agent/queries.integration.test.ts -t 'inferFinance|person fact|person-fact|Finance person facts|starts durable Finance maintenance|resumed Finance' --maxWorkers=1 --testTimeout=30000 --hookTimeout=60000`.
 - [x] Pinned Biome 2.6.11 checks and generated workspace-agent dictionary refreshed; migration
       0239 remains byte-for-byte unchanged.

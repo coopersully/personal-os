@@ -14,6 +14,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,
+  sharedProjects: [] as unknown[],
   isError: false,
   loadError: undefined as unknown,
   resourceError: false,
@@ -207,7 +208,7 @@ vi.mock("@tanstack/react-query", async () => {
       const useSelectedQuery = h.liveQueries
         ? real.useQuery
         : () => ({
-            data: h.record,
+            data: options.queryKey[1] === "shared" ? h.sharedProjects : h.record,
             isPending: !h.record && !h.isError,
             isError: h.isError,
             error: h.loadError,
@@ -265,6 +266,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.params = {};
   h.record = undefined;
+  h.sharedProjects = [];
   h.isError = false;
   h.loadError = undefined;
   h.resourceError = false;
@@ -504,6 +506,29 @@ it.each(["task", "reminder"])(
     expect(h.back).toHaveBeenCalledOnce();
   },
 );
+it.each([null, "peer"])(
+  "edits a shared title without touching hidden timing for assignee %s",
+  async (assigneeUserId) => {
+    const projectId = "00000000-0000-4000-8000-000000000003";
+    const owner = { userId: "peer", displayName: "Sam" };
+    h.sharedProjects = [{ id: projectId, access: "member", name: "Move", owner, members: [owner] }];
+    h.params = { kind: "task", id: garden.id };
+    h.record = { ...existingTask(), projectId, assigneeUserId, timezone: "Asia/Tokyo" };
+    render(<TaskEditorScreen />);
+    expect(screen.queryByLabelText("Reserved time (ISO date/time)")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated title" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(h.api.updateTask).toHaveBeenCalledWith(
+        garden.id,
+        expect.objectContaining({ title: "Updated title", expectedRevision: 4 }),
+      ),
+    );
+    const edits = h.api.updateTask.mock.calls[0]?.[1];
+    for (const key of ["scheduledAt", "timezone", "dueAt"]) expect(edits).not.toHaveProperty(key);
+  },
+);
+
 it("previews a list move before committing it and saves content against the returned revision", async () => {
   h.params = { kind: "task", id: garden.id };
   h.record = existingTask();

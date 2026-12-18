@@ -1,4 +1,4 @@
-import type { Task, TaskMovePreview, User } from "@personal-os/domain";
+import type { Task, TaskMovePreview, UpdateTaskInput, User } from "@personal-os/domain";
 import {
   addLocalDays,
   localDateAt,
@@ -64,7 +64,7 @@ type TaskFields = {
 };
 
 type PendingMove = {
-  fields: TaskFields;
+  fields: UpdateTaskInput;
   preview: TaskMovePreview;
 };
 
@@ -105,6 +105,21 @@ export function TaskDialog({
   const [projectId, setProjectId] = useState(task?.projectId ?? placement?.projectId ?? "");
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const shownTask = currentTask ?? task;
+  // The Projects directory contains only the viewer's own Projects.
+  const joined =
+    !!shownTask?.projectId &&
+    projects.isSuccess &&
+    !projects.data.items.some((row) => row.id === shownTask.projectId);
+  const plansThisTask = shownTask?.assigneeUserId
+    ? shownTask.assigneeUserId === user.id
+    : !shownTask?.projectId || (projects.isSuccess && !joined);
+  const changes = ({ scheduledAt, dueAt, timezone, ...content }: TaskFields): UpdateTaskInput => ({
+    ...content,
+    ...(plansThisTask ? { scheduledAt } : {}),
+    ...(plansThisTask || toDateTimeLocal(dueAt, user.planningTimezone) !== defaultDue
+      ? { dueAt, timezone }
+      : {}),
+  });
   // The dialog edits an in-memory record, so a task that disappeared surfaces at completion:
   // the shared `missing` outcome closes it with the destination notice.
   const completion = useTaskCompletion();
@@ -178,11 +193,12 @@ export function TaskDialog({
         });
       }
       const persistedTask = currentTask ?? task;
+      const edits = changes(fields);
       const moved =
         persistedTask.listId !== listId || (persistedTask.projectId ?? "") !== projectId;
       if (!moved) {
         return api.updateTask(task.id, {
-          ...fields,
+          ...edits,
           expectedRevision: persistedTask.revision,
         });
       }
@@ -192,7 +208,7 @@ export function TaskDialog({
         expectedRevision: persistedTask.revision,
       });
       if (preview.detachedProjectId) {
-        setPendingMove({ fields, preview });
+        setPendingMove({ fields: edits, preview });
         return null;
       }
       const movedTask = await api.moveTask(task.id, {
@@ -202,7 +218,7 @@ export function TaskDialog({
         previewToken: preview.previewToken,
       });
       setCurrentTask(movedTask);
-      return api.updateTask(task.id, { ...fields, expectedRevision: movedTask.revision });
+      return api.updateTask(task.id, { ...edits, expectedRevision: movedTask.revision });
     },
     onError: async (_error) => {
       await invalidateMaterial(queryClient);
@@ -351,7 +367,7 @@ export function TaskDialog({
                   <Field>
                     <FieldLabel htmlFor="task-list">List</FieldLabel>
                     <NativeSelect
-                      disabled={lists.isPending}
+                      disabled={lists.isPending || joined}
                       id="task-list"
                       name="listId"
                       onChange={(event) => {
@@ -382,7 +398,7 @@ export function TaskDialog({
                   <Field>
                     <FieldLabel htmlFor="task-project">Project</FieldLabel>
                     <NativeSelect
-                      disabled={!listId || projects.isPending}
+                      disabled={!listId || projects.isPending || joined}
                       id="task-project"
                       name="projectId"
                       onChange={(event) => setProjectId(event.target.value)}
@@ -415,15 +431,17 @@ export function TaskDialog({
                       type="datetime-local"
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="task-scheduled-at">Reserved time</FieldLabel>
-                    <Input
-                      defaultValue={toDateTimeLocal(task?.scheduledAt, user.planningTimezone)}
-                      id="task-scheduled-at"
-                      name="scheduledAt"
-                      type="datetime-local"
-                    />
-                  </Field>
+                  {plansThisTask && (
+                    <Field>
+                      <FieldLabel htmlFor="task-scheduled-at">Reserved time</FieldLabel>
+                      <Input
+                        defaultValue={toDateTimeLocal(task?.scheduledAt, user.planningTimezone)}
+                        id="task-scheduled-at"
+                        name="scheduledAt"
+                        type="datetime-local"
+                      />
+                    </Field>
+                  )}
                 </FieldGroup>
                 <details
                   className="rounded-lg border border-border px-3 py-2"

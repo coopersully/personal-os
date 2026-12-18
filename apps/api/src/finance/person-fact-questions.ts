@@ -51,7 +51,10 @@ function sourceFor(fact: FinancePersonFactId): MaterialSourceReference {
   };
 }
 
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 export type FinancePersonFactQuestionResult = {
+  questionIdsByFact: Partial<Record<FinancePersonFactId, string>>;
   /** Facts still missing when the questions were reconciled, in fact order. */
   missing: FinancePersonFactId[];
   /** Facts only inferred when the questions were reconciled, in fact order. */
@@ -68,7 +71,7 @@ export type FinancePersonFactQuestionResult = {
 /**
  * Keeps exactly one open Finance question per owner-only fact that is missing or only inferred.
  * Repeated upkeep runs reuse the open question (refreshing its copy) instead of adding another,
- * and a fact the person or an agent has set resolves its question. `missing` is the caller's
+ * and a fact the person has set resolves its question. `missing` is the caller's
  * view; a fact with a stored row when the questions reconcile is never treated as missing.
  * Serialized per owner so two overlapping runs cannot both insert.
  */
@@ -77,14 +80,18 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
     async raise(
       userId: string,
       missing: readonly FinancePersonFactId[],
+      transaction?: Transaction,
     ): Promise<FinancePersonFactQuestionResult> {
-      return db.transaction(async (tx) => {
+      const reconcile = async (tx: Transaction) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`finance-person-facts:${userId}`}, 0))`,
         );
-        const open = await tx
+        const history = await tx
           .select({
             id: attentionItems.id,
+            status: attentionItems.status,
+            createdAt: attentionItems.createdAt,
+            expiresAt: attentionItems.expiresAt,
             source: attentionItems.source,
             summary: attentionItems.summary,
             title: attentionItems.title,
@@ -95,10 +102,10 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
               eq(attentionItems.userId, userId),
               eq(attentionItems.domain, "finances"),
               eq(attentionItems.relatedEntityType, financePersonFactRelatedType),
-              eq(attentionItems.status, "open"),
             ),
           )
           .orderBy(attentionItems.createdAt, attentionItems.id);
+        const open = history.filter((row) => row.status === "open");
         // Reconcile against the fact rows as they are now, not the caller's possibly stale view:
         // a fact set after the caller looked is no longer missing, so its question stays resolved.
         const factRows = await tx
@@ -106,13 +113,13 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
           .from(financePersonFacts)
           .where(eq(financePersonFacts.userId, userId));
         const stillMissing = financePersonFactIds.filter(
-          (fact) => missing.includes(fact) && !factRows.some((row) => row.fact === fact),
+          (fact) => missing.includes(fact) && !factRows.some((row) => row.fact === fact && !row.evidence.includes("finance_inference_unsupported")),
         );
         // A fact that is only inferred keeps its question open so the person can confirm or
         // correct nohmi's estimate; it never blocks upkeep.
         const inferred = new Map(
           factRows
-            .filter((row) => row.source === "inferred")
+            .filter((row) => row.source !== "person" && !row.evidence.includes("finance_inference_unsupported"))
             .map((row) => [row.fact, inferredCopy(row.fact, row.amountCents, row.basis)]),
         );
         const wanted = financePersonFactIds.filter(
@@ -135,6 +142,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
               version: sql`${attentionItems.version} + 1`,
             })
             .where(and(eq(attentionItems.userId, userId), inArray(attentionItems.id, stale)));
+        const questionIdsByFact: Partial<Record<FinancePersonFactId, string>> = {};
         const questionIds: string[] = [];
         const inferredQuestionIds: string[] = [];
         let created = 0;
@@ -143,12 +151,21 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
           const text = inferred.get(fact) ?? copy[fact];
           const existing = byRemoteId.get(source.remoteId ?? "");
           let id = existing;
+          const latest = [...history].reverse().find((row) => row.source?.remoteId === source.remoteId);
+          const unchanged = latest?.title === text.title && latest?.summary === text.summary;
+          // Keep the original deadline through replays; only materially changed evidence reopens.
+          const expired = latest && (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <= now().getTime();
+          if (unchanged && (expired || latest.status !== "open")) {
+            if (existing) await tx.update(attentionItems).set({ status: "resolved", updatedAt: now(), version: sql`${attentionItems.version} + 1` }).where(and(eq(attentionItems.userId, userId), eq(attentionItems.id, existing)));
+            continue;
+          }
           if (existing) {
             const current = open.find((row) => row.id === existing);
             if (current && (current.title !== text.title || current.summary !== text.summary))
               await tx
                 .update(attentionItems)
                 .set({
+                  expiresAt: new Date(now().getTime() + 14 * 86400000),
                   summary: text.summary,
                   title: text.title,
                   updatedAt: now(),
@@ -159,6 +176,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
             const [row] = await tx
               .insert(attentionItems)
               .values({
+                expiresAt: new Date(now().getTime() + 14 * 86400000),
                 domain: "finances",
                 importance: "normal",
                 kind: "follow_up",
@@ -174,24 +192,27 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
             id = row.id;
             created += 1;
           }
+          questionIdsByFact[fact] = id as string;
           if (inferred.has(fact)) inferredQuestionIds.push(id as string);
           else questionIds.push(id as string);
         }
         return {
           created,
+          questionIdsByFact,
           inferred: financePersonFactIds.filter((fact) => inferred.has(fact)),
           inferredQuestionIds,
           missing: stillMissing,
           questionIds,
           resolved: stale.length,
-          reused: wanted.length - created,
+          reused: questionIds.length + inferredQuestionIds.length - created,
         };
-      });
+      };
+      return transaction ? reconcile(transaction) : db.transaction(reconcile);
     },
 
     /** The open question for each fact, if any. */
-    async openQuestionIds(userId: string): Promise<Partial<Record<FinancePersonFactId, string>>> {
-      const rows = await db
+    async openQuestionIds(userId: string, transaction?: Transaction): Promise<Partial<Record<FinancePersonFactId, string>>> {
+      const rows = await (transaction ?? db)
         .select({ id: attentionItems.id, source: attentionItems.source })
         .from(attentionItems)
         .where(

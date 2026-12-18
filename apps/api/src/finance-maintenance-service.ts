@@ -270,6 +270,7 @@ type Options = {
       missing: readonly FinancePersonFactId[],
     ) => Promise<{
       questionIds: string[];
+      questionIdsByFact?: Partial<Record<FinancePersonFactId, string>>;
       /** Facts only inferred when the questions reconciled, aligned with inferredQuestionIds. */
       inferred?: FinancePersonFactId[];
       inferredQuestionIds?: string[];
@@ -500,6 +501,7 @@ type PersonFactsRecord = {
   /** Facts upkeep is using as nohmi's estimate, each with an open confirm-or-correct question. */
   inferred?: FinancePersonFactId[];
   inferredQuestionIds?: string[];
+  questionIdsByFact?: Partial<Record<FinancePersonFactId, string>>;
 };
 
 function personFactsFromRecords(
@@ -526,9 +528,9 @@ function inferredPersonFactsUsed(
   records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
 ): { facts: FinancePersonFactId[]; questionIds: string[] } | null {
   const recorded = (
-    records.find((record) => record.step === "preflight" && record.status === "completed")
+    (records.find((record) => record.step === "budget_and_health_projection" && record.status === "completed" && (record.result as { inferredPersonFacts?: unknown })?.inferredPersonFacts) ?? records.find((record) => record.step === "preflight" && record.status === "completed"))
       ?.result as
-      | { inferredPersonFacts?: { facts?: FinancePersonFactId[]; questionIds?: string[] } }
+      | { inferredPersonFacts?: { facts?: FinancePersonFactId[]; questionIds?: string[]; questionIdsByFact?: Partial<Record<FinancePersonFactId, string>> } }
       | null
       | undefined
   )?.inferredPersonFacts;
@@ -540,11 +542,11 @@ function inferredPersonFactsUsed(
   if (!parsed.success) return null;
   const facts: FinancePersonFactId[] = [];
   const questionIds: string[] = [];
-  for (const [index, fact] of recorded.facts.entries()) {
+  for (const fact of recorded.facts) {
     const used = parsed.data.facts[positionFactForPersonFact[fact]];
     if (!used?.reasons.includes("inferred_person_fact")) continue;
     facts.push(fact);
-    const questionId = recorded.questionIds?.[index];
+    const questionId = recorded.questionIdsByFact?.[fact];
     if (questionId) questionIds.push(questionId);
   }
   return facts.length ? { facts, questionIds } : null;
@@ -651,6 +653,7 @@ export function createFinanceMaintenanceService({
     return {
       missing,
       questionIds: raised?.questionIds ?? [],
+      questionIdsByFact: raised?.questionIdsByFact ?? {},
       ...(inferredFacts.length
         ? { inferred: inferredFacts, inferredQuestionIds: raised?.inferredQuestionIds ?? [] }
         : {}),
@@ -1093,6 +1096,7 @@ export function createFinanceMaintenanceService({
               ...(!runPersonFacts && preflightPersonFacts?.inferred?.length
                 ? {
                     inferredPersonFacts: {
+                      questionIdsByFact: preflightPersonFacts.questionIdsByFact,
                       facts: preflightPersonFacts.inferred,
                       questionIds: preflightPersonFacts.inferredQuestionIds ?? [],
                     },
@@ -1260,6 +1264,11 @@ export function createFinanceMaintenanceService({
         }
         if (step === "budget_and_health_projection") {
           const observed = await assertCurrentRulebook(run);
+          // Synchronization and resumed runs may have changed the evidence since preflight.
+          const refreshed = await personFacts?.inferMissing(run.userId);
+          const missing = await position.readMissingPersonFacts?.(run.userId);
+          const refreshedQuestions = missing ? await settlePersonFactQuestions(run.userId, missing, refreshed?.inferred) : null;
+          if (refreshedQuestions) runPersonFacts = refreshedQuestions.missing.length ? refreshedQuestions : null;
           const readScope = positionScopeFor(run.scope, observed);
           if (!readScope) {
             const unavailable = {
@@ -1311,7 +1320,7 @@ export function createFinanceMaintenanceService({
           await maintenance.completeStep({
             claimId,
             idempotencyKey,
-            result: { budget: budgetCheckpoint, position: positionCheckpoint },
+            result: { budget: budgetCheckpoint, position: positionCheckpoint, inferredPersonFacts: { facts: refreshedQuestions?.inferred ?? [], questionIdsByFact: refreshedQuestions?.questionIdsByFact ?? {}, questionIds: refreshedQuestions?.inferredQuestionIds ?? [] } },
             runId,
             step,
           });

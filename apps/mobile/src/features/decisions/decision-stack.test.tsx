@@ -189,6 +189,34 @@ it("offers Undo only with a real inverse, calls it once, and brings the card bac
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
+it("keeps the card answered when the server refuses the Undo", async () => {
+  const undo = vi.fn(async () => "refused" as const);
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Proposal declined", undo }),
+  );
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("No: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Proposal declined",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    ),
+  );
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => action.onClick());
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "Undo",
+      expect.objectContaining({
+        description: "This change couldn’t be undone. Nothing was changed.",
+      }),
+    ),
+  );
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Use Groceries 1?")).toBeNull();
+  expect(screen.queryByText(inlineResults)).toBeNull();
+});
+
 it("shows no Undo for a result without an inverse", async () => {
   const decide = vi.fn(
     async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Schedule updated" }),

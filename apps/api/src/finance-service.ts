@@ -4300,12 +4300,13 @@ export function createFinanceService({
               Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
-        // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
+        // ones, then the exact stored merchant key, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
         // and its open twin on the next, flipping both every time.
         .sort(
           (a, b) =>
             Number(a.source === "inferred") - Number(b.source === "inferred") ||
             Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
+            Number(b.merchant === merchant) - Number(a.merchant === merchant) ||
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );
@@ -4383,6 +4384,15 @@ export function createFinanceService({
         Math.max(...amounts) - Math.min(...amounts) <= tolerance * 2;
       const confidence = highConfidence ? 9700 : 8200;
       const existing = matches.slice(0, 1);
+      // Cancelled rows still own their unanchored merchant key. Keep the selected open
+      // alias's key when normalizing it would collide; never revive a cancelled peer or
+      // replace the retained identity merely to free that key. Anchored rows are outside
+      // this partial unique index, so they do not prevent normalizing a sole alias.
+      const merchantKeyOccupied =
+        existing[0] && !existing[0].anchorTransactionId && knownObligations.some(
+          (row) => row.id !== existing[0]?.id && !row.anchorTransactionId &&
+            row.accountId === last.accountId && row.merchant === merchant,
+        );
       const kind = isSubscription(last)
         ? ("subscription" as const)
         : /rent|mortgage|insurance|utility|electric|water|internet|loan/i.test(last.merchant)
@@ -4398,7 +4408,7 @@ export function createFinanceService({
           expectedAmount,
           kind,
           lastObservedDate: last.transactionDate,
-          merchant,
+          merchant: merchantKeyOccupied ? existing[0]!.merchant : merchant,
           merchantId: last.merchantId,
           nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
           source: "inferred" as const,

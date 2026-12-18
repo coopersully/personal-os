@@ -66,8 +66,8 @@ export function assertDesktopExport(dist) {
   const html = readFileSync(index, "utf8");
   if (/register-pwa|serviceWorker|rel="manifest"/.test(html))
     problems.push("index.html registers the browser worker or manifest");
-  for (const [tag] of html.matchAll(/<script\b[^>]*>/g))
-    if (!/\bsrc=/.test(tag) && !/type="application\/(?:ld\+)?json"/.test(tag))
+  for (const [tag] of html.matchAll(/<script\b[^>]*>/gi))
+    if (!/\bsrc=/i.test(tag) && !/type=["']?application\/(?:ld\+)?json/i.test(tag))
       problems.push("index.html has an inline script the CSP refuses");
   const bundles = join(dist, "_expo/static/js/web");
   if (!existsSync(bundles) || readdirSync(bundles).every((name) => !name.endsWith(".js")))

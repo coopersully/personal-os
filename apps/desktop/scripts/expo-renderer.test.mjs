@@ -94,6 +94,10 @@ test("an inline script, which the release CSP refuses, is rejected", () => {
     () => assertDesktopExport(exportDir({ html: "<head><script>window.x = 1</script></head>" })),
     /inline script/,
   );
+  assert.throws(
+    () => assertDesktopExport(exportDir({ html: "<HEAD><SCRIPT>window.x = 1</SCRIPT></HEAD>" })),
+    /inline script/,
+  );
 });
 
 async function browserAvailable() {

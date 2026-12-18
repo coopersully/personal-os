@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WorkspaceAddButton } from "../../components/workspace-add-button";
-import { WorkspaceDock } from "../../components/workspace-dock";
+import { hasWorkspaceDock } from "../../components/workspace-clearance";
+import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
   WorkspaceHeaderInset,
@@ -25,6 +26,8 @@ export default function WorkspaceLayout() {
 function WorkspaceFrame() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // iPhone Mail owns its dock alongside the selected inboxes and Compose action.
+  const localMail = usePathname().split("/")[1] === "mail" && Platform.OS === "ios";
   const report = useRef<(visible: boolean) => void>(() => {});
   return (
     <WorkspaceMotion>
@@ -32,7 +35,6 @@ function WorkspaceFrame() {
         style={{
           flex: 1,
           backgroundColor: theme.canvas,
-          paddingBottom: Platform.OS === "ios" ? 0 : Math.max(insets.bottom, 8),
         }}
       >
         <View
@@ -50,29 +52,32 @@ function WorkspaceFrame() {
         </View>
         <WorkspaceHeroVisibility.Provider value={report}>
           <WorkspaceHeaderInset.Provider value={insets.top + 76}>
-            <WorkspacePages />
+            <WorkspacePages localMail={localMail} />
           </WorkspaceHeaderInset.Provider>
         </WorkspaceHeroVisibility.Provider>
-        {Platform.OS !== "ios" && <WorkspaceDock />}
+        {!localMail && <WorkspaceDock />}
       </View>
     </WorkspaceMotion>
   );
 }
 
-function WorkspacePages() {
+function WorkspacePages({ localMail }: { localMail: boolean }) {
   const theme = useTheme();
+  const docked = hasWorkspaceDock(usePathname());
   return (
-    <View style={{ flex: 1, overflow: "hidden" }}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: "none",
-          gestureEnabled: false,
-          contentStyle: { backgroundColor: theme.canvas },
-        }}
-      />
+    <DockInsets enabled={docked && !localMail}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: "none",
+            gestureEnabled: false,
+            contentStyle: { backgroundColor: theme.canvas },
+          }}
+        />
+      </View>
       <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
-    </View>
+    </DockInsets>
   );
 }
 

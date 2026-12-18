@@ -8,18 +8,25 @@
 
 ## P1 · Explain the remaining day
 
-**Calendar occupancy and Next · Calendar owner · December 18 · partial.** At `6d2019b60`,
-the owner-scoped reader combines visible and hidden busy intervals, returns revisioned windows
-and withholds them on incomplete coverage. Next keeps hidden event details out of the list and
-distinguishes unknown availability from a full day. The hidden-hour regression fell from 420
-reported free minutes to the expected 360. Focused runs passed 49 Calendar Today API tests,
-20 Next tests and 13 PostgreSQL availability cases, including a mirrored hold, stale sources,
-Tokyo time off and detached iCloud occurrences. The rebase onto `6455c5361` preserved app and
-package contents. Full candidate, device and live provider verification remain open.
+**Calendar occupancy and Next · Calendar owner · December 18 · partial.** At `bb7d45f75`,
+the owner-scoped reader combines visible and hidden busy intervals and returns revisioned
+windows only with complete coverage. Calendar Today filters hidden mirror and duplicate IDs.
+Next keeps same-day event details but temporarily hides capacity during background refresh,
+after failure and through offline recovery. At planning-zone midnight, yesterday’s answer
+gives way to a retry. iPhone widgets, Siri and the `get_calendar_today` help and generated
+dictionary distinguish unknown availability from a full day.
 
-- [ ] **Calendar follow-up** Recheck this revision and coverage when committing a reservation.
-  Coordinate the shared MCP help and dictionary update. Verify unresolved series recovery,
-  protected time and the remaining day calculation below.
+The hidden-hour regression fell from 420 reported free minutes to the expected 360. Focused
+runs passed 13 PostgreSQL availability cases and 72 tests across Calendar Today, Next logic
+and workspace operations. The local mounted run could not load `expo-router`. An intact
+checkout of `bb7d45f75` passed all 19 mounted Next cases, including a deferred reconnect and
+day rollover. The standalone Swift decoder, cache and speech checks and strict Swift format
+lint passed. Full candidate checks, Xcode, device accessibility, Mac snapshots and live
+provider verification remain open.
+
+- [ ] **Calendar follow-up** Recheck the occupancy revision and coverage when committing a
+  reservation. Verify unresolved series recovery, protected time and the remaining day
+  calculation below.
 
 - [ ] Separate display selection from authorized occupancy. Hide a busy event, mirror it and leave a recurring exception unresolved. Count known time once without exposing titles. Return coverage gaps and block booking across unknown intervals.
 - [ ] Build an overfull day. Protect hard commitments, then actual deadlines, explicit priorities and flexible work. Explain the smallest remaining tradeoff. Recompute quietly on a meaningful change and verify a repeated sync creates no new interruption.

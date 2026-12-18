@@ -403,7 +403,11 @@ PERSONAL_OS_E2E_RENDERER=expo-export \
 
 Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
 That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
-to the harness origin. Any other spec can run with the same variable. Specs that branch on
+to the harness origin. For an unstamped local `export:web`, set the shell flag as it was
+at build time. Only a local 404 for `/release.json` allows that fallback. A present stamp
+must be valid and identifies the shell even when the local flag differs. CI sets
+`PERSONAL_OS_E2E_CI_CANDIDATE=1` to require the stamp.
+Any other spec can run with the same variable. Specs that branch on
 `renderer !== "vite"` treat the export like Metro.
 
 The host answers static requests by the delivery contract in
@@ -557,6 +561,8 @@ each `--env-file` and fails on any of the following.
 
 - An invalid stamp, unexpected configuration key, missing required setting, shell mismatch
   or digest that disagrees with the configuration or payload.
+- A symlink or another entry outside regular files and directories. The digest and scan
+  use the same file list so the host cannot serve a linked file that escaped inspection.
 - A value of any non-public key from a `--env-file`, URLs included (a webhook URL is a
   credential), or a recognizable credential, in any text file. Only `EXPO_PUBLIC_*`,
   `VITE_*`, `*_ORIGIN(S)` and the listed public origins and OAuth redirect addresses are
@@ -582,10 +588,15 @@ passes the revision, so production keeps the Vite output until the cutover is ap
 CI builds one export per run in **Web release candidate**, checks nginx delivery and compares
 the image's stamp with the uploaded candidate. Shard 1 of each browser project downloads that
 output and runs `node scripts/check-web-release.mjs <output-dir> --ci-candidate`. It requires
-target `e2e` and revision `GITHUB_SHA` before running `release-host-journey` and
-`public-documentation` against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares the
-served shell identity with the sign-in control and exercises signup, an authenticated deep link
-and an unsettled Mail draft. The standard test matrix still runs on Vite.
+target `e2e`, revision `GITHUB_SHA`, an empty `EXPO_PUBLIC_API_BASE_URL` for same-origin
+requests and exactly `http://127.0.0.1:5184` for both public URLs. Then `release-host-journey`
+and `public-documentation` run against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
+the served shell identity with the sign-in control and exercises signup and an authenticated
+deep link. The Mail journey creates a temporary draft on the isolated API, restores two
+pending markers and clicks **Check again**. It blocks and counts send attempts, requires a
+new revision with the same content and checks that the other draft and marker survived.
+This tests recovery within the export. The old-tab rollback uses a simulated write on fixture
+builds. Rollback across identified candidates remains open. The standard matrix runs on Vite.
 
 **macOS package (Intel, unsigned)** packages the separate Expo desktop export with
 `tauri build --bundles app --no-sign`. It remains a reporting job. Promotion requires

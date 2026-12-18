@@ -244,8 +244,9 @@ the plan.
 6. **Show shared tasks assigned to you in Today and the Sunday plan, and hide unassigned ones?**
    **Yes.** Your day only fills with what's yours.
 7. **When the owner deletes their nohmi account, delete the shared project for everyone?**
-   **No.** Hand ownership to the longest-standing member, and delete it only if nobody
-   is left. Losing a shared move checklist because a friend left nohmi would feel wrong.
+   **No.** The departing owner names an eligible successor or explicitly archives each
+   Project. Block deletion until every choice commits. Preserve shared history and keep
+   private work with its original owner. See [C6](../issues/master-plan/01-commitments.md#c6--evidence-and-collaboration).
 8. **Cap a shared project at 8 people in v1?** **Yes.** nohmi is for friends and
    households, not teams, and a cap keeps notifications and the member list small.
 9. **Ship comments in v1?** **No.** Notes on the task plus your existing group chat cover
@@ -327,6 +328,6 @@ one GitHub Issue and one pull request:
     pipeline only carries Finances and Mail today, so this needs its own Tasks pipeline and a
     device test. Until then, invites show as decisions in Tasks and assigned tasks appear in Today.
   - Invites don't appear in Today's decision preview yet, only at the top of Tasks.
-  - Decision 7 (ownership passes on account deletion) has nothing to hook into: nohmi has no
-    account deletion yet. Whoever builds it must transfer shared projects first.
+  - The deletion hook for decision 7 remains open. Test transfer and archive against actual
+    account deletion, including successor departure and cancellation.
   - Shared-project activity is written to the actor's own activity log, not to every member's.

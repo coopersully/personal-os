@@ -288,8 +288,9 @@ shows the effective values and inheritance; a revision-guarded, audited reset re
 override without changing global preferences. Recreating an override cannot reuse a previous
 revision. The global disclosure ceiling still applies. Other workspaces' notification overrides and
 the complete shared maintenance/SMS sections above remain target behavior, not shipped controls.
-Review bypass remains one revisioned global account policy and cannot grant scopes, activate rules,
-override stronger approvals, or authorize unregistered domain operations.
+Review bypass remains one revisioned global account policy. It cannot grant scopes,
+override stronger approvals or authorize unregistered operations. Agent rule activation
+also requires dedicated execution authority and a separate command on the inspected version.
 
 ### Desktop distribution
 

@@ -89,3 +89,34 @@ a replacement. Verify the receiving change before counting an outcome.
 One app serves selectable workspaces. Outlook and its Entra registration are deferred.
 Track the remaining shortcut allocation and verification in [open questions](../../knowledge/open-questions.md).
 The delivery plan authorizes no rollout or cleanup.
+
+## Integration risks found in domain review
+
+The [parallel delivery map](README.md#sequence-and-handoffs) assigns the checks below.
+This is a static comparison of the December 18 plan with main at `c193d15b4` and the
+[assumed incoming work](standalone.md#what-counts-as-underway). Recheck each difference
+after integration. A proposed test is still open until it passes on the receiving branch.
+
+| Input | What to keep | What must change |
+| --- | --- | --- |
+| [PR #466 — Task onboarding](https://github.com/coopersully/personal-os/pull/466) | Apple copy, onboarding and card behavior | Main uses migration 0187 for the morning briefing and already has snapshot 0019. Port the flow onto 0237 Tasks agent items. Never replay or renumber the obsolete suggestions migration. Preserve card links, responses and previews. |
+| [PR #470 — Daily checklist](https://github.com/coopersully/personal-os/pull/470) | Checklist and widget entry points | P9 must collect every eligible page before limiting rows. A missing coordinator rank cannot erase decisions. Exclude the complete need set from the checklist. |
+| [PR #473 — Sunday planning](https://github.com/coopersully/personal-os/pull/473) | Opt-in, manual holds and skip history | Reuse the Tasks week handoff. Replace the extra scheduled template with the coordinator’s week identity. Bind acceptance to current Calendar coverage. |
+| [PR #651 — Finance commitments and protection floor](https://github.com/coopersully/personal-os/pull/651) | Qualified commitments and floor estimates | Coordinate migration 0239 after shared Finance chat 0238. Check the actual journal before allocating another number. Verify person attribution and expected revisions before using facts. Test position and payday against the same bank evidence. |
+
+### Where a green test could mislead us
+
+- **Tasks and Calendar.** The existing close-out test accepts an elapsed event. Schedule
+  acceptance can update a task timestamp without proving a private hold. C5, C6, C9 and
+  P2 need negative evidence and member-specific read tests.
+- **Habits and goals.** Finance has separate Goal references. Chart edits can create new
+  response IDs. D1, D2 and D4 verify identity, corrections and access on old reviews.
+- **Mail and Today.** Initial provider pages can omit older records. Reply pickup can
+  change the parent message. A swipe can send immediately. M1, M5, M10 and P9 must
+  exercise real entry points, dispatch and a late urgent item.
+- **Intelligence and Finance.** Owner filtering alone cannot enforce a restricted role.
+  A 50-group diagnostic cap and 400-day scoring cleanup can hide history. I1 and I6–I8
+  compare independent source inventories, archived evidence and disclosure receipts.
+- **Clients and recovery.** Exporting Expo does not identify the shell that actually opens.
+  A database rollback rehearsal does not exercise application authorization. F5–F8 need
+  the signed artifact, restricted invitation and isolated application restore.

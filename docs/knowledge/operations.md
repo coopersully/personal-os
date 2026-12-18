@@ -16,6 +16,10 @@ and `docs/engineering/` wins where this page is less precise.
 
 ## Merge authority and approvals
 
+These are dated instructions for earlier assignments. For current work follow the
+[repository rules](../../AGENTS.md) and the authority of the specific assignment.
+A planning chat or implementation worker receives no merge authority from this history.
+
 - Dec 7: Cooper granted the agent admin on the repository. "Merge what you can."
 - Dec 9: merge any finished, clean PR automatically.
 - Dec 10: "You have full authentication to merge PRs yourself from now on."

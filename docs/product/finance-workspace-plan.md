@@ -271,8 +271,8 @@ Draft management and saving a hypothetical preview confer no execution authority
 policy limits and previews do not authorize automatic budget changes.
 
 A rule stays inactive until an exact preview exposes matches, non-matches, consequences, conflicts,
-authority and disable/recovery. A factual answer, setup completion or global bypass never activates
-it. Read-only agents may explain/propose; mutation execution follows the same domain authority
+authority and disable/recovery. A factual answer, setup completion or bypass alone leaves it inactive. Require a separate
+activation command under the execution policy for the exact inspected revision. Read-only agents may explain/propose; mutation execution follows the same domain authority
 through every channel. The exact budget approval policy above applies through every channel.
 
 ### F5 — Resolve outstanding work once

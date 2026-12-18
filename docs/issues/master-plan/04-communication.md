@@ -8,6 +8,7 @@
 
 ## M1 · Complete Mail triage
 
+- [ ] Fetch an invoice beyond the initial 100 Gmail threads and another beyond the latest 25 IMAP or iCloud messages per folder. Interrupt backfill, reconnect and resume. Reconcile IDs and attachment bytes through search, scoped reads, follow-ups and export. Mark gaps until coverage is proven.
 - [ ] Verify live Fastmail and Yahoo sync, reconnect and production Mail push. Prioritize Gmail, iCloud and generic IMAP. Outlook and Microsoft Entra registration are deferred and excluded from release acceptance.
 - [ ] Run [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across two accounts including Sent, archived, spam and unlabelled messages. Compare provider message IDs, original headers, bodies and attachment bytes with the export and scoped agent reads. Count a message with two labels once. Detect a skipped page and a request incorrectly filed as a receipt, then trace the rule and reverse the filing without resending anything.
 - [ ] With upkeep off, find a receipt across two inboxes, inspect the attachment, reply from the receiving account and file the thread. Verify keyboard and phone flows preserve sender identity, search position and provider state. Count every avoidable trip to a provider app.
@@ -21,6 +22,7 @@
 
 ## M2 · One interruption policy
 
+- [ ] Extend notification resolution beyond Finance. Hold Mail, Finance and a repair overnight, revoke repair access and restart dispatch. Deliver one Reviews alert for the two remaining items with exact reply bindings and no hidden count. Preserve the separate morning prompt exception.
 - [ ] Set one interruption preference, override it for a workspace and add an individual exception. Preview which applies and why. Verify removal restores inheritance and a more permissive setting cannot bypass privacy, consent or delivery limits.
 - [ ] Schedule the enabled morning briefing inside quiet hours in the local zone. Verify one daily alert even on a clear day, no extra chart prompt, no bundled unrelated alert and silence when switched off or denied. Repeat across a clock change.
 - [ ] For one decision shown in chat, a chart and the inbox, verify one eligible alert and one resolution. Inject a rank change, a materially earlier deadline, quiet hours, deferral and resolution elsewhere. Recheck relevance at send time. Do not repeat an alert just for a new position or send a second morning ritual prompt.
@@ -33,9 +35,10 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+- [ ] Advance the decision revision on every transition, including Undo. Require the expected revision for answers and deferrals. Accept on iPhone, undo on Mac and replay the offline answer. The reopened choice survives without a second move.
 - [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.
 - [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.
-- [ ] Rank time-sensitive consequences and blockers before optional improvements. Enforce Today’s five-need limit without losing the full Reviews queue. Test a sixth item, a bounded Finance batch, deterministic ordering without a coordinator and an empty queue with a stale source.
+- [ ] Pass consequences and blockers through M9 to P9 for ordering. Verify Today’s five-need display limit preserves the full Reviews queue. Test a sixth item, a bounded Finance batch, deterministic ordering without a coordinator and an empty queue with a stale source.
 - [ ] Show recommendation, reason, consequence and source before acceptance. Support No, Edit and Later where meaningful. Preview recipients and outward effects separately. Preserve nonbinary provider replies. Deduplicate related questions without combining distinct decisions or approval scopes.
 - [ ] Recheck owner, access, proposal version, source and outcome on answer. Reflect pending, confirmed, failed and superseded states across every surface. A stale tap changes nothing. Clear pending alerts on resolution. Test Undo after a later edit, two simultaneous answers and a materially changed consequence.
 
@@ -47,6 +50,7 @@
 
 ## M4 · General texting
 
+- [ ] Persist one inbound classification per claim before legacy Finance, general routing or recovery. Bind exact answers to owner, consent epoch, outbound message and item revision. With enrollment on and off, try “Schedule lunch tomorrow” against a free-text Finance question and “yes” against two questions. Route a real request only with authority via I4. Ambiguity yields one clarification and no mutation.
 - [ ] Verify the coordinator’s in-app channel before phone setup, after SMS revocation and with a scheduled-only host. Keep workspace replies attributed to their specialist. A handoff must preserve context boundaries and produce one receipt even after redelivery.
 - [ ] **Messaging** persist inbound identity before acknowledging delivery. Verify sender binding and consent, handle stop requests, claim once and enqueue promptly. Add catch-up for missed messages, abandoned claims and uncertain sends. External schedules remain a fallback.
 - [ ] Classify an exact answer, new request or ambiguity. Bind each numbered reply to one outbound message, item and proposal revision. Accept unnumbered answers only for a single unambiguous question. Ask “which appointment?” before acting on multiple matches.
@@ -58,6 +62,7 @@
 
 [Mail comparisons](standalone.md#mail) · Build on M1 and the [draft contract](../../design/pages/mail.md).
 
+- [ ] Freeze account, verified alias revision, parent message, expanded recipients, content and attachment hashes at confirmation. Receive new mail, revoke the alias and race cancellation with pickup. Dispatch only the confirmed version if still authorized. Otherwise hold for review. Never substitute another parent or sender.
 - [ ] Map each connected account to verified sending addresses, reply-to behavior and signature. Default to the receiving identity where supported. Show From before typing and after restore. If an alias disappeared, keep the draft and require a new choice.
 - [ ] Add Reply all with editable recipient chips and expandable Cc and Bcc. Deduplicate the person’s aliases, flag unexpected external recipients and show the expanded envelope before confirmation. Never quote blind recipients or expose them to another addressee.
 - [ ] Preserve simple emphasis, links, lists, quotes and a plain-text alternative in a versioned draft. Sanitize paste, support keyboard formatting and preview any loss before conversion. Keep plain text fully usable.
@@ -82,6 +87,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.
 
+- [ ] Require connector-attested aligned authentication for both alert ingestion and Finance account discovery. Test a missing verdict followed by a forged pass, conflicting results, legitimate split iCloud stamps and duplicate delivery. Unverified mail stays readable without financial signals. Reconcile one verified opt-in provisional alert once.
 - [ ] Compare one and two replies, four and five ignored messages and a three-day wait. Adjust for a stated deadline or a later reply. Verify a correction wins and no learned ranking alone changes a provider record. Measure false positives and missed requests before tuning.
 - [ ] Before bank alerts can inform Finances, verify provider-attested sender authentication and discard untrusted authentication claims. Test conflicting and unverifiable evidence. Leave the message readable and produce no financial signal when verification fails.
 - [ ] At setup, show a real permitted example of needs a reply, waiting and handled. Save corrections, enabled lists, inbox goal and interruption preference. Keep the existing rule-based inbox working after disconnection.
@@ -105,6 +111,7 @@
 
 [Card and session behavior](../../design/pages/decision-inbox.md#one-card-at-a-time) · Reuse the [shared card](../../../apps/mobile/src/features/decisions/decision-stack.tsx), [deferral API](../../../apps/api/src/routes/decision-deferrals.ts) and [existing inverses](../pr-undo-decision-stack.md).
 
+- [ ] Remove direct send from reply-card gestures. Swipe Yes on Jo’s suggestion and verify one reversible private draft, zero sends, seven remaining needs, five decisions and the same deadline. Require separate confirmation of the exact draft to send.
 - [ ] Use the workspace color for Yes plus explicit outcome labels. Verify Undo of both answers, restore the same choice and keep direct send, RSVP and repair outside swipe actions. Saving Jo’s draft leaves seven needs and five decisions.
 - [ ] Give every card a concrete title, consequence, domain action labels, supporting source and revision-safe edit path. Preserve accessible names when domain content supplies its own heading. Test one-tap binary answers, a category picker, a declined recommendation, three-way RSVP and a sensitive approval that requires opening its preview.
 - [ ] Distinguish Next for this pass, Show later across devices, and an explicit negative answer. Preserve existing day-based deferrals while adding timed return, early retrieval and cancellation. Recheck the local zone, cutoff and latest revision on return. Never move a real deadline, reset an ignored question on refresh or turn a deferral into notification consent.

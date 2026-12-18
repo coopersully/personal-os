@@ -52,13 +52,18 @@ proposes further work in both. Verify those journeys before claiming parity.
 
 ## Sequence from here
 
-1. Finish Foundations: the Expo switch for Mac and web, and bring the canonical docs in line with
-   the glossary. Everything else builds on one UI and one vocabulary.
-2. Tasks four views, because habits, goals and the charts now live there and the Sunday plan reads
-   them.
-3. Connect the coordinator’s Sunday plan, Finances’ payday job and “Continue with [agent]”.
-4. Finances accuracy and widgets, then the remaining per-workspace widgets and Siri.
-5. Beta readiness for Grant and Jacob: TestFlight builds, invite roles, device verification.
+Run the [eight domain chats](../issues/master-plan/README.md#sequence-and-handoffs)
+in parallel. The order below governs integration. Each domain can start its direct path
+and test against shared examples while dependencies are being built.
+
+1. Establish restricted roles, audited access, stable decision identities and the Expo
+   destination. Prove shell parity before switching Mac and web.
+2. Deliver the four standalone journeys. Connect Tasks’ four views, charts and scheduling
+   inputs. Verify Finance accuracy before surfacing a verdict.
+3. Integrate the coordinator’s Sunday plan, Finances’ payday choices and agent handoff
+   into the shared inbox. Exercise interruption settings and recovery.
+4. Verify widgets, Siri, full exports, restore and restricted invitations on release builds.
+   Verify TestFlight and real devices before beta admission.
 
 ## Done means
 

@@ -120,7 +120,7 @@ One application supports both a single visible workspace and the full four-works
 18. **Rule generation is not rule activation.** Guided setup may propose a complete rule set, but
     every rule remains inactive until a dedicated, version-bound preview exposes its scope,
     examples, consequences, conflicts, authority, and recovery path and the owning domain receives
-    the required approval. Global review bypass cannot activate an action rule.
+    the required approval. Global bypass alone leaves rules inactive. Agent activation also requires an explicit execution grant and a separate command for the inspected revision.
 19. **Agents receive capability parity without self-escalation.** Everything a person can do in a
     first-party interface should have a typed API and MCP path when the underlying provider and
     platform permit it. A connected agent may read or change settings, channels, rules, and
@@ -818,9 +818,9 @@ links to recovery when permission or routine delivery is unavailable. Login star
 background operation after the person signs in. Sleeping or powered-off computers do not run
 interactive routines; wake recovery respects the existing catch-up window.
 
-- Tauri desktop shell for macOS/Windows supports compact, pinned, always-on-top, click-through-disabled interactive modes, global shortcut, docked sprite/pet, and full-app deep links.
+- The Mac shell supports compact, pinned, always-on-top, click-through-disabled interactive modes, global shortcut, docked sprite/pet, and full-app deep links.
 - The sprite has idle, open, unread/pending, error, and reduced-motion states; click opens a compact nohmi panel and click/shortcut closes it. It communicates urgency through a count/quiet animation, never through inaccessible motion alone.
-- Widgets on desktop and mobile show selectable blocks: Now/Next, due tasks, unread triage count, finance reviews, habit prompts, and compact calendar. Widgets show private-safe summaries unless the user opts into detail. Apple widgets use a native WidgetKit extension, shared container, and timeline/push update model; Windows widgets use a Windows widget provider/PWA-specific Adaptive Card adapter. Widgets are glanceable deep-link surfaces, not a second full application, a source of high-sensitivity content, or a real-time alert guarantee; notifications carry time-critical delivery.
+- Widgets on desktop and mobile show selectable blocks: Now/Next, due tasks, unread triage count, finance reviews, habit prompts, and compact calendar. Widgets show private-safe summaries unless the user opts into detail. Apple widgets use a native WidgetKit extension, shared container, and timeline/push update model; the Windows shell and Adaptive Card widgets are deferred. Widgets are glanceable deep-link surfaces, not a second full application, a source of high-sensitivity content, or a real-time alert guarantee; notifications carry time-critical delivery.
 - One notification policy evaluates eligibility, urgency, quiet hours, time zone, escalation/reminder behavior, deduplication, aggregation, and source privacy across SMS, in-app, push, email, and future channels. Each channel separately controls enablement, destination/device, interaction, links, format, and medium-appropriate detail; those controls may suppress delivery but cannot create eligibility, widen authority, or exceed the shared privacy ceiling. Calendar/reminder delivery also respects platform permissions and the shared work-item identity across devices and channels.
 - PWA and native shell preserve core actions offline, visibly queue local changes, reconcile provider material on return, and show conflict/resolution UI.
 
@@ -913,7 +913,7 @@ API + Domain policy engine ──► Postgres + encrypted credential store + aud
 ## 10. Accessibility, privacy, and quality requirements
 
 - WCAG 2.2 AA, full keyboard traversal, visible focus that is not obscured by chrome/sheets, semantic headings/landmarks, labels, screen-reader announcements for async changes, target-size minimums, color-independent state, and locale/timezone-aware forms. Drag-only interaction is prohibited; keyboard/form alternatives are required.
-- Test desktop, narrow desktop/tablet, mobile web/PWA, macOS shell, and Windows shell. Test multiple accounts, no accounts, long names, provider failure, stale data, read-only material, all policy tiers, and offline reconciliation.
+- Test desktop, narrow desktop/tablet, mobile web/PWA, signed Mac shell and iPhone. Test multiple accounts, no accounts, long names, provider failure, stale data, read-only material, all policy tiers, and offline reconciliation.
 - Encrypt credentials and sensitive application material at rest; redact logs; provide per-domain export, delete, agent-context, notification-preview, and retention controls.
 - Support user data portability: export source-linked tasks/reminders/goals/automation audit, delete or disconnect providers, revoke tokens/sessions, and verify data-erasure progress.
 

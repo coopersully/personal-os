@@ -30,7 +30,7 @@ Use the [workspace operating rules](../../product/workspace-stewardship.md#upkee
 
 1. **Establish controls.** [I9](05-personal-intelligence.md#i9--upkeep-controls-and-run-history) uses I1, I3, I5 and I6. Build the [M3 inbox](04-communication.md#m3--one-decision-inbox) against the same decision and receipt IDs. Keep M2 notification settings independent.
 2. **Exercise each owner.** Run [Mail M8](04-communication.md#m8--mail-upkeep), [Tasks C9](01-commitments.md#c9--tasks-upkeep) with [habits and goals D6](02-personal-development.md#d6--habit-and-goal-upkeep), [Calendar P8](03-intelligent-planning.md#p8--calendar-upkeep) and [Finances F12](06-product-completion.md#f12--finances-upkeep) independently before combining their results.
-3. **Combine outcomes.** P4 assembles the Sunday plan with the coordinator. P5 consumes confirmed pay from F12. Test both against the same inbox, then repeat with one source unavailable and one prior decision corrected.
+3. **Combine outcomes.** P4 assembles the Sunday plan with the coordinator. P5 displays F12 choices through M3. Test both against the same inbox, then repeat with one source unavailable and one prior decision corrected.
 
 ### Today and decision inbox delivery
 
@@ -47,7 +47,7 @@ and [supported Undo operations](../pr-undo-decision-stack.md). The following wor
 | Start from | Build the direct path | Then extend it |
 | --- | --- | --- |
 | M1 account capabilities | [M5 compose](04-communication.md#m5--finish-a-reply) → [M6 delivery](04-communication.md#m6--control-delivery) | [M7 search and replies](04-communication.md#m7--find-and-finish-a-batch) can start with search while delivery is in progress. |
-| C1 capture and C2 editing | [C7 day planning](01-commitments.md#c7--capture-and-plan-a-day) | [C8 project reuse](01-commitments.md#c8--reuse-a-project) feeds P4. [D5 sessions](02-personal-development.md#d5--measure-a-session) need C4 and D2. |
+| C1 capture and C2 editing | [C7 day planning](01-commitments.md#c7--capture-and-plan-a-day) | [C8 project reuse](01-commitments.md#c8--reuse-a-project) feeds P4 through C9. [D5 sessions](02-personal-development.md#d5--measure-a-session) need C4 and D2. |
 | P1 availability and P2 editing | [P6 entry and zones](03-intelligent-planning.md#p6--enter-once-and-compare-zones) | [P7 invitations and attendance](03-intelligent-planning.md#p7--negotiate-and-attend) extends P3. |
 | F1 position and F3 close | [F9 statement review](06-product-completion.md#f9--verify-and-correct-a-charge) and [F10 cash flow](06-product-completion.md#f10--see-when-money-runs-short) | [F11 recurring charges and disputes](06-product-completion.md#f11--follow-a-charge-to-resolution) uses F9 credits and F10 projections. |
 
@@ -70,15 +70,67 @@ The [December 13–14 refinements](sources/product.md#goals-and-habits) take pre
 
 ### Sequence and handoffs
 
-First agree on the glossary, Expo destination and migration order. Develop the independent
-checks below in parallel where possible. Integrate changes in the [workstream sequence](../../knowledge/master-plan.md#sequence-from-here).
+Use eight domain chats to deliver the six epics. Each section has one accountable owner.
+The two starting tasks per row can run concurrently. Give each a separate implementation
+worktree, a failing example on current main and a test of the agreed response from its
+neighbor. Record the revision, result and unresolved dependencies in the existing epic.
+Read-only planning chats do not own writable checkouts or carry approval to ship.
 
-1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 proves multi-account Mail and F1 checks Finance evidence. P1 can read existing commitments while P2–P3 exercise direct editing and invitation flows. Begin F5 inventory against the same baseline.
-2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 reconciles onboarding with the shared Tasks agent before C6 verifies close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.
-3. **Combine outcomes.** P4 consumes C5, C6 and P2. D4 consumes D3 and P1. M4 consumes M2–M3 and I4. P5 consumes F1 and D3. F4 verifies the Finance channel against I4. Keep partial outcomes visible during mixed versions.
-4. **Prove the complete product.** Run the end-to-end journeys below on F5–F8 release candidates. New migrations, affected contracts or a new candidate invalidate affected evidence. A withheld capability stays unavailable until its own gates pass.
+| Domain chat | Sections owned | First task | Second task |
+| --- | --- | --- | --- |
+| Tasks and commitments | C1 C2 C3 C4 C5 C6 C7 C8 C9 | Persist import and occurrence identity in task import. Replay an interrupted copy. | Protect private slots in task reads and serialization. Test a third member’s filtered query. |
+| Habits and goals | D1 D2 D3 D4 D5 D6 | Map existing Finance allocations to stable Goals. Dry-run same-name cases twice. | Build observation revisions and scoped history. Correct a confirmed chart entry offline. |
+| Calendar and planning | P1 P2 P3 P4 P6 P7 P8 | Compute busy intervals separately from display calendars. Test hidden mirrors. | Own schedule proposal routes and local hold acceptance. Cancel a conflict before commit. |
+| Mail and messaging | M1 M4 M5 M6 M7 M8 | Resume historical connector sync and expose per-account capabilities. Find an older invoice. | Classify inbound texts once before routing or recovery. Replay ambiguous replies. |
+| Today and decisions | P5 P9 P10 M2 M3 M9 M10 | Define versioned choices and deferrals. Reject a phone replay after Mac Undo. | Build Today collection and ordering against simulated choices. Put the urgent item last. |
+| Intelligence and audit | I1 I2 I3 I4 I5 I6 I7 I8 I9 F4 | Implement scoped source reads and durable disclosure receipts. Revoke during traversal. | Preserve historical balance evidence in forecast maintenance. Resume a fixed-cutoff export. |
+| Finance and reconciliation | F1 F2 F3 F9 F10 F11 F12 | Unify position and intraday forecasts. Test a debit already reflected by the bank. | Version posted closes and rollover. Change priorities after a close. |
+| Clients and release | F5 F6 F7 F8 | Bind workspace entitlements to invite redemption in auth. Replay an old session. | Identify both renderer and shell in signed builds. Exercise old-tab rollback. |
 
-Letters identify stable sections in the six files. Each lead is a proposed responsibility, never a staffing assignment. The domain named in a section owns its API, storage, UI, tools and tests. The receiving lead owns the integrated journey. Use one writer for each shared schema, migration journal, router or native target. Serialize changes at those boundaries. Release integration collects the final candidate evidence.
+**Integrate in this order within each dependency chain.** Publish small typed examples for
+success, stale data, revoked access and unknown outcomes first. Run the same tests against
+the real adapter before enabling a path. A missing producer blocks that integration alone.
+
+1. **Access and evidence.** F8 supplies account entitlements and revision. I1 intersects
+   these with actor, operation and source grants. I6 records attempts before effects or
+   disclosure and supplies the snapshot cutoff. I7 builds manifests from domain adapters
+   against that cutoff. I8 reconciles independent counts. I9 checks policy and run history.
+   Apply these checks to each increment, including direct use without an agent.
+2. **One decision path.** M3 defines owner, account, work and choice IDs, revision,
+   kind, outcome, evidence, deadline, dependencies, allowed route and coverage. Producers
+   own mutations. M9 filters and groups authorized projections. P9 alone selects and ranks
+   the complete day, then P10 renders five summaries. I9 can validate tie ordering only.
+   M2 independently evaluates interruption intents. M4 uses M3 bindings and I4 receipts.
+3. **One schedule.** P1 returns windows, zone, conflicts, coverage and revision without
+   waiting for Tasks or Habits. D3 supplies optional preferences and consumes those windows.
+   C5 owns private task reservations. P2 alone commits Calendar holds and separately
+   authorized provider writes. C6 supplies assignment and proof, C8 dependency readiness,
+   C9 one revisioned eligible list. P4 combines it with P1 and P8 for the coordinator.
+4. **One payday.** F1 records confirmed or reversed pay. F12 alone writes a versioned
+   decision set per eligible receipt, possibly empty. P5 reads it through M3 and projects
+   the D3 charts separately. No second trigger, approval or notification on refresh.
+
+**First joint demo.** Use a synthetic account and the flight receipt below. Start with a
+direct booking and task edit, then enable the authorized adapters one at a time. Connect
+Mail evidence (M1, M8) to a private booking (P2), then repair the clash with an existing
+C5 reservation through P8 and P4. Follow that choice through M3, M9 and P9.
+In parallel, connect the posted charge through F1
+and F12, and a chart correction through D2 and D3. Compare Activity and export to the
+fixture after Undo. Repeat with a Tasks-only invite. The person must still be able to
+plan a day without seeing a flight, charge or restricted count. Keep provider writes
+simulated for this demo. Live acceptance remains a separate release check.
+
+**Keep shared edits serial.** The domain owns its adapter and tests. Assign one integrator
+at a time for schema, migration journal and snapshots, route registration, OpenAPI, MCP
+index and generated tool docs, and each native target. Rebase before allocating migrations.
+Calendar owns schedule proposal routes, Tasks owns task eligibility, Today owns shared
+decision types and deferrals. Share fixtures across those boundaries. If a draft drops
+out, reopen its missing behavior with the receiving owner before claiming parity.
+
+**Release by evidence.** Follow the [workstream sequence](../../knowledge/master-plan.md#sequence-from-here)
+for promotion. Prove each direct journey, then replay with upkeep, denied access and a
+provider timeout. Run F5–F8 on identified candidates. Rerun affected evidence after a
+contract, migration or build change. Keep a failed capability off and verify rollback.
 
 ### Implementation entry points
 
@@ -134,9 +186,9 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 ### Integrated acceptance
 
 - [ ] **Today and Reviews leads** replay the seven-need morning, putting the most urgent item on the final source page. Confirm it leads the briefing, the sixth item remains reachable, a cross-device change invalidates the active card safely and all counts reconcile through Undo. Repeat without an agent and with stale coverage.
-- [ ] **Coordinator** replay the [flight receipt](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces). With full grants expect one confirmed private event, one verified charge match, one filed message and one scheduling choice. A later amount mismatch belongs only to Finances. Repeat after hand correction and verify no repeated decision or notification.
+- [ ] **Coordinator** replay the [flight receipt](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces). Enable private booking additions, an applicable filing rule and matching under Finance policy. Supply one unique posted charge and a conflicting reservation outside automatic move authority. Expect one private event, one verified match, one filed message and one scheduling choice. Repeat with grants alone, revoked authority before dispatch and duplicate input. Require zero unauthorized effects and no duplicates. A later amount mismatch belongs only to Finances. Repeat after hand correction and verify no repeated decision or notification.
 - [ ] **Planning lead** replays the booking journey above with a duplicate message, stale calendar and concurrent task edit. Verify one linked event and no silent overwrite.
 - [ ] **Knowledge lead** repeats a weekly review after excluding a workspace and revoking a host. No private fact leaks through a count, explanation, widget, notification or retry.
 - [ ] **Messaging lead** interrupts a multi-workspace request after one success, restores service and resumes only unresolved work. One receipt per effect and one coherent reply.
 - [ ] **Release lead** verifies 100% action attribution against independent evidence and complete exports against each workspace inventory. Run each audit with seeded mistakes and missing evidence. Block acceptance for an unexplained omission, unauthorized disclosure or incorrect all-clear.
-- [ ] **Release lead** reconciles every row above to evidence, including the non-agent path, or records a named deferral and its user-visible limitation. Run F8 before any claim of master product completion.
+- [ ] **Release lead** reconciles every row above to evidence, including the non-agent path, and documents any optional deferral and its user-visible limitation. A missing required journey or safety check blocks completion. Run F8 before any claim of master product completion.

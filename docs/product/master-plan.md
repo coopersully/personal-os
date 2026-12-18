@@ -15,6 +15,8 @@ Read the [December workstreams](../knowledge/master-plan.md) for product decisio
 
 Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goals-and-habits), Tasks owns Today, Lists and Projects, Habits and Goals as four views. Money goals share identity with Finances. Morning and evening charts are rituals. Sunday planning and payday arrive as automation decisions on Today.
 
+Run the [eight domain chats](../issues/master-plan/README.md#sequence-and-handoffs) concurrently. Each of the 56 sections has one owner and an integration check. Preserve a single decision identity from workspace evidence through Today, notifications and Undo. Only the owning workspace can commit the underlying change.
+
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
 
 ## Accepted product decisions · December 18
@@ -105,7 +107,7 @@ agent. Apply the accepted defaults subject to current grants and the
 
 | Workspace | Quiet work on each pass | What still needs the person |
 | --- | --- | --- |
-| [Mail](workspace-stewardship.md#mail-upkeep) · M8 | Sort locally, track replies and promises, apply exact approved filing rules, prepare a private brief. | Screen a new sender, review a draft or follow up when due. Sending stays in the composer. Upkeep never sends. |
+| [Mail](workspace-stewardship.md#mail-upkeep) · M8 | Sort locally, track replies and promises, apply exact approved filing rules, prepare a private brief. | Screen a new sender, review a draft or follow up when due. Use the composer to send. A separate, explicitly authorized exact-draft command remains subject to the Mail execution policy. Upkeep never sends. |
 | [Tasks](workspace-stewardship.md#tasks-upkeep) · C9 and D6 | Find commitments, match duplicates, close eligible work with direct proof and Undo, check habits and prepare weekly picks. | Accept a new promise or changed due date, clarify completion, defer stale work or adjust a habit. |
 | [Calendar](workspace-stewardship.md#calendar-upkeep) · P8 | Match confirmed times, add an eligible private event with Undo, check travel and capacity, find feasible alternatives. | Resolve a time ambiguity, move a conflicting block or respond to an invitation. Confirm anything that reaches another person. |
 | [Finances](workspace-stewardship.md#finances-upkeep) · F12 | Reconcile accounts, match payments, apply authorized bookkeeping, check bills and budget pace, verify the forecast. | Confirm a proposed category or review a specific allocation. Route missing facts and full budget approvals separately. |
@@ -456,7 +458,7 @@ delivery plan maps current capabilities and remaining work into independently re
 - Build cross-platform PWA offline shell/data cache/write queue/conflict UI and installability tests.
 - Build Tauri desktop integration: compact window, pin/always-on-top, global shortcut, launch-at-login preference, deep links, and safe platform permission handling.
 - Build docked sprite/pet overlay with accessible states, count/error/pending behavior, reduced motion, click/shortcut toggle, privacy-safe compact panel, and no click-through ambiguity.
-- Build platform-specific widget adapters with configurable Today/calendar/reminder/mail/finance/habit blocks and privacy levels: a native Apple WidgetKit extension with shared-container/timeline/push behavior, and a Windows widget-provider/PWA adapter using the platform's Adaptive Card model. Treat widgets as glanceable/deep-link surfaces, not mini-apps.
+- Build platform-specific widget adapters with configurable Today/calendar/reminder/mail/finance/habit blocks and privacy levels: a native Apple WidgetKit extension with shared-container/timeline/push behavior. Keep a Windows Adaptive Card adapter deferred beyond the first release. Treat widgets as glanceable/deep-link surfaces, not mini-apps.
 - Build a unified notification service whose shared policy evaluates eligibility, urgency, quiet hours, escalation/reminders, deduplication, aggregation, local timezone, and privacy once per work item across SMS, in-app, push, email, and future channels. Give each channel separate enablement, destination/device, supported-interaction, deep-link, format, and detail controls that may suppress delivery but cannot create eligibility, widen authority, or exceed the shared privacy ceiling. Preserve shared work-item identity and per-channel audit delivery state.
 - Evolve the existing hardened SMS transport into the general nohmi inbox: durable inbound claims,
   event-driven processing, work-node answer matching, free-form intent routing, linked
@@ -505,7 +507,7 @@ delivery plan maps current capabilities and remaining work into independently re
 
 - Widget/overlay/notification content honors material privacy and can open the exact source action.
 - Offline local mutations reconcile visibly without overwriting newer provider data.
-- macOS, Windows, mobile PWA, and narrow browser tests pass for each shared daily workflow.
+- Signed Mac, iPhone, mobile web/PWA and narrow browser tests pass for each shared daily workflow. Windows is deferred.
 
 ### Epic 11 — Domain-owned assisted workflows
 
@@ -545,8 +547,9 @@ Guided setup may propose a complete rule set in one batch, but every rule remain
 a dedicated, version-bound preview of its condition, scope, sources, representative matches and
 non-matches, action, consequences, conflicts/precedence, authority, and disable/rollback behavior.
 Large sets may be grouped and paginated while keeping every rule individually inspectable and
-deselectable. Drift forces a new preview; setup completion and global review bypass never activate
-an action rule.
+deselectable. Drift forces a new preview. Setup and global bypass alone leave rules inactive.
+Require a separate command for the inspected revision under the owning workspace’s execution
+policy. Agent activation requires an eligible rule, an explicit execution grant and enabled bypass.
 
 | Workflow | Inputs | Outputs/actions |
 | --- | --- | --- |

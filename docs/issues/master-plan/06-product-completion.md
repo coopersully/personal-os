@@ -8,13 +8,14 @@
 
 ## F1 · One defensible Finance answer
 
+- [ ] Use one balance-reflection calculation for position and payday. A $100 pending debit against $500 already reflecting it or $600 excluding it leaves $500 before other reservations. Post the replacement and verify the same result in both views.
 - [ ] With upkeep off, search across a bank and a card, identify a recurring charge, correct its category and trace the change through spending, budget and forecast. Show the source of each number and verify a card payment never counts as new spending. Repeat with upkeep and compare the questions the person had to answer.
 
 - [ ] **Finances** use one position and verdict across setup, glance, account screens, forecasts and MCP. Show which accounts, ownership shares, currency, obligations, evidence dates and pending exclusions contribute. Compare a negative amount, zero, missing inputs and mixed currencies on every client.
 - [ ] Surface reconciliation gap, evidence window and forecast hits, misses and unmeasured periods in web and mobile ledger checks. Distinguish a broken account from insufficient settled history. Keep legacy manual-account forecasts unmeasured without independent evidence.
 - [ ] Show one repair on the affected account. Verify ledger replay with delayed posting, interest, missing historical direction, reconnect and a duplicate provider account. Observe the rate of false mismatches and withheld verdicts after rollout.
 - [ ] Resolve the [transfer backlog](../finance-transfer-backlog.md) by previewing matched legs, conserving amounts and currency and proving one-to-one pairing. Recover missing evidence from the provider. Keep ambiguous one-sided movements reviewable. Enforce current standing consent, revision checks and Undo.
-- [ ] Reconcile recurring bills, pay changes, split deposits and payer identity. Publish the P5 trigger only on eligible confirmed evidence. Test a reversed deposit and a backfill. Never infer a new employer or budget approval from a label.
+- [ ] Reconcile recurring bills, pay changes, split deposits and payer identity. Emit one stable receipt to F12 with revisions for confirmation and reversal. Test a reversed deposit and a backfill. Never infer a new employer or budget approval from a label.
 
 ## F2 · Connector reliability
 
@@ -26,6 +27,7 @@
 
 ## F3 · Financial planning and close
 
+- [ ] Freeze the approved plan, priorities, evidence and carry in each close revision. Authorize $60 in December, post $65 in January and refund $20. December shows $60 live and zero at close. January nets $45. Later priority edits leave the close intact until explicit reopen.
 - [ ] Exercise irregular pay with a late deposit, partial pay and a reversal. Keep the configured budget period while rolling the forecast forward. Count confirmed funds separately from conservative estimates. Verify the seven-day budget start cutoff on both sides and allow an explicit override.
 - [ ] Connect a synced account, recognize vaults and suppress verified duplicate links. Show uncertain matches for review. Read a year where available, disclose gaps and identify annual bills without requiring a historical inbox sweep. Explain fixed and variable costs, untrackable lines and the suggested budget before approval. Make agent setup optional.
 - [ ] Upgrade an existing account with imports and manual entries. Verify original rows, source labels, adjustments, audit links and export survive reconnect. Reconcile statement evidence without inserting another transaction or counting legacy balances twice.
@@ -37,13 +39,15 @@
 
 ## F4 · Finish the shared channel
 
+- [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.
 - [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
 - [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.
 - [ ] Prove the frozen archive receives no writes. Check read parity, outbox drain, deployed versions and rollback before the [gated removal](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release).
-- [ ] Demonstrate a bounded Finance question, reply, host wake, continuation and visible result independently on Claude and Codex, including after session expiry. Keep delivery consent and M4 general texting acceptance separate.
+- [ ] Demonstrate a bounded Finance question, reply, host wake, continuation and visible result independently on Claude and Codex, including a later SMS reply after terminating the session and an overlapping invocation on each host. Require separate authorization for live SMS and provider tests. Record sanitized evidence. Keep delivery consent and M4 general texting acceptance separate.
 
 ## F5 · One application and a safe cutover
 
+- [ ] Record revision, channel, configuration digest, renderer, active shell and artifact digest separately. Check web and both signed Mac build overrides against the Expo parity gates. Open signup, an authenticated deep link and a recovered Mail draft on the actual candidate. Roll back with an old tab and a queued write.
 - [ ] Build new flows in Expo. Run the demo Mac hands-on pass before switching signed Mac releases and production web. Verify Settings, item reviews, File menu compose and unsaved edits on each applicable client. Retire Vite only after parity and rollback checks.
 - [ ] **Platform** reconcile the [route inventory](../../engineering/expo-route-inventory.md) with every legacy route, flag, connector action, tool and generated public asset. Assign gaps to a domain. Retain deep links, auth return, history and unsaved edits. Verify a new session, upgrade and sign-out.
 - [ ] Move remaining routes and shared behavior to Expo while preserving native adapters and intentional handoffs. Run Mail compose recovery, Calendar edits, Tasks completion, Finance review and agent chat against the same account on web, iPhone and Mac.
@@ -52,6 +56,7 @@
 
 ## F6 · Device and design acceptance
 
+- [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.
 - [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.
 - [ ] Use the [verified app and phone](../../knowledge/operations.md#apple). Provision the missing App Intents ID, refresh device profiles, check shared groups and signed entitlements, then compare the next build number to TestFlight. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.
 - [ ] **Client leads** compare shared tokens, reusable primitives, layout stability, keyboard alternatives, focus, accessible authentication, contrast, reduced motion, touch targets and screen readers against [design standards](../../design/system.md). Test populated and stale views at phone and narrow desktop widths.
@@ -62,6 +67,7 @@
 
 ## F7 · Security and recovery
 
+- [ ] Keep the SQL-only rehearsal. Separately boot an isolated synthetic restore with external dispatch disabled. Replay erasure and grant revocations newer than the snapshot, including a revoked download. Reconcile a lost provider acknowledgement against a simulator. Require denied access and one effect before reopening.
 - [ ] Before moving traffic to nohmi.xyz, verify [domain and host readiness](../../knowledge/operations.md#domain-and-host-readiness). Check public delegation, zone activation, edge certificates, ingress, auth callbacks, cookies, links, webhooks and mail records. Replace the temporary parking redirect and www target during cutover. Test the intended hosts and rollback with existing origins still working.
 - [ ] Compare the installed production controller to the intended revision and verify a real eligible deployment. Check the deployed revision, restore path and post-deploy observations against [operations](../../knowledge/operations.md). Track pinned UI dependencies there until upstream fixes pass compatibility checks.
 - [ ] Continuously reconcile request, disclosure and effect counts with I6 receipts by operation and client after release. Alert on any unmatched attempt, unexplained gap or stalled reconciliation. Preserve the affected interval, investigate and verify repair before declaring coverage complete. Never sample the audit trail.
@@ -74,6 +80,7 @@
 
 ## F8 · Release and research
 
+- [ ] Bind the invite’s workspace grants atomically at redemption. Intersect sessions and agent scopes with current entitlements on each request and dispatch. Test both invitation paths, visibility edits and stale credentials. A Finances-only user can edit personal upkeep but gets no Calendar data through API, links, search, Today, notifications, MCP or export.
 - [ ] Classify benchmark features for first release or follow-up. Test [the release bar](../../product/master-plan.md#first-complete-release) on identified iPhone, Mac and web builds. Time first useful action without agent setup, then measure saved time, decision errors and unaided completion on the same data. Require full I6–I8 coverage before sign-off.
 - [ ] Exercise the [beta journeys](../../knowledge/what-nohmi-is.md) in order. Verify Cooper’s daily use, Grant’s mobile Calendar flow and Jacob’s Finances-only invitation on a signed build. Check restricted access through Today, links, chat, tools and exports. Allow personal automation editing only within the granted workspaces. Gate experiments separately.
 - [ ] Test the [worked morning](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) and a quiet day without coaching. In ten seconds can people identify the first action, its consequence, the next event and any unchecked source? Measure time to first correct answer, duplicate prompts, unintended batch effects, recovery after interruption and whether people can find item six. Reject a faster flow that hides an urgent item or yields an unauthorized effect.
@@ -96,6 +103,7 @@
 
 ## F10 · See when money runs short
 
+- [ ] Build the rolling timeline independently of steady pay or a month-end estimate. Replay late partial pay, split deposits, backfill and reversal across a budget boundary. Preserve the chosen period. Invalidate stale proposals and withhold unsupported verdicts.
 - [ ] At rollover reset flexible lines, carry goals and set-asides and allocate surplus by priority. Simulate overspend through buffer, flexible lines and then lowest-priority goals. Never consume bills or next month. Explain an uncovered remainder and verify no bank transfer.
 - [ ] From Safe to spend, open a daily timeline through payday with an equivalent list. Mark pay, transfers, card payments, renewals and the first day below the protection floor. Open any point to its running arithmetic and source postings. Distinguish a positive balance below the floor from an overdraft.
 - [ ] Reuse the [commitments and protection floor inputs](standalone.md#what-counts-as-underway). Label estimated, agent-set and owner-set values with dates and basis. Let the person confirm or correct once. Recompute dependent views without overwriting a supplied value on refresh.
@@ -114,6 +122,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
+- [ ] Require verified provenance and expected revisions for facts. Race an agent assertion against a person’s correction. A caller-supplied attribution cannot verify a fact. Test manual inputs and scheduled reruns. Keep qualified estimates separate from verified budget room. Suppress an expired unanswered question on day 15 until material change without granting authority.
 - [ ] Run supported bookkeeping automatically with evidence and Undo. Ask on ambiguous charges. Inspect, correct and export money-habit notes as owner. Enable optional investment insights and verify reporting and flags only, without trades or money movement.
 - [ ] Test the [weekly verdict](../../knowledge/workspaces/finances.md#purpose) against an unaffordable bill, a category running hot and an item waiting over two days. Show the reason once, push only on an eligible verdict change and measure whether payday takes under a minute. Summarize month end in one line with access to the full review.
 - [ ] Give P9 the last useful action date and concrete consequence for a threatened bill. Test a small charge blocking an essential payment against a large routine transfer. Give the former precedence. Verify the bounded question view cannot hide a more urgent eligible item from M9. A repair stays above dependent questions until the evidence is usable.
@@ -122,11 +131,11 @@
 - [ ] Resolve exact stated category instructions with evidence and Undo. Challenge proposed bookkeeping before settlement. Preview one versioned batch with exceptions excluded. With bypass off require owner approval for gated changes. With bypass on verify exact write and execute grants, policy and revisions before applying eligible changes. Verify actor attribution in both cases.
 - [ ] Group unresolved purchases only where one answer applies. Show amount, merchant, reason and an exclusion control. Keep the bounded question view linked to every pending item. A corrected exception must survive regrouping. Recheck the affected spending, upcoming bills and goal progress after settlement.
 - [ ] Check commitments and protection floor provenance before forecasting. Where supported, expose the estimate and one confirm-or-correct question. Never replace a supplied fact. Verify the fallback when the estimate is unavailable. Continue unaffected analysis and withhold unsupported figures.
-- [ ] On confirmed pay, prepare P5 once. Show only unresolved tradeoffs or required approval. Distinguish a forecast suggestion from an active budget change. Recheck reversed pay, a price increase, a threatened bill and a late refund across month end. Record the new verdict, coverage and first low day. Only actionable exceptions reach M3.
+- [ ] Upsert one versioned decision set per eligible F1 receipt through M3. On replay keep prior answers, withdraw invalid choices on reversal and show no card when settled. Show only unresolved tradeoffs or required approval. Distinguish a forecast suggestion from an active budget change. Recheck reversed pay, a price increase, a threatened bill and a late refund across month end. Record the new verdict, coverage and first low day. Only actionable exceptions reach M3.
 - [ ] Produce a brief close with totals, forecast misses and unresolved cases linked to F3 and I8. Keep a clean close in Activity. Verify a bank handoff, cancellation link or savings recommendation never creates a financial effect or invented confirmation.
 
 ## Acceptance journey
 
 - [ ] A card payment matches both bank legs, one ambiguous transfer remains and a bill rises from $12 to $18. Settle only eligible items, show the unresolved payment and bill impact once each, and keep exact approvals separate. Replay with fewer grants and a stale balance. No duplicate posting, unsupported verdict or automatic payment.
-- [ ] Start with $500 cleared and a $100 protected minimum. A $450 bill leaves $50, which is $50 below the minimum. Move it past payday in a scenario and verify the live figure stays put. Trace a later $20 refund to the original charge and verify a $430 net cost without rewriting either statement.
+- [ ] Start with $500 cleared and a $100 protected minimum. A $450 bill before $200 of later same-day income leaves a $50 low, a $50 shortfall and a $250 close. Order ambiguous events debit-first. Report the first breach separately from overdraft and never show an all-clear. An inferred floor cannot authorize a budget change. Move it past payday in a scenario and verify the live figure stays put. Trace a later $20 refund to the original charge and verify a $430 net cost without rewriting either statement.
 - [ ] From an invited account, recover a disconnected bank, explain one withheld forecast, finish a monthly review and resume a queued task across an upgrade. Repeat without an agent on a synced account and verify access to legacy history. Exercise a failed release recovery and trace each affected record. Close under the [shared gates](README.md#how-to-close-a-slice).

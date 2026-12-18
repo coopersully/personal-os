@@ -12,6 +12,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { takeLink } from "../links/pending";
+import { agentAttribution } from "./agent-attribution";
 import { ManagerConversation } from "./conversation";
 import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
@@ -617,4 +618,73 @@ it("renders a sent conversation attachment as a link and preserves the optional 
   expect(screen.getByText("Please review.")).toBeTruthy();
   fireEvent.click(link);
   expect(takeLink()).toEqual({ kind: "conversation", id });
+});
+
+it("names the Mail agent and the run that answered, leaving the person's messages plain", async () => {
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [
+      { id: "ask", direction: "inbound", authorKind: "person", text: "Anything urgent?" },
+      {
+        id: "answer",
+        direction: "outbound",
+        authorKind: "agent",
+        author: "mail",
+        answeredBy: "Mail agent on Codex",
+        text: "Two replies are due today.",
+      },
+      {
+        id: "post",
+        direction: "outbound",
+        authorKind: "agent",
+        author: "mail",
+        answeredBy: null,
+        text: "Inbox sorted.",
+      },
+    ],
+  });
+  mount(true, "mail");
+  await screen.findByText("Two replies are due today.");
+  const answered = screen.getByRole("group", { name: "Mail, answered by Mail agent on Codex" });
+  expect(answered.textContent).toBe("Mail");
+  expect(screen.getAllByText("Answered by Mail agent on Codex")).toHaveLength(1);
+  const posted = screen.getByRole("group", { name: "Mail" });
+  expect(posted.textContent).toBe("Mail");
+  expect(screen.getAllByText("Mail")).toHaveLength(2);
+  expect(screen.queryByText(/Answered by\s*$/)).toBeNull();
+  // The byline precedes its reply and the run label follows it.
+  const reply = screen.getByText("Two replies are due today.");
+  expect(answered.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    reply.compareDocumentPosition(screen.getByText("Answered by Mail agent on Codex")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The person's message carries no attribution.
+  const ask = screen.getByText("Anything urgent?");
+  expect(ask.closest("[role='group']")).toBeNull();
+});
+
+it("leaves main Agent Chat messages without a workspace byline", async () => {
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [{ id: "brief", direction: "outbound", text: "Morning brief" }],
+  });
+  mount();
+  await screen.findByText("Morning brief");
+  expect(screen.queryByText(/Answered by/)).toBeNull();
+  expect(screen.queryByRole("group", { name: /answered by|^nohmi$|^Mail$/ })).toBeNull();
+});
+
+it.each([
+  [
+    { author: "mail", answeredBy: "Mail agent on Claude" },
+    "Mail",
+    "mail",
+    "Mail, answered by Mail agent on Claude",
+  ],
+  [{ author: "finances", answeredBy: "  " }, "Finances", "finances", "Finances"],
+  [{ author: "nohmi" }, "nohmi", "agent", "nohmi"],
+  [{ author: "someone", answeredBy: null }, "someone", "agent", "someone"],
+])("describes %o as %s", (input, name, icon, label) => {
+  expect(agentAttribution(input)).toMatchObject({ name, icon, label });
 });

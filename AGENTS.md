@@ -29,6 +29,8 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
   the authority for what is currently shipped.
 - When a product conversation settles a durable decision, update the nearest canonical document in
   the same documentation change and keep target scope separate from implementation claims.
+- Use `docs/product/glossary.md` for product vocabulary and `docs/knowledge/README.md` for the dated
+  decision log, current master plan and open questions from product conversations.
 
 ## Product Design
 

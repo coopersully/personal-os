@@ -31,6 +31,10 @@ export const rendererDevPort = 5173;
 export function rendererEnvironment(base = process.env) {
   return {
     ...base,
+    // Metro's web export outgrows Node's default heap, as in the other Expo export jobs.
+    NODE_OPTIONS: base.NODE_OPTIONS?.includes("--max-old-space-size")
+      ? base.NODE_OPTIONS
+      : [base.NODE_OPTIONS, "--max-old-space-size=4096"].filter(Boolean).join(" "),
     PERSONAL_OS_EXPO_DESKTOP: "1",
     EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1",
     EXPO_PUBLIC_API_BASE_URL: "",

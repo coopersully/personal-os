@@ -109,6 +109,8 @@ Main CI on 2b863693 failed two browser acceptance specs on both viewports:
   `Cannot access '_' before initialization` on load. Main never reached this step because the first
   browser batch failed first. PR 648 fixed it on main with a pnpm patch for sonner-native 0.28.0, so
   PR 645 keeps 0.28 rather than pinning 0.27.
-- After #647 moved the macOS desktop job to the Expo renderer, its Expo export ran out of Node's
-  default heap (`Reached heap limit`) during `tauri build`. That step now sets
-  `NODE_OPTIONS=--max-old-space-size=4096`, as the other Expo export jobs do.
+- After #647 moved the macOS desktop jobs to the Expo renderer, the Expo export ran out of Node's
+  default heap (`Reached heap limit`) in `tauri build`, on both `Desktop (macos-15)` and the Intel
+  package job. `rendererEnvironment` in `apps/desktop/scripts/expo-renderer.mjs` now adds
+  `--max-old-space-size=4096` unless a heap size is already set, covering CI, local and release
+  builds. Local `expo-renderer.mjs build` succeeds and its unit test covers the merge.

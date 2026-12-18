@@ -81,50 +81,47 @@ provider verification remain open.
 
 ### P6 delivery evidence · DST draft editing
 
-**Status: partial. Owner: Calendar editor implementation owner.** This slice handles timed
-wall-clock input in the existing Expo editor. Existing timed events retain their originating IANA
-zone; new drafts use the account planning zone. The P6 outcome boxes above
-remain open; this evidence does not establish zone comparison or series editing completion.
+**Status: partial. Owner: Calendar editor implementation owner.** Existing timed/series drafts
+use their stored originating IANA zone; new timed drafts use the account planning zone. This
+bounded editor correction does not complete the P6 outcome boxes above.
 
 - Timed drafts reject skipped minutes without silently changing entered input. Repeated minutes
-  offer both instants with distinct accessible offset labels. Existing second occurrences retain
-  their identity. Automatic duration survives incomplete input, skipped-hour correction and
-  occurrence switches; explicit end edits take precedence. All-day serialization is unchanged.
-- The zone footnote uses the resolved interval rather than noon on the selected date. Unresolved
-  input and an interval spanning a clock change use the neutral IANA zone. Candidate resolution
-  is cached with a bounded 128-entry cache.
-- Focused evidence: `pnpm exec vitest run apps/mobile/src/features/calendar/event-draft.test.ts
-  apps/mobile/src/features/calendar/event-screens.test.tsx --maxWorkers=1` passed **67 tests in
-  two files** on candidate `d02308474127a4c32fd236ff0c44143cf4c5cf29`. Coverage includes New York
-  and London changing clocks on different weeks, Lord Howe's half-hour transition, all-day dates,
-  existing-event switches in both directions, partial picker input, explicit-end precedence,
-  Sonner validation and absence of inline action-result copy. The source/test bytes, pinned
-  dependency lock and test configuration are unchanged after rebasing onto the merged plan.
-- Remaining: quick-entry parsing, templates, second-zone rails and display-zone switching,
-  broader provider series/exception reconciliation, zone/calendar-set availability rechecks
-  and hidden busy-calendar integration. Existing all-day drafts retain calendar-date semantics.
-  Native picker interaction, narrow-screen layout, real assistive-technology inspection,
-  production-equivalent provider behavior, independent final review and policy-complete frozen
-  candidate verification remain outstanding. The Calendar outcome lead owns acceptance and
-  integration; these focused tests are draft-publication evidence, not merge or runtime proof.
-
-- Integrated follow-up owner: Calendar editor implementation owner. Local baseline combines P1
-  `bcdbdf0b5`, P6 `d6ee301c` and P7 `7c619b897`; Today M3 consumer is inspected at `94ab1c1d3`
-  without integration changes. Timed edits now preserve the source IANA zone, repeated-hour choice
-  and skipped-hour validation independently of account/display zone; metadata-only saves omit
-  timing fields. One focused `nice -n 15 pnpm exec vitest run` with `--maxWorkers=1` passed
-  **138 tests across event-draft, event-screens, today-view, screens and calendar-time-picker**
-  in 106.21 seconds at `8cd187f1` (only comments and this evidence changed afterward). Cross-client New York/Tokyo
-  accounts editing London series on different US/UK transition weeks, source-zone overlap/gap
-  checks and mounted metadata-only edits pass. Return navigation still uses the account zone;
-  existing all-day metadata edits still omit timing. Local timed-to-all-day conversion uses account
-  boundaries for serialization/preview/readback while retaining the source zone on toggle back.
-  Calendar-owned clock-only controls use UTC to avoid today's native DST normalization; selected
-  event date/source-zone validation remains authoritative. The actual iOS picker implementation
-  is covered under a transition-day clock in the focused harness. The editor cannot move existing events to
-  another calendar or switch display zones. It uses the stored provider zone and does not repair
-  missing provenance, unsupported recurrence rules or provider exceptions. Provider recurrence
-  expansion and live multi-client/device behavior remain unverified; wider P6 boxes stay open.
+  offer both instants with distinct accessible offset labels, preserve existing second occurrences
+  and maintain whole-minute duration through incomplete input, correction and occurrence switches.
+  Explicit end edits take precedence. Metadata-only saves omit timing fields.
+- Local all-day conversion uses account-zone boundaries for serialization, preview and readback,
+  retaining the timed source zone for toggle back. Existing all-day calendar dates remain intact.
+  Return navigation uses the account zone. Timed create-retry matching compares instants even
+  when a provider returns a different zone or date.
+- The zone footnote uses the resolved interval, with a neutral IANA zone for unresolved input or
+  a clock-change interval. Candidate resolution has a bounded 128-entry cache. Calendar-owned
+  time-only controls use UTC so today's native DST transition cannot normalize another date's
+  valid clock; selected-date/source-zone validation remains authoritative. Shared picker code
+  is unchanged.
+- Historical initial evidence: **67 tests in two files** passed at
+  `d02308474127a4c32fd236ff0c44143cf4c5cf29`, followed by **69 tests** at published `d6ee301c`.
+  These earlier account-zone editor candidates did not prove faithful iOS clock display or
+  originating-zone editing; their clearance was withdrawn for the identified picker gap.
+- Historical integration evidence: **138 tests across five Calendar suites** passed in 106.21
+  seconds at `8cd187f1`, including source-zone cross-client editing, local all-day conversion,
+  and the actual iOS picker implementation under a simulated transition-day clock. The isolated
+  correction at `8c47cca1f` contains only editor changes on top of `d6ee301c`, with no P1/P7
+  commits or merge history.
+- Current isolated evidence: `nice -n 15 pnpm exec vitest run
+  apps/mobile/src/features/calendar/event-draft.test.ts
+  apps/mobile/src/features/calendar/event-screens.test.tsx
+  apps/mobile/src/features/calendar/calendar-time-picker.test.tsx --maxWorkers=1` passed **77 tests
+  across three suites** in 41.60 seconds at `8c47cca1fe7c1a92174e6b8ac956ded37cef5c57`.
+  The runtime and test files were verified unchanged from that commit; only this evidence record
+  changed during verification. This supersedes reliance on the historical/integrated receipts for
+  the isolated correction. Real device and full acceptance limits below still apply.
+- Remaining: quick-entry parsing, templates, second-zone rails, display-zone switching,
+  zone/calendar-set availability rechecks and hidden busy-calendar integration. The editor
+  cannot move existing events to another calendar and does not repair bad/missing provider-zone
+  provenance, unsupported recurrence rules or provider exceptions. Provider recurrence expansion,
+  native device appearance, narrow-screen and real assistive-technology behavior, live multi-client
+  operation and complete frozen-candidate verification remain unverified. The Calendar outcome
+  lead owns integration and final acceptance; wider P6 boxes remain open.
 
 ## P7 · Negotiate and attend
 

@@ -6,9 +6,11 @@ import {
   mailThreads,
   mailWorkspaceSettings,
   nativePushEvents,
+  workspaceChatMessages,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
-import { eq, sql } from "drizzle-orm";
+import { coordinatorHostScopes } from "@personal-os/domain";
+import { and, eq, sql } from "drizzle-orm";
 import { mailAgentHostConfig } from "../../apps/api/src/mail-host-service.js";
 import { createWorkspaceAgentHostService } from "../../apps/api/src/workspace-agent-host-service.js";
 import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
@@ -488,7 +490,7 @@ describe("Manage Mail host binding", () => {
       arguments: {},
     });
     expect(setup.structuredContent).toMatchObject({
-      result: { bootstrap: expect.stringContaining("register_managed_mail_host") },
+      result: { bootstrap: expect.stringContaining("register_workspace_agent") },
     });
     const first = await agent.client.callTool({
       name: "register_managed_mail_host",
@@ -505,6 +507,7 @@ describe("Manage Mail host binding", () => {
     ).result;
     expect(schedule.lastObservedAt).toBeNull();
     expect(bootstrap).toContain(schedule.id);
+    expect(bootstrap).toContain("load_workspace_instructions with workspace mail");
     // A valid old row may store scopes in either order. Never match additional scopes.
     const setScopes = async (scopes: string[]) => {
       await f.db
@@ -568,8 +571,8 @@ describe("Manage Mail host binding", () => {
     ]);
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 4,
-        instructions: expect.stringContaining("get_managed_mail_state"),
+        version: 5,
+        instructions: expect.stringContaining("process_workspace_chat with workspace mail"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },
     });
@@ -580,5 +583,178 @@ describe("Manage Mail host binding", () => {
     await expect(agent.api.loadManagedMailHostInstructions(load)).rejects.toMatchObject({
       status: 401,
     });
+  });
+});
+
+describe("Mail on the shared workspace channel turn", () => {
+  let f: WorkspaceFixture;
+  beforeAll(async () => {
+    f = await createMcpWorkspaceFixture();
+  }, 120_000);
+  afterAll(async () => {
+    await f?.close();
+  });
+  it("claims once and replies as mail through process_workspace_chat, with process_mail_chat as an alias", async () => {
+    const agent = await f.connectAgent(["mail:read", "mail:write"]);
+    async function call<T>(name: string, args: Record<string, unknown>) {
+      const result = await agent.client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      return (result.structuredContent as { result: T }).result;
+    }
+    const { schedule } = await call<{ schedule: { id: string; version: number } }>(
+      "register_workspace_agent",
+      {
+        workspace: "mail",
+        hostSurface: "codex_desktop",
+        hostAutomationId: "shared-turn",
+        trigger: {
+          type: "recurring",
+          recurrence: { type: "interval", everyMinutes: 60, timeZone: "UTC" },
+        },
+        nextExpectedAt: "2026-10-11T16:00:00Z",
+      },
+    );
+    const binding = { scheduleId: schedule.id, expectedVersion: schedule.version };
+    const human = await connectHumanFinanceClient(f);
+    const first = {
+      id: crypto.randomUUID(),
+      text: "What needs me today?",
+      workspace: "mail" as const,
+    };
+    const second = {
+      id: crypto.randomUUID(),
+      text: "Anything from Sam?",
+      workspace: "mail" as const,
+    };
+    await human.postManagerMessage(first);
+    await human.postManagerMessage(second);
+
+    // Another workspace's channel is refused, through MCP and the API.
+    const refused = await agent.client.callTool({
+      name: "process_workspace_chat",
+      arguments: { workspace: "finances", ...binding },
+    });
+    expect(refused.isError).toBe(true);
+    for (const workspace of ["finances", "tasks", "calendar"] as const)
+      await expect(agent.api.workspaceChatTurn({ workspace, ...binding })).rejects.toMatchObject({
+        status: 404,
+      });
+    // Other grants never reach the Mail channel, even with the right schedule.
+    const coordinator = await f.connectAgent([...coordinatorHostScopes]);
+    const tools = (await coordinator.client.listTools()).tools.map((tool) => tool.name);
+    expect(tools).not.toContain("process_workspace_chat");
+    expect(tools).not.toContain("process_mail_chat");
+    await expect(
+      coordinator.api.workspaceChatTurn({ workspace: "mail", ...binding }),
+    ).rejects.toMatchObject({ status: 403 });
+    const finance = await f.connectAgent(["finances:read", "finances:write", "finances:maintain"]);
+    await expect(
+      finance.api.workspaceChatTurn({ workspace: "mail", ...binding }),
+    ).rejects.toMatchObject({ status: 403 });
+    const outsider = await f.connectAgent(["mail:read", "mail:write"]);
+    await expect(
+      outsider.api.workspaceChatTurn({ workspace: "mail", ...binding }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    // The shared turn claims each pending message once; the alias sees the same queue.
+    const claimed = await call<{ pending: { id: string; deliveryId: string }[] }>(
+      "process_workspace_chat",
+      { workspace: "mail", ...binding },
+    );
+    expect(claimed.pending.map((m) => m.id)).toEqual([first.id, second.id]);
+    expect(await call("process_mail_chat", binding)).toEqual({ pending: [] });
+    // Recent context names who spoke; after an answer the agent's reply speaks as mail.
+    expect(await call("process_workspace_chat", { workspace: "mail", ...binding })).toEqual({
+      pending: [],
+    });
+
+    const [a, b] = claimed.pending;
+    if (!a || !b) throw new Error("Missing claimed messages");
+    const answerA = { deliveryId: a.deliveryId, messageId: a.id, text: "Two replies are waiting." };
+    const generic = await call<{ reply: { id: string; author: string; answeredBy: string } }>(
+      "process_workspace_chat",
+      { workspace: "mail", ...binding, reply: answerA },
+    );
+    expect(generic).toEqual({
+      pending: [],
+      reply: { id: expect.any(String), author: "mail", answeredBy: "Mail agent on Codex" },
+    });
+    // Repeating the same reply through the alias returns the same stored reply.
+    expect(await call("process_mail_chat", { ...binding, reply: answerA })).toEqual(generic);
+    const alias = await call<{ reply: { id: string; author: string; answeredBy: string } }>(
+      "process_mail_chat",
+      {
+        ...binding,
+        reply: { deliveryId: b.deliveryId, messageId: b.id, text: "Not since Tuesday." },
+      },
+    );
+    expect(alias.reply).toMatchObject({ author: "mail", answeredBy: "Mail agent on Codex" });
+    expect(await agent.api.mailChatTurn({ ...binding, reply: answerA })).toEqual(generic);
+    const third = { id: crypto.randomUUID(), text: "Thanks", workspace: "mail" as const };
+    await human.postManagerMessage(third);
+    const next = await agent.api.workspaceChatTurn({ workspace: "mail", ...binding });
+    expect(next.recent).toContainEqual({
+      id: generic.reply.id,
+      text: answerA.text,
+      replyTo: a.id,
+      authorKind: "agent",
+      author: "mail",
+      answeredBy: "Mail agent on Codex",
+    });
+    expect(next.recent).toContainEqual({
+      id: third.id,
+      text: third.text,
+      replyTo: null,
+      authorKind: "person",
+    });
+    const [pendingThird] = next.pending;
+    if (!pendingThird) throw new Error("Missing third message");
+    await agent.api.workspaceChatTurn({
+      workspace: "mail",
+      ...binding,
+      reply: { deliveryId: pendingThird.deliveryId, messageId: third.id, text: "Any time." },
+    });
+    await expect(
+      agent.api.workspaceChatTurn({
+        workspace: "mail",
+        ...binding,
+        reply: { ...answerA, text: "A different answer" },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const history = await human.getManagerConversation("UTC", undefined, "mail");
+    expect(history.queued).toBe(0);
+    expect(history.messages).toEqual([
+      expect.objectContaining({ id: first.id, authorKind: "person" }),
+      expect.objectContaining({ id: second.id, authorKind: "person" }),
+      expect.objectContaining({
+        id: generic.reply.id,
+        authorKind: "agent",
+        author: "mail",
+        answeredBy: "Mail agent on Codex",
+      }),
+      expect.objectContaining({
+        id: alias.reply.id,
+        author: "mail",
+        answeredBy: "Mail agent on Codex",
+      }),
+      expect.objectContaining({ id: third.id, authorKind: "person" }),
+      expect.objectContaining({ text: "Any time.", author: "mail" }),
+    ]);
+    expect(history.messages.filter((m) => m.authorKind === "person")).not.toContainEqual(
+      expect.objectContaining({ author: expect.anything() }),
+    );
+    // The Finance channel is untouched.
+    expect(
+      await f.db
+        .select({ id: workspaceChatMessages.id })
+        .from(workspaceChatMessages)
+        .where(
+          and(
+            eq(workspaceChatMessages.userId, f.owner.id),
+            eq(workspaceChatMessages.workspace, "finances"),
+          ),
+        ),
+    ).toEqual([]);
   });
 });

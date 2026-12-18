@@ -8650,6 +8650,30 @@ export const managedMailDismissals = pgTable(
   ],
 );
 
+/**
+ * The person's own changes to a workspace agent's default steps: steps turned off, reworded or
+ * added. Only the person writes it; the instruction loader applies it to the pack it serves.
+ */
+export const workspaceAgentStepOverlays = pgTable(
+  "workspace_agent_step_overlays",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").notNull(),
+    overlay: jsonb("overlay")
+      .$type<import("@personal-os/domain").FinanceAgentStepOverlay>()
+      .notNull(),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace] }),
+    check("workspace_agent_step_overlays_workspace_check", sql`${table.workspace} IN ('finances')`),
+    check("workspace_agent_step_overlays_version_check", sql`${table.version} > 0`),
+  ],
+);
+
 // One owner-scoped inbox for each workspace agent. Replies reference exactly one queued message.
 export const workspaceChatMessages = pgTable(
   "workspace_chat_messages",
@@ -8692,4 +8716,15 @@ export const workspaceChatMessages = pgTable(
       sql`${t.replyTo} IS NULL OR ${t.authorKind} = 'agent'`,
     ),
   ],
+);
+
+// The Finance mirror handles new inserts while one serialized scan drains old messages.
+export const financeChannelCopyProgress = pgTable(
+  "finance_channel_copy_progress",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    lastId: uuid("last_id"),
+    processed: bigint("processed", { mode: "bigint" }).notNull().default(sql`0`),
+  },
+  (t) => [check("finance_channel_copy_singleton", sql`${t.singleton}`)],
 );

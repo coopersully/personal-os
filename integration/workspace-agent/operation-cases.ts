@@ -2,6 +2,12 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  mailChatTurn: {
+    kind: "equivalent",
+    tool: "process_mail_chat",
+    reason:
+      "The Mail-only HTTP turn is kept for existing Mail hosts; process_mail_chat and process_workspace_chat both use the shared workspace channel turn.",
+  },
   getFinanceReviewQueue: {
     kind: "equivalent",
     tool: "get_finance_review_queue",
@@ -215,6 +221,11 @@ export const workspaceApiExceptions = {
     kind: "owner_interaction",
     reason:
       "Live conversation history belongs to the human owner; agents receive only the fixed batch captured by canonical maintenance, never a pre-start queue scan.",
+  },
+  updateFinanceAgentSteps: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person turns the Finance agent's steps on or off, rewords them or adds their own. Agents read the same steps through get_finance_agent_steps and cannot change their own instructions.",
   },
   sendFinanceConversationMessage: {
     kind: "owner_interaction",

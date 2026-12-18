@@ -54,6 +54,7 @@ import { createCalendarStewardshipService } from "./calendar-stewardship-service
 import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
+import { createCoordinatorHostService } from "./coordinator-host-service.js";
 import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
@@ -61,6 +62,7 @@ import { createEmailDelivery } from "./email-delivery.js";
 import { AppError, errorResponse } from "./errors.js";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
+import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
@@ -146,8 +148,10 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
+import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
@@ -191,6 +195,7 @@ import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
+import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -733,6 +738,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
+  const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -1900,6 +1906,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerWorkspaceAgentChatRoutes(app, {
+    mail: { hosts: managedMailHosts, scope: "mail:write" },
+  });
+  registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,
@@ -2011,6 +2021,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       }),
   });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
+  registerFinanceAgentStepsRoutes({
+    app,
+    steps: createFinanceAgentStepsService({ db: dependencies.db, now }),
+  });
 
   registerActiveReminderRoutes({ app, activeReminders });
   registerReminderRoutes({ app, mutationContext, reminders });

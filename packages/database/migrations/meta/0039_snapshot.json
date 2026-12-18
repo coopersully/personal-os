@@ -1,6 +1,6 @@
 {
-  "id": "bce16c4b-d8c5-4651-abf8-84539a1d274d",
-  "prevId": "8f3f7e52-1a0b-4389-a0b6-ee6b72d11e67",
+  "id": "4d98aab0-f001-4b4c-a517-074fb4a1e3bb",
+  "prevId": "50f9a0db-82c8-4643-aaf3-a5cb150be01d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -264,83 +264,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.active_reminder_preferences": {
-      "name": "active_reminder_preferences",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "default_active_reminder": {
-          "name": "default_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "default_task_active_reminder": {
-          "name": "default_task_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_reminder_active_reminder": {
-          "name": "default_reminder_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "active_reminder_preferences_user_id_users_id_fk": {
-          "name": "active_reminder_preferences_user_id_users_id_fk",
-          "tableFrom": "active_reminder_preferences",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "active_reminder_preferences_revision_check": {
-          "name": "active_reminder_preferences_revision_check",
-          "value": "\"active_reminder_preferences\".\"revision\" > 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.agent_access_work_item_snapshots": {
@@ -9493,6 +9416,44 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_channel_copy_progress": {
+      "name": "finance_channel_copy_progress",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "last_id": {
+          "name": "last_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "processed": {
+          "name": "processed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_copy_singleton": {
+          "name": "finance_channel_copy_singleton",
+          "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_classification_decisions": {
@@ -30496,13 +30457,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "active_reminder": {
-          "name": "active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "title": {
           "name": "title",
           "type": "text",
@@ -30661,34 +30615,6 @@
         }
       },
       "indexes": {
-        "reminders_active_owner_due_idx": {
-          "name": "reminders_active_owner_due_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "due_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"reminders\".\"active_reminder\" = true AND \"reminders\".\"completed_at\" IS NULL AND \"reminders\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "reminders_user_due_idx": {
           "name": "reminders_user_due_idx",
           "columns": [
@@ -34939,6 +34865,89 @@
         "waitlist_email_normalized": {
           "name": "waitlist_email_normalized",
           "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.workspace_agent_step_overlays": {
+      "name": "workspace_agent_step_overlays",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace": {
+          "name": "workspace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "overlay": {
+          "name": "overlay",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "workspace_agent_step_overlays_user_id_users_id_fk": {
+          "name": "workspace_agent_step_overlays_user_id_users_id_fk",
+          "tableFrom": "workspace_agent_step_overlays",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_agent_step_overlays_user_id_workspace_pk": {
+          "name": "workspace_agent_step_overlays_user_id_workspace_pk",
+          "columns": [
+            "user_id",
+            "workspace"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workspace_agent_step_overlays_workspace_check": {
+          "name": "workspace_agent_step_overlays_workspace_check",
+          "value": "\"workspace_agent_step_overlays\".\"workspace\" IN ('finances')"
+        },
+        "workspace_agent_step_overlays_version_check": {
+          "name": "workspace_agent_step_overlays_version_check",
+          "value": "\"workspace_agent_step_overlays\".\"version\" > 0"
         }
       },
       "isRLSEnabled": false

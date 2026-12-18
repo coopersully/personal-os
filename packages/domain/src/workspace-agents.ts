@@ -40,6 +40,21 @@ export type WorkspaceAgentDefinition = {
 
 export const managedMailHostScopes = ["mail:read", "mail:write"] as const;
 export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
+/**
+ * The coordinator ranks Today, keeps the decision stack and passes requests to workspace agents.
+ * It reads every workspace but writes only Today and specialist requests.
+ */
+export const coordinatorHostScopes = [
+  "today:read",
+  "today:delegate",
+  "today:publish",
+  "automations:read",
+  "mail:read",
+  "tasks:read",
+  "reminders:read",
+  "calendar:read",
+  "finances:read",
+] as const;
 
 const mailScopeRule = { kind: "exact", scopes: managedMailHostScopes } as const;
 
@@ -81,7 +96,10 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
     key: "coordinator",
     name: "nohmi",
     owns: ["Today's ranking and decision stack", "anything no workspace agent owns"],
-    host: null,
+    host: {
+      scopes: { kind: "exact", scopes: coordinatorHostScopes },
+      triggers: ["recurring", "scheduled"],
+    },
   },
 };
 
@@ -98,6 +116,10 @@ const textingRoutineHost = {
 function matchesScopes(rule: HostScopeRule, scopes: readonly string[]) {
   if (rule.kind === "includes") return scopes.includes(rule.scope);
   return scopes.length === rule.scopes.length && rule.scopes.every((s) => scopes.includes(s));
+}
+
+export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
+  return matchesScopes({ kind: "exact", scopes: coordinatorHostScopes }, scopes);
 }
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {

@@ -4,12 +4,11 @@ import {
   createManagedMailListSchema,
   idSchema,
   loadManagedMailHostSchema,
-  loadWorkspaceAgentInstructionsSchema,
   publishMailStatusSchema,
   registerManagedMailHostSchema,
-  registerWorkspaceAgentHostSchema,
   updateManagedMailListSchema,
   upsertManagedMailDecisionSchema,
+  workspaceChatTurnSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
@@ -30,21 +29,10 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Read or answer Mail chat",
       description:
-        "Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.",
-      inputSchema: {
-        scheduleId: idSchema,
-        expectedVersion: z.int().positive(),
-        waitSeconds: z.int().min(0).max(10).optional(),
-        reply: z
-          .object({
-            deliveryId: idSchema,
-            messageId: idSchema,
-            text: z.string().trim().min(1).max(4000),
-          })
-          .optional(),
-      },
+        "Alias of process_workspace_chat with workspace mail, kept for existing Mail hosts. Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.",
+      inputSchema: workspaceChatTurnSchema,
     },
-    async (input) => apiResult(() => api.mailChatTurn(input)),
+    async (input) => apiResult(() => api.workspaceChatTurn({ workspace: "mail", ...input })),
   );
   server.registerTool(
     "publish_mail_inbox_status",
@@ -75,33 +63,6 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
       inputSchema: {},
     },
     async () => apiResult(() => api.getManagedMailHostSetup()),
-  );
-  const mail = { workspace: z.literal("mail") };
-  const [desktop, routine] = registerWorkspaceAgentHostSchema.options;
-  server.registerTool(
-    "register_workspace_agent",
-    {
-      title: "Register a workspace agent",
-      description:
-        "Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.",
-      inputSchema: z.discriminatedUnion("hostSurface", [
-        desktop.extend(mail),
-        routine.extend(mail),
-      ]),
-    },
-    async ({ workspace: _workspace, ...input }) =>
-      apiResult(() => api.registerManagedMailHost(input)),
-  );
-  server.registerTool(
-    "load_workspace_instructions",
-    {
-      title: "Load workspace agent instructions",
-      description:
-        "Pass workspace mail on the original connection to load the current workflow and record this invocation and its next scheduled time.",
-      inputSchema: loadWorkspaceAgentInstructionsSchema.extend(mail),
-    },
-    async ({ workspace: _workspace, ...input }) =>
-      apiResult(() => api.loadManagedMailHostInstructions(input)),
   );
   server.registerTool(
     "register_managed_mail_host",

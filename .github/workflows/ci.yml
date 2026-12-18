@@ -530,6 +530,10 @@ jobs:
       - name: Compile native overlay
         working-directory: apps/desktop
         run: pnpm exec tauri build --debug --no-bundle ${{ matrix.tauri_config }}
+        env:
+          # The macOS renderer is the Expo export, which exceeds Node's default heap like the
+          # other Expo export jobs.
+          NODE_OPTIONS: --max-old-space-size=4096
       # The static check plus a headless start: a bundle that throws during startup is a blank
       # window that compiles cleanly.
       - name: Check and start the Expo desktop export

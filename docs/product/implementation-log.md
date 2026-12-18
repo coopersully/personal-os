@@ -832,7 +832,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
 
 ## Active cards reconciliation on the feature branch
 
-The current baseline uses 0231 and 0232 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
+The current baseline uses 0232 and 0233 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
 The daily brief, desktop card inventory and fallback source reads filter shared Tasks by assignment.
 These changes are pending release.
 

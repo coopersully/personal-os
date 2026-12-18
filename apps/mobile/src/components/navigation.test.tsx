@@ -351,10 +351,8 @@ it("opens the existing screen for a result and closes the search", async () => {
     params: { id: "t1", kind: "task" },
   });
   await open(/Dentist invoice/);
-  expect(h.navigate).toHaveBeenLastCalledWith({
-    pathname: "/mail",
-    params: { mailSearch: "Dentist invoice" },
-  });
+  // This legacy result has no valid thread ID. Keep the subject out of history.
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
   await open(/Dental Group/);
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction",

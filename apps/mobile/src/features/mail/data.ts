@@ -86,14 +86,15 @@ export function useMailThreads(
 ) {
   const { api, owner, epoch } = useMail();
   const typed = search.trim();
-  const [settled, setQuery] = useState({ typed, owner, epoch });
-  // Never issue the previous session's debounced term under the next owner.
-  const query = settled.owner === owner && settled.epoch === epoch ? settled.typed : typed;
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery({ typed, owner, epoch }), 250);
-    return () => clearTimeout(timer);
-  }, [typed, owner, epoch]);
   const target = scopeTarget(scope);
+  const context = JSON.stringify([owner, epoch, target, accountIds, listId, rules, enabled]);
+  const [settled, setQuery] = useState({ typed, context });
+  // Never send an old term during a session or inbox switch, or after clearing a search.
+  const query = typed && settled.context === context ? settled.typed : typed;
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery({ typed, context }), 250);
+    return () => clearTimeout(timer);
+  }, [typed, context]);
   const threads = useInfiniteQuery({
     queryKey: [
       "mail",
@@ -102,6 +103,7 @@ export function useMailThreads(
       target,
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(query ? [{ epoch }] : []),
       ...(listId ? [{ listId }] : []),
       ...(rules ? [{ rules }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),

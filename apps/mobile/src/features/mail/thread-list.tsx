@@ -124,7 +124,7 @@ export function MailThreadList({
   const controls = useContext(InboxControls);
   const inboxFilter = !onBack ? controls?.accountIds : undefined;
   const { timeZone, owner, api, epoch } = useMail();
-  const privateSearch = usePrivateMailSearch(owner, epoch);
+  const privateSearch = usePrivateMailSearch(browser ? undefined : owner, epoch);
   const mailSearch = privateSearch.read(routeSearch);
   const expired = !browser && mailSearch === undefined;
   const showLists = !!controls && !onBack;
@@ -493,7 +493,7 @@ export function MailThreadList({
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
       {filtersOpen && (
         <MailSearchFilters
-          key={searchText}
+          key={JSON.stringify([owner, epoch, browser?.accountIds ?? inboxFilter, searchText])}
           query={searchText}
           timeZone={timeZone}
           accounts={inScope}

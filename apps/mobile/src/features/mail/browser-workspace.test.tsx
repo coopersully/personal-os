@@ -234,6 +234,26 @@ describe("addresses", () => {
     expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
   });
 
+  it("keeps a private Mail search in its originating inbox and history entry", () => {
+    const view = show(`?account=${work}`);
+    list().browser.search("filename:contract.pdf");
+    const route = new URL(String(h.navigate.mock.calls.at(-1)?.[0]), "https://example.test");
+    h.search = route.search;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(list().browser.query).toBe("filename:contract.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail", undefined);
+    h.search = `${route.search.replace(work, home)}&thread=${thread}&compose=reply`;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}`, { replace: true });
+    h.search = route.search;
+    view.rerender(<BrowserMailWorkspace />);
+    expect(list().browser.query).toBe("filename:contract.pdf");
+    expect(JSON.stringify(h.navigate.mock.calls)).not.toContain("contract");
+  });
+
   it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {
     show(`?account=${work}&mailbox=${receipts}&unread=1`);
     expect(screen.queryByRole("combobox")).toBeNull();

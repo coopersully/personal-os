@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+/** The exact opaque route form is reserved. Other typed links are legacy searches. */
+export function isMailSearchReference(route: string) {
+  return /^~mail-search-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu.test(route);
+}
+
 export type MailSearch = {
   text: string;
   from: string;

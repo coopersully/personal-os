@@ -47,9 +47,9 @@ const views = [
 const splitMinimumWidth = 900;
 
 /**
- * Mail in the browser (NOH-151). The address is the state: accounts, mailbox, list scope, search,
- * the open conversation and the `layout=desktop` split view all read and write the shared Mail
- * destination, so reload, back and links reopen the same view. A conversation opened from the
+ * Mail in the browser (NOH-151). Accounts, mailbox, list scope, the open conversation and the
+ * `layout=desktop` split view use the shared Mail destination. Private search references support
+ * Back within this session and expire on reload. A conversation opened from the
  * list closes back to that list. The workspace header, sidebar and dock own the account, view,
  * mailbox and search controls, so this page shows only the list and the reader.
  */
@@ -69,7 +69,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const t = useTheme();
   const navigate = useRendererNavigate();
   const { api, owner, epoch } = useMail();
-  const privateSearch = usePrivateMailSearch(owner, epoch);
+  const searchScope = JSON.stringify([[...destination.accounts].sort(), destination.mailbox]);
+  const privateSearch = usePrivateMailSearch(owner, epoch, searchScope);
   const query = privateSearch.read(destination.q ?? "");
   const accounts = useMailAccounts();
   const conversationLayout = useMailConversationLayout();
@@ -89,15 +90,16 @@ function Workspace({ destination }: { destination: MailDestination }) {
   };
   const selected = useQuery({
     queryKey: ["mail", owner, "selected-summary", threadId],
-    enabled: !!owner && !!threadId,
+    enabled: !!owner && !!threadId && query !== undefined,
     queryFn: async () => mailThreadSummarySchema.parse(await api.getMailThread(threadId ?? "")),
     gcTime: 0,
     retry: false,
   });
   const failure = selected.error;
-  const stale = failure
-    ? staleMailThread(destination, failure instanceof ApiClientError ? failure.status : undefined)
-    : null;
+  const stale =
+    query !== undefined && failure
+      ? staleMailThread(destination, failure instanceof ApiClientError ? failure.status : undefined)
+      : null;
   const staleHref = stale?.href;
   const staleNotice = stale?.notice;
   useEffect(() => {
@@ -147,7 +149,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const chooseAccounts = (next: string[]) => {
     const kept = next.length === allAccounts.length ? [] : next;
     const keepsFolder = !folder || !kept.length || kept.includes(folder.accountId);
-    go({ accounts: kept, thread: null, ...(keepsFolder ? {} : { mailbox: null }) });
+    go({ accounts: kept, thread: null, q: null, ...(keepsFolder ? {} : { mailbox: null }) });
   };
   const filters: ReactNode = (
     <View
@@ -168,7 +170,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
           name,
           icon,
           checked: scope === value && (!folder || scope === "drafts"),
-          toggle: () => go({ scope: value, mailbox: null, thread: null }),
+          toggle: () =>
+            go({ scope: value, mailbox: null, thread: null, ...(folderId ? { q: null } : {}) }),
         }))}
       />
       {/* "across all inboxes" is one phrase: a narrow list wraps before it, never inside it. */}
@@ -262,7 +265,10 @@ function Workspace({ destination }: { destination: MailDestination }) {
     return (
       <View style={{ padding: spacing.page }}>
         <Text style={{ color: t.ink }}>Search expired. Enter your search again.</Text>
-        <button type="button" onClick={() => go({ q: null }, { replace: true })}>
+        <button
+          type="button"
+          onClick={() => go({ q: null, thread: null, compose: null }, { replace: true })}
+        >
           Clear search
         </button>
       </View>

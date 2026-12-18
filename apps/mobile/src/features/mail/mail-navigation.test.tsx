@@ -24,6 +24,7 @@ const nav = vi.hoisted(() => ({
   empty: false,
   thirdAccount: false,
   navigate: vi.fn(),
+  setParams: vi.fn(),
   replace: vi.fn(),
 }));
 vi.mock("react-native", async () => {
@@ -128,6 +129,7 @@ afterEach(() => {
   resources.connectors = [];
   resources.workspace = undefined;
   nav.navigate.mockClear();
+  nav.setParams.mockClear();
   nav.replace.mockClear();
 });
 it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
@@ -246,6 +248,7 @@ it("names a single inbox and counts a partial selection across three accounts", 
   render(<MailNavigation />);
   const school = screen.getByRole("checkbox", { name: "School" });
   fireEvent.click(school);
+  expect(nav.setParams).toHaveBeenCalledWith({ mailSearch: "" });
   expect(screen.getByText("2 inboxes")).toBeVisible();
   expect(screen.getByText("across")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));

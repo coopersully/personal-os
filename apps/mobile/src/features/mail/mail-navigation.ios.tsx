@@ -1,5 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { router, usePathname } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
@@ -12,6 +13,7 @@ import { useMail, useMailAccounts, useMailUpkeep } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
+import { clearInboxSearch } from "./private-search";
 
 const folderIcons = {
   inbox: "inbox",
@@ -35,7 +37,9 @@ function MailPages() {
 
   const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
-  const queue = useMailQueue(useMail(), installed);
+  const mail = useMail();
+  const client = useContext(QueryClientContext);
+  const queue = useMailQueue(mail, installed);
   const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
   const accountQuery = useMailAccounts();
@@ -61,6 +65,11 @@ function MailPages() {
     [connectors.data],
   );
   const [excluded, setExcluded] = useState<string[]>([]);
+  const changeInboxes = (change: Parameters<typeof setExcluded>[0]) => {
+    clearInboxSearch(client, mail.owner, mail.epoch);
+    router.setParams({ mailSearch: "" });
+    setExcluded(change);
+  };
   const previous = useRef<"/mail" | "/mail/review" | "/mail/chat">("/mail");
   useEffect(() => {
     if (path === "/mail" || path === "/mail/review" || path === "/mail/chat")
@@ -86,7 +95,7 @@ function MailPages() {
     }
   }, [path, sender, accountQuery.isSuccess, accountQuery.isError]);
   const toggle = (id: string, checked: boolean) =>
-    setExcluded((ids) => (checked ? ids.filter((i) => i !== id) : [...new Set([...ids, id])]));
+    changeInboxes((ids) => (checked ? ids.filter((i) => i !== id) : [...new Set([...ids, id])]));
   const scope =
     folder === "scheduled"
       ? {
@@ -130,7 +139,7 @@ function MailPages() {
             icon: "inbox",
             name: "All inboxes",
             checked: all,
-            toggle: () => setExcluded(all ? accounts.map((a) => a.accountId) : []),
+            toggle: () => changeInboxes(all ? accounts.map((a) => a.accountId) : []),
           },
           ...byDisplayName(accounts, inboxName).map((a) => ({
             id: a.accountId,

@@ -68,9 +68,9 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         (workspace.id === "finances" && path.startsWith("/finance-")),
     ) ?? workspaces[0];
   const isSettings = path === "/settings" || path.startsWith("/settings/");
-  const privateSearch = usePrivateMailSearch(auth.user?.id, session.epoch?.());
   // Mail lists resolve the same session-bound reference and search on the server.
   const isMail = !isSettings && current.id === "mail";
+  const privateSearch = usePrivateMailSearch(isMail ? auth.user?.id : undefined, session.epoch?.());
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);

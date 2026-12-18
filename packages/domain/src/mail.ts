@@ -13,6 +13,7 @@ import type { AgentMutationPolicy } from "./feature-contracts.js";
 
 export {
   formatMailSearch,
+  isMailSearchReference,
   type MailSearch,
   mailSearchDateError,
   parseMailSearch,

@@ -9,7 +9,16 @@ import type {
   ManagedMailList,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
@@ -21,7 +30,7 @@ import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
-import { readMailSearch } from "./private-search";
+import { clearInboxSearch, readMailSearch, usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
@@ -501,6 +510,50 @@ function expectPrivateSearch(expected: string) {
   expect(readMailSearch(client, h.owner, h.epoch + 1, token)).toBeUndefined();
   return token as string;
 }
+
+it("keeps a private Mail search while reading and expires it after leaving", () => {
+  vi.useFakeTimers();
+  const view = renderHook(() => usePrivateMailSearch(h.owner, h.epoch), {
+    wrapper: ({ children }) => wrap(children),
+  });
+  const first = view.result.current.save("from:ada");
+  act(() => {
+    vi.advanceTimersByTime(31 * 60_000);
+  });
+  expect(view.result.current.read(first)).toBe("from:ada");
+  clearInboxSearch(client, h.owner, h.epoch);
+  expect(view.result.current.read(first)).toBeUndefined();
+  const second = view.result.current.save("filename:plan.pdf");
+  view.unmount();
+  expect(readMailSearch(client, h.owner, h.epoch, second)).toBe("filename:plan.pdf");
+  act(() => {
+    vi.advanceTimersByTime(31 * 60_000);
+  });
+  expect(readMailSearch(client, h.owner, h.epoch, second)).toBeUndefined();
+});
+
+it("never debounces a private Mail search into a different inbox", async () => {
+  const page = (account: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  h.params = { mailSearch: "from:ada" };
+  const view = render(page("work"));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "from:ada", accountIds: ["work"] }),
+    ),
+  );
+  h.summaries.mockClear();
+  h.params = {};
+  view.rerender(page("personal"));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ accountIds: ["personal"] })),
+  );
+  expect(h.summaries).not.toHaveBeenCalledWith(expect.objectContaining({ query: "from:ada" }));
+});
 
 it("edits typed Mail search filters and previews the matching message without reading bodies", async () => {
   h.params = {

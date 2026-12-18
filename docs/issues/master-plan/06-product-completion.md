@@ -80,6 +80,16 @@
 
 ## F8 · Release and research
 
+**Clients and release · F8 auth** — On `c193d15b4`, an old session retained Calendar read after a
+Finances-only downgrade. At `6c42834fc` (rebased unchanged to `922adb9e0`), 16 focused checks
+passed, including an isolated PostgreSQL rehearsal over Finance migration 0239 at `8e2876a57`.
+Both invitation paths bound the grants. Preferences could not expand them. The old session and
+bearer lost Calendar access and only the person could edit Finance upkeep.
+
+Keep restricted invitations disabled. After 0239 lands on main, allocate and replay the account
+migration. I1 must recheck [account grants and revision](../../../apps/api/src/account-entitlements.ts)
+at dispatch. Browser, device, background delivery, MCP and export acceptance remain open.
+
 - [ ] Bind the invite’s workspace grants atomically at redemption. Intersect sessions and agent scopes with current entitlements on each request and dispatch. Test both invitation paths, visibility edits and stale credentials. A Finances-only user can edit personal upkeep but gets no Calendar data through API, links, search, Today, notifications, MCP or export.
 - [ ] Classify benchmark features for first release or follow-up. Test [the release bar](../../product/master-plan.md#first-complete-release) on identified iPhone, Mac and web builds. Time first useful action without agent setup, then measure saved time, decision errors and unaided completion on the same data. Require full I6–I8 coverage before sign-off.
 - [ ] Exercise the [beta journeys](../../knowledge/what-nohmi-is.md) in order. Verify Cooper’s daily use, Grant’s mobile Calendar flow and Jacob’s Finances-only invitation on a signed build. Check restricted access through Today, links, chat, tools and exports. Allow personal automation editing only within the granted workspaces. Gate experiments separately.

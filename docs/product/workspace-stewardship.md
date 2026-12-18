@@ -5,6 +5,26 @@
 
 ## Product definition
 
+The [first product priority](master-design.md#product-priorities) is a workspace people can use fully
+by hand. Upkeep should remove repeated work from that experience. Compare the same job with
+upkeep off and on. Success means less sorting, fewer interruptions and simpler choices while the
+person can still find and correct every result.
+
+### What belongs in the decision inbox
+
+- Handle authorized, well-understood work quietly. Keep receipts in Activity and make reversible
+  changes easy to undo. Routine successes and automatic retries need no answer.
+- When judgment is needed, gather the relevant evidence first. Ask one specific question with a
+  recommended answer and its consequence. Prefer yes or no. If the evidence cannot support a
+  recommendation, ask for the missing fact or show the specific repair.
+- Show a decision once across workspaces. Today, workspace Reviews and authorized channels refer
+  to the same underlying question. Resolving it anywhere clears it everywhere. Deferring it preserves
+  the question. A repeat scan alone cannot justify asking again.
+- Apply the answer to the exact record under current permissions. A one-time answer never becomes
+  an ongoing rule without the required preview and approval.
+
+### Workspace responsibility
+
 A workspace steward is nohmi's persistent expert behavior for one product workspace. It maintains
 that workspace's living ledger, applies approved domain knowledge and rules, completes authorized
 work, isolates questions that require human judgment, learns from answers and safe reinforced

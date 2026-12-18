@@ -8,6 +8,8 @@
 
 ## F1 · One defensible Finance answer
 
+- [ ] With upkeep off, search across a bank and a card, identify a recurring charge, correct its category and trace the change through spending, budget and forecast. Show the source of each number and verify a card payment never counts as new spending. Repeat with upkeep and compare the questions the person had to answer.
+
 - [ ] **Finances** use one position and verdict across setup, glance, account screens, forecasts and MCP. Show which accounts, ownership shares, currency, obligations, evidence dates and pending exclusions contribute. Compare a negative amount, zero, missing inputs and mixed currencies on every client.
 - [ ] Surface reconciliation gap, evidence window and forecast hits, misses and unmeasured periods in web and mobile ledger checks. Distinguish a broken account from insufficient settled history. Keep manual-account forecasts unmeasured without independent evidence.
 - [ ] Show one repair on the affected account. Verify ledger replay with delayed posting, interest, missing historical direction, reconnect and a duplicate provider account. Observe the rate of false mismatches and withheld verdicts after rollout.

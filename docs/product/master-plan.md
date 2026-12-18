@@ -2,7 +2,7 @@
 
 ## Remaining work · December 17, 2026
 
-nohmi should be the place a person can trust to see what needs attention and act on it. Mail holds the conversation, Tasks holds the commitment, Calendar protects time and Finances explains the money. Today brings the relevant decisions together. Each action goes back to its owning record. A person can work directly, choose what to delegate and see what changed.
+Follow the [two product priorities](master-design.md#product-priorities) in order. First, make Mail, Tasks, Calendar and Finances each good enough to be someone's primary app for that part of life. Then use upkeep automations and one decision inbox to make each workspace take less effort to maintain. Judge each increment against the [direct and assisted journeys](workspaces.md#what-makes-a-workspace-worth-switching-to).
 
 **Start with the [six-epic delivery plan](../issues/master-plan/README.md)** for the proposed build order, handoffs, acceptance journeys and the mapping from requirements 0–12 below. It assumes the [open PR snapshot](../issues/master-plan/sources/README.md) lands. Use the [implementation log](implementation-log.md), code and release evidence for actual availability.
 

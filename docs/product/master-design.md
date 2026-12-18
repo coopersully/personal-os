@@ -9,6 +9,15 @@ For the proposed delivery sequence and the December branch assumptions, see the 
 
 ## 1. Decision and intentional scope expansion
 
+### Product priorities
+
+nohmi is an all-in-one app for organizing the different parts of a person's life. It has two goals, in order.
+
+1. **Make each workspace the app someone would choose on its own.** Someone who only uses Mail should want it as their everyday email client. Someone who only uses Finances should be able to understand and organize their money across institutions. The same standard applies to Tasks and Calendar. Bring the best everyday workflows together, make them easy to use across accounts and keep the depth people need when they want to take control. Every workspace must earn its place with automation turned off.
+2. **Give the person fewer, simpler decisions.** Upkeep automations organize the same records, carry out authorized work and prepare the choices that still need judgment. The decision inbox brings those choices together across workspaces. Show one concrete recommendation, why it matters and what accepting it will change. Let the person answer, adjust it or open the original record.
+
+When priorities compete, fix the underlying workspace first. A good suggestion to move a meeting still leaves the person stranded if they cannot inspect the conflict and reschedule it themselves.
+
 nohmi is a **personal harness**: the context, tools, and controls built around a person.
 The product target is a private, cross-device home for each person's commitments,
 communications, time, priorities, and money. It is a multi-user product: every account, credential,
@@ -45,7 +54,7 @@ has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmar
 
 ## 2. Product promise
 
-> At any moment, nohmi shows what matters next, what is actively happening, what is realistically still possible today, and what an authorized agent did or proposes to do.
+> I can organize my mail, commitments, time and money in one app. When I delegate upkeep, I can see what was handled and decide what's left.
 
 It must make useful action feel effortless while retaining the information density, fast paths, search, keyboard access, automation, and inspection a power user needs. Minimalism removes friction and decoration; it must not hide necessary information.
 

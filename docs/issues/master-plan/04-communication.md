@@ -8,6 +8,8 @@
 
 ## M1 · Complete Mail triage
 
+- [ ] With upkeep off, find a receipt across two inboxes, inspect the attachment, reply from the receiving account and file the thread. Verify keyboard and phone flows preserve sender identity, search position and provider state. Count every avoidable trip to a provider app.
+
 - [ ] **Mail** publish a per-account matrix for read, archive, labels, move, star, spam reversal, snooze, unsubscribe, attachments, drafts and send. Request incremental scopes only for selected actions. Keep provider filter creation separate from local rules.
 - [ ] Finish saved smart views by sender, account, date, attachment, message intent and reply state. Support keyboard triage and a bounded batch with “done for now”. Preserve selection and account identity across partial sync and result paging.
 - [ ] Add provider-supported spam and unsubscribe previews. Verify the actual provider action or supported list mechanism, never follow arbitrary body links. Explain scope and irreversible consequences. A list named “unsubscribe” has no external effect.
@@ -22,9 +24,11 @@
 - [ ] Default proactive silence to 10 pm–8 am locally. Support custom hours and “any time”. Default repeat eligibility to seven days with custom and never options. Recheck unresolved state, ownership and consequence before releasing held work. Direct replies bypass proactive delay.
 - [ ] Consolidate eligible items into one alert across workspaces. Route C6 assignment and join notifications and P5 ritual prompts through the same policy. Test zone changes, two hosts rediscovering one item, a changed consequence and resolution from another device.
 
-## M3 · One review destination
+## M3 · One decision inbox
 
-- [ ] **Reviews** compose an authenticated cross-workspace view for overflow with exact links back to domain decisions. Keep existing scoped views. Preserve filters, source health, stable pagination and focus. Never expose excluded counts or revert to an unrelated account screen.
+- [ ] Replay a mixed day with ordinary receipts, one missing invoice and a changed recurring bill. Apply only approved rules. Surface the two exceptions once each with evidence, a proposed answer and an edit path. Resolve one from its workspace and confirm the inbox and notification queue update without another prompt.
+
+- [ ] **Reviews** bring the outstanding choices into one authenticated decision inbox with exact links back to domain decisions. Keep existing scoped views. Preserve filters, source health, stable pagination and focus. Never expose excluded counts or revert to an unrelated account screen.
 - [ ] Use the shared decision card for eligible Mail, Tasks, Calendar, chat and Finance reviews. Show target, reason and effect. “later” defers presentation only. Continue after confirmed resolution. Provide buttons and keyboard actions alongside gestures.
 - [ ] Keep recovery steps visible until resolved by the domain. Distinguish waiting for a provider from needing the person. Test an expired proposal, denied source, stale offline card, revoked session and a deep link after sign-in.
 

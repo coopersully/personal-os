@@ -1,10 +1,15 @@
 # nohmi master plan
 
-**What needs me today, what can wait, and what changed while I was away?** A person should be able to answer those questions in a glance, act in any of four complete workspaces and leave routine upkeep to an external agent if they choose. The same records, controls and recovery paths need to work by hand.
+**First, make each workspace worth using on its own. Then reduce the work of keeping it organized.** The [product priorities](../../product/master-design.md#product-priorities) apply across all six epics. The epic numbers group related work. They do not put Mail or Finances behind the other workspaces.
 
 This is a **proposed delivery sequence** against the [master design](../../product/master-design.md) and [full requirements](../../product/master-plan.md). It assumes the [December 17 integration set](sources/README.md) lands with the replacement versions winning. That is a planning assumption, including for drafts. It changes no approval, pause, merge or release decision. None of the checkboxes below claim production acceptance.
 
 ## Start here
+
+1. **Prove the workspace.** Run the [everyday jobs](../../product/workspaces.md#what-makes-a-workspace-worth-switching-to) without an agent. Start with multi-account Mail in M1, Tasks capture and organization in C1–C2, Calendar editing and invitations in P2–P3, and the account-to-budget journey in F1–F3. Record where people need another app, redo work or cannot correct a result.
+2. **Prove the benefit of upkeep.** Repeat each job on the same data with authorized automation. Compare time, app switches, decisions and corrections. The [decision inbox](../../product/workspace-stewardship.md#what-belongs-in-the-decision-inbox) should remove routine steps while surfacing every unresolved choice. A lower count caused by missing data or hidden work fails the test.
+
+### Example across workspaces
 
 A booking arrives in Mail. Calendar recognizes the agreed time once, keeps its evidence and catches a conflict with a task. Tasks offers to move the work. The person sees one reason and one proposed time on Today, accepts it, then changes their mind. Undo restores only the unchanged reservation. If a provider disconnects halfway through, the booking survives, the move stays unresolved and the person sees one repair. The next review explains what actually happened.
 
@@ -13,9 +18,9 @@ A booking arrives in Mail. Calendar recognizes the agreed time once, keeps its e
 | [1. Commitments](01-commitments.md) · Tasks | Import a changed list without overwriting a local edit | A repeated or shared commitment survives edits, reminders, scheduling, completion and Undo across devices. |
 | [2. Personal development](02-personal-development.md) · Tasks | Show why one task matters | A goal and habit inform a review without treating missing observations as failures. |
 | [3. Intelligent planning](03-intelligent-planning.md) · Calendar with Today | Explain whether today's work fits | A new conflict produces a feasible, reversible plan without moving a hard commitment. |
-| [4. Communication](04-communication.md) · Messaging with Mail | Deliver one useful question across channels | A mixed request survives partial success, retries and ambiguous replies without duplicate actions. |
+| [4. Communication](04-communication.md) · Mail with Messaging | Find, answer and file a conversation across accounts | A mixed request survives partial success, retries and ambiguous replies without duplicate actions. |
 | [5. Personal intelligence](05-personal-intelligence.md) · Knowledge and agent platform | Explain and correct one recommendation | A correction follows the person across hosts while a revoked source immediately stops contributing. |
-| [6. Product completion](06-product-completion.md) · Release integration with Finances | Explain one withheld spending number | Finance evidence, supported clients, recovery and research pass together on identified builds. |
+| [6. Product completion](06-product-completion.md) · Finances with release integration | Trace a charge through a budget and forecast | Finance evidence, supported clients, recovery and research pass together on identified builds. |
 
 ### Decisions that change the backlog
 
@@ -23,7 +28,7 @@ The [December 13–14 refinements](sources/product.md#goals-and-habits) take pre
 
 ### Sequence and handoffs
 
-1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 inventories Mail capabilities and F1 checks Finance evidence. P1 can read existing commitments. Begin F5 inventory against the same baseline.
+1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 proves multi-account Mail and F1 checks Finance evidence. P1 can read existing commitments while P2–P3 exercise direct editing and invitation flows. Begin F5 inventory against the same baseline.
 2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 registers the Tasks agent before C6 enables automatic close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.
 3. **Combine outcomes.** P4 consumes C5, C6 and P2. D4 consumes D3 and P1. M4 consumes M2–M3 and I4. P5 consumes F1 and D3. F4 migrates Finance chat against I4. Keep partial outcomes visible during mixed versions.
 4. **Prove the complete product.** Run the end-to-end journeys below on F5–F8 release candidates. New migrations, affected contracts or a new candidate invalidate affected evidence. A withheld capability stays unavailable until its own gates pass.

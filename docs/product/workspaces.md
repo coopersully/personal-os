@@ -54,6 +54,24 @@ name, and the December 7 briefing above wins where they conflict.)
 During the day it updates the brief quietly unless a decision is needed, waiting matters,
 or the person's plans for today change.
 
+## What makes a workspace worth switching to?
+
+Start with a job someone currently splits across apps. Bring the whole job into one coherent experience.
+Keep the account, source and any provider limits visible where they affect the outcome. A person
+should be able to use just one workspace and get its full everyday value without setting up an agent.
+
+| Workspace | What the person can do directly | What upkeep can reduce to one decision |
+| --- | --- | --- |
+| Mail | Search work and personal accounts together, read the whole thread, reply from the right address and file it without switching apps. | After filing receipts under an approved rule, flag the one that asks for a response. “Reply about the missing invoice?” opens an editable draft. |
+| Finances | Follow a charge from a bank or card statement to a subscription, its budget impact and what remains before payday. Correct the category in place. | Match posted charges to known bills and show the exception. “Update the expected bill from $12 to $18?” shows the charges and changes only the forecast. |
+| Tasks | Capture work, organize a project, set a reminder and finish it from the day's list. | Identify a promise in Mail, check for an existing task and ask “Add the renewal to Friday’s list?” |
+| Calendar | Compare calendars, respond to invitations and move events while preserving private details. | Find a conflict and an available alternative. “Move the focus block to 3 pm?” leaves the meeting untouched. |
+
+For Mail, use Gmail and other dedicated mail clients as the quality bar. For Finances, combine
+the everyday jobs a person might spread across Rocket Money, Monarch, SoFi and their bank.
+These are experience references. Institutions remain authoritative for balances and transactions.
+Banking actions such as transferring money or paying a bill stay with the institution.
+
 ## Workspace summary
 
 | Workspace | Primary purpose | Meaning of maintained |

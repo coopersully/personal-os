@@ -185,4 +185,5 @@ for all six epics. Keep implementation and release evidence separate.
 - Adopt [Finance defaults](workspaces/finances.md#accepted-defaults--december-18), including
   irregular income, visible money-habit notes and optional report-only investment insights.
 - Cooper purchased nohmi.xyz through Namecheap and confirmed app and iPhone registration.
-  [Operations](operations.md) tracks the remaining verification. The purchase authorizes no cutover.
+  Cooper then approved Cloudflare DNS with Namecheap retained as registrar.
+  [Operations](operations.md) tracks verification. Application, API and MCP origins stay unchanged.

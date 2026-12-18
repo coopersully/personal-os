@@ -75,9 +75,21 @@ December 18 preflight for [F7](../issues/master-plan/06-product-completion.md#f7
 
 | Boundary | Verified | Still to prove |
 | --- | --- | --- |
-| Registrar | Namecheap showed nohmi.xyz active with BasicDNS and accessible DNS controls. The registry listed both registrar nameservers. The primary answered directly from both Macs. | Recheck public delegation after propagation. Initial recursive lookups returned NXDOMAIN. Confirm the intended hosts before changing records. |
-| Operator | The workstation’s Cloudflare account token verified active and reported the existing production tunnel healthy. The token did not list the new zone. | Verify zone-specific authority if using Cloudflare DNS. Registrar access and tunnel health establish different capabilities. |
+| Registrar | Namecheap saved Custom DNS. The .xyz registry returned the same two Cloudflare nameservers and the original registrar. No DS record was published. | Check public delegation independently of the registrar. |
+| Operator | The workstation provisioned the free Cloudflare zone in the existing tunnel account. Both assigned servers answered from the workstation and Mini. The eight records and one redirect matched the intended configuration. | Verify activation, edge certificate and redirect after public delegation. |
 | Mac Mini | SSH, production account access, operator tunnel lookup, isolated production containers and current public API readiness succeeded. The running launch service points to the installed controller. The entry point, controller and I/O module matched main at `c193d15b4`. | Check the next eligible main deployment against [continuous production](../../deploy/mac-mini/continuous.md). Reinstall only if an actual change requires it. |
+
+**DNS only.** Namecheap remains the registrar for nohmi.xyz. Cloudflare assigned
+`alla.ns.cloudflare.com` and `bryce.ns.cloudflare.com`. The previous BasicDNS configuration
+had a temporary redirect to www, a www parking CNAME, five default forwarding MX records
+and one SPF record. There were no email aliases. Preserve the path and query with the
+temporary Cloudflare 302 rule. The proxied apex address is a placeholder for the edge
+redirect. The default mail records do not establish a working inbox or forwarding service.
+
+At the initial check the registry listed Cloudflare while the .xyz parent and recursive
+resolvers still returned NXDOMAIN. Recheck parent delegation, public resolution and zone
+status before relying on the new domain. Replace the parking CNAME and retire the redirect
+when separately deploying the application. Verify mail routing before advertising any addresses.
 
 Use the [existing tunnel runbook](../../deploy/mac-mini/README.md) and keep registrar access
 on the operator side. The Mini needs only its runtime tunnel credential in the service.
@@ -87,24 +99,28 @@ Do not copy broad administrative credentials into the runtime.
 Before a separate cutover, inventory DNS and mail records, verify the chosen zone and
 ingress, stage TLS, callbacks, OAuth redirects, App Links, associated domains, cookies,
 MCP and webhook endpoints. Test externally and from the Mini. Keep existing origins
-available through rollback verification. No delegation, credentials or live endpoints
-changed during this check.
+available through rollback verification. The nameserver change leaves the current
+production origins and tunnel configuration intact.
 
 ## Apple
 
-Cooper confirmed app and phone registration on December 18. Xcode saw a paired,
-developer-enabled iPhone with nohmi build 20 installed. The local development identity
-matched the cached app and widget profiles. Neither profile listed the connected phone.
-No cached intents profile was found. Registration and an installed build alone cannot
-prove signing for the next revision.
+On December 18, the [Apple Developer team](https://developer.apple.com/account/resources/devices/list)
+matched the configured team. The connected developer-enabled phone matched its registered
+entry. App Store Connect showed 0.1.0 build 20 complete and testing, matching the installed
+build. The main app and widget share `group.app.personal-os.mobile`. Associated Domains and
+Push Notifications were enabled for the app. The production API had matching team, topic,
+environment and configured APNs key material. No push was sent.
 
-- Verify the existing team and phone in [Apple Developer](https://developer.apple.com/account/resources/devices/list). Refresh provisioning through
-  Xcode and check the current device against the development profiles. Avoid duplicate
-  registration. Keep signing on the trusted build machine.
-- Verify `app.personal-os.mobile`, [widgets](../../apps/mobile/targets/widgets/expo-target.config.js)
-  (`app.personal-os.mobile.widgets`) and [App Intents](../../apps/mobile/targets/intents/expo-target.config.js)
-  (`app.personal-os.mobile.intents`). Check the shared `group.app.personal-os.mobile` App Group
-  and Keychain access, plus the app’s associated domains and push environment.
+- The portal listed `app.personal-os.mobile` and [widgets](../../apps/mobile/targets/widgets/expo-target.config.js)
+  (`app.personal-os.mobile.widgets`). It did not list the [App Intents target](../../apps/mobile/targets/intents/expo-target.config.js)
+  (`app.personal-os.mobile.intents`). Before signing a build with this extension, provision
+  that identifier on the same team with the mobile App Group and verify Keychain sharing.
+- The local development identity matched the cached app and widget profiles. Both predated
+  the phone registration and omitted this device. Refresh the development profiles for all
+  three targets and check the signed device build. No duplicate phone registration is needed.
+- The [checked-in configuration](../../apps/mobile/app.json) used build 13 at this check.
+  Recheck the newest upload and choose a higher build number before archiving. Verify
+  distribution signing separately from local development signing.
 - Follow the [mobile release guide](../../apps/mobile/README.md#testflight). Inspect the signed
   archive, distribution eligibility and extension entitlements before upload. Verify
   widgets, Focus, Siri, Live Activity, APNs, lock-screen privacy and account switching

@@ -6,9 +6,9 @@ for access evidence and the [delivery plan](../issues/master-plan/README.md) for
 
 ## Needs Cooper
 
-- **Access when needed.** Complete Apple Developer sign-in to verify the registered phone
-  and extension profiles. For a future domain migration confirm the DNS provider and
-  production switch separately. Namecheap and the existing Mini tunnel were accessible.
+- **Before moving production traffic.** Confirm the intended app, API and MCP origins.
+  [DNS delegation and Apple account checks](operations.md#domain-and-host-readiness)
+  are recorded. The App Intents identifier and updated profiles belong to release work.
 - **Before release.** Try the demo Mac app before the signed Mac and web cutover. Review
   desktop mockups before adopting the redesign. Approve the manifesto before publication.
 

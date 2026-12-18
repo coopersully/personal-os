@@ -676,7 +676,9 @@ export function createTasksAgentService({
         if (open.length !== ids.length)
           throw new AppError("not_found", "One of the picked tasks is unavailable for planning.");
         const dedupeKey = `week:${input.weekOf}`;
-        const [existing] = await tx.select().from(tasksAgentItems)
+        const [existing] = await tx
+          .select()
+          .from(tasksAgentItems)
           .where(and(eq(tasksAgentItems.userId, userId), eq(tasksAgentItems.dedupeKey, dedupeKey)))
           .for("update");
         if (existing?.inputFingerprint === digest) return;
@@ -717,21 +719,42 @@ export function createTasksAgentService({
     /** Recheck the selected pick inside Calendar's hold transaction, never against the latest week. */
     async checkWeekPick(tx: Tx, userId: string, weekOf: string, preview: PickPreview) {
       // Interpret the requested local date as a weekday without the server's timezone.
-      if (!readiness || preview.readinessRevision === null || weekOf !== preview.weekOf ||
-        new Date(`${weekOf}T00:00:00Z`).getUTCDay() !== 1) return false;
-      const [row] = await tx.select({proposal: tasksAgentItems.proposal}).from(tasksAgentItems)
-        .where(and(
-          eq(tasksAgentItems.userId, userId),
-          eq(tasksAgentItems.id, preview.pickId),
-          eq(tasksAgentItems.kind, "week_plan"),
-          eq(tasksAgentItems.status, "accepted"),
-          eq(tasksAgentItems.dedupeKey, `week:${weekOf}`),
-          eq(tasksAgentItems.revision, preview.pickRevision),
-        )).for("update");
-      if (!row || !(row.proposal as Proposal).picks?.some((pick) => pick.taskId === preview.taskId)) return false;
-      const [task] = await eligibleWeekTasks(tx, userId, weekOf, [preview.taskId], readiness, "reserve");
-      return task !== undefined && task.taskRevision === preview.taskRevision &&
-        task.readinessRevision === preview.readinessRevision;
+      if (
+        !readiness ||
+        preview.readinessRevision === null ||
+        weekOf !== preview.weekOf ||
+        new Date(`${weekOf}T00:00:00Z`).getUTCDay() !== 1
+      )
+        return false;
+      const [row] = await tx
+        .select({ proposal: tasksAgentItems.proposal })
+        .from(tasksAgentItems)
+        .where(
+          and(
+            eq(tasksAgentItems.userId, userId),
+            eq(tasksAgentItems.id, preview.pickId),
+            eq(tasksAgentItems.kind, "week_plan"),
+            eq(tasksAgentItems.status, "accepted"),
+            eq(tasksAgentItems.dedupeKey, `week:${weekOf}`),
+            eq(tasksAgentItems.revision, preview.pickRevision),
+          ),
+        )
+        .for("update");
+      if (!row || !(row.proposal as Proposal).picks?.some((pick) => pick.taskId === preview.taskId))
+        return false;
+      const [task] = await eligibleWeekTasks(
+        tx,
+        userId,
+        weekOf,
+        [preview.taskId],
+        readiness,
+        "reserve",
+      );
+      return (
+        task !== undefined &&
+        task.taskRevision === preview.taskRevision &&
+        task.readinessRevision === preview.readinessRevision
+      );
     },
 
     /**

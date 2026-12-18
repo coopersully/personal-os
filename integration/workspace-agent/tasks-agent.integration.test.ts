@@ -7,10 +7,19 @@ import {
   workspaceChatMessages,
   workspaceScheduleProposals,
 } from "@personal-os/database";
-import { calendarHostScopes, createTaskInputSchema, createTaskListInputSchema, createTaskProjectInputSchema, tasksHostScopes } from "@personal-os/domain";
+import {
+  calendarHostScopes,
+  createTaskInputSchema,
+  createTaskListInputSchema,
+  createTaskProjectInputSchema,
+  tasksHostScopes,
+} from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { createTaskService } from "../../apps/api/src/task-service.js";
-import { createTasksAgentHostService, createTasksAgentService } from "../../apps/api/src/tasks-agent-service.js";
+import {
+  createTasksAgentHostService,
+  createTasksAgentService,
+} from "../../apps/api/src/tasks-agent-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 
@@ -685,22 +694,44 @@ describe("Tasks agent", () => {
     const calendar = await connect([...calendarHostScopes]);
     const weekOf = "2099-11-30";
     const member = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
-    const list = await human.createTaskList(createTaskListInputSchema.parse({name: "Team"}));
-    const project = await human.createTaskProject(createTaskProjectInputSchema.parse({name: "Trip", listId: list.id}));
+    const list = await human.createTaskList(createTaskListInputSchema.parse({ name: "Team" }));
+    const project = await human.createTaskProject(
+      createTaskProjectInputSchema.parse({ name: "Trip", listId: list.id }),
+    );
     const link = await human.createProjectInviteLink(project.id);
-    await member.acceptProjectInvite({token: link.token});
+    await member.acceptProjectInvite({ token: link.token });
     const booked = await human.createTask(createTaskInputSchema.parse({ title: "Booked" }));
-    const delegated = await human.createTask(createTaskInputSchema.parse({ title: "Handed off", listId: list.id, projectId: project.id }));
+    const delegated = await human.createTask(
+      createTaskInputSchema.parse({ title: "Handed off", listId: list.id, projectId: project.id }),
+    );
     const remaining = await human.createTask(createTaskInputSchema.parse({ title: "Still mine" }));
-    const picks = [booked, delegated, remaining].map(({ id }) => ({ taskId: id, reason: "Due soon" }));
+    const picks = [booked, delegated, remaining].map(({ id }) => ({
+      taskId: id,
+      reason: "Due soon",
+    }));
     const plan = await agent.call<{ pickId: string; pickRevision: number }>("plan_week_tasks", {
-      host, weekOf, picks,
+      host,
+      weekOf,
+      picks,
     });
-    await human.updateTask(booked.id, { scheduledAt: inDays(1), expectedRevision: booked.revision });
-    await human.assignTask(delegated.id, {assigneeUserId: f.otherOwner.id, expectedRevision: delegated.revision});
-    const read = await calendar.call<{ plan: { picks: unknown[] } }>("list_week_task_picks", { weekOf });
+    await human.updateTask(booked.id, {
+      scheduledAt: inDays(1),
+      expectedRevision: booked.revision,
+    });
+    await human.assignTask(delegated.id, {
+      assigneeUserId: f.otherOwner.id,
+      expectedRevision: delegated.revision,
+    });
+    const read = await calendar.call<{ plan: { picks: unknown[] } }>("list_week_task_picks", {
+      weekOf,
+    });
     expect(read.plan.picks).toEqual([
-      expect.objectContaining({ taskId: remaining.id, taskRevision: remaining.revision, estimateMinutes: null, readinessRevision: null }),
+      expect.objectContaining({
+        taskId: remaining.id,
+        taskRevision: remaining.revision,
+        estimateMinutes: null,
+        readinessRevision: null,
+      }),
     ]);
     expect(read.plan).toMatchObject({ weekOf, pickId: plan.pickId, pickRevision: 1 });
     expect(JSON.stringify(read)).not.toContain("Handed off");
@@ -720,36 +751,46 @@ describe("Tasks agent", () => {
     await agent.call("plan_week_tasks", { host, weekOf, picks });
 
     const now = () => new Date(fixtureNow);
-    const checks = new Map<string, {state: "ready" | "blocked" | "unknown"; revision: number}>([
-      [a.id, {state: "ready", revision: 1}], [b.id, {state: "ready", revision: 4}],
+    const checks = new Map<string, { state: "ready" | "blocked" | "unknown"; revision: number }>([
+      [a.id, { state: "ready", revision: 1 }],
+      [b.id, { state: "ready", revision: 4 }],
     ]);
     const producer = createTasksAgentService({
-      db: f.db, now,
+      db: f.db,
+      now,
       hosts: createTasksAgentHostService(f.db, now),
-      tasks: createTaskService({db: f.db, now, movePreviewSecret: "fixture-only"}),
+      tasks: createTaskService({ db: f.db, now, movePreviewSecret: "fixture-only" }),
       readiness: async () => checks,
     });
     const plan = await producer.weekPicks(f.owner.id, weekOf);
-    const preview = (index: number) => ({
-      weekOf, pickId: plan!.pickId, pickRevision: plan!.pickRevision, ...plan!.picks[index]!,
-    });
+    if (!plan) throw new Error("Expected a week plan");
+    const preview = (index: number) => {
+      const pick = plan.picks[index];
+      if (!pick) throw new Error("Expected a week pick");
+      return { weekOf, pickId: plan.pickId, pickRevision: plan.pickRevision, ...pick };
+    };
     const check = (pick: ReturnType<typeof preview>, week = weekOf) =>
       f.db.transaction((tx) => producer.checkWeekPick(tx, f.owner.id, week, pick));
     await f.db.transaction(async (tx) => {
       expect(await producer.checkWeekPick(tx, f.owner.id, weekOf, preview(0))).toBe(true);
       // Independent connections cannot replace the reviewed week or reassign this task mid-hold.
-      await expect(f.db.select().from(tasksAgentItemsTable)
-        .where(eq(tasksAgentItemsTable.id, plan!.pickId))
-        .for("update", { noWait: true })).rejects.toMatchObject({cause: {code: "55P03"}});
-      await expect(f.db.select().from(reminders).where(eq(reminders.id, a.id))
-        .for("update", { noWait: true })).rejects.toMatchObject({cause: {code: "55P03"}});
+      await expect(
+        f.db
+          .select()
+          .from(tasksAgentItemsTable)
+          .where(eq(tasksAgentItemsTable.id, plan.pickId))
+          .for("update", { noWait: true }),
+      ).rejects.toMatchObject({ cause: { code: "55P03" } });
+      await expect(
+        f.db.select().from(reminders).where(eq(reminders.id, a.id)).for("update", { noWait: true }),
+      ).rejects.toMatchObject({ cause: { code: "55P03" } });
     });
-    expect(await check({...preview(0), weekOf:"2099-12-15"}, "2099-12-15")).toBe(false);
-    expect(await check({...preview(0), taskId:crypto.randomUUID()})).toBe(false);
+    expect(await check({ ...preview(0), weekOf: "2099-12-15" }, "2099-12-15")).toBe(false);
+    expect(await check({ ...preview(0), taskId: crypto.randomUUID() })).toBe(false);
     expect(await check(preview(0), "2099-12-21")).toBe(false);
-    expect(await check({...preview(0), pickRevision: 99})).toBe(false);
-    expect(await check({...preview(0), taskRevision: 99})).toBe(false);
-    expect(await check({...preview(0), readinessRevision: null})).toBe(false);
+    expect(await check({ ...preview(0), pickRevision: 99 })).toBe(false);
+    expect(await check({ ...preview(0), taskRevision: 99 })).toBe(false);
+    expect(await check({ ...preview(0), readinessRevision: null })).toBe(false);
     checks.set(a.id, { state: "blocked", revision: 2 });
     expect(await check(preview(0))).toBe(false);
     expect(await check(preview(1))).toBe(true);
@@ -771,18 +812,32 @@ describe("Tasks agent", () => {
     await agent.call("plan_week_tasks", { host, weekOf, picks });
     const id = crypto.randomUUID();
     await f.db.insert(workspaceScheduleProposals).values({
-      id, userId: f.owner.id, workspace: "tasks", sourceId: task.id, status: "declined",
+      id,
+      userId: f.owner.id,
+      workspace: "tasks",
+      sourceId: task.id,
+      status: "declined",
       proposal: {
-        id, sourceId: task.id, workspace: "tasks", expectedSourceRevision: String(task.revision),
+        id,
+        sourceId: task.id,
+        workspace: "tasks",
+        expectedSourceRevision: String(task.revision),
         // Sunday evening in New York, Monday in UTC.
-        scheduledAt: "2099-12-14T01:00:00Z", reason: "Before next week",
-        title: task.title, timezone: "UTC", previousAt: null, endsAt: null, status: "pending",
+        scheduledAt: "2099-12-14T01:00:00Z",
+        reason: "Before next week",
+        title: task.title,
+        timezone: "UTC",
+        previousAt: null,
+        endsAt: null,
+        status: "pending",
       },
     });
     expect((await human.getWeekTaskPicks(weekOf)).plan?.picks).toEqual([]);
     await agent.refuse("plan_week_tasks", { host, weekOf, picks });
-    expect(await agent.call("plan_week_tasks", { host, weekOf: "2099-12-14", picks })).toMatchObject({
-      picks: [{taskId: task.id}],
+    expect(
+      await agent.call("plan_week_tasks", { host, weekOf: "2099-12-14", picks }),
+    ).toMatchObject({
+      picks: [{ taskId: task.id }],
     });
   });
 

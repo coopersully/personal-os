@@ -29,10 +29,12 @@ const weekday = weekdays.join("|");
 // named RegExp support in the native JavaScript engine.
 const repeat = `daily|weekly|monthly|every\\s+(?:day|week|month|${weekday})`;
 const recurrence = new RegExp(`^(?:${repeat})$`, "i");
+const duration = "(?:for\\s+)?(\\d{1,4})\\s*(h|hours?|m|min|minutes?)";
+const durationToken = new RegExp(`^${duration}$`, "i");
 const patterns = [
   'list:(?:"[^"\\n]+"|[^\\s,;.!?"]+)',
   repeat,
-  "(?:for\\s+)?\\d{1,4}\\s*(?:h|hours?|m|min|minutes?)",
+  duration,
   `(?:(?:due|by)\\s+)?(?:(?:next\\s+)?(?:${weekday})|today|tomorrow)`,
 ];
 const tokens = new RegExp(`(?:^|[\\s,;])(${patterns.join("|")})(?=$|[\\s,;.!?])`, "gi");
@@ -66,11 +68,11 @@ function interpret(token: string, today: LocalDate | null): TaskCaptureProposal 
   if (/^list:/i.test(token))
     return validated({ field: "list", name: token.slice(5).replace(/^"|"$/g, "") });
   if (recurrence.test(token)) return validated({ field: "recurrence", rule: token });
-  const duration = /(\d+)\s*([hm])/i.exec(token);
-  if (duration)
+  const estimate = durationToken.exec(token);
+  if (estimate)
     return validated({
       field: "duration",
-      minutes: Number(duration[1]) * (duration[2]?.toLowerCase() === "h" ? 60 : 1),
+      minutes: Number(estimate[1]) * (estimate[2]?.toLowerCase().startsWith("h") ? 60 : 1),
     });
   if (!today) return null;
   const words = token.toLowerCase().split(/\s+/);

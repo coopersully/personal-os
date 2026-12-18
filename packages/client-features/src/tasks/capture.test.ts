@@ -103,6 +103,46 @@ describe("quick capture interpretations", () => {
     expect(revised.hints.map((h) => h.reviewed)).toEqual([false, true, false]);
   });
 
+  it.each([
+    ["5m", 5],
+    ["for 1 hour", 60],
+    ["FOR 24 HOURS", 1440],
+    ["1440 minutes", 1440],
+    ["0020 min", 20],
+  ] as const)("keeps the exact title and span for %s", (token, minutes) => {
+    const title = `Plan ${token}.`;
+    expect(interpretTaskCapture(title, monday)).toEqual({
+      title,
+      hints: [
+        {
+          start: 5,
+          end: title.length - 1,
+          reviewed: false,
+          proposal: { field: "duration", minutes },
+        },
+      ],
+    });
+  });
+
+  it("leaves oversized and partial durations in the title without hiding later hints", () => {
+    for (const token of [
+      "00005m",
+      "1441 min",
+      "25h",
+      "4m",
+      "12mins",
+      "abc30m",
+      `${"9".repeat(10000)}h`,
+    ]) {
+      const title = `  Plan for ${token}, Friday  `;
+      const draft = interpretTaskCapture(title, monday);
+      expect(draft.title).toBe(title);
+      expect(draft.hints.map((hint) => hint.proposal)).toEqual([
+        { field: "workDay", date: "2026-12-18" },
+      ]);
+    }
+  });
+
   it("uses calendar days across daylight saving and year changes", () => {
     expect(
       interpretTaskCapture("today by tomorrow", {

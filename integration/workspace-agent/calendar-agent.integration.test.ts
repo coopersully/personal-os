@@ -341,6 +341,40 @@ describe("Calendar agent", () => {
     });
   });
 
+  it("changes Calendar only through its own tools on its exact grant", async () => {
+    const agent = await connect();
+    const human = await connectHumanFinanceClient(f);
+    const calendar = await human.createCalendar({ name: "Errands", color: null, timezone: "UTC" });
+    const event = await human.createEvent({
+      calendarId: calendar.id,
+      title: "Pick up dry cleaning",
+      startsAt: "2026-10-15T14:00:00Z",
+      endsAt: "2026-10-15T14:30:00Z",
+      timezone: "UTC",
+    } as never);
+    const forbidden = { status: 403 };
+    await expect(
+      agent.api.createEvent({
+        calendarId: calendar.id,
+        title: "Sneaky",
+        startsAt: "2026-10-16T14:00:00Z",
+        endsAt: "2026-10-16T15:00:00Z",
+        timezone: "UTC",
+      } as never),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.updateEvent(event.id, { title: "Moved" } as never),
+    ).rejects.toMatchObject(forbidden);
+    await expect(agent.api.deleteEvent(event.id)).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.createCalendar({ name: "Agent", color: null, timezone: "UTC" }),
+    ).rejects.toMatchObject(forbidden);
+    const tools = (await agent.client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ["create_event", "update_event", "delete_event", "create_calendar"])
+      expect(tools).not.toContain(name);
+    expect(tools).toContain("preview_calendar_commitment");
+  });
+
   it("asks about each clash once as a yes/no, and a yes moves only the person's own event", async () => {
     const agent = await connect();
     const { schedule } = await agent.api.registerCalendarAgent({

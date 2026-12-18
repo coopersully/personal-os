@@ -566,6 +566,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return transition(id, input, context, "completed", confirm);
     },
 
+    /**
+     * A replay of an earlier create with the same idempotency key returns the existing Task and
+     * does not run `confirm` again: the first create and its `confirm` committed together, so the
+     * caller's record already exists (or neither does and this call is not a replay).
+     */
     async create(
       input: CreateTaskInput,
       context: MutationContext,

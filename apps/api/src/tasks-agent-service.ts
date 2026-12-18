@@ -100,6 +100,11 @@ type Proposal = {
 };
 
 const changed = () => new AppError("conflict", "This changed since you answered.");
+const reopenedByPerson = () =>
+  new AppError(
+    "conflict",
+    "The person reopened this task after you closed it. Ask in the Tasks channel instead.",
+  );
 
 /**
  * The Tasks agent's own writes: cards for to-dos found in Mail, close-outs on evidence with Undo,
@@ -252,11 +257,25 @@ export function createTasksAgentService({
     return task;
   }
 
-  /** Evidence must be the person's own record and must actually show something finished. */
-  async function requireEvidence(tx: Tx, userId: string, evidence: TasksAgentEvidence) {
+  /**
+   * Evidence must be the person's own record, must actually show something finished, and must
+   * come after the task was added: a message received, an event ended or a reminder completed
+   * before the task existed shows nothing about it.
+   */
+  async function requireEvidence(
+    tx: Tx,
+    userId: string,
+    evidence: TasksAgentEvidence,
+    taskCreatedAt: Date,
+  ) {
+    const tooOld = () =>
+      new AppError(
+        "conflict",
+        "That evidence is from before the task was added, so it doesn’t show the task done.",
+      );
     if (evidence.kind === "mail_message") {
       const [message] = await tx
-        .select({ id: mailMessages.id })
+        .select({ id: mailMessages.id, receivedAt: mailMessages.receivedAt })
         .from(mailMessages)
         .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
         .where(
@@ -267,11 +286,12 @@ export function createTasksAgentService({
           ),
         );
       if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
+      if (message.receivedAt <= taskCreatedAt) throw tooOld();
       return;
     }
     if (evidence.kind === "calendar_event") {
       const [event] = await tx
-        .select({ id: calendarEvents.id })
+        .select({ id: calendarEvents.id, endsAt: calendarEvents.endsAt })
         .from(calendarEvents)
         .where(
           and(
@@ -290,6 +310,7 @@ export function createTasksAgentService({
           "conflict",
           "That event hasn’t ended, so it doesn’t show the task done.",
         );
+      if (event.endsAt <= taskCreatedAt) throw tooOld();
       return;
     }
     const [reminder] = await tx
@@ -309,6 +330,7 @@ export function createTasksAgentService({
         "conflict",
         "That reminder isn’t completed, so it doesn’t show the task done.",
       );
+    if (reminder.completedAt <= taskCreatedAt) throw tooOld();
   }
 
   async function postToChannel(
@@ -417,8 +439,10 @@ export function createTasksAgentService({
 
   return {
     /**
-     * Every card still waiting, plus the 50 most recent handled items. The app and MCP read the
-     * same list, so an agent never sees less than the person.
+     * The 100 most recent cards still waiting, plus the 50 most recent handled items. The app and
+     * MCP read the same list, so an agent never sees less than the person. Waiting cards are
+     * bounded too: a stale question whose task moved on stays pending in storage (it shows as
+     * expired), so an unanswered backlog must not grow the read without limit.
      */
     async list(userId: string): Promise<TasksAgentItem[]> {
       const items = and(eq(tasksAgentItems.userId, userId), ne(tasksAgentItems.kind, "week_plan"));
@@ -427,7 +451,8 @@ export function createTasksAgentService({
           .select()
           .from(tasksAgentItems)
           .where(and(items, eq(tasksAgentItems.status, "pending")))
-          .orderBy(desc(tasksAgentItems.createdAt), desc(tasksAgentItems.id)),
+          .orderBy(desc(tasksAgentItems.createdAt), desc(tasksAgentItems.id))
+          .limit(100),
         db
           .select()
           .from(tasksAgentItems)
@@ -508,7 +533,28 @@ export function createTasksAgentService({
       const userId = principal.userId;
       const dedupeKey = `close:${input.taskId}:${input.evidence.kind}:${input.evidence.id}`;
       const earlier = await byKey(db, userId, dedupeKey);
-      if (earlier) return { outcome: "replayed", item: await presentOne(earlier) };
+      if (earlier) {
+        // A replay only while the task is still done from that close-out; once the person
+        // reopened it (with Undo or in Tasks), the agent never closes it again.
+        const [task] = await db
+          .select({ lifecycle: reminders.taskLifecycle, revision: reminders.taskRevision })
+          .from(reminders)
+          .where(
+            and(
+              eq(reminders.id, input.taskId),
+              eq(reminders.userId, userId),
+              isNull(reminders.deletedAt),
+            ),
+          );
+        if (
+          task?.lifecycle === "completed" &&
+          earlier.status === "closed" &&
+          task.revision === earlier.resultRevision
+        )
+          return { outcome: "replayed", item: await presentOne(earlier) };
+        if (task?.lifecycle === "open") throw reopenedByPerson();
+        throw new AppError("conflict", "That task isn’t open.");
+      }
       let saved: Row | undefined;
       await tasks.complete(
         input.taskId,
@@ -517,11 +563,13 @@ export function createTasksAgentService({
         async (tx, after) => {
           const host = await hosts.bind(tx, principal, input.host);
           const [own] = await tx
-            .select({ id: reminders.id })
+            .select({ id: reminders.id, createdAt: reminders.createdAt })
             .from(reminders)
             .where(and(eq(reminders.id, input.taskId), eq(reminders.userId, userId)));
           if (!own) throw new AppError("forbidden", "The Tasks agent closes only your own tasks.");
-          const [reopened] = await tx
+          // The task was open until this change, so any earlier close-out of it was reversed:
+          // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
+          const [closedBefore] = await tx
             .select({ id: tasksAgentItems.id })
             .from(tasksAgentItems)
             .where(
@@ -529,16 +577,11 @@ export function createTasksAgentService({
                 eq(tasksAgentItems.userId, userId),
                 eq(tasksAgentItems.kind, "close_out"),
                 eq(tasksAgentItems.taskId, input.taskId),
-                eq(tasksAgentItems.status, "undone"),
               ),
             )
             .limit(1);
-          if (reopened)
-            throw new AppError(
-              "conflict",
-              "The person reopened this task after you closed it. Ask in the Tasks channel instead.",
-            );
-          await requireEvidence(tx, userId, input.evidence);
+          if (closedBefore) throw reopenedByPerson();
+          await requireEvidence(tx, userId, input.evidence, own.createdAt);
           saved = await insertOnce(tx, {
             userId,
             kind: "close_out",
@@ -818,11 +861,19 @@ export function createTasksAgentService({
         }
         if (task.lifecycle === "cancelled")
           throw new AppError("conflict", "This task was cancelled since. Reopen it in Tasks.");
+        // Already open: the person reopened it in Tasks, so Undo only records that.
         if (task.lifecycle === "open") await db.transaction(markUndone);
+        // Undo reverses only this close-out; a task changed since is the person's to reopen.
+        else if (task.revision !== row.resultRevision) throw changed();
         else
-          await tasks.reopen(row.taskId, { expectedRevision: task.revision }, context, (tx) =>
-            markUndone(tx),
-          );
+          try {
+            await tasks.reopen(row.taskId, { expectedRevision: task.revision }, context, (tx) =>
+              markUndone(tx),
+            );
+          } catch (error) {
+            if (error instanceof AppError && error.code === "conflict") throw changed();
+            throw error;
+          }
         return presentOne(await find(userId, id));
       }
       if (row.answeredBy !== principal.actorId)

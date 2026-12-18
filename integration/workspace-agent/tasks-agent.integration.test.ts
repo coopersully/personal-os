@@ -2,6 +2,7 @@ import {
   calendarAccounts,
   mailMessages,
   mailThreads,
+  reminders,
   tasksAgentItems as tasksAgentItemsTable,
   workspaceChatMessages,
 } from "@personal-os/database";
@@ -80,6 +81,14 @@ describe("Tasks agent", () => {
       })
       .returning();
     return message!;
+  }
+
+  /** Tasks are stamped by the database clock; move one back into the fixture's past. */
+  async function backdate(taskId: string, iso: string) {
+    await f.db
+      .update(reminders)
+      .set({ createdAt: new Date(iso) })
+      .where(eq(reminders.id, taskId));
   }
 
   async function connect(scopes: string[] = [...tasksHostScopes]) {
@@ -244,12 +253,13 @@ describe("Tasks agent", () => {
       .where(eq(mailThreads.id, theirs.threadId));
     await agent.refuse("suggest_task_from_mail", { ...input, mailMessageId: theirs.id });
 
-    // The agent never answers its own card.
-    await agent.refuse("answer_tasks_agent_item", {
-      id: offered.item.id,
-      answer: "yes",
-      expectedRevision: 1,
-    });
+    // The agent never answers its own card: it holds no tool for it, and the API refuses it.
+    expect((await agent.client.listTools()).tools.map((tool) => tool.name)).not.toContain(
+      "answer_tasks_agent_item",
+    );
+    await expect(
+      agent.api.answerTasksAgentItem(offered.item.id, { answer: "yes", expectedRevision: 1 }),
+    ).rejects.toMatchObject({ status: 403 });
 
     // The person says yes: the task is added from the card, with where it came from.
     const yes = await human.answerTasksAgentItem(offered.item.id, {
@@ -390,12 +400,16 @@ describe("Tasks agent", () => {
       endsAt: inDays(-0.95),
       timezone: "UTC",
     } as never);
-    const byEvent = await agent.call<{ item: Item }>("close_out_task", {
+    const byPast = {
       host,
       taskId: call.id,
       expectedRevision: call.revision,
       evidence: { kind: "calendar_event", id: past.id, summary: "The call happened yesterday." },
-    });
+    };
+    // An event that ended before the task was added shows nothing about it.
+    expect(await agent.refuse("close_out_task", byPast)).toContain("before the task was added");
+    await backdate(call.id, inDays(-2));
+    const byEvent = await agent.call<{ item: Item }>("close_out_task", byPast);
     expect(byEvent.item.status).toBe("closed");
     expect(
       (await agent.call<{ item: Item }>("undo_tasks_agent_item", { id: byEvent.item.id })).item
@@ -414,6 +428,102 @@ describe("Tasks agent", () => {
       expectedRevision: other.revision,
     });
     expect((await human.getTask(other.id)).lifecycle).toBe("open");
+  });
+
+  it("never closes a task again after the person reopens it in Tasks, and Undo only reverses its own close-out", async () => {
+    const { agent, host } = await registered("tasks-reopen");
+    const human = await connectHumanFinanceClient(f);
+    const task = await human.createTask({ title: "Mail the rent check" } as never);
+    const receipt = await mailMessage("Rent", "We received your rent check.");
+    const input = {
+      host,
+      taskId: task.id,
+      expectedRevision: task.revision,
+      evidence: { kind: "mail_message", id: receipt.id, summary: "The landlord got the check." },
+    };
+    const closed = await agent.call<{ item: Item }>("close_out_task", input);
+    const done = await human.getTask(task.id);
+    expect(done.lifecycle).toBe("completed");
+
+    // The person reopens it on the Tasks screen, not with the card's Undo.
+    const reopened = await human.reopenTask(task.id, { expectedRevision: done.revision });
+    // The same call again is not a replay while the task is open, and changes nothing.
+    expect(await agent.refuse("close_out_task", input)).toContain("reopened this task");
+    // New evidence never closes it again either.
+    const again = await mailMessage("Rent again", "Your rent check cleared.");
+    expect(
+      await agent.refuse("close_out_task", {
+        ...input,
+        expectedRevision: reopened.revision,
+        evidence: { kind: "mail_message", id: again.id, summary: "The check cleared." },
+      }),
+    ).toContain("reopened this task");
+    expect((await human.getTask(task.id)).lifecycle).toBe("open");
+    // Undo on a task already open records it without touching the task.
+    expect((await human.undoTasksAgentItem(closed.item.id)).item.status).toBe("undone");
+    expect((await human.getTask(task.id)).revision).toBe(reopened.revision);
+
+    // A close-out whose task changed since is not reopened by Undo.
+    const other = await human.createTask({ title: "Return the cable box" } as never);
+    const dropOff = await mailMessage("Cable", "We received your returned equipment.");
+    const second = await agent.call<{ item: Item }>("close_out_task", {
+      host,
+      taskId: other.id,
+      expectedRevision: other.revision,
+      evidence: { kind: "mail_message", id: dropOff.id, summary: "The return was logged." },
+    });
+    const completed = await human.getTask(other.id);
+    const open = await human.reopenTask(other.id, { expectedRevision: completed.revision });
+    const finished = await human.completeTask(other.id, { expectedRevision: open.revision });
+    await expect(human.undoTasksAgentItem(second.item.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    const after = await human.getTask(other.id);
+    expect(after).toMatchObject({ lifecycle: "completed", revision: finished.revision });
+    expect(
+      (await human.listTasksAgentItems()).items.find((item) => item.id === second.item.id)?.status,
+    ).toBe("closed");
+  });
+
+  it("changes tasks only through its own tools on its exact grant", async () => {
+    const agent = await connect();
+    const human = await connectHumanFinanceClient(f);
+    const task = await human.createTask({ title: "Renew the car registration" } as never);
+    const forbidden = { status: 403 };
+    await expect(
+      agent.api.createTask({ title: "Sneaky", idempotencyKey: crypto.randomUUID() } as never),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.updateTask(task.id, { title: "Changed", expectedRevision: task.revision }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.completeTask(task.id, { expectedRevision: task.revision }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.cancelTask(task.id, { expectedRevision: task.revision }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(
+      agent.api.trashTask(task.id, { expectedRevision: task.revision }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(agent.api.createTaskList({ name: "Agent list" } as never)).rejects.toMatchObject(
+      forbidden,
+    );
+    // Reads still work, and the task is untouched.
+    expect((await agent.api.getTask(task.id)).revision).toBe(task.revision);
+    expect((await human.getTask(task.id)).lifecycle).toBe("open");
+    const tools = (await agent.client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ["create_task", "update_task", "complete_task", "cancel_task", "trash_task"])
+      expect(tools).not.toContain(name);
+    // A broader grant is an ordinary agent and keeps the general Task writes.
+    const broader = await f.connectAgent([...tasksHostScopes, "mail:write"] as never);
+    expect(
+      (
+        await broader.api.updateTask(task.id, {
+          title: "Renew the registration",
+          expectedRevision: task.revision,
+        })
+      ).title,
+    ).toBe("Renew the registration");
   });
 
   it("asks about stale tasks as yes/no: drop or move the due date, each with Undo", async () => {

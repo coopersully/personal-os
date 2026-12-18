@@ -184,6 +184,11 @@ export function TasksAgentScreen() {
           <Action label="Retry agent setup" onPress={() => void setup.refetch()} />
         )}
       </Section>
+      {items.isError && (
+        <Section title="Decisions">
+          <Action label="Retry decisions" onPress={() => void items.refetch()} />
+        </Section>
+      )}
       {decisions.length > 0 && (
         <Section title="Decisions">
           <DecisionStack decisions={decisions} decide={decide} />

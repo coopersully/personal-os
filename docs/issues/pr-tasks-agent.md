@@ -72,6 +72,34 @@ host service and `register_tasks_host` alias are superseded; its onboarding UI s
   clean (warnings only); import boundaries, icon, theme, feedback and brand contracts pass.
 - Full `pnpm verify` not run (focused checks; CI runs the full suite).
 
+## Review fixes (December 18, independent review)
+
+- [x] A task the person reopened is never closed again: any close-out of an open task (Undo or
+      reopened on the Tasks screen) refuses `close_out_task`, and a same-evidence retry is a
+      replay only while the task is still completed at the close-out's revision.
+- [x] The exact Tasks and Calendar grants change their workspace only through their own tools:
+      `requireFeatureAccess` refuses general Tasks (tasks, lists, projects, sharing, settings) and
+      Calendar (calendars, events) mutations with 403 for that principal; the MCP catalog hides
+      those writes (and `answer_tasks_agent_item`) on the exact grant via `workspaceAgentOwn`.
+      A broader grant is an ordinary agent and keeps them.
+- [x] Close-out Undo reverses only its own change: a completed task at another revision is 409.
+      A task already open is recorded as undone without touching it.
+- [x] Evidence must be newer than the task (Mail received, event ended, reminder completed).
+- [x] `list()` bounds waiting cards to the 100 newest (handled stays 50); app and MCP share it.
+- [x] `create` documents that an idempotent replay skips `confirm` (the first create committed it).
+- [x] iPhone: the cards query failing shows "Retry decisions", like "Retry agent setup".
+
+## Verification run log (December 18, review fixes)
+
+- `vitest run integration/workspace-agent apps/api/src/routes/support.test.ts apps/mcp`: 64 files,
+  313 tests passed (new: reopened in Tasks then retried or new evidence refused, changed-revision
+  Undo 409, evidence older than the task refused, Tasks agent 403 on general Task writes and
+  hidden tools, Calendar agent 403 on general event and calendar writes and hidden tools).
+- `vitest run apps/api/src/task-service.edges.integration.test.ts apps/mobile/src/features/tasks`
+  plus domain and instruction unit tests: 24 files, 342 tests passed. Support unit test 8 passed.
+- `tsc --noEmit` clean for api, mcp, mobile, integration. Biome: warnings only, all pre-existing.
+  Tool dictionary regenerated: no change (it lists grants, not exact-grant hiding).
+
 ## Follow-ups
 
 - Today: Tasks cards are on `/tasks/agent`, not yet in Today's glance or the cross-workspace

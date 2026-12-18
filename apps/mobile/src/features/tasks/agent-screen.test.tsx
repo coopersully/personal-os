@@ -55,6 +55,7 @@ const h = vi.hoisted(() => ({
   items: [] as unknown[],
   schedules: [] as unknown[],
   answer: vi.fn(),
+  list: vi.fn(),
   undo: vi.fn(),
   cancel: vi.fn(async () => ({})),
 }));
@@ -75,7 +76,7 @@ vi.mock("../auth/context", () => ({
     session: {
       api: () => ({
         getTasksAgentSetup: async () => ({ bootstrap: "Run Tasks hourly", schedules: h.schedules }),
-        listTasksAgentItems: async () => ({ items: h.items }),
+        listTasksAgentItems: h.list,
         answerTasksAgentItem: h.answer,
         undoTasksAgentItem: h.undo,
         cancelTasksAgent: h.cancel,
@@ -88,6 +89,7 @@ beforeEach(() => {
     { id: "schedule-1", label: "Tasks agent", state: "active", version: 1, lastObservedAt: null },
   ];
   h.items = [];
+  h.list.mockImplementation(async () => ({ items: h.items }));
 });
 afterEach(() => {
   cleanup();
@@ -217,4 +219,15 @@ it("lists tasks closed on evidence and reopens one through one Sonner toast", as
     }),
   );
   expect(screen.queryByText(/Couldn’t reopen/)).toBeNull();
+});
+
+it("offers a retry when the cards don't load, and shows them once they do", async () => {
+  h.items = [item({})];
+  h.list.mockRejectedValueOnce(Error("offline"));
+  mount();
+  const retry = await screen.findByRole("button", { name: "Retry decisions" });
+  expect(screen.queryByText("Nothing waiting.")).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText("Add “Renew passport”?")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry decisions" })).toBeNull();
 });

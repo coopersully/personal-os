@@ -103,6 +103,25 @@ that workspace with the person's overlay applied (step off, reworded, own step a
 bootstrap prompt is the same for every workspace except its name. Finance's long string is split
 into steps with a test that the rendered text is unchanged.
 
+The person's overlay (Finance first, PR #614):
+
+- Stored per person and workspace in `workspace_agent_step_overlays` with a version for
+  optimistic saves. Only the signed-in person writes it (`PUT /v1/finances/agent-steps`); agents
+  read the same rows through `get_finance_agent_steps`, so MCP never shows less than the app.
+- Default steps can be turned off or reworded; the person can add up to five steps of their own,
+  appended in order. Text is capped at 1,000 characters and titles at 80, which keeps the largest
+  pack under the 20,000-character receipt limit.
+- The person's wording is fenced in `<person_step>` tags behind a guard sentence: it never
+  authorizes financial effects, approves a change, widens scopes or overrides nohmi's checks, and
+  a locked step wins any conflict. The locked steps' own "never authorizes" wording is unchanged.
+- Locked steps cannot be turned off or reworded: `chat` (Chat handshake and the rule that text
+  never authorizes effects), `connection` (binding to the original schedule and honest host
+  state), `maintenance` (the only supported start/continue/resume path and its anti-evasion
+  rules) and `budget` (owner approval of each budget activation). Rewording them could break the
+  hourly protocol or blur who approved what. The renderer ignores stored changes to them too.
+- Without an overlay the pack is byte-identical, and the overlay does not change
+  `FINANCE_HOST_INSTRUCTION_VERSION`; the served receipt records the exact text, overlay included.
+
 ### 4. One channel per workspace
 
 `workspace_chat_messages` is the channel. `process_workspace_chat { workspace, ... }`
@@ -124,6 +143,22 @@ to the workspaces it may see. Each hour it:
 It never acts inside a workspace itself; workspace agents do. Until a coordinator is registered,
 Today uses its fixed ordering (December 7 decision).
 
+It registers with `register_workspace_agent { workspace: "coordinator", ... }` and loads its
+instructions with `load_workspace_instructions` on a connection holding exactly
+`coordinatorHostScopes`. It has no workspace channel and runs no workspace maintenance. Codex uses a 60-minute interval. Claude declares 24 local times at the same minute each hour.
+The exact grant includes Reminders read because Today combines Tasks and Reminders. A live
+registration permits queuing specialist requests without granting claim, answer or workspace writes.
+Instruction loading includes up to eight recent messages per channel as separate, untrusted
+excerpts (500 characters each). Reading them never claims a delivery. Finance excerpts may
+be incomplete until its owner finishes the history copy.
+
+The coordinator reads `get_today_glance` and supplies `ranking` to `publish_today_dashboard`
+with its schedule ID and a reason for each visible row ID in priority order. The daily layout
+stores the order. Glance applies it only to the same set of live rows on the same planning day
+while the registration remains authorized. The optional decisions list includes all live yes/no
+rows from the current sources, including those below the five-row limit. The main Agent Chat is still answered by the texting
+reply routine until that routine folds into the coordinator.
+
 ### 6. Setup
 
 The same four steps everywhere:
@@ -137,6 +172,12 @@ The same four steps everywhere:
 The coordinator is the first agent, set up during first-run onboarding (decided December 8).
 Its first message in the main chat offers each workspace agent that isn't set up yet as a one-tap
 row, so connecting Claude or Codex once leads into every other agent.
+
+Shipped first (slice 6): Today setup asks "Add nohmi to your Claude or Codex?" right after the day,
+with one message to share, and the "You're set up" screen offers one row for each agent not yet
+added (nohmi, Mail, Finances). `GET /v1/today/setup` reports which agents are added. Tasks and
+Calendar rows appear once their agents exist. The main-chat message follows when the coordinator
+answers the main chat itself; today the texting routine still does.
 
 ## Build order
 

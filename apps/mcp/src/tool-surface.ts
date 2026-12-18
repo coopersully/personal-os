@@ -10,6 +10,7 @@ import {
   personalOsToolCatalog,
   personalOsToolPolicies,
   personalOsToolStages,
+  toolForScopes,
 } from "./tool-catalog.js";
 
 const errorSchema = z.object({
@@ -85,7 +86,7 @@ export function createPersonalOsToolSurface(
       if (property !== "registerTool") return Reflect.get(target, property, receiver);
 
       return (name: string, config: ToolRegistrationConfig, callback: ToolCallback) => {
-        const definition = getToolDefinition(name);
+        const definition = toolForScopes(getToolDefinition(name), options.scopes);
         if (
           !canDiscoverTool(
             definition,

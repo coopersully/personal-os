@@ -5,6 +5,7 @@ import type {
   ICloudConnector,
   MailSyncResult,
   NormalizedRemoteEvent,
+  NormalizedRemoteMailThread,
 } from "@personal-os/connectors";
 import { ConnectorError, MailSendPreAcceptanceError } from "@personal-os/connectors";
 import {
@@ -34,6 +35,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAssistantService } from "./assistant-service.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createConnectorService, MailProviderRejectedError } from "./connector-service.js";
+import { AppError } from "./errors.js";
 import {
   invalidateMailCalendarCommitmentIntakes,
   mailCommitmentMessageLockKey,
@@ -42,7 +44,7 @@ import {
 import { durableMailRuleActionFingerprint } from "./mail-rule-work.js";
 import { createMailService } from "./mail-service.js";
 import { decryptJson, encryptJson } from "./security.js";
-import type { RequestLog } from "./types.js";
+import type { Principal, RequestLog } from "./types.js";
 
 const timestamp = new Date("2026-07-13T12:00:00.000Z");
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
@@ -807,6 +809,274 @@ describe.sequential("connector service", () => {
             request,
           ),
         ).resolves.toEqual({ ok: false, recovery: "unavailable", retryAfterMs: null });
+    } finally {
+      await database.db.delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
+  it("reads original Mail bodies only through an enabled provider that supports it", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Original body owner",
+        email: "original-body-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing original body owner");
+    const [gmail, icloudMail, disabled] = await database.db
+      .insert(calendarAccounts)
+      .values([
+        {
+          calendarEnabled: false,
+          email: "body@gmail.com",
+          encryptedCredentials: encryptJson(credentials, encryptionKey),
+          label: "Gmail",
+          mailEnabled: true,
+          provider: "google",
+          providerAccountId: "body-gmail",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: false,
+          email: "body@icloud.com",
+          encryptedCredentials: encryptJson(
+            { email: "body@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+            encryptionKey,
+          ),
+          label: "iCloud",
+          mailEnabled: true,
+          provider: "icloud",
+          providerAccountId: "body-icloud",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: true,
+          email: "body-off@gmail.com",
+          encryptedCredentials: encryptJson(credentials, encryptionKey),
+          label: "Mail off",
+          mailEnabled: false,
+          provider: "google",
+          providerAccountId: "body-off",
+          userId: owner.id,
+        },
+      ])
+      .returning();
+    if (!gmail || !icloudMail || !disabled) throw new Error("Missing original body accounts");
+    const refreshed = {
+      ...credentials,
+      accessToken: "body-renewed",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    };
+    const readMailThread = vi.fn<NonNullable<GoogleConnector["readMailThread"]>>();
+    const readMailHtml = vi.fn<NonNullable<ICloudConnector["readMailHtml"]>>();
+    const reader = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google: { ...google, readMailThread },
+      icloud: { ...icloud, readMailHtml },
+      now: () => timestamp,
+    });
+    const withoutReaders = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google,
+      icloud,
+      now: () => timestamp,
+    });
+    try {
+      readMailThread.mockResolvedValueOnce({
+        credentials: refreshed,
+        value: {
+          messages: [
+            { remoteMessageId: "m-1", bodyHtml: "<p>One</p>" },
+            { remoteMessageId: "m-2", bodyHtml: null },
+          ],
+        } as unknown as NormalizedRemoteMailThread,
+      });
+      const bodies = await reader.mailGateway.readOriginalBodies?.(owner.id, gmail.id, "g-thread");
+      expect(Object.fromEntries(bodies ?? [])).toEqual({ "m-1": "<p>One</p>", "m-2": "" });
+      const [saved] = await database.db
+        .select()
+        .from(calendarAccounts)
+        .where(eq(calendarAccounts.id, gmail.id));
+      expect(
+        decryptJson<GoogleCredentials>(saved?.encryptedCredentials as never, encryptionKey),
+      ).toMatchObject({ accessToken: "body-renewed" });
+
+      // A thread the provider no longer has yields no bodies.
+      readMailThread.mockResolvedValueOnce({ credentials: refreshed, value: null });
+      expect(
+        (await reader.mailGateway.readOriginalBodies?.(owner.id, gmail.id, "gone"))?.size,
+      ).toBe(0);
+
+      readMailHtml.mockResolvedValueOnce("<p>iCloud</p>");
+      const icloudBodies = await reader.mailGateway.readOriginalBodies?.(
+        owner.id,
+        icloudMail.id,
+        "icloud-message",
+      );
+      expect(Object.fromEntries(icloudBodies ?? [])).toEqual({
+        "icloud-message": "<p>iCloud</p>",
+      });
+      expect(readMailHtml).toHaveBeenCalledWith(
+        { email: "body@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+        "icloud-message",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+
+      // Mail switched off, or a provider without original-body support, reads nothing.
+      expect(
+        (await reader.mailGateway.readOriginalBodies?.(owner.id, disabled.id, "off"))?.size,
+      ).toBe(0);
+      expect(
+        (await withoutReaders.mailGateway.readOriginalBodies?.(owner.id, gmail.id, "none"))?.size,
+      ).toBe(0);
+      expect(
+        (await withoutReaders.mailGateway.readOriginalBodies?.(owner.id, icloudMail.id, "none"))
+          ?.size,
+      ).toBe(0);
+      expect(readMailThread).toHaveBeenCalledTimes(2);
+      await expect(
+        reader.mailGateway.readOriginalBodies?.(userId, gmail.id, "not-yours"),
+      ).rejects.toMatchObject({ code: "not_found" });
+    } finally {
+      await database.db.delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
+  it("routes sends and attachment downloads only through providers that support them", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Capability owner",
+        email: "capability-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing capability owner");
+    const icloudCredentials = {
+      email: "capability@icloud.com",
+      appSpecificPassword: "xxxx-xxxx-xxxx-xxxx",
+    };
+    const [gmail, icloudMail, mailOff] = await database.db
+      .insert(calendarAccounts)
+      .values([
+        {
+          calendarEnabled: false,
+          email: "capability@gmail.com",
+          encryptedCredentials: encryptJson(
+            {
+              ...credentials,
+              scope: `${googleCalendarAndMailScope} https://www.googleapis.com/auth/gmail.send`,
+            },
+            encryptionKey,
+          ),
+          label: "Gmail",
+          mailEnabled: true,
+          provider: "google",
+          providerAccountId: "capability-gmail",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: false,
+          email: "capability@icloud.com",
+          encryptedCredentials: encryptJson(icloudCredentials, encryptionKey),
+          label: "iCloud",
+          mailEnabled: true,
+          provider: "icloud",
+          providerAccountId: "capability-icloud",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: true,
+          email: "capability-off@gmail.com",
+          encryptedCredentials: encryptJson(credentials, encryptionKey),
+          label: "Mail off",
+          mailEnabled: false,
+          provider: "google",
+          providerAccountId: "capability-off",
+          userId: owner.id,
+        },
+      ])
+      .returning();
+    if (!gmail || !icloudMail || !mailOff) throw new Error("Missing capability accounts");
+    const message = {
+      body: "Hello",
+      cc: [],
+      subject: "Hello",
+      to: [{ address: "to@example.com", name: null }],
+    };
+    const attachment = { id: "a", filename: "a.txt", contentType: "text/plain", size: 1 };
+    const downloaded = new TextEncoder().encode("a");
+    const { sendMail: _sendMail, ...googleWithoutSend } = google;
+    const downloadMailAttachment = vi.fn(async () => downloaded);
+    const withICloudDownloads = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google: googleWithoutSend,
+      icloud: { ...icloud, downloadMailAttachment },
+      now: () => timestamp,
+    });
+    try {
+      await expect(service.mailGateway.send(owner.id, mailOff.id, message)).rejects.toMatchObject({
+        code: "invalid_request",
+        message: "Mail is not enabled for this connected account.",
+      });
+      await expect(
+        withICloudDownloads.mailGateway.send(owner.id, gmail.id, message),
+      ).rejects.toMatchObject({
+        code: "service_unavailable",
+        message: "This mail provider cannot send messages.",
+      });
+      await expect(
+        withICloudDownloads.mailGateway.sendCapability?.(owner.id, gmail.id),
+      ).resolves.toBe("unavailable");
+
+      await expect(
+        withICloudDownloads.mailGateway.downloadAttachment?.(
+          owner.id,
+          icloudMail.id,
+          "icloud-message",
+          attachment,
+        ),
+      ).resolves.toEqual(downloaded);
+      expect(downloadMailAttachment).toHaveBeenCalledWith(
+        icloudCredentials,
+        "icloud-message",
+        attachment,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      await expect(
+        service.mailGateway.downloadAttachment?.(owner.id, mailOff.id, "message", attachment),
+      ).rejects.toMatchObject({
+        code: "forbidden",
+        message: "Mail is disabled for this account. Enable Mail in Connections.",
+      });
+      // Neither provider here can page through a mailbox, so a scan reports it as unavailable.
+      for (const accountId of [gmail.id, icloudMail.id])
+        await expect(
+          service.mailGateway.scanMailboxPage?.(owner.id, accountId, {
+            cursor: null,
+            gmailQuery: "from:chase.com",
+            maxBodies: 1,
+            open: () => true,
+            pageSize: 10,
+            senderDomains: ["chase.com"],
+            since: timestamp,
+            subjects: ["statement"],
+          }),
+        ).resolves.toEqual({ ok: false, recovery: "unavailable", retryAfterMs: null });
+      // Neither Google nor iCloud here offers downloads, so the request is refused plainly.
+      for (const accountId of [gmail.id, icloudMail.id])
+        await expect(
+          service.mailGateway.downloadAttachment?.(owner.id, accountId, "message", attachment),
+        ).rejects.toMatchObject({
+          code: "service_unavailable",
+          message: "Attachment downloads are unavailable for this connection.",
+        });
     } finally {
       await database.db.delete(users).where(eq(users.id, owner.id));
     }
@@ -4984,6 +5254,173 @@ describe.sequential("connector service", () => {
     });
   });
 
+  it("closes malformed, failed, expired, and in-flight Google callbacks without connecting", async () => {
+    async function begin() {
+      const url = await service.startGoogleAuthorization(userId, {
+        returnTo: "/settings?section=connections",
+        services: ["calendar"],
+      });
+      return String(new URL(url).searchParams.get("state"));
+    }
+    async function outcome(attemptId: string | null) {
+      if (!attemptId) throw new Error("Attempt ID is missing.");
+      const [attempt] = await database.db
+        .select()
+        .from(oauthStates)
+        .where(eq(oauthStates.id, attemptId));
+      return attempt?.outcomeCode;
+    }
+    const accountsBefore = await service.listAccounts(userId);
+    vi.mocked(google.exchangeCode).mockClear();
+
+    const wrongIssuer = await service.handleGoogleAuthorizationCallback({
+      code: "code",
+      issuer: "https://accounts.example.com",
+      requestId: "request-wrong-issuer",
+      state: await begin(),
+    });
+    expect(wrongIssuer.status).toBe("failed");
+    expect(await outcome(wrongIssuer.attemptId)).toBe("authorization_issuer_invalid");
+
+    const providerFailure = await service.handleGoogleAuthorizationCallback({
+      error: "server_error",
+      issuer: "https://accounts.google.com",
+      requestId: "request-provider-failure",
+      state: await begin(),
+    });
+    expect(providerFailure.status).toBe("failed");
+    expect(await outcome(providerFailure.attemptId)).toBe("provider_authorization_failed");
+
+    const missingCodeState = await begin();
+    const missingCode = await service.handleGoogleAuthorizationCallback({
+      requestId: "request-missing-code",
+      state: missingCodeState,
+    });
+    expect(missingCode.status).toBe("failed");
+    expect(await outcome(missingCode.attemptId)).toBe("authorization_code_missing");
+    // Replaying a closed attempt reports its saved outcome and never retries the exchange.
+    await expect(
+      service.handleGoogleAuthorizationCallback({
+        code: "late-code",
+        requestId: "request-replay",
+        state: missingCodeState,
+      }),
+    ).resolves.toEqual({
+      attemptId: missingCode.attemptId,
+      returnPath: "/settings?section=connections",
+      status: "failed",
+    });
+
+    vi.mocked(google.exchangeCode).mockRejectedValueOnce(
+      connectorError("Google is temporarily unavailable.", 503),
+    );
+    const temporary = await service.handleGoogleAuthorizationCallback({
+      code: "temporary-code",
+      requestId: "request-temporary",
+      state: await begin(),
+    });
+    expect(temporary.status).toBe("failed");
+    expect(await outcome(temporary.attemptId)).toBe("provider_temporarily_unavailable");
+
+    vi.mocked(google.exchangeCode).mockRejectedValueOnce(
+      new ConnectorError({
+        category: "transport",
+        code: "test_connector_transport",
+        disposition: "retry",
+        message: "Connection reset.",
+      }),
+    );
+    const transport = await service.handleGoogleAuthorizationCallback({
+      code: "transport-code",
+      requestId: "request-transport",
+      state: await begin(),
+    });
+    expect(await outcome(transport.attemptId)).toBe("provider_temporarily_unavailable");
+
+    vi.mocked(google.exchangeCode).mockRejectedValueOnce(new Error("Unexpected token response."));
+    const unexpected = await service.handleGoogleAuthorizationCallback({
+      code: "unexpected-code",
+      requestId: "request-unexpected",
+      state: await begin(),
+    });
+    expect(unexpected.status).toBe("failed");
+    expect(await outcome(unexpected.attemptId)).toBe("authorization_failed");
+
+    const pendingBefore = new Set(
+      (
+        await database.db
+          .select({ id: oauthStates.id })
+          .from(oauthStates)
+          .where(eq(oauthStates.status, "pending"))
+      ).map((row) => row.id),
+    );
+    const inFlightState = await begin();
+    const [created] = (
+      await database.db
+        .select({ id: oauthStates.id })
+        .from(oauthStates)
+        .where(eq(oauthStates.status, "pending"))
+    ).filter((row) => !pendingBefore.has(row.id));
+    const [inFlight] = await database.db
+      .update(oauthStates)
+      .set({ consumedAt: timestamp, status: "processing" })
+      .where(eq(oauthStates.id, created?.id ?? crypto.randomUUID()))
+      .returning();
+    if (!inFlight) throw new Error("In-flight attempt is missing.");
+    await expect(
+      service.handleGoogleAuthorizationCallback({
+        code: "duplicate-code",
+        requestId: "request-duplicate",
+        state: inFlightState,
+      }),
+    ).resolves.toEqual({
+      attemptId: inFlight.id,
+      returnPath: "/settings?section=connections",
+      status: "pending",
+    });
+
+    const expiredState = await begin();
+    const later = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google,
+      icloud,
+      now: () => new Date(timestamp.getTime() + 31 * 60_000),
+    });
+    const expired = await later.handleGoogleAuthorizationCallback({
+      code: "expired-code",
+      requestId: "request-expired",
+      state: expiredState,
+    });
+    expect(expired.status).toBe("expired");
+    expect(await outcome(expired.attemptId)).toBe("authorization_expired");
+    expect(google.exchangeCode).toHaveBeenCalledTimes(3);
+    expect(await service.listAccounts(userId)).toEqual(accountsBefore);
+  });
+
+  it("refuses sync and disconnect requests made on behalf of another owner", async () => {
+    const [account] = await service.listAccounts(userId);
+    if (!account) throw new Error("Connected account fixture is missing.");
+    const stranger: Principal = {
+      actorId: crypto.randomUUID(),
+      actorType: "user",
+      scopes: new Set(),
+      userId: crypto.randomUUID(),
+    };
+    await expect(
+      service.syncAccount(userId, account.id, {
+        context: { principal: stranger, requestId: "foreign-sync" },
+      }),
+    ).rejects.toMatchObject({
+      code: "forbidden",
+      message: "The sync owner does not match its initiator.",
+    });
+    await expect(
+      service.disconnect(userId, account.id, "foreign-disconnect", stranger),
+    ).rejects.toMatchObject({ code: "forbidden", message: "The source belongs to another owner." });
+    expect((await service.listAccounts(userId)).map((item) => item.id)).toContain(account.id);
+  });
+
   it("completes OAuth, updates an existing connection, and validates one-time state", async () => {
     const completeCredentials = { ...credentials, scope: googleCalendarAndMailScope };
     vi.mocked(google.exchangeCode).mockResolvedValue(completeCredentials);
@@ -5385,6 +5822,58 @@ describe.sequential("connector service", () => {
         providerStatus: 403,
       },
     });
+  });
+
+  it("maps each definitive Calendar provider rejection to a stable error code", async () => {
+    const [calendar] = await database.db
+      .select()
+      .from(calendars)
+      .where(eq(calendars.remoteCalendarId, "remote-primary"));
+    const [event] = await database.db
+      .select()
+      .from(calendarEvents)
+      .where(eq(calendarEvents.calendarId, calendar?.id ?? crypto.randomUUID()))
+      .limit(1);
+    if (!calendar || !event) throw new Error("Google Calendar mutation fixtures are missing.");
+    for (const [status, code] of [
+      [401, "forbidden"],
+      [404, "not_found"],
+      [409, "conflict"],
+      [429, "rate_limited"],
+      [400, "invalid_request"],
+    ] as const) {
+      vi.mocked(google.deleteEvent).mockRejectedValueOnce(
+        connectorError(`Provider returned ${status}.`, status),
+      );
+      await expect(service.eventGateway.delete(calendar, event)).rejects.toMatchObject({
+        code,
+        message: "The Calendar provider rejected the event delete.",
+        details: {
+          effectState: "rejected",
+          provider: "google",
+          providerStatus: status,
+          remoteEventId: event.remoteEventId,
+        },
+      });
+    }
+    // A request timeout or server failure leaves the provider result unknown.
+    for (const status of [408, 503]) {
+      vi.mocked(google.deleteEvent).mockRejectedValueOnce(
+        connectorError(`Provider returned ${status}.`, status),
+      );
+      await expect(service.eventGateway.delete(calendar, event)).rejects.toMatchObject({
+        code: "service_unavailable",
+        message: "The Calendar provider did not confirm whether the event delete completed.",
+        details: { effectState: "indeterminate", remoteEventId: event.remoteEventId },
+      });
+    }
+    // An application error raised inside the provider call is surfaced unchanged.
+    vi.mocked(google.updateEvent).mockRejectedValueOnce(
+      new AppError("unprocessable", "The event is too large."),
+    );
+    await expect(
+      service.eventGateway.update(calendar, event, { title: "Too large" }),
+    ).rejects.toMatchObject({ code: "unprocessable", message: "The event is too large." });
   });
 
   it("reconciles incremental and full sync changes with an audit trail", async () => {

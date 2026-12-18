@@ -185,4 +185,17 @@ describe("static delivery contract", () => {
     expect(canonicalRoutes([])).toContain("/docs/agents/");
     expect(canonicalRoutes([])).toContain("/docs/guide/");
   });
+
+  it("keeps duplicate file entries together in a stable order", () => {
+    const manifest = describeStaticOutput("test", [
+      { path: "/robots.txt", bytes: 2, sha256: "b" },
+      { path: "/index.html", bytes: 1, sha256: "a" },
+      { path: "/robots.txt", bytes: 1, sha256: "a" },
+    ]);
+    expect(manifest.files.map((file) => [file.path, file.sha256])).toEqual([
+      ["/index.html", "a"],
+      ["/robots.txt", "b"],
+      ["/robots.txt", "a"],
+    ]);
+  });
 });

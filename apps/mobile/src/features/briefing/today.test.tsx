@@ -165,7 +165,7 @@ function data(value?: TodayGlance) {
     complete: vi.fn(),
     toggleChecklist: vi.fn(),
     pending: false,
-    decide: vi.fn(),
+    decide: vi.fn(async () => ({ outcome: "unconfirmed" })),
     deciding: false,
   };
 }
@@ -314,7 +314,7 @@ it("shows at most five needs-you rows, each opening its record or completing in 
   expect(h.data.complete).toHaveBeenCalledWith(rows[1]);
 });
 
-it("hides agent-only reasons and the decision stack until an agent is connected", () => {
+it("hides agent-only reasons and the decision stack until an agent is connected", async () => {
   const decision = item(9, {
     kind: "decision",
     workspace: "calendar",
@@ -347,8 +347,26 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   expect(screen.getByText("Clears your morning")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
   expect(h.data.decide).toHaveBeenCalledWith(decision, "accept");
+  // An unconfirmed answer is one Sonner error and the card comes back.
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
+      id: "toast-1",
+    }),
+  );
+  expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
   expect(h.data.decide).toHaveBeenLastCalledWith(decision, "decline");
+  (h.data.decide as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    outcome: "applied",
+    title: "Schedule updated",
+  });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
+  );
+  expect(screen.queryByText("Dentist")).toBeNull();
+  expect(screen.queryByText("Schedule updated")).toBeNull();
 });
 
 it("checks daily-checklist items in place without inline result copy", () => {

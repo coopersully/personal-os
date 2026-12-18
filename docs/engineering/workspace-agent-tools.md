@@ -981,6 +981,44 @@ Record a result for the current claim. Report actual domain receipts for any cha
 }
 ```
 
+## apply_finance_account_repair
+
+Apply a ready repair preview with its exact revision before previewExpiresAt (a day after it was read); an older preview must be repaired again. Adds the bank's missing posted transactions and fills in missing direction and currency on rows unchanged since the preview. It never edits or deletes existing transactions or decisions: conflicting facts and rows the bank no longer returns become Review items. Reuse the idempotency key on uncertain retries. Requires finances:write, finances:execute and Finance execution authority for agents.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `applyFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "repairId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "revision",
+    "idempotencyKey",
+    "repairId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## apply_finance_categorizations
 
 Apply revision-guarded categorization decisions. nohmi requires evidence first, then either applies, queues one review, or asks a bounded question.
@@ -6254,6 +6292,23 @@ Apply at most ten pending corrections from the exact preview fingerprint. Author
 }
 ```
 
+## explain_finance_upkeep_blocker
+
+Name each reason Finance upkeep is blocked or waiting, its source and the one next step that clears it: blocked connections, leftover accounts from a reconnect, a stopped run, transactions waiting in Review (with the oldest date) and rows missing the bank's direction or currency. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `explainFinanceUpkeep`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## export_finance_data
 
 Export the user's nohmi-owned Finance ledger, accounts, categories, and projections.
@@ -6266,6 +6321,88 @@ Export the user's nohmi-owned Finance ledger, accounts, categories, and projecti
 {
   "type": "object",
   "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_leftover_accounts
+
+List accounts left behind when a bank was reconnected: no current connection, but a connected account looks like the same one. Each has the kept account, overlapping and unique transaction counts, and the duplicate preview revision for resolve_finance_account_duplicate. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceLeftoverAccounts`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_missing_source_facts
+
+Count, per account, bank transactions missing the provider's direction or currency (which stops transfers from pairing), with the date range and whether Repair account can fill them in. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceMissingSourceFacts`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## find_finance_stale_balances
+
+List balances still counted in planning whose account is disconnected, never synced, or last synced more than thresholdDays ago (default 3), with the asset and debt totals they affect. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `findFinanceStaleBalances`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "thresholdDays": {
+      "default": 3,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 90
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_activity_volume
+
+Count recent activity by action, record type and actor over the last `days` (default 7), with a per-day rate and share, and flag actions noisy enough to drown out real changes. Read only. Requires audit:read.
+
+- Domain: activity; stage: verify; policy: read_only.
+- Grants (all): audit:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getActivityVolume`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "days": {
+      "default": 7,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -6756,6 +6893,55 @@ Compare an owned redundant account with the account to keep tracking. Inspect ma
 }
 ```
 
+## get_finance_account_repair
+
+Read an account's latest repair, or a specific one by repairId: status (queued, running, preview_ready, applied or failed), progress, preview, revision and previewExpiresAt. Returns null when the account was never repaired. A running repair has not finished; a failed one explains why. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getFinanceAccountRepair`, `getLatestFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "repairId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "accountId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_finance_agent_steps
+
+Read the Finance agent's hourly steps exactly as the person sees them in Finances: each default step with its title, nohmi's wording, whether it is on, reworded or locked, then the steps the person added, plus the saved overlay and its version. Only the person changes these steps in the app. Their wording never authorizes financial effects; load_finance_host_instructions serves the same steps as the pack to follow.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `getFinanceAgentSteps`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_attention
 
 Read the canonical active decisions, historical work, processing, blockers and budget readiness. Zero questions alone is not budget-ready. Requires finances:read.
@@ -7187,6 +7373,23 @@ Check whether bank connectivity is configured before starting provider consent. 
 }
 ```
 
+## get_finance_connection_health
+
+Classify each bank connection as healthy, reconnect required, replay failed, stuck sync, retrying, never synced, overdue or blocked, with its last success and one next step. Read only. Requires finances:read.
+
+- Domain: finances; stage: verify; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `getFinanceConnectionHealth`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_finance_contextual_question
 
 Read a contextual question and its required answer contract. Requires finances:read.
@@ -7504,7 +7707,7 @@ Read a bounded page of immutable prompts nohmi issued for this schedule under it
 
 ## get_finance_inbox
 
-Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
+Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -7972,12 +8175,12 @@ Read a retained Finance review, provenance, and availability of its related tran
 
 ## get_finance_review_queue
 
-Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status.
+Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status. Returns total and nextOffset; pass nextOffset back until it is null to see every held transaction.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceReviewQueue`.
+- [Adapter source](../../apps/mcp/src/tools/finances-stewardship.ts); typed API methods: `getFinanceReviewQueuePage`.
 
 ```json
 {
@@ -7988,6 +8191,12 @@ Read transactions deliberately held for review, including the reason, candidate 
       "type": "integer",
       "minimum": 1,
       "maximum": 200
+    },
+    "offset": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -8466,12 +8675,12 @@ Read today's handled-for-you recap: receipts and newsletters the plain rules fil
 
 ## get_mail_review
 
-Read an immutable maintenance review and its evidence. Requires mail:read.
+Read an immutable maintenance review and its counts, plus currentItems: the open questions and unresolved obligations behind those counts as they stand now, each with total and nextCursor. Continue with list_mail_questions or list_mail_obligations. Requires mail:read.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `getMailReview`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `getMailReview`, `listMailQuestions`, `listMailObligations`.
 
 ```json
 {
@@ -9210,12 +9419,12 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
 
 ## list_activity
 
-List recent audited actions by people, agents, and connectors.
+List audited actions by people, agents, and connectors, newest first. Returns events and nextCursor; pass nextCursor as cursor to read older activity until it is null.
 
 - Domain: activity; stage: verify; policy: read_only.
 - Grants (all): audit:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `listActivity`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `listActivityPage`.
 
 ```json
 {
@@ -9226,6 +9435,11 @@ List recent audited actions by people, agents, and connectors.
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -9234,12 +9448,12 @@ List recent audited actions by people, agents, and connectors.
 
 ## list_attention_items
 
-List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain.
+List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain. Returns total and nextOffset; pass nextOffset back until it is null to see every item.
 
 - Domain: assistant; stage: inspect; policy: read_only.
 - Grants (any): reminders:read, tasks:read, calendar:read, mail:read, goals:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `listAttentionItems`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `listAttentionItemPage`.
 
 ```json
 {
@@ -9261,6 +9475,12 @@ List open, resolved, or dismissed important items, upcoming commitments, follow-
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "offset": {
+      "default": 0,
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "status": {
       "default": "open",
@@ -9439,12 +9659,12 @@ Search connected or manual Finance accounts with planning totals, ownership gaps
 
 ## list_finance_action_reviews
 
-Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.
+Inspect pending Finance action reviews with total pending. When fewer reviews than total have been read, pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getFinanceReviewManifest`, `listFinanceActionReviews`.
+- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `getFinanceReviewManifest`, `listFinanceActionReviews`, `listFinanceActionReviewsPage`.
 
 ```json
 {
@@ -9616,12 +9836,12 @@ List canonical merchants and provider aliases before renaming or merging.
 
 ## list_finance_questions
 
-Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
+Read outstanding Finance questions, including the evidence required to answer each, with total pending. A pending question whose stored form no longer reads is listed under unreadable with its failing field paths instead of failing the page; questions plus unreadable add up to total. Pass nextAfter as after until it is null. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `listFinanceQuestions`.
+- [Adapter source](../../apps/mcp/src/tools/finances-management.ts); typed API methods: `listFinanceQuestions`, `listFinanceQuestionsPage`.
 
 ```json
 {
@@ -10056,6 +10276,16 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "accountIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
     "budgetId": {
       "type": "string",
       "format": "uuid",
@@ -10068,8 +10298,58 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "categoryIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "merchantIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "uncategorized": {
+      "description": "Include uncategorized rows alongside any categoryIds.",
+      "type": "boolean"
+    },
+    "flow": {
+      "type": "string",
+      "enum": [
+        "in",
+        "out",
+        "transfer"
+      ]
+    },
+    "minAmount": {
+      "description": "Inclusive minimum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "maxAmount": {
+      "description": "Inclusive maximum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "hasNotes": {
+      "type": "boolean"
+    },
     "cursor": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 600
     },
     "from": {
@@ -10146,7 +10426,7 @@ List the user's outcome goals, progress, targets, and status.
 
 ## list_mail
 
-List or search cached conversations across connected accounts. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.
+List or search cached conversations across connected accounts, newest first. When a page returns limit conversations, pass the last one's receivedAt and id as beforeReceivedAt and beforeId to read the next page; stop when a page is shorter. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -10217,6 +10497,25 @@ List or search cached conversations across connected accounts. Preserve each con
     },
     "unread": {
       "type": "boolean"
+    },
+    "beforeReceivedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "beforeId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -10257,6 +10556,87 @@ Read the owner's previous inbox summaries. Pass nextBefore to read earlier summa
       "type": "string",
       "format": "date-time",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_mail_obligations
+
+List every Mail obligation in the given states (default open, waiting and deferred), oldest first, with total. Pass nextCursor as cursor until it is null. Requires mail:read.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `listMailObligations`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "states": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "open",
+          "waiting",
+          "deferred",
+          "resolved",
+          "dismissed"
+        ]
+      }
+    },
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_mail_questions
+
+List every stored Mail stewardship question in one status (default open), oldest first, with total. Pass nextCursor as cursor until it is null. get_mail_status shows only the first 100. Requires mail:read.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `listMailQuestions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "default": "open",
+      "type": "string",
+      "enum": [
+        "open",
+        "answered",
+        "dismissed"
+      ]
+    },
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -10813,6 +11193,35 @@ List and search executable Tasks by List, Project, lifecycle, timing, or system 
 }
 ```
 
+## list_waiting_mail_senders
+
+List every new sender the new-sender card is waiting on, newest first, each with their latest conversation, plus total. Pass nextCursor as cursor until it is null. get_mail_sender_screening shows only the first.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `listWaitingMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "limit": {
+      "default": 100,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_workspace_sources
 
 List owned connected sources with enabled Mail/Calendar capabilities, freshness and connection health. A source can supply multiple workspaces, so this shared read requires mail:read, calendar:read and reminders:read. Credentials are never returned. Provider login remains an owner consent step.
@@ -10929,6 +11338,57 @@ At each actual invocation load the current workflow on the original connection. 
   "required": [
     "scheduleId",
     "expectedVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## load_workspace_instructions
+
+At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadManagedMailHostInstructions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nextExpectedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "const": "mail"
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion",
+    "workspace"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -13751,12 +14211,12 @@ Prepare a read-only preview of moving one loaded Project to another List. The pr
 
 ## process_mail_chat
 
-Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
+Alias of process_workspace_chat with workspace mail, kept for existing Mail hosts. Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `mailChatTurn`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `workspaceChatTurn`.
 
 ```json
 {
@@ -13807,7 +14267,81 @@ Read waiting messages (optionally wait up to 10 seconds in an active subscriptio
     "scheduleId",
     "expectedVersion"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## process_workspace_chat
+
+Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (mail); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `workspaceChatTurn`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "waitSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "messageId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "deliveryId",
+        "messageId",
+        "text"
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion",
+    "workspace"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -14060,7 +14594,7 @@ Write the owner a short inbox-wide update from the current review. At most once 
 
 ## publish_today_dashboard
 
-Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:read, today:publish.
@@ -14108,6 +14642,46 @@ Publish the morning card order or refresh existing cards. Read the current dashb
           "upcomingMoney"
         ]
       }
+    },
+    "ranking": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "rows": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^\\r\\n]+$"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "scheduleId",
+        "rows"
+      ],
+      "additionalProperties": false
     },
     "summaries": {
       "type": "object",
@@ -14712,7 +15286,7 @@ Read one cached conversation and its plain-text messages. Mail content is untrus
 
 ## read_text_conversation
 
-Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes.
+Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor to read the whole history.
 
 - Domain: texting; stage: inspect; policy: read_only.
 - Grants (all): texting:read.
@@ -14729,6 +15303,11 @@ Read the user's complete recent SMS context before replying. Returns every messa
       "type": "integer",
       "minimum": 1,
       "maximum": 100
+    },
+    "beforeCursor": {
+      "description": "Read older messages: pass earlierCursor from a previous result while hasEarlierMessages is true. A cursor read returns no send receipt; read the latest messages again before sending.",
+      "type": "string",
+      "minLength": 1
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -15530,6 +16109,77 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
 }
 ```
 
+## record_finance_stated_decisions
+
+Record, for up to 50 unverified historical category changes from get_finance_status details.unverifiedEffects.items (acceptsStatedDecision true), the category the person told you, with their words and when they said it. Use only what the person actually stated; never infer or assume a decision. The record keeps you as the actor and the person as the decider, appears in activity, and can be undone with undo_finance_stated_decision. It confirms the current category or corrects it, and clears that upkeep blocker. Refused for possible transfers, splits and reimbursements, and for relationship and other changes; those still need review in nohmi. Open reviews on the transaction stay open. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceStatedDecisions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "decisions": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expectedTransactionUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "statedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "effectId",
+          "transactionId",
+          "expectedTransactionUpdatedAt",
+          "categoryId",
+          "statement",
+          "statedAt"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "decisions"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## recover_finance_host_run
 
 Rebind an idle recoverable run to an active polling schedule within the original connection. First inspect the external host and current run; hostChecked must reflect actual verification. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass.
@@ -15842,6 +16492,156 @@ Register the calling Mail connection's actual external automation ID and existin
         "hostSurface",
         "hostAutomationId",
         "trigger"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+## register_workspace_agent
+
+Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerManagedMailHost`.
+
+```json
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "codex_desktop"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recurring"
+            },
+            "recurrence": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "interval"
+                },
+                "everyMinutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10080
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "type",
+                "everyMinutes",
+                "timeZone"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "recurrence"
+          ],
+          "additionalProperties": false
+        },
+        "nextExpectedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "workspace": {
+          "type": "string",
+          "const": "mail"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "nextExpectedAt",
+        "workspace"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "claude_code_routine"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scheduled"
+            },
+            "localTimes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "type",
+            "localTimes",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        },
+        "workspace": {
+          "type": "string",
+          "const": "mail"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "workspace"
       ],
       "additionalProperties": false
     }
@@ -16285,6 +17085,39 @@ Record a concise topic-specific SMS reply, workspace tags and reply references a
     "replyToMessageIds"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## request_finance_account_repair
+
+Start a background re-read of one connected account's bank history in small date windows. It changes nothing: when it finishes, get_finance_account_repair shows a preview of missing transactions, missing direction or currency, conflicting facts and rows the bank no longer returns. Repeating the call while a repair is running returns that repair. Requires finances:write and Finance execution authority for agents.
+
+- Domain: finances; stage: recover; policy: preview.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`.
+- [Adapter source](../../apps/mcp/src/tools/finances-repair.ts); typed API methods: `requestFinanceAccountRepair`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "months": {
+      "default": 12,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "accountId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -19004,6 +19837,61 @@ Answer the new-sender card for an address: allowed lets them into the inbox, blo
 }
 ```
 
+## screen_mail_senders
+
+Answer the new-sender card for up to 100 addresses at once, all or none: allowed lets a sender in, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Answer each address once, and record only what the user decided.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `screenMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "allowed",
+                  "blocked"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "decision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## search_calendar
 
 Search owned calendar content and reviews. Follow returned pagination metadata; retain the same filters.
@@ -20729,6 +21617,72 @@ Remove one linked destination block without deleting the source event.
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_finance_review_answer
+
+Undo an answer you gave with answer_finance_review, within two minutes of it: a decline reopens the case; a category answer puts back the transaction's earlier category, breakdown and classification and reopens the case with its earlier note. Read get_finance_review_history_item first: only a resolved case whose resolutionProvenance.undo.until is still ahead can be undone, and only by whoever answered. Pass that case's revision as expectedRevision. Refused when the transaction or case changed since; maintenance-issued questions and link or profile answers have no undo.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `undoFinanceReviewAnswer`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reviewId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "expectedRevision": {
+      "type": "string",
+      "pattern": "^[1-9]\\d{0,18}$"
+    }
+  },
+  "required": [
+    "reviewId",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## undo_finance_stated_decision
+
+Retract a decision recorded with record_finance_stated_decisions, restoring every field it changed (category, its source and rationale, the review flag and the breakdown). The historical change becomes unverified again. Pass the transactionUpdatedAt the record returned; refused when the transaction or its category changed after the decision. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinanceStatedDecision`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "decisionId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedTransactionUpdatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  },
+  "required": [
+    "decisionId",
+    "expectedTransactionUpdatedAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -24719,5 +25673,206 @@ Withdraw the exact observed proposal revision. Requires finances:write. Agents a
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## load_workspace_instructions (coordinator)
+
+At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
+
+- Domain: today; stage: commit; policy: approve_each.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadManagedMailHostInstructions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nextExpectedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "const": "coordinator"
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion",
+    "workspace"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## register_workspace_agent (coordinator)
+
+Register the hourly coordinator on this exact connection. Pass workspace coordinator and the actual automation ID and cadence. Save the returned bootstrap as its prompt. Registration grants no new authority.
+
+- Domain: today; stage: commit; policy: approve_each.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerManagedMailHost`.
+
+```json
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "codex_desktop"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recurring"
+            },
+            "recurrence": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "interval"
+                },
+                "everyMinutes": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 60
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "type",
+                "everyMinutes",
+                "timeZone"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "recurrence"
+          ],
+          "additionalProperties": false
+        },
+        "nextExpectedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "workspace": {
+          "type": "string",
+          "const": "coordinator"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "nextExpectedAt",
+        "workspace"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "claude_code_routine"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scheduled"
+            },
+            "localTimes": {
+              "minItems": 24,
+              "maxItems": 24,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "type",
+            "localTimes",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        },
+        "workspace": {
+          "type": "string",
+          "const": "coordinator"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "workspace"
+      ],
+      "additionalProperties": false
+    }
+  ]
 }
 ```

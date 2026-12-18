@@ -504,6 +504,8 @@ const mocks = vi.hoisted(() => ({
   getExecutionPolicySettings: vi.fn(),
   getFinanceBudgetPace: vi.fn(),
   getFinanceLedgerHealth: vi.fn(),
+  getLatestFinanceAccountRepair: vi.fn(),
+  applyFinanceAccountRepair: vi.fn(),
   getFinanceOnboarding: vi.fn(),
   getFinanceGuidedSetup: vi.fn(),
   getFinanceStatus: vi.fn(),
@@ -937,6 +939,7 @@ function defaults() {
     ],
     period: "week",
   });
+  mocks.getLatestFinanceAccountRepair.mockResolvedValue(null);
   mocks.getFinanceLedgerHealth.mockResolvedValue({
     asOf: now,
     balanceOnlyAccounts: 0,

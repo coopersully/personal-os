@@ -217,3 +217,114 @@ it("filters on multiple institutions and keeps planning and search when they are
     vi.unstubAllGlobals();
   }
 });
+
+function renderView(
+  initial: string,
+  props: Partial<React.ComponentProps<typeof FinanceAccountsView>> = {},
+) {
+  // An earlier test unstubs every global, so restore the carousel's observer here.
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const onEdit = vi.fn();
+  render(
+    <MemoryRouter initialEntries={[initial]}>
+      <TooltipProvider>
+        <FinanceAccountsView
+          accounts={accounts}
+          duplicateGroups={[]}
+          onEdit={onEdit}
+          attentionAction={() => null}
+          {...props}
+        />
+        <Location />
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+  return { onEdit };
+}
+const rowOrder = () =>
+  screen
+    .getAllByRole("button", { name: /^Open account / })
+    .map((row) => row.getAttribute("aria-label")?.replace("Open account ", ""));
+
+it.each([
+  ["institution", ["Debit card", "Everyday checking", "Manual loan", "Travel card", "Retirement"]],
+  ["type", ["Everyday checking", "Travel card", "Debit card", "Manual loan", "Retirement"]],
+])("sorts accounts by %s with the name as a tiebreaker", (sort, expected) => {
+  renderView(`/finances/accounts?accountSort=${sort}`);
+  expect(rowOrder()).toEqual(expected);
+});
+
+it("sorts balances by currency then size and keeps unknown balances last", () => {
+  renderView("/finances/accounts?accountSort=balance", {
+    accounts: [
+      account("Unknown a", { balance: null }),
+      account("Small", { balance: 5 }),
+      account("Euro", { balance: 900, currencyCode: "EUR" }),
+      account("Large", { balance: 500 }),
+      account("Unknown b", { balance: null }),
+      account("Large twin", { balance: 500 }),
+    ],
+  });
+  expect(rowOrder()).toEqual(["Euro", "Large", "Large twin", "Small", "Unknown a", "Unknown b"]);
+});
+
+it("narrows to accounts needing attention and offers duplicate comparison", () => {
+  const onCompareDuplicates = vi.fn();
+  renderView("/finances/accounts?accountState=attention", {
+    accounts: [
+      ...accounts,
+      account("Old checking", { status: "needs_reauth" }),
+      account("Synced savings", {
+        synchronization: {
+          ...account("template").synchronization,
+          message: "Last sync took longer",
+        },
+      }),
+    ],
+    duplicateGroups: [{ accountIds: ["Everyday checking", "Synced savings"] }],
+    onCompareDuplicates,
+  });
+  expect(rowOrder()).toEqual(["Everyday checking", "Old checking", "Synced savings"]);
+  const table = screen.getByRole("table", { name: "Accounts" });
+  expect(within(table).getAllByText("Needs attention").length).toBeGreaterThan(0);
+  expect(within(table).getByText("Reconnect required")).toBeVisible();
+  expect(within(table).getByText("Possible duplicate of Synced savings")).toBeVisible();
+  expect(within(table).getByText("Last sync took longer")).toBeVisible();
+  fireEvent.click(
+    within(table).getByRole("button", { name: "Compare duplicates for Everyday checking" }),
+  );
+  expect(onCompareDuplicates).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "Everyday checking" }),
+  );
+  expect(
+    within(table).queryByRole("button", { name: "Compare duplicates for Old checking" }),
+  ).toBeNull();
+});
+
+it("narrows to manually tracked accounts and clears the search from the address", () => {
+  renderView("/finances/accounts?accountState=manual&accountSearch=loan");
+  expect(rowOrder()).toEqual(["Manual loan"]);
+  expect(screen.getByText("Manually tracked", { selector: '[data-slot="badge"]' })).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox", { name: "Search accounts" }), {
+    target: { value: "" },
+  });
+  expect(screen.getByLabelText("Location")).toHaveTextContent("?accountState=manual");
+  expect(screen.getByLabelText("Location")).not.toHaveTextContent("accountSearch");
+});
+
+it("keeps table customization for a signed-out view in memory only for this owner", async () => {
+  renderView("/finances/accounts");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Table actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Table Options" }));
+  await user.click(screen.getByRole("switch", { name: "Wrap long text" }));
+  expect(localStorage.getItem("nohmi:data-view:finance-accounts:owner-a")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Wrap long text" })).toBeChecked();
+});

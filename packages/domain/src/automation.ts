@@ -30,6 +30,11 @@ export const dailyBriefSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * How many incomplete reminders the brief read. When truncated, the oldest
+   * reminders beyond the page cap are missing; list_reminders reads the rest.
+   */
+  reminderCoverage: z.object({ read: z.int().nonnegative(), truncated: z.boolean() }).optional(),
   timeZone: timeZoneSchema,
   tasks: z.array(taskSchema),
   completedTasks: z.array(taskSchema),

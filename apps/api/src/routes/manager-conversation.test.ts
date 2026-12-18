@@ -163,3 +163,43 @@ it("pages only the local owner's visible transcript while counting durable host 
     undefined,
   );
 });
+
+it("requires Mail read access for the Mail transcript and reports an idle manager when no status exists", async () => {
+  const userId = crypto.randomUUID();
+  const principal: Principal = {
+    userId,
+    actorId: userId,
+    actorType: "user",
+    scopes: new Set(["texting:read", "texting:write"]),
+  };
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    await next();
+  });
+  app.onError(errorResponse);
+  const chatHistory = vi.fn().mockResolvedValue({ messages: [] });
+  const conversation = vi.fn();
+  registerManagerConversationRoutes(app, {
+    mail: { chatHistory, sendChat: vi.fn() },
+    texting: { conversation },
+    agent: { status: vi.fn().mockResolvedValue(undefined), postMessage: vi.fn() },
+  });
+  const denied = await app.request("/v1/manager/conversation?workspace=mail");
+  expect(denied.status).toBe(403);
+  await expect(denied.json()).resolves.toMatchObject({
+    error: { code: "forbidden", message: "Mail access is required." },
+  });
+  expect(chatHistory).not.toHaveBeenCalled();
+  const idle = await app.request("/v1/manager/conversation");
+  expect(idle.status).toBe(200);
+  await expect(idle.json()).resolves.toEqual({
+    ready: false,
+    local: false,
+    thinking: false,
+    queued: 0,
+    messages: [],
+    before: null,
+  });
+  expect(conversation).not.toHaveBeenCalled();
+});

@@ -28,7 +28,6 @@ import {
   type FinanceStatus,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
-  financeQuestionSchema,
   financeStatusSchema,
   isFinanceExportProvider,
   type MaintenanceScope,
@@ -43,7 +42,7 @@ import {
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
 import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
-import { financePostingDay } from "./finance/posting-day.js";
+import { financePostingDay, ownerTransactionColumns } from "./finance/posting-day.js";
 import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
@@ -53,11 +52,16 @@ import {
   financeProviderDuplicateGroups,
 } from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
-import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import {
+  projectFinanceActionQuestion,
+  type UnreadableFinanceQuestion,
+  unreadableFinanceQuestion,
+} from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
+import { financeQuestionLimit } from "./finance/question-limit.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
@@ -263,7 +267,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               eq(financeAgentActionReviews.status, "pending"),
             ),
           )
-          .orderBy(financeAgentActionReviews.createdAt);
+          .orderBy(financeAgentActionReviews.createdAt, financeAgentActionReviews.id);
         const targetReview =
           scope.type === "target" && scope.entityType === "finance_review_case"
             ? reviews.find((review) => review.id === scope.id)
@@ -820,17 +824,70 @@ export function createFinanceStatusService({ db, now }: Options) {
           message: source.synchronization.message ?? "A Finance account is blocked.",
           recovery: source.synchronization.recovery,
         }));
+        // Every effect is returned; a blocker never names only a representative item.
+        const effectTransactionIds = [
+          ...new Set(legacyEffects.flatMap((effect) => effect.transactionIds)),
+        ];
+        const effectTransactions = new Map(
+          (effectTransactionIds.length
+            ? await tx
+                // The owner's local posting day, as Finances shows it; a bank
+                // timestamp never reaches the date-only contract.
+                .select(ownerTransactionColumns(userId))
+                .from(financeTransactions)
+                .where(
+                  and(
+                    eq(financeTransactions.userId, userId),
+                    inArray(financeTransactions.id, effectTransactionIds),
+                  ),
+                )
+            : []
+          ).map((row) => [row.id, row]),
+        );
+        const unverifiedEffects = legacyEffects
+          .map((effect) => ({
+            acceptsStatedDecision: effect.kind === "classification",
+            code: effect.code,
+            effectId: effect.effectId,
+            kind: effect.kind,
+            legacyRunId: effect.legacyRunId,
+            repair: effect.repair,
+            transactionIds: effect.transactionIds,
+            transactions: effect.transactionIds.flatMap((id) => {
+              const row = effectTransactions.get(id);
+              return row
+                ? [
+                    {
+                      amount: row.amount / 100,
+                      category: row.category,
+                      categoryId: row.categoryId,
+                      currencyCode: row.currencyCode,
+                      // Null only when the stored date is not a valid date or timestamp.
+                      date: (row.transactionDate as string | null) ?? null,
+                      id: row.id,
+                      merchant: row.merchant,
+                      updatedAt: row.updatedAt.toISOString(),
+                    },
+                  ]
+                : [];
+            }),
+          }))
+          .toSorted(
+            (a, b) =>
+              (a.transactions[0]?.date ?? "").localeCompare(b.transactions[0]?.date ?? "") ||
+              a.effectId.localeCompare(b.effectId),
+          );
         for (const code of [
           "legacy_maintenance_unverified",
           "finance_maintenance_evidence_missing",
         ] as const) {
-          const effects = legacyEffects.filter((effect) => effect.code === code);
-          const first = effects[0];
-          if (!first) continue;
+          const effects = unverifiedEffects.filter((effect) => effect.code === code);
+          if (effects.length === 0) continue;
+          const stated = effects.filter((effect) => effect.acceptsStatedDecision).length;
           blockers.push({
             code,
-            message: `${effects.length} Finance effect(s) ${code === "finance_maintenance_evidence_missing" ? "have unresolved maintenance provenance" : "still need an explicit financial decision"}. Review transaction ${first.transactionIds[0]}.`,
-            recovery: `${first.repair.label}: ${first.repair.href}. Notes and clarifications do not verify this financial change.`,
+            message: `${effects.length} Finance effect(s) ${code === "finance_maintenance_evidence_missing" ? "have unresolved maintenance provenance" : "still need an explicit financial decision"}. Every affected transaction is listed in details.unverifiedEffects.items.`,
+            recovery: `Review all ${effects.length} in Finances Review (/finances/transactions)${stated > 0 ? `, or record the categories the person states for the ${stated} category change(s) with record_finance_stated_decisions` : ""}. Notes and clarifications do not verify this financial change.`,
           });
         }
         const byReason: Record<string, number> = {};
@@ -850,6 +907,16 @@ export function createFinanceStatusService({ db, now }: Options) {
               ...(!hasStatedGoalPriority ? ["goal_priority"] : []),
             ]
           : [];
+        const goalQuestions =
+          needsFirstBudgetFacts && !hasStatedGoalPriority
+            ? [
+                planningQuestion(
+                  "goal_priority",
+                  "Which financial goal should this budget prioritize first?",
+                  "A first budget needs one goal priority to guide tradeoffs.",
+                ),
+              ]
+            : [];
         const planningQuestions = [
           ...(needsFirstBudgetFacts && monthlyIncome === null
             ? [
@@ -869,6 +936,8 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
+          // Ask about existing goals before general setup can fill the interview.
+          ...(goals.length > 0 ? goalQuestions : []),
           ...(needsFirstBudgetFacts && householdSize == null
             ? [
                 planningQuestion(
@@ -887,31 +956,27 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
-          ...(needsFirstBudgetFacts && !hasStatedGoalPriority
-            ? [
-                planningQuestion(
-                  "goal_priority",
-                  "Which financial goal should this budget prioritize first?",
-                  "A first budget needs one goal priority to guide tradeoffs.",
-                ),
-              ]
-            : []),
+          ...(goals.length === 0 ? goalQuestions : []),
         ];
-        const questions = [
-          ...planningQuestions,
-          ...(
-            await Promise.all(
-              actionQuestions.map(async (row) => {
-                const payload = row.privatePayload as { question: unknown };
-                const parsed = financeQuestionSchema.safeParse({
-                  ...(payload.question as object),
-                  id: row.id,
-                });
-                return parsed.success ? [await projectFinanceActionQuestion(tx, row)] : [];
-              }),
-            )
-          ).flat(),
-        ];
+        // Classify every pending action question so counts and unreadable items stay complete;
+        // only the interview prompts are bounded, pending actions first.
+        const unreadableQuestions: UnreadableFinanceQuestion[] = [];
+        const readableActionQuestions = (
+          await Promise.all(
+            actionQuestions.map(async (row) => {
+              const unreadable = unreadableFinanceQuestion(row);
+              if (!unreadable) return [await projectFinanceActionQuestion(tx, row)];
+              // Surface it rather than drop it: the person still owes this answer.
+              unreadableQuestions.push(unreadable);
+              return [];
+            }),
+          )
+        ).flat();
+        const pendingQuestionCount = readableActionQuestions.length + planningQuestions.length;
+        const questions = [...readableActionQuestions, ...planningQuestions].slice(
+          0,
+          financeQuestionLimit,
+        );
         const latestRun = maintenanceRuns[0];
         const activeRun =
           latestRun &&
@@ -996,7 +1061,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             scopedTransactions.filter((row) => row.needsReview && !reviewTransactionIds.has(row.id))
               .length,
           awaitingApproval: latestRun?.status === "awaiting_approval" ? 1 : 0,
-          awaitingInput: questions.length,
+          awaitingInput: pendingQuestionCount + unreadableQuestions.length,
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
@@ -1088,7 +1153,13 @@ export function createFinanceStatusService({ db, now }: Options) {
           })),
         });
         const recommendedNextOperation = firstLegacyEffect
-          ? firstLegacyEffect.repair
+          ? legacyEffects.length === 1
+            ? firstLegacyEffect.repair
+            : {
+                href: "/finances/transactions",
+                label: `Review ${legacyEffects.length} unverified Finance change(s)`,
+                operation: "review_finance_unverified_effects",
+              }
           : blockers.length > 0
             ? {
                 href: "/finances/accounts",
@@ -1258,6 +1329,11 @@ export function createFinanceStatusService({ db, now }: Options) {
               },
             },
             rulebookVersion,
+            unreadableQuestions: {
+              items: unreadableQuestions,
+              total: unreadableQuestions.length,
+            },
+            unverifiedEffects: { items: unverifiedEffects, total: unverifiedEffects.length },
             wealth: {
               cash,
               debt,
@@ -1273,7 +1349,18 @@ export function createFinanceStatusService({ db, now }: Options) {
           freshness: { blockers, observedAt: asOf, state: freshnessState },
           recommendedNextOperation,
           state,
-          validNextOperations: [recommendedNextOperation],
+          validNextOperations: [
+            recommendedNextOperation,
+            ...(unverifiedEffects.some((effect) => effect.acceptsStatedDecision)
+              ? [
+                  {
+                    href: null,
+                    label: "Record categories the person stated",
+                    operation: "record_finance_stated_decisions",
+                  },
+                ]
+              : []),
+          ],
           work,
         });
       };

@@ -12,7 +12,7 @@ import { Animated } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceLayout from "../app/(workspaces)/_layout";
 import { MobileDataProvider } from "../features/tasks/data";
-import { regionMotion, WorkspaceMotion } from "../navigation/workspace-motion";
+import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
 import { WorkspaceDock } from "./workspace-dock";
@@ -889,4 +889,78 @@ it.each([
     "data-bottom",
     String(bottom + (path === "/" ? 0 : 52)),
   );
+});
+
+function SwitchProbe() {
+  const motion = useWorkspaceMotion();
+  return (
+    <>
+      {["index", "tasks", "mail", "finances"].map((id) => (
+        <button key={id} type="button" onClick={() => motion?.switchWorkspace(id)}>
+          Switch to {id}
+        </button>
+      ))}
+    </>
+  );
+}
+
+it("slides workspaces backward when moving left and ignores a switch to the current one", async () => {
+  h.path = "/calendar";
+  const view = render(
+    <WorkspaceMotion>
+      <SwitchProbe />
+    </WorkspaceMotion>,
+  );
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
+  expect(h.replace).toHaveBeenLastCalledWith("/");
+  h.replace.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
+  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
+  // A Finance page outside the workspace folder still belongs to Finances.
+  h.path = "/finance-review";
+  view.rerender(
+    <WorkspaceMotion>
+      <SwitchProbe />
+    </WorkspaceMotion>,
+  );
+  expect(h.animations.at(-1)).toMatchObject({ duration: 120, direction: -1 });
+  h.replace.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("finishes a pending workspace switch at once when reduced motion turns on", async () => {
+  h.path = "/mail";
+  render(
+    <WorkspaceMotion>
+      <SwitchProbe />
+    </WorkspaceMotion>,
+  );
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/");
+  act(() => h.changeReduced?.(true));
+  expect(h.replace).toHaveBeenCalledTimes(2);
+  expect(h.replace).toHaveBeenLastCalledWith("/");
+  // With reduced motion the switch navigates directly.
+  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
+  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
+  h.replace.mockClear();
+  act(() => h.changeReduced?.(false));
+  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
+  act(() => h.changeReduced?.(true));
+  expect(h.replace.mock.calls).toEqual([["/finances"], ["/finances"]]);
+});
+
+it("ignores a reduced-motion answer that arrives after the shell closed", async () => {
+  h.path = "/mail";
+  const view = render(
+    <WorkspaceMotion>
+      <SwitchProbe />
+    </WorkspaceMotion>,
+  );
+  view.unmount();
+  await act(async () => {});
+  expect(h.remove).toHaveBeenCalled();
 });

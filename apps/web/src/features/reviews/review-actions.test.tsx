@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   resolveFinanceReview: vi.fn(),
   listAttentionItems: vi.fn(),
   updateAttentionItem: vi.fn(),
+  getFinanceInbox: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({ api: mocks, errorMessage: () => "Failed" }));
 beforeEach(() => vi.resetAllMocks());
@@ -429,4 +430,90 @@ it("keeps transfer correction disabled without provider direction and still allo
     "review",
     expect.objectContaining({ action: "confirm_transfer" }),
   );
+});
+
+it.each([
+  [null, { id: "inbox", prompt: "Was this a gift?" }, "Was this a gift?"],
+  [null, { id: "other", prompt: "Something else?" }, "What should we know about this item?"],
+  ["Who paid for this?", null, "Who paid for this?"],
+])("asks the current finance inbox question (prompt %s)", async (prompt, nextQuestion, shown) => {
+  mocks.getFinanceInbox.mockResolvedValue({
+    outcome: "user_input_required",
+    communication: { headline: "Review", nextQuestion },
+    data: [
+      {
+        id: "inbox",
+        status: "open",
+        prompt,
+        proposedResolution: null,
+        transactionId: null,
+        evidence: {},
+        reason: "unclear_purpose",
+        rationale: "Needs context",
+        context: { merchant: "Bakery", date: "2026-12-01", amount: 8, currencyCode: "USD" },
+      },
+    ],
+  });
+  mocks.getFinanceCategories.mockResolvedValue([]);
+  setup("finance-review:inbox", { to: "/finances/review?item=inbox", label: "Review" });
+  expect(await screen.findByText(shown)).toBeVisible();
+});
+
+it("explains when the finance inbox no longer has the decision", async () => {
+  mocks.getFinanceInbox.mockResolvedValue({
+    outcome: "completed",
+    communication: { headline: "Done", nextQuestion: null },
+    data: [],
+  });
+  setup("finance-review:gone", { to: "/finances/review?item=gone", label: "Review" });
+  expect(
+    await screen.findByText("This decision is no longer available. Check status to continue."),
+  ).toBeVisible();
+});
+
+it("names an unknown rule generically and keeps activation off for an unversioned preview", async () => {
+  mocks.previewSavedMailRule.mockResolvedValue({
+    candidates: [],
+    matchedCount: 0,
+    scannedCount: 0,
+    ruleVersion: null,
+    fingerprint: "f",
+    previewedAt: "2026-07-13T12:00:00.000Z",
+    window: { limit: 100 },
+  });
+  mocks.getAssistantSetupStatus.mockResolvedValue({
+    domains: [{ domain: "mail", profileStatus: "active" }],
+  });
+  mocks.listMailRules.mockResolvedValue([]);
+  mocks.getMailSetupContext.mockResolvedValue({ accounts: [] });
+  setup("mail-rule:missing");
+  expect(await screen.findByRole("heading", { name: "Mail rule" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Turn on rule" })).toBeDisabled();
+});
+
+it("reads workspace-less attention items from Mail", async () => {
+  mocks.listAttentionItems.mockResolvedValue([]);
+  const changed = vi.fn(async () => {});
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <ReviewActions
+          item={{ id: "attention:loose", domain: null, action: null } as AgentAccessWorkItem}
+          onChanged={changed}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByText("This item is no longer available. Check its status to continue."),
+  ).toBeVisible();
+  expect(mocks.listAttentionItems).toHaveBeenCalledWith({
+    domain: "mail",
+    id: "loose",
+    status: "open",
+    limit: 1,
+  });
+  expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
 });

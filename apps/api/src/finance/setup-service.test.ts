@@ -106,6 +106,46 @@ describe("Finance setup answer parsing", () => {
     expect(() => setupProfileChange("planning:obligations", "[null]", null, provenance)).toThrow();
   });
 
+  it("keeps a structured answer's own provenance when no authenticated source is given", () => {
+    const stated = {
+      actorId: "person",
+      actorType: "user" as const,
+      confidence: 1,
+      evidence: {},
+      maintenanceRunId: null,
+      observedAt: "2026-09-18T00:00:00.000Z",
+      requestId: "stated",
+      sourceId: null,
+    };
+    const need = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Rent",
+      amountCents: 120000,
+      dueDay: 1,
+      provenance: stated,
+      debtAccountId: null,
+    };
+    expect(setupProfileChange("planning:obligations", JSON.stringify([need]))).toEqual({
+      planning: expect.objectContaining({ obligations: [need] }),
+    });
+    expect(
+      setupProfileChange(
+        "planning:recurringIncome",
+        JSON.stringify({ amountCents: 500000, nextDate: "2026-10-01", provenance: stated }),
+      ),
+    ).toMatchObject({
+      planning: {
+        recurringIncome: { amountCents: 500000, nextDate: "2026-10-01", provenance: stated },
+      },
+    });
+    // An explicit unknown clears the fact and keeps the other planning facts.
+    expect(
+      setupProfileChange("planning:recurringIncome", "null", {
+        planning: { priorities: [] },
+      } as unknown as Parameters<typeof setupProfileChange>[2]),
+    ).toMatchObject({ planning: { recurringIncome: null, priorities: [] } });
+  });
+
   it("reports completed, question, and caller-driven next-action states", () => {
     const base = {
       budgetVersionId: null,

@@ -67,6 +67,7 @@ import {
   splitFinanceTransactionInputSchema,
   startFinanceAccountConnectionInputSchema,
   submitFinanceLedgerChallengeInputSchema,
+  undoFinanceReviewAnswerInputSchema,
   updateFinanceAccountInputSchema,
   updateFinanceBudgetBucketInputSchema,
   updateFinanceIncomeStreamInputSchema,
@@ -84,6 +85,7 @@ import type { createFinanceBudgetBaselineQualificationService } from "../finance
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
 import { loadFinanceAuthorization } from "../finance/context.js";
 import type { createFinanceContextualQuestionService } from "../finance/contextual-question-service.js";
+import type { createFinanceDiagnosticsService } from "../finance/diagnostics-service.js";
 import type { createFinanceMaintenanceIntentService } from "../finance/maintenance-intent-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
 import {
@@ -107,6 +109,7 @@ import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerFinanceBaselineQualificationRoutes } from "./finance-baseline-qualification.js";
+import { registerFinanceRepairRoutes } from "./finance-repair.js";
 import { registerFinanceReviewBacklogRoutes } from "./finance-review-backlog.js";
 import { registerFinanceSpendingRoute } from "./finance-spending.js";
 import {
@@ -141,6 +144,7 @@ type FinanceRouteOptions = {
   financeStatus: FinanceStatusService;
   finances: ReturnType<typeof createFinanceService>;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
+  diagnostics?: ReturnType<typeof createFinanceDiagnosticsService>;
   /** Loads Finance memory into `start` responses; absent, the section reads as null. */
   workflowMemory?: KnowledgeWorkflowMemory;
 };
@@ -165,6 +169,7 @@ export function registerFinanceRoutes({
   finances,
   mutationContext,
   workflowMemory,
+  diagnostics,
 }: FinanceRouteOptions) {
   const canonicalMaintenance = () => {
     if (!canonicalFinanceMaintenance)
@@ -292,6 +297,13 @@ export function registerFinanceRoutes({
   app.use("/v1/finances/*", requireFinanceAccess);
   if (reviewBacklog && reviewBatches)
     registerFinanceReviewBacklogRoutes({ app, backlog: reviewBacklog, batches: reviewBatches });
+  registerFinanceRepairRoutes({
+    app,
+    db,
+    diagnostics,
+    financeContext,
+    repairs: finances.accountRepairs,
+  });
   registerFinanceBaselineQualificationRoutes({
     app,
     service: baselineQualification,
@@ -970,14 +982,21 @@ export function registerFinanceRoutes({
       ),
     ),
   );
+  const pageOffset = (context: Context<AppEnv>) =>
+    z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .parse(context.req.query("offset") ?? 0);
   app.get("/v1/finances/review", async (context) =>
-    context.json({
-      reviews: await finances.listReviewQueue(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-      ),
-    }),
+    context.json(
+      await finances.listReviewQueuePage(context.get("principal").userId, {
+        id: idSchema.optional().parse(context.req.query("id")),
+        limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
+        offset: pageOffset(context),
+      }),
+    ),
   );
   app.get("/v1/finances/inbox", async (context) =>
     context.json(await finances.getFinanceInbox(context.get("principal").userId)),
@@ -1020,6 +1039,15 @@ export function registerFinanceRoutes({
       ),
     );
   });
+  app.post("/v1/finances/inbox/:id/undo", async (context) =>
+    context.json(
+      await finances.undoFinanceReviewAnswer(
+        routeId(context),
+        await parseBody(context, undoFinanceReviewAnswerInputSchema),
+        await financeContext(context),
+      ),
+    ),
+  );
   // Proposal generation never mutates the ledger, so it remains available on both verbs.
   const proposeCategorizations = async (context: Context<AppEnv>) => {
     const page = await finances.proposeCategorizations(
@@ -1054,26 +1082,29 @@ export function registerFinanceRoutes({
       });
     },
   );
-  app.get("/v1/finances/action-reviews", async (context) =>
-    context.json({
-      reviews: await requireActions().listReviews(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-        idSchema.optional().parse(context.req.query("after")),
-      ),
-    }),
-  );
-  app.get("/v1/finances/questions", async (context) =>
-    context.json({
-      questions: await requireActions().listQuestions(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
-        idSchema.optional().parse(context.req.query("id")),
-        idSchema.optional().parse(context.req.query("after")),
-      ),
-    }),
-  );
+  // A page of pending items carries the pending total; an exact id lookup does not.
+  app.get("/v1/finances/action-reviews", async (context) => {
+    const userId = context.get("principal").userId;
+    const limit = financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50);
+    const id = idSchema.optional().parse(context.req.query("id"));
+    const after = idSchema.optional().parse(context.req.query("after"));
+    return context.json(
+      id
+        ? { reviews: await requireActions().listReviews(userId, limit, id, after) }
+        : await requireActions().listReviewsPage(userId, limit, after),
+    );
+  });
+  app.get("/v1/finances/questions", async (context) => {
+    const userId = context.get("principal").userId;
+    const limit = financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50);
+    const id = idSchema.optional().parse(context.req.query("id"));
+    const after = idSchema.optional().parse(context.req.query("after"));
+    return context.json(
+      id
+        ? { questions: await requireActions().listQuestions(userId, limit, id, after) }
+        : await requireActions().listQuestionsPage(userId, limit, after),
+    );
+  });
   app.get("/v1/finances/action-reviews/:id/manifest", async (context) =>
     context.json(
       await requireActions().readReviewManifest(

@@ -583,6 +583,28 @@ describe("createTodayGlanceService", () => {
     expect(withAgent.needsYou[2]?.context).toBe("Move to Dec 7, 2:00 PM?");
   });
 
+  it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      listTasks: async () =>
+        Array.from({ length: 5 }, (_, i) => task(i + 1, "2026-12-07T14:00:00.000Z")),
+      listScheduleDecisions: async (_user: string, workspace: "tasks" | "calendar") => [
+        proposal(workspace === "tasks" ? 40 : 42, workspace),
+      ],
+    };
+    const fixed = await glance(shared);
+    const rows = fixed.needsYou.map((item) => ({ id: item.id, reason: "A deadline" })).reverse();
+    const ranked = await glance({ ...shared, coordinator: async () => ({ rows }) });
+    expect(ranked.needsYou.map(({ id, reason }) => ({ id, reason }))).toEqual(rows);
+    expect(ranked.decisions?.map((item) => item.workspace)).toEqual(["tasks", "calendar"]);
+    const stale = await glance({
+      ...shared,
+      coordinator: async () => ({ rows: [...rows.slice(1), { id: "removed", reason: "Old" }] }),
+    });
+    expect(stale.needsYou).toEqual(fixed.needsYou);
+    expect(fixed.decisions).toBeUndefined();
+  });
+
   it("reports no_access for unreadable workspaces and reads nothing from them", async () => {
     const fakes = options({ agentConnected: async () => true });
     const result = await createTodayGlanceService(fakes).glance(
@@ -888,5 +910,31 @@ describe("collectPages", () => {
         return { items: [], nextCursor: `page-${page}` };
       }),
     ).rejects.toThrow("exceeded 20 pages");
+  });
+});
+
+describe("today glance edge details", () => {
+  it("titles a blank-subject thread plainly and drops a blank agent reason", async () => {
+    const thread = { ...mailThread(31, "2026-12-06T12:00:00.000Z", "   \n "), subject: "  " };
+    const result = await glance({
+      agentConnected: async () => true,
+      listMailAccounts: async () => [
+        { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
+      ],
+      mailGlance: mailGlance([thread], { handledToday: 0, needReply: 1 }),
+    });
+    expect(result.needsYou).toEqual([
+      expect.objectContaining({ kind: "mail_thread", reason: null, title: "(No subject)" }),
+    ]);
+  });
+
+  it("treats a provider calendar without source health as ready and judges it by its sync", async () => {
+    const { source: _source, ...calendar } = providerCalendar("2026-12-07T14:50:00.000Z");
+    const result = await glance({ listCalendars: async () => [calendar] });
+    expect(result.sources.find((source) => source.workspace === "calendar")).toEqual({
+      checkedAt: "2026-12-07T14:50:00.000Z",
+      coverage: "covered",
+      workspace: "calendar",
+    });
   });
 });

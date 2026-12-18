@@ -132,15 +132,16 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
         readOnlyHint: true,
       },
       description:
-        "List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain.",
+        "List open, resolved, or dismissed important items, upcoming commitments, follow-ups, and run summaries for one domain. Returns total and nextOffset; pass nextOffset back until it is null to see every item.",
       inputSchema: z.object({
         domain: assistantDomain,
         limit: z.number().int().min(1).max(100).default(50),
+        offset: z.number().int().min(0).default(0),
         status: z.enum(["open", "resolved", "dismissed"]).default("open"),
       }),
       title: "List nohmi attention items",
     },
-    async (input) => apiResult(() => api.listAttentionItems(input)),
+    async (input) => apiResult(() => api.listAttentionItemPage(input)),
   );
 
   server.registerTool(

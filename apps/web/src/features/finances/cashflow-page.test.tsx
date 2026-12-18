@@ -322,3 +322,103 @@ it("hides cached recurring evidence and its open confirmation after an authorita
   expect(screen.queryByRole("listitem", { name: "Private music" })).not.toBeInTheDocument();
   expect(client.getQueryData(["me"])).toMatchObject({ id: "00000000-0000-4000-8000-000000000001" });
 });
+
+const savingsId = "55555555-5555-4555-8555-555555555555";
+const obligation = (overrides: Record<string, unknown>) => ({
+  revision: 1,
+  accountId: null,
+  merchant: "Merchant",
+  expectedAmount: 25,
+  kind: "subscription",
+  status: "active",
+  source: "user",
+  cadence: "monthly",
+  nextExpectedDate: "2026-10-12",
+  lastObservedDate: null,
+  confidence: 1,
+  ...overrides,
+});
+it("opens one selected recurring record and lists savings transfers as patterns", async () => {
+  api.listFinanceRecurringItems.mockResolvedValue({
+    data: {
+      income: [],
+      obligations: [
+        obligation({
+          id: savingsId,
+          displayName: "Rainy day fund",
+          kind: "savings",
+          cadence: "fortnightly-ish",
+        }),
+        obligation({ id: "66666666-6666-4666-8666-666666666666", displayName: "Gym" }),
+      ],
+    },
+  });
+  renderPage(`/finances/cashflow?view=subscriptions&record=${savingsId}`);
+  expect(await screen.findByText("Selected recurring record ·", { exact: false })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Show all bills and subscriptions" })).toHaveAttribute(
+    "href",
+    "/finances/cashflow?view=subscriptions",
+  );
+  expect(await screen.findByText(/fortnightly-ish · Next/)).toBeVisible();
+  expect(screen.getByText("Active pattern")).toBeVisible();
+  expect(screen.queryByText("Gym")).not.toBeInTheDocument();
+});
+it("keeps subscriptions visible without account details", async () => {
+  api.listFinanceAccounts.mockRejectedValue(new Error("Accounts offline"));
+  api.listFinanceRecurringItems.mockResolvedValue({
+    data: { income: [], obligations: [obligation({ id: savingsId, displayName: "Streaming" })] },
+  });
+  renderPage("/finances/cashflow?view=subscriptions");
+  expect(await screen.findByRole("region", { name: "Recurring cost ladder" })).toBeVisible();
+  expect(screen.getByText("Streaming")).toBeVisible();
+});
+it("keeps an empty bills view explicit and names an unavailable selected record", async () => {
+  const { unmount } = renderPage("/finances/cashflow?view=subscriptions");
+  expect(await screen.findByText("No bills or subscriptions yet")).toBeVisible();
+  unmount();
+  renderPage(`/finances/cashflow?view=subscriptions&record=${savingsId}`);
+  expect(await screen.findByText("Selected recurring record unavailable")).toBeVisible();
+});
+it("ignores a malformed selected record instead of matching it", async () => {
+  api.listFinanceRecurringItems.mockResolvedValue({
+    data: {
+      income: [
+        {
+          id: "not-an-id",
+          confidence: 1,
+          source: "user",
+          payer: "Employer",
+          lastObservedDate: null,
+          accountId: null,
+          displayName: "Odd income",
+          expectedAmount: 10,
+          cadence: "monthly",
+          nextExpectedDate: null,
+          status: "active",
+        },
+      ],
+      obligations: [],
+    },
+  });
+  renderPage("/finances/cashflow?view=income&record=not-an-id");
+  expect(await screen.findByText("Selected income record unavailable")).toBeVisible();
+  expect(screen.queryByText("Odd income")).not.toBeInTheDocument();
+});
+it("opens the reimbursements view", async () => {
+  renderPage("/finances/cashflow?view=reimbursements");
+  expect(await screen.findByRole("region", { name: "Reimbursements" })).toBeVisible();
+  expect(api.listFinanceReimbursements).toHaveBeenCalled();
+});
+it("opens the scenarios view", async () => {
+  renderPage("/finances/cashflow?view=scenarios");
+  expect(await screen.findByLabelText("Scenarios")).toHaveTextContent("Scenarios");
+  expect(screen.queryByRole("region", { name: "Outlook" })).not.toBeInTheDocument();
+});
+it("tells the outlook when account access is denied", async () => {
+  api.listFinanceAccounts.mockRejectedValue(
+    new ApiClientError({ status: 403, code: "forbidden", message: "Access denied" }),
+  );
+  renderPage("/finances/cashflow?view=outlook");
+  expect(await screen.findByRole("region", { name: "Outlook" })).toBeVisible();
+  expect(api.listFinanceCashflowSources).not.toHaveBeenCalled();
+});

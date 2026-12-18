@@ -452,7 +452,8 @@ it("follows the system theme, not a stored account choice, and resets on sign-ou
   h.me = () => json(200, { user: account({ theme: "light" }) });
   shell();
   await screen.findByText("routed screen");
-  expect(document.documentElement).toHaveClass("dark");
+  // The theme is applied in a passive effect, which can flush after the routed screen appears.
+  await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
   expect(document.documentElement.style.colorScheme).toBe("dark");
   h.routes["/v1/tasks"] = unauthorized;
   // Any owned request the API rejects ends the session in place.

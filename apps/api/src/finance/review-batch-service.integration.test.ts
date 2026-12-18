@@ -462,17 +462,60 @@ describe.sequential("durable Finance review batches", () => {
       ]),
     );
   });
-  it("does not treat a unique heuristic transfer candidate as authority to exclude spending", async () => {
+  it("lets an agent confirm its own transfer pair only under the owner's standing consent", async () => {
     const f = await pairFixture();
     const preview = await f.service.preview(
       { idempotencyKey: randomUUID(), decisions: [f.pairDecision] },
       f.agentContext,
     );
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, f.userId));
     await expect(
       f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
     ).rejects.toMatchObject({ code: "forbidden" });
     expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
-    expect(await transaction(f.right.id)).toMatchObject({ needsReview: true });
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: true })
+      .where(eq(executionPolicySettings.userId, f.userId));
+    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, f.agentContext);
+    expect(qualified.items[0]?.reasons).not.toContain("approval_required");
+    expect(
+      await f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
+    ).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+    const left = await transaction(f.left.id);
+    expect(left).toMatchObject({ needsReview: false, reconciliationStatus: "confirmed" });
+    expect(left?.transferGroupId).toBeTruthy();
+    expect((await transaction(f.right.id))?.transferGroupId).toBe(left?.transferGroupId);
+    // The agent applied this pair under its own authority, so it can reverse it exactly.
+    const correction = await f.service.previewUndo(
+      { batchId: preview.id, outcomeIndexes: [0], idempotencyKey: randomUUID() },
+      f.agentContext,
+    );
+    expect(
+      await f.service.executeUndo(
+        correction.id,
+        { fingerprint: correction.fingerprint },
+        f.agentContext,
+      ),
+    ).toMatchObject({ status: "completed" });
+    expect(await transaction(f.left.id)).toMatchObject({
+      needsReview: true,
+      transferGroupId: null,
+    });
+  });
+  it("never lets an agent confirm another actor's transfer preview", async () => {
+    const f = await pairFixture();
+    const preview = await f.service.preview(
+      { idempotencyKey: randomUUID(), decisions: [f.pairDecision] },
+      f.context,
+    );
+    await expect(
+      f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.agentContext),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
   });
   it("rejects direct owner execution without an explicit transfer attestation", async () => {
     const f = await pairFixture();
@@ -545,6 +588,362 @@ describe.sequential("durable Finance review batches", () => {
       f.context,
     );
     expect(preview.pendingCount).toBe(1);
+  });
+  async function vaultPairFixture(sharedConnection = true) {
+    const f = await pairFixture();
+    const connect = async (itemId: string) =>
+      required(
+        (
+          await database.db
+            .insert(financeProviderItems)
+            .values({
+              userId: f.userId,
+              provider: "plaid",
+              providerItemId: itemId,
+              encryptedCredentials: {
+                ciphertext: "unused",
+                iv: "unused",
+                tag: "unused",
+                version: 1,
+              },
+              syncState: "current",
+              lastSyncedAt: stamp,
+            })
+            .returning()
+        )[0],
+      );
+    const bank = await connect(`vault-bank-${randomUUID()}`);
+    const other = sharedConnection ? bank : await connect(`vault-other-${randomUUID()}`);
+    for (const [accountId, item] of [
+      [f.left.accountId, bank],
+      [f.right.accountId, other],
+    ] as const)
+      await database.db
+        .update(financeAccounts)
+        .set({
+          provider: "plaid",
+          status: "connected",
+          providerItemRecordId: item.id,
+          providerItemId: item.providerItemId,
+          providerAccountId: `account-${accountId}`,
+          syncState: "current",
+          lastSyncedAt: stamp,
+        })
+        .where(eq(financeAccounts.id, accountId));
+    // The legacy heuristic confirmed the savings-side leg alone; its provider category
+    // describes the vault's purpose, not the movement.
+    const [left] = await database.db
+      .update(financeTransactions)
+      .set({
+        merchant: "To Tithes Vault",
+        providerCategory: "GOVERNMENT_AND_NON_PROFIT",
+        reconciliationStatus: "confirmed",
+        needsReview: false,
+      })
+      .where(eq(financeTransactions.id, f.left.id))
+      .returning();
+    const [right] = await database.db
+      .update(financeTransactions)
+      .set({ merchant: "From Savings Balance", needsReview: true })
+      .where(eq(financeTransactions.id, f.right.id))
+      .returning();
+    const vaultLeft = required(left);
+    const vaultRight = required(right);
+    return {
+      ...f,
+      vaultLeft,
+      vaultRight,
+      vaultDecision: {
+        ...f.pairDecision,
+        expectedTransactionRevision: vaultLeft.contextualRevision.toString(),
+        expectedTransactionUpdatedAt: vaultLeft.updatedAt.toISOString(),
+        expectedCounterpartRevision: vaultRight.contextualRevision.toString(),
+        expectedCounterpartUpdatedAt: vaultRight.updatedAt.toISOString(),
+      },
+    };
+  }
+  it("pairs a bank vault movement with a legacy one-sided confirmation inside one connection", async () => {
+    const f = await vaultPairFixture();
+    const preview = await f.service.preview(
+      { idempotencyKey: randomUUID(), decisions: [f.vaultDecision] },
+      f.context,
+    );
+    expect(preview.pendingCount).toBe(1);
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+    const left = required(await transaction(f.left.id));
+    const right = required(await transaction(f.right.id));
+    expect(left.transferGroupId).not.toBeNull();
+    expect(right).toMatchObject({
+      transferGroupId: left.transferGroupId,
+      reconciliationStatus: "confirmed",
+      needsReview: false,
+    });
+  });
+  it("does not treat vault wording as transfer evidence across separate connections", async () => {
+    const f = await vaultPairFixture(false);
+    await expect(
+      f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.vaultDecision] }, f.context),
+    ).rejects.toThrow(/unique/);
+  });
+  it("releases a vault pair after an exact undo so the owner can pair it again", async () => {
+    const f = await vaultPairFixture();
+    const preview = await f.service.preview(
+      { idempotencyKey: randomUUID(), decisions: [f.vaultDecision] },
+      f.context,
+    );
+    await f.service.execute(
+      preview.id,
+      { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+      f.context,
+    );
+    const correction = await f.service.previewUndo(
+      { batchId: preview.id, outcomeIndexes: [0], idempotencyKey: randomUUID() },
+      f.context,
+    );
+    await expect(
+      f.service.executeUndo(
+        correction.id,
+        { fingerprint: correction.fingerprint, limit: 10 },
+        f.context,
+      ),
+    ).resolves.toMatchObject({ status: "completed" });
+    const left = required(await transaction(f.left.id));
+    const right = required(await transaction(f.right.id));
+    expect(left).toMatchObject({ reconciliationStatus: "confirmed", transferGroupId: null });
+    const again = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: [
+          {
+            ...f.vaultDecision,
+            expectedTransactionRevision: left.contextualRevision.toString(),
+            expectedTransactionUpdatedAt: left.updatedAt.toISOString(),
+            expectedCounterpartRevision: right.contextualRevision.toString(),
+            expectedCounterpartUpdatedAt: right.updatedAt.toISOString(),
+          },
+        ],
+      },
+      f.context,
+    );
+    expect(again.pendingCount).toBe(1);
+  });
+  it("does not trust vault wording that disagrees with the signed direction", async () => {
+    const f = await vaultPairFixture();
+    const [left] = await database.db
+      .update(financeTransactions)
+      .set({ merchant: "From Tithes Vault" })
+      .where(eq(financeTransactions.id, f.left.id))
+      .returning();
+    const moved = required(left);
+    await expect(
+      f.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [
+            {
+              ...f.vaultDecision,
+              expectedTransactionRevision: moved.contextualRevision.toString(),
+              expectedTransactionUpdatedAt: moved.updatedAt.toISOString(),
+            },
+          ],
+        },
+        f.context,
+      ),
+    ).rejects.toThrow(/unique/);
+  });
+  it("keeps a confirmed leg named as another receipt's current counterpart out of a new pair", async () => {
+    const f = await vaultPairFixture();
+    await database.db.insert(auditEvents).values({
+      userId: f.userId,
+      actorType: "user",
+      actorId: f.userId,
+      requestId: randomUUID(),
+      action: "finance.transfer_confirmed",
+      entityType: "finance_transaction",
+      entityId: randomUUID(),
+      before: {},
+      after: {
+        confirmedTransferPair: {
+          transactionRevision: "1",
+          counterpartTransactionId: f.left.id,
+          counterpartRevision: f.vaultLeft.contextualRevision.toString(),
+        },
+      },
+    });
+    await expect(
+      f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.vaultDecision] }, f.context),
+    ).rejects.toThrow(/unique/);
+  });
+  it("keeps a confirmed leg bound by its receipt out of another pair", async () => {
+    const f = await vaultPairFixture();
+    await database.db.insert(auditEvents).values({
+      userId: f.userId,
+      actorType: "user",
+      actorId: f.userId,
+      requestId: randomUUID(),
+      action: "finance.transfer_confirmed",
+      entityType: "finance_transaction",
+      entityId: f.left.id,
+      before: {},
+      after: {},
+    });
+    await expect(
+      f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.vaultDecision] }, f.context),
+    ).rejects.toThrow(/unique/);
+  });
+  async function duplicatePairFixture(outs: number, ins: number) {
+    const f = await vaultPairFixture();
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "To Fuck It Fund Vault", reconciliationStatus: "candidate" })
+      .where(eq(financeTransactions.id, f.left.id));
+    const copy = async (row: typeof f.left, overrides: Partial<typeof f.left> = {}) => {
+      const {
+        id: _id,
+        contextualRevision: _revision,
+        ...rest
+      } = required(await transaction(row.id));
+      return required(
+        (
+          await database.db
+            .insert(financeTransactions)
+            .values({ ...rest, ...overrides })
+            .returning()
+        )[0],
+      );
+    };
+    const outLegs = [required(await transaction(f.left.id))];
+    const inLegs = [required(await transaction(f.right.id))];
+    while (outLegs.length < outs) outLegs.push(await copy(f.left));
+    while (inLegs.length < ins) inLegs.push(await copy(f.right));
+    const pair = async (
+      out: typeof f.left,
+      income: typeof f.left,
+    ): Promise<FinanceReviewBatchDecision> => {
+      const left = required(await transaction(out.id));
+      const right = required(await transaction(income.id));
+      return {
+        ...f.vaultDecision,
+        transactionId: left.id,
+        expectedTransactionUpdatedAt: left.updatedAt.toISOString(),
+        expectedTransactionRevision: left.contextualRevision.toString(),
+        counterpartTransactionId: right.id,
+        expectedCounterpartUpdatedAt: right.updatedAt.toISOString(),
+        expectedCounterpartRevision: right.contextualRevision.toString(),
+      } as FinanceReviewBatchDecision;
+    };
+    return { ...f, outLegs, inLegs, copy, pair };
+  }
+  it("pairs interchangeable same-day duplicate legs one to one in one batch", async () => {
+    const f = await duplicatePairFixture(2, 2);
+    const [out1, out2] = f.outLegs.map(required);
+    const [in1, in2] = f.inLegs.map(required);
+    const preview = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: [
+          await f.pair(required(out1), required(in1)),
+          await f.pair(required(out2), required(in2)),
+        ],
+      },
+      f.context,
+    );
+    expect(preview.pendingCount).toBe(2);
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }, { status: "applied" }],
+    });
+    const rows = await Promise.all(
+      [out1, in1, out2, in2].map(async (row) => required(await transaction(required(row).id))),
+    );
+    const groups = rows.map((row) => row.transferGroupId);
+    expect(groups.every(Boolean)).toBe(true);
+    expect(groups[0]).toBe(groups[1]);
+    expect(groups[2]).toBe(groups[3]);
+    expect(groups[0]).not.toBe(groups[2]);
+  });
+  it("pairs two of three duplicate outs and rejects the surplus leg", async () => {
+    const f = await duplicatePairFixture(3, 2);
+    const [out1, out2, out3] = f.outLegs.map(required);
+    const [in1, in2] = f.inLegs.map(required);
+    const preview = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: [
+          await f.pair(required(out2), required(in1)),
+          await f.pair(required(out3), required(in2)),
+        ],
+      },
+      f.context,
+    );
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }, { status: "applied" }],
+    });
+    for (const income of [in1, in2])
+      await expect(
+        f.service.preview(
+          {
+            idempotencyKey: randomUUID(),
+            decisions: [await f.pair(required(out1), required(income))],
+          },
+          f.context,
+        ),
+      ).rejects.toThrow(/unique/);
+    expect(await transaction(required(out1).id)).toMatchObject({ transferGroupId: null });
+  });
+  it("keeps rejecting duplicate counterparts that differ by posting day or account", async () => {
+    const dated = await duplicatePairFixture(2, 1);
+    await dated.copy(required(dated.inLegs[0]), { transactionDate: "2026-10-25" });
+    await expect(
+      dated.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await dated.pair(required(dated.outLegs[0]), required(dated.inLegs[0]))],
+        },
+        dated.context,
+      ),
+    ).rejects.toThrow(/unique/);
+    const moved = await duplicatePairFixture(2, 1);
+    const income = required(moved.inLegs[0]);
+    const savings = required(
+      await database.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.id, income.accountId),
+      }),
+    );
+    const { id: _id, providerAccountId: _remote, contextualRevision: _rev, ...account } = savings;
+    const [vault] = await database.db
+      .insert(financeAccounts)
+      .values({ ...account, name: "Vault", providerAccountId: `account-${randomUUID()}` })
+      .returning();
+    await moved.copy(income, { accountId: required(vault).id });
+    await expect(
+      moved.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await moved.pair(required(moved.outLegs[0]), income)],
+        },
+        moved.context,
+      ),
+    ).rejects.toThrow(/unique/);
   });
   it("does not execute a legacy approval without the saved pair attestation", async () => {
     const f = await pairFixture();
@@ -1198,10 +1597,11 @@ describe.sequential("durable Finance review batches", () => {
     for (const decision of f.decisions)
       expect(await transaction(decision.transactionId)).toMatchObject({ needsReview: true });
   });
-  it("keeps a transfer pair behind owner approval when qualifying and rejects unknown transactions", async () => {
+  it("keeps a transfer pair behind approval without execution consent and rejects unknown transactions", async () => {
     const f = await pairFixture();
-    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, f.agentContext);
-    expect(qualified.items[0]?.reasons).toContain("approval_required");
+    const reader = await agent(f.userId, false);
+    const qualified = await f.service.qualify({ decisions: [f.pairDecision] }, reader);
+    expect(qualified.items[0]?.reasons).toContain("execution_not_authorized");
     expect(qualified.items[0]?.state).not.toBe("qualified");
     await expect(
       f.service.preview(
@@ -1228,6 +1628,7 @@ describe.sequential("durable Finance review batches", () => {
   it("confirms or restores a pair only inside an exact owner-confirmed batch", async () => {
     const f = await pairFixture();
     const scope = { transactionId: f.left.id, reviewId: null };
+    const reader = await agent(f.userId, false);
     await database.db.transaction(async (tx) => {
       await expect(
         f.finance.applyVerifiedTransferPair(f.pairDecision, f.context, tx),
@@ -1244,15 +1645,13 @@ describe.sequential("durable Finance review batches", () => {
         ),
       ).rejects.toMatchObject({
         code: "forbidden",
-        message: expect.stringContaining("Ask the owner"),
+        message: expect.stringContaining("Confirm both displayed legs"),
       });
       await expect(
         f.finance.applyVerifiedTransferPair(
           f.pairDecision,
-          {
-            ...f.agentContext,
-            financeReviewBatchScope: { ...scope, ownerConfirmedTransferPair: true },
-          },
+          // An agent without the owner's standing execution consent cannot confirm a pair.
+          { ...reader, financeReviewBatchScope: { ...scope, ownerConfirmedTransferPair: true } },
           tx,
         ),
       ).rejects.toMatchObject({ code: "forbidden" });

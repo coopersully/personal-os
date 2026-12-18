@@ -1,16 +1,22 @@
 import { readdir, readFile } from "node:fs/promises";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
-import { accessScopeSchema } from "@personal-os/domain";
+import { type AccessScope, accessScopeSchema, coordinatorHostScopes } from "@personal-os/domain";
 import { createPersonalOsMcpServer } from "../../apps/mcp/src/server.js";
-import { type PersonalOsToolName, personalOsToolCatalog } from "../../apps/mcp/src/tool-catalog.js";
+import {
+  type PersonalOsToolName,
+  personalOsToolCatalog,
+  toolForScopes,
+} from "../../apps/mcp/src/tool-catalog.js";
 
 /** Discovery only. This deliberately cannot execute domain operations or count as runtime proof. */
-export async function discoverToolDictionary() {
+export async function discoverToolDictionary(
+  scopes: ReadonlySet<AccessScope> = new Set(accessScopeSchema.options),
+) {
   const client = new Client({ name: "dictionary", version: "1" });
   const server = createPersonalOsMcpServer({
     api: {} as PersonalOsApiClient,
-    scopes: new Set(accessScopeSchema.options),
+    scopes,
     includeCompatibilityTools: true,
     timeZone: "UTC",
   });
@@ -22,7 +28,7 @@ export async function discoverToolDictionary() {
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((tool) => ({
         tool,
-        definition: personalOsToolCatalog[tool.name as PersonalOsToolName],
+        definition: toolForScopes(personalOsToolCatalog[tool.name as PersonalOsToolName], scopes),
       }));
   } finally {
     await Promise.allSettled([client.close(), server.close()]);
@@ -53,10 +59,15 @@ export async function renderToolDictionary() {
     "Read [capabilities and verification](workspace-agent-capabilities.md) for policy, examples, owner-only exclusions, and actual runtime evidence. Existing compatibility tools are listed explicitly and hidden by default.",
     "",
   ];
-  for (const { tool, definition } of await discoverToolDictionary()) {
+  const coordinatorTools = (await discoverToolDictionary(new Set(coordinatorHostScopes))).filter(
+    ({ tool }) =>
+      tool.name === "register_workspace_agent" || tool.name === "load_workspace_instructions",
+  );
+  for (const entry of [...(await discoverToolDictionary()), ...coordinatorTools]) {
+    const { tool, definition } = entry;
     const source = sources.get(tool.name);
     lines.push(
-      `## ${tool.name}`,
+      `## ${tool.name}${coordinatorTools.includes(entry) ? " (coordinator)" : ""}`,
       "",
       tool.description ?? "",
       "",

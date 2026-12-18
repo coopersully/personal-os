@@ -1,7 +1,9 @@
 import {
   type AccessScope,
   accessScopeSchema,
+  coordinatorHostScopes,
   type FinancePresentationKind,
+  isCoordinatorHostScopeSet,
 } from "@personal-os/domain";
 
 export const personalOsToolStages = [
@@ -23,6 +25,7 @@ export const personalOsToolPolicies = [
 export type PersonalOsToolPolicy = (typeof personalOsToolPolicies)[number];
 
 export type PersonalOsToolDefinition = {
+  coordinatorVariant?: PersonalOsToolDefinition;
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
@@ -103,6 +106,20 @@ function write(
     ...(options.openWorld === undefined ? {} : { openWorld: options.openWorld }),
     ...(options.presentation === undefined ? {} : { presentation: options.presentation }),
   };
+}
+
+const workspaceHostTool = {
+  ...write("mail", ["mail:read", "mail:write"]),
+  coordinatorVariant: write("today", coordinatorHostScopes),
+};
+
+export function toolForScopes(
+  definition: PersonalOsToolDefinition,
+  scopes: ReadonlySet<AccessScope>,
+) {
+  return definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])
+    ? definition.coordinatorVariant
+    : definition;
 }
 
 /**
@@ -262,6 +279,19 @@ export const personalOsToolCatalog = {
     stage: "prepare",
     idempotent: true,
   }),
+  // Decided by Cooper, Dec 17 2026: an authorized agent records and undoes the
+  // categories the person stated without a per-call approval, under the same
+  // standing consent as agent categorization (active grant, review bypass).
+  record_finance_stated_decisions: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approved_rule", idempotent: false },
+  ),
+  undo_finance_stated_decision: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "recover", idempotent: false },
+  ),
   execute_finance_review_batch_undo: write(
     "finances",
     ["finances:read", "finances:write", "finances:execute"],
@@ -352,6 +382,8 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
   get_mail_question: read("mail", ["mail:read"]),
+  list_mail_questions: read("mail", ["mail:read"]),
+  list_mail_obligations: read("mail", ["mail:read"]),
   answer_mail_question: write("mail", ["mail:write", "mail:execute"], { policy: "approved_rule" }),
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
@@ -484,6 +516,8 @@ export const personalOsToolCatalog = {
   get_mail_sender_screening: read("mail", ["mail:read"]),
   list_screened_mail_senders: read("mail", ["mail:read"]),
   screen_mail_sender: write("mail", ["mail:write"]),
+  list_waiting_mail_senders: read("mail", ["mail:read"]),
+  screen_mail_senders: write("mail", ["mail:write"]),
   keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
   unsnooze_mail: write("mail", ["mail:write"]),
@@ -495,7 +529,10 @@ export const personalOsToolCatalog = {
   list_mail_inbox_statuses: read("mail", ["mail:read"]),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  register_workspace_agent: workspaceHostTool,
+  load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
+  process_workspace_chat: write("mail", ["mail:read", "mail:write"]),
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
@@ -546,6 +583,24 @@ export const personalOsToolCatalog = {
   create_finance_category: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
   }),
+  request_finance_account_repair: write("finances", ["finances:read", "finances:write"], {
+    idempotent: true,
+    openWorld: true,
+    policy: "preview",
+    stage: "recover",
+  }),
+  get_finance_account_repair: read("finances", ["finances:read"]),
+  apply_finance_account_repair: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { idempotent: true, policy: "approved_rule", stage: "recover" },
+  ),
+  explain_finance_upkeep_blocker: read("finances", ["finances:read"], "verify"),
+  find_finance_leftover_accounts: read("finances", ["finances:read"], "verify"),
+  find_finance_missing_source_facts: read("finances", ["finances:read"], "verify"),
+  find_finance_stale_balances: read("finances", ["finances:read"], "verify"),
+  get_finance_connection_health: read("finances", ["finances:read"], "verify"),
+  get_activity_volume: read("activity", ["audit:read"], "verify"),
   get_finance_account_duplicate_preview: preview("finances", ["finances:read"]),
   resolve_finance_account_duplicate: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
@@ -647,6 +702,7 @@ export const personalOsToolCatalog = {
     "inspect",
     { openWorld: false },
   ),
+  get_finance_agent_steps: read("finances", ["finances:read"], "inspect", { openWorld: false }),
   get_finance_host_prompt_history: read("finances", ["finances:maintain"], "inspect", {
     openWorld: false,
   }),
@@ -787,6 +843,11 @@ export const personalOsToolCatalog = {
     idempotent: true,
     policy: "approved_rule",
   }),
+  undo_finance_review_answer: write("finances", ["finances:write"], {
+    idempotent: true,
+    policy: "approved_rule",
+    stage: "recover",
+  }),
   get_finance_snapshot: read("finances", ["finances:read"], "context", {
     presentation: "finance_snapshot",
   }),
@@ -898,6 +959,7 @@ export function canDiscoverTool(
   readOnly: boolean,
   includeCompatibility = false,
 ): boolean {
+  definition = toolForScopes(definition, scopes);
   if (definition.compatibility && !includeCompatibility) return false;
   if (readOnly && !definition.readOnly) return false;
   if (definition.requiredScopes.length === 0) return true;

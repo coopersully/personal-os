@@ -9,6 +9,7 @@ import {
 import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
 import {
   type AgentConnectionGuide,
+  activityVolumeQuerySchema,
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
@@ -49,13 +50,15 @@ import { createCalendarStewardshipService } from "./calendar-stewardship-service
 import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
-import { createDailyBriefService } from "./daily-brief-service.js";
+import { createCoordinatorHostService } from "./coordinator-host-service.js";
+import { createDailyBriefService, listAllIncompleteReminders } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
 import { createEmailDelivery } from "./email-delivery.js";
 import { AppError, errorResponse } from "./errors.js";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
+import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
@@ -68,6 +71,7 @@ import {
 import { createFinanceConversationEvidenceService } from "./finance/conversation-evidence-service.js";
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
+import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
@@ -85,6 +89,7 @@ import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
 import { createFinanceSpendingService } from "./finance/spending-service.js";
+import { createFinanceStatedDecisionService } from "./finance/stated-decision-service.js";
 import { resolveFinanceWorks } from "./finance/work-resolver.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceChallengeService } from "./finance-challenge-service.js";
@@ -136,8 +141,10 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
+import { registerFinanceAgentStepsRoutes } from "./routes/finance-agent-steps.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
@@ -147,6 +154,7 @@ import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-main
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
+import { registerFinanceStatedDecisionRoutes } from "./routes/finance-stated-decisions.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -179,6 +187,7 @@ import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
+import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -211,6 +220,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     replayDue: number;
   }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
+  runFinanceAccountRepairs: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
     paired: number;
@@ -258,7 +268,10 @@ export type PersonalOsApp = Hono<AppEnv> & {
 // The purge runs well inside the daily guarantee for Trash retention.
 const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
 const knowledgePurgeBatchSize = 100;
-const auditQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) });
+const auditQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
 const googleCallbackSchema = z.object({
   code: z.string().min(1).optional(),
   error: z.string().min(1).optional(),
@@ -529,8 +542,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const dailyBrief = createDailyBriefService({
     db: dependencies.db,
     listEvents: calendar.listEvents,
-    listReminders: async (userId) =>
-      (await reminders.list(userId, { completed: false, limit: 100 })).items,
+    listReminders: listAllIncompleteReminders(reminders.list),
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
@@ -708,6 +720,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
+  const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -1451,6 +1464,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/native-push/*", authenticate, requireHuman);
   app.use("/v1/mailboxes", authenticate);
   app.use("/v1/audit", authenticate, requireScope("audit:read"));
+  app.use("/v1/audit/*", authenticate, requireScope("audit:read"));
   app.use("/v1/daily-brief", authenticate, requireScope("automations:read"));
   app.use("/v1/weather", authenticate, requireHuman);
   app.use("/v1/weather/*", authenticate, requireHuman);
@@ -1810,6 +1824,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerWorkspaceAgentChatRoutes(app, {
+    mail: { hosts: managedMailHosts, scope: "mail:write" },
+  });
+  registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,
@@ -1850,6 +1868,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     opening: createFinanceOpeningPositionService({ db: dependencies.db, now }),
     refresh: financeEvidenceRefresh,
   });
+  const financeDiagnostics = createFinanceDiagnosticsService({
+    db: dependencies.db,
+    now,
+    getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
+  });
+  registerFinanceStatedDecisionRoutes({
+    app,
+    service: createFinanceStatedDecisionService({ db: dependencies.db, now }),
+  });
   registerFinanceRoutes({
     reviewBacklog: createFinanceReviewBacklogService(dependencies.db, { now }),
     reviewBatches: financeReviewBatches,
@@ -1870,6 +1897,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     finances,
     mutationContext,
     workflowMemory,
+    diagnostics: financeDiagnostics,
   });
 
   registerFinanceConversationRoutes({ app, conversation: financeConversation });
@@ -1911,6 +1939,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       }),
   });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
+  registerFinanceAgentStepsRoutes({
+    app,
+    steps: createFinanceAgentStepsService({ db: dependencies.db, now }),
+  });
 
   registerReminderRoutes({ app, mutationContext, reminders });
 
@@ -1959,9 +1991,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerNotificationRoutes({ app, notifications });
   registerNativePushRoutes(app, nativePush);
 
+  app.get("/v1/audit/volume", async (context) => {
+    const query = activityVolumeQuerySchema.parse(context.req.query());
+    return context.json({
+      volume: await financeDiagnostics.activityVolume(context.get("principal"), query.days),
+    });
+  });
   app.get("/v1/audit", async (context) => {
     const query = auditQuerySchema.parse(context.req.query());
-    return context.json({ events: await audit.list(context.get("principal"), query.limit) });
+    // Older pages follow nextCursor; existing clients keep reading events.
+    return context.json(await audit.listPage(context.get("principal"), query));
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
@@ -2077,7 +2116,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       });
     },
     async dispatchDueMailMaintenance() {
+      const blocked = await mailMaintenance.resumeClearedBlocked(5);
       await mailMaintenance.dispatchDue(5);
+      if (blocked.failed)
+        throw new Error("Some blocked Mail maintenance runs could not be re-checked.");
     },
     async syncDueConnectors() {
       const observeFreshness = async () => {
@@ -2151,6 +2193,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         });
       }
     },
+    /** Advance queued "Repair account" bank reads; each tick is bounded and resumable. */
+    runFinanceAccountRepairs() {
+      return finances.accountRepairs.runDue();
+    },
     async syncDueFinances() {
       const startedAt = Date.now();
       try {
@@ -2176,6 +2222,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     async dispatchDueFinanceMaintenance() {
       await runFinanceMaintenanceTick({
         recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
+        resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(5),
         dispatchDue: () => financeMaintenance.dispatchDue(5),
         processApprovedBatches: () => financeReviewBatches.processApproved(),
         log: dependencies.log,

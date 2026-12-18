@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 import { SidebarCards } from "@/components/sidebar-cards";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WorkspaceNavigationPage } from "@/components/workspace-navigation-page";
 import { FinanceSidebarNavigation, financeSectionFromPath } from "./navigation.js";
 
 vi.mock("../../api.js", () => ({
@@ -317,4 +318,50 @@ it("promotes Spending and Activity out of their original groups exactly once", a
   );
   await userEvent.click(screen.getByRole("link", { name: "Spending" }));
   expect(onNavigate).toHaveBeenCalledOnce();
+});
+
+it("maps period review addresses to the overview", () => {
+  expect(financeSectionFromPath("/finances/reviews/period-1")).toBe("overview");
+});
+
+it("shows one section's destinations with descriptions and an available Chat's unread count", async () => {
+  const { api } = await import("../../api.js");
+  vi.mocked(api.getFinanceConversationReadiness).mockResolvedValueOnce({ canSend: true } as never);
+  vi.mocked(api.getFinanceConversationUnread).mockResolvedValueOnce({
+    unreadCount: "2",
+    readThroughSequence: "1",
+    latestAgentSequence: "3",
+  });
+  vi.mocked(api.getFinanceConfiguration).mockResolvedValueOnce({
+    capabilities: { budget: { state: "ready" } },
+    accounts: { state: "loaded", value: {} },
+  } as never);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <TooltipProvider>
+          <SidebarProvider>
+            <WorkspaceNavigationPage section="manage">
+              <FinanceSidebarNavigation
+                sessionKey="session"
+                ownerId="owner"
+                onNavigate={vi.fn()}
+                reviewCount={0}
+                section="automations"
+              />
+            </WorkspaceNavigationPage>
+          </SidebarProvider>
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const chat = screen.getByRole("link", { name: "Chat" });
+  expect(chat).toHaveAccessibleDescription("Discuss your finances with your finance assistant.");
+  expect(screen.getByRole("link", { name: "Automations" })).toHaveAccessibleDescription(
+    "Manage recurring financial checks and actions.",
+  );
+  expect(screen.getByRole("link", { name: "Activity" })).not.toHaveAccessibleDescription();
+  expect(screen.queryByRole("link", { name: "Overview" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("group", { name: "Chat: 2 unread messages" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Chat verification required")).not.toBeInTheDocument();
 });

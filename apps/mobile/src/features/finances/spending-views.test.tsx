@@ -22,6 +22,7 @@ import {
   spendingTrendBins,
   weekdayOffset,
 } from "./spending-math";
+import { SpendingList } from "./spending-views";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -308,6 +309,13 @@ function mount(node: ReactNode) {
   const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { ...view, client };
 }
+/** Chooses a spending period from its menu. */
+const pickPeriod = (label: string) => {
+  fireEvent.click(screen.getByRole("button", { name: /^Period, / }));
+  fireEvent.click(
+    within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByLabelText(label),
+  );
+};
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const open = async (name: string | RegExp) =>
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -648,7 +656,7 @@ it("reads spending on the saved basis, pending, refund and uncategorized choices
       includeUncategorized: false,
     },
   ]);
-  expect(screen.getByRole("button", { name: "Month" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Period, This month" })).toBeTruthy();
   expect(screen.getByText("Uncategorized spending left out: $12.50")).toBeVisible();
 });
 
@@ -670,7 +678,7 @@ it("uses the product defaults when nothing was saved, with the week from the sav
   expect(requested()).toEqual([
     { scope: scopeOf("2026-11-15", "2026-11-21"), grouping: "auto", includeUncategorized: true },
   ]);
-  expect(screen.getByRole("button", { name: "Week" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Period, This week" })).toBeTruthy();
   first.unmount();
   settings({}, "monday");
   mount(<FinanceSpendingScreen />);
@@ -734,15 +742,15 @@ it("asks for the account timezone instead of guessing a period", () => {
 it("reads today, this week, this month and a custom range", async () => {
   mount(<FinanceSpendingScreen />);
   await screen.findByText("Nov 15 – Nov 21");
-  press("Today");
+  pickPeriod("Today");
   await waitFor(() => expect(lastScope()).toEqual(scopeOf("2026-11-18", "2026-11-18")));
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "today" });
-  press("Month");
+  pickPeriod("This month");
   await waitFor(() => expect(lastScope()).toEqual(scopeOf("2026-11-01", "2026-11-30")));
-  press("Week");
+  pickPeriod("This week");
   await waitFor(() => expect(lastScope()).toEqual(scopeOf("2026-11-15", "2026-11-21")));
   expect(screen.queryByLabelText(/^From/)).toBeNull();
-  press("Custom");
+  pickPeriod("Custom dates");
   // A custom range starts as today until both dates are chosen.
   await waitFor(() => expect(lastScope()).toEqual(scopeOf("2026-11-18", "2026-11-18")));
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "custom" });
@@ -1161,7 +1169,7 @@ it("closes open evidence when the view or the period changes", async () => {
   press("List");
   press(/Groceries/);
   await screen.findByRole("button", { name: "All categories" });
-  press("Month");
+  pickPeriod("This month");
   await waitFor(() => expect(screen.queryByRole("button", { name: "All categories" })).toBeNull());
 });
 
@@ -1567,6 +1575,126 @@ it("marks the loaded page when it reaches the read mark, and tries again after a
     await client.refetchQueries({ queryKey: ["finances", "owner-a", "conversation"] });
   });
   await waitFor(() => expect(h.api.markFinanceConversationRendered).toHaveBeenLastCalledWith("43"));
+});
+
+it("keeps the filtered total and bucket identity when expanding ranked spending", async () => {
+  settings({ financeSpendingIncludeUncategorized: false });
+  const groups = [
+    ["Refund", -850],
+    ["Zero", 0],
+    ["Zebra", 400],
+    ["Small", 200],
+    ["Alpha", 400],
+    ["Medium", 500],
+    ["Large", 600],
+    ["Largest", 700],
+  ] as const;
+  h.api.getFinanceSpending.mockResolvedValue(
+    dashboard("2026-11-15", "2026-11-21", [{ date: "2026-11-15", cents: 1950 }], {
+      effectiveGrouping: "buckets",
+      excludedUncategorizedCents: 1250,
+      groups: groups.map(([label, netCents], index) => ({
+        id: `bucket-${index}`,
+        label: `Bucket ${label}`,
+        kind: "bucket",
+        netCents,
+      })),
+    }),
+  );
+  h.api.listFinanceSpendingTransactions.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    netCents: 200,
+  });
+  mount(<FinanceSpendingScreen />);
+  await screen.findByText("Uncategorized spending left out: $12.50");
+  const labels = () => screen.getAllByText(/^Bucket /).map((row) => row.textContent);
+  const preview = [
+    "Bucket Largest",
+    "Bucket Large",
+    "Bucket Medium",
+    "Bucket Zebra",
+    "Bucket Alpha",
+  ];
+  expect(labels()).toEqual(preview);
+  // The preview adds up to $26.00. The server total includes the hidden refund and small bucket.
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press("Show 3 more");
+  expect(labels()).toEqual([...preview, "Bucket Small", "Bucket Zero", "Bucket Refund"]);
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press(/Bucket Small/);
+  await waitFor(() =>
+    expect(h.api.listFinanceSpendingTransactions).toHaveBeenCalledWith(
+      {
+        query: {
+          scope: scopeOf("2026-11-15", "2026-11-21"),
+          grouping: "auto",
+          includeUncategorized: false,
+        },
+        referenceRevision: REVISION,
+        groupId: "bucket-3",
+        from: "2026-11-15",
+        through: "2026-11-21",
+      },
+      undefined,
+    ),
+  );
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press("All buckets");
+  expect(screen.getByText("Bucket Largest")).toBeVisible();
+});
+
+it("lists the largest categories first and keeps the rest one tap away", () => {
+  const groups = Array.from({ length: 8 }, (_, index) => ({
+    id: `group-${index}`,
+    label: `Category ${index + 1}`,
+    kind: "category",
+    netCents: 9000 - index * 1000,
+  }));
+  groups.reverse();
+  const open = vi.fn();
+  mount(
+    <SpendingList
+      dashboard={dashboard("2026-11-15", "2026-11-21", [], { groups })}
+      from="2026-11-15"
+      through="2026-11-21"
+      onOpen={open}
+    />,
+  );
+  expect(screen.getAllByText(/^Category /).map((node) => node.textContent)).toEqual([
+    "Category 1",
+    "Category 2",
+    "Category 3",
+    "Category 4",
+    "Category 5",
+  ]);
+  expect(groups[0]?.label).toBe("Category 8");
+  press(/Category 1/);
+  expect(open).toHaveBeenCalledWith("Category 1", "2026-11-15", "2026-11-21", "group-0");
+  expect(screen.getByText("Category 5")).toBeTruthy();
+  expect(screen.queryByText("Category 6")).toBeNull();
+  press("Show 3 more");
+  expect(screen.getByText("Category 8")).toBeTruthy();
+  press("Show fewer");
+  expect(screen.queryByText("Category 8")).toBeNull();
+});
+
+it("never hides a single extra category behind a tap", () => {
+  const groups = Array.from({ length: 6 }, (_, index) => ({
+    id: `group-${index}`,
+    label: `Category ${index + 1}`,
+    kind: "category",
+    netCents: 100,
+  }));
+  mount(
+    <SpendingList
+      dashboard={dashboard("2026-11-15", "2026-11-21", [], { groups })}
+      from="2026-11-15"
+      through="2026-11-21"
+    />,
+  );
+  expect(screen.getByText("Category 6")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
 });
 
 it("requires the displayed comparison to confirm a bank statement", async () => {

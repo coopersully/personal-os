@@ -891,3 +891,44 @@ it("loads calendar colors again when the pet snapshot account changes", async ()
   await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith(errorCall?.[1]?.id));
   expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
+
+it("accepts unrevisioned presentation events and refreshes on native snapshot changes", async () => {
+  const view = mount();
+  await screen.findByRole("button", { name: "Pin quick access" });
+  const listener = (name: string) => {
+    const handler = vi.mocked(listen).mock.calls.find(([event]) => event === name)?.[1];
+    if (!handler) throw new Error(`Missing ${name} listener`);
+    return handler;
+  };
+  await act(async () =>
+    listener("pet-presentation")({
+      event: "pet-presentation",
+      id: 0,
+      payload: { pinned: true, visible: true },
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Unpin quick access" })).toBeInTheDocument(),
+  );
+  vi.mocked(invoke).mockClear();
+  await act(async () =>
+    listener("pet-snapshot-changed")({ event: "pet-snapshot-changed", id: 0, payload: null }),
+  );
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("pet_snapshot"));
+  view.unmount();
+  vi.mocked(invoke).mockClear();
+  await act(async () =>
+    listener("pet-snapshot-changed")({ event: "pet-snapshot-changed", id: 0, payload: null }),
+  );
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("ignores keys other than arrows on the resize handle", async () => {
+  mount();
+  await screen.findByRole("button", { name: "Move pet card" });
+  const resize = document.querySelector(".pet-resize--se");
+  if (!resize) throw new Error("Missing resize corner");
+  vi.mocked(invoke).mockClear();
+  fireEvent.keyDown(resize, { key: "Enter" });
+  expect(invoke).not.toHaveBeenCalledWith("pet_action", expect.anything());
+});

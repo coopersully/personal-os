@@ -49,6 +49,32 @@ export const screenMailSenderInputSchema = z
   .strict();
 export type ScreenMailSenderInput = z.infer<typeof screenMailSenderInputSchema>;
 
+/** Every new sender waiting for an answer, newest first; the card shows only the first. */
+export const mailWaitingSendersSchema = z.object({
+  senders: z.array(mailSenderScreenCandidateSchema),
+  total: z.int().nonnegative(),
+  /** Pass as `cursor` for the next page; null on the last page. */
+  nextCursor: z.string().nullable(),
+});
+export type MailWaitingSenders = z.infer<typeof mailWaitingSendersSchema>;
+
+/** One page of waiting senders, continued by the previous page's `nextCursor`. */
+export const listMailWaitingSendersQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type ListMailWaitingSendersQuery = z.infer<typeof listMailWaitingSendersQuerySchema>;
+
+/** Several card answers at once, applied together or not at all. One answer per address. */
+export const screenMailSendersInputSchema = z
+  .object({ items: z.array(screenMailSenderInputSchema).min(1).max(100) })
+  .strict()
+  .refine((input) => new Set(input.items.map((item) => item.address)).size === input.items.length, {
+    message: "Answer each address once.",
+    path: ["items"],
+  });
+export type ScreenMailSendersInput = z.infer<typeof screenMailSendersInputSchema>;
+
 export const mailScreenedSenderSchema = z.object({
   address: z.string(),
   decision: mailSenderDecisionSchema,

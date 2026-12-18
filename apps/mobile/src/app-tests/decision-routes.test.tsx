@@ -36,7 +36,9 @@ vi.mock("../features/decisions/finance-decisions", () => ({
       {workspace ?? "all"} {list ? "list" : "stack"}
     </p>
   ),
-  FinanceDecisions: ({ list }: { list?: boolean }) => <p>finance {list ? "list" : "stack"}</p>,
+}));
+vi.mock("../features/decisions/finance-stack", () => ({
+  FinanceDecisionStack: () => <p>finance stack</p>,
 }));
 vi.mock("../features/briefing/sky-context", () => ({
   TodaySkyProvider: ({ enabled, children }: PropsWithChildren<{ enabled: boolean }>) => (
@@ -60,7 +62,7 @@ it.each([
   [Calendar, "calendar list"],
   [Mail, "mail stack"],
   [Tasks, "tasks list"],
-  [Finance, "finance list"],
+  [Finance, "finance stack"],
   [Reviews, "all stack"],
 ] as const)("opens workspace-specific review lists and the cross-workspace stack", (Route, scope) => {
   render(<Route />);

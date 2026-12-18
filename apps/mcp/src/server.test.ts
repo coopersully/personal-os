@@ -910,20 +910,23 @@ function mockApi() {
       updatedAt: now,
     })),
     upsertCalendarAttentionItem: vi.fn(async () => attentionItem),
-    listActivity: vi.fn(async () => [
-      {
-        id,
-        action: "reminder.created",
-        actorId: id,
-        actorType: "agent",
-        before: null,
-        after: {},
-        createdAt: now,
-        entityId: id,
-        entityType: "reminder",
-        requestId: "r",
-      },
-    ]),
+    listActivityPage: vi.fn(async () => ({
+      events: [
+        {
+          id,
+          action: "reminder.created",
+          actorId: id,
+          actorType: "agent",
+          before: null,
+          after: {},
+          createdAt: now,
+          entityId: id,
+          entityType: "reminder",
+          requestId: "r",
+        },
+      ],
+      nextCursor: null,
+    })),
     getDailyBrief: vi.fn(async () => brief),
     listXBookmarks: vi.fn(async () => []),
     syncXBookmarks: vi.fn(async () => 0),
@@ -2330,7 +2333,7 @@ describe("Personal OS MCP server", () => {
         requestedPolicy: "approved_rule",
       }),
     );
-    expect(api.listActivity).toHaveBeenCalledWith(50);
+    expect(api.listActivityPage).toHaveBeenCalledWith({ cursor: undefined, limit: 50 });
     expect(api.proposeFinanceCategorizations).toHaveBeenCalledWith({
       cursor: "next-review-page",
       limit: 50,

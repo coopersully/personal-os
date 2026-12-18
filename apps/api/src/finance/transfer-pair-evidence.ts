@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   financeAccounts,
   financeProviderItems,
   financeReviewCases,
   financeTransactions,
 } from "@personal-os/database";
 import type { FinanceTransferPairDecision } from "@personal-os/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import { isSoFiVaultTransfer } from "../finance-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { assertTransferLegsAvailable } from "./ledger-relationships.js";
@@ -68,6 +70,7 @@ export async function readTransferPairEvidence(
     .select()
     .from(financeProviderItems)
     .where(eq(financeProviderItems.userId, userId));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
   const providerTransfer = (row: typeof left) => {
     const expected = row.providerDirection === "income" ? "TRANSFER_IN" : "TRANSFER_OUT";
     return (
@@ -77,6 +80,72 @@ export async function readTransferPairEvidence(
         row.providerCategoryDetailed === `${expected}_ACCOUNT_TRANSFER`)
     );
   };
+  // A bank vault movement ("To Tithes Vault", "From Rent & Utilities Vault") names the
+  // movement itself, while its provider category describes the vault's purpose (rent,
+  // giving). It is transfer evidence only inside one provider connection, where both
+  // legs come from the same bank's signed records, and only when its wording agrees with
+  // the signed direction.
+  const vaultMovement = (row: typeof left) => {
+    const item = accountById.get(row.accountId)?.providerItemRecordId;
+    const wording = /^\s*(to|from)\b/i.exec(row.merchant)?.[1]?.toLowerCase();
+    return (
+      !!item &&
+      isSoFiVaultTransfer(row.merchant) &&
+      ((wording === "to" && row.providerDirection === "expense") ||
+        (wording === "from" && row.providerDirection === "income"))
+    );
+  };
+  // Legacy heuristics marked single legs "confirmed" without binding a counterpart. A
+  // confirmation receipt binds the leg it names (as the confirmed leg or as its counterpart)
+  // while that leg still has the receipt's revision; an exact undo moves the revision on and
+  // releases it. A receipt without pair details stays binding. An unbound legacy
+  // confirmation stays available for the owner to pair.
+  const revisionById = new Map(
+    candidates.map((row) => [row.id, row.contextualRevision.toString()]),
+  );
+  const confirmedIds = candidates
+    .filter((row) => row.reconciliationStatus === "confirmed")
+    .map((row) => row.id);
+  const receipts = !confirmedIds.length
+    ? []
+    : await tx
+        .select({ transactionId: auditEvents.entityId, after: auditEvents.after })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.userId, userId),
+            eq(auditEvents.action, "finance.transfer_confirmed"),
+            eq(auditEvents.entityType, "finance_transaction"),
+            or(
+              inArray(auditEvents.entityId, confirmedIds),
+              inArray(
+                sql<string>`${auditEvents.after}->'confirmedTransferPair'->>'counterpartTransactionId'`,
+                confirmedIds,
+              ),
+            ),
+          ),
+        );
+  const bound = new Set<string>();
+  for (const receipt of receipts) {
+    const pair = receipt.after?.confirmedTransferPair as
+      | {
+          transactionRevision?: unknown;
+          counterpartTransactionId?: unknown;
+          counterpartRevision?: unknown;
+        }
+      | undefined;
+    if (!pair || typeof pair !== "object") {
+      bound.add(receipt.transactionId);
+      continue;
+    }
+    if (revisionById.get(receipt.transactionId) === pair.transactionRevision)
+      bound.add(receipt.transactionId);
+    if (
+      typeof pair.counterpartTransactionId === "string" &&
+      revisionById.get(pair.counterpartTransactionId) === pair.counterpartRevision
+    )
+      bound.add(pair.counterpartTransactionId);
+  }
   const eligible = (row: typeof left) =>
     !row.pending &&
     row.amount > 0 &&
@@ -84,8 +153,15 @@ export async function readTransferPairEvidence(
     !!row.providerDirection &&
     !row.transferGroupId &&
     row.reconciliationStatus !== "matched" &&
-    row.reconciliationStatus !== "confirmed" &&
-    providerTransfer(row);
+    (row.reconciliationStatus !== "confirmed" || !bound.has(row.id)) &&
+    (providerTransfer(row) || vaultMovement(row));
+  const sameConnection = (row: typeof left, other: typeof left) => {
+    const item = accountById.get(row.accountId)?.providerItemRecordId;
+    return !!item && item === accountById.get(other.accountId)?.providerItemRecordId;
+  };
+  const corroborated = (row: typeof left, other: typeof left) =>
+    (providerTransfer(row) || sameConnection(row, other)) &&
+    (providerTransfer(other) || sameConnection(row, other));
   const counterparts = (row: typeof left) =>
     candidates.filter(
       (other) =>
@@ -93,17 +169,49 @@ export async function readTransferPairEvidence(
         other.id !== row.id &&
         other.accountId !== row.accountId &&
         other.providerDirection !== row.providerDirection &&
+        corroborated(row, other) &&
         Math.abs(Date.parse(other.transactionDate) - Date.parse(row.transactionDate)) <=
           3 * 86400000,
     );
+  const leftCounterparts = counterparts(left);
+  const rightCounterparts = counterparts(right);
+  const unique =
+    leftCounterparts.length === 1 &&
+    leftCounterparts[0]?.id === right.id &&
+    rightCounterparts.length === 1 &&
+    rightCounterparts[0]?.id === left.id;
+  // Repeated bank movements (round-ups into a vault, two identical same-day moves between
+  // checking and savings) leave several counterparts that are interchangeable: pairing any
+  // one with any other gives the same ledger. Accept the requested pair only when both
+  // legs share one provider connection, every candidate on each side shares the requested
+  // leg's account, signed direction, amount, currency and posting date, and the group is
+  // closed: every leg on one side sees exactly the other side's legs as its counterparts.
+  // A closed group is complete bipartite, so any 1:1 choice keeps the most legs pairable
+  // and a surplus leg stays unpaired under every choice.
+  const ids = (rows: (typeof left)[]) =>
+    rows
+      .map((row) => row.id)
+      .sort()
+      .join();
+  const interchangeable = (row: typeof left, other: typeof left) =>
+    row.accountId === other.accountId &&
+    row.providerDirection === other.providerDirection &&
+    row.amount === other.amount &&
+    row.currencyCode === other.currencyCode &&
+    row.transactionDate === other.transactionDate;
+  const interchangeableDuplicates =
+    sameConnection(left, right) &&
+    leftCounterparts.some((row) => row.id === right.id) &&
+    rightCounterparts.some((row) => row.id === left.id) &&
+    leftCounterparts.every((row) => interchangeable(row, right)) &&
+    rightCounterparts.every((row) => interchangeable(row, left)) &&
+    leftCounterparts.every((row) => ids(counterparts(row)) === ids(rightCounterparts)) &&
+    rightCounterparts.every((row) => ids(counterparts(row)) === ids(leftCounterparts));
   if (
     !eligible(left) ||
     !eligible(right) ||
     left.amount !== right.amount ||
-    counterparts(left).length !== 1 ||
-    counterparts(left)[0]?.id !== right.id ||
-    counterparts(right).length !== 1 ||
-    counterparts(right)[0]?.id !== left.id
+    !(unique || interchangeableDuplicates)
   )
     throw new AppError(
       "invalid_request",

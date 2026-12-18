@@ -1,4 +1,4 @@
-import { applyScheduleDecision } from "@personal-os/api-client/decisions";
+import { applyScheduleDecision, undoScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
   type Reminder,
@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileAppOrigin, useAuth } from "../auth/context";
+import type { DecisionResult } from "../decisions/decision-stack";
 import { nativeLink } from "../links/parse";
 import { offerLink } from "../links/pending";
 import { refreshDueAlerts } from "../notifications/events";
@@ -362,32 +363,43 @@ export function useTodayData() {
     }
   }
 
-  /** Agent-only decision stack: one yes/no answer through the schedule-proposal API. */
+  /**
+   * Agent-only decision stack: one yes/no answer through the schedule-proposal API. The shared
+   * DecisionStack owns the one Sonner toast, whose Undo reopens the proposal (and moves an
+   * accepted task or event back) through the server's short undo window.
+   */
   const [deciding, setDeciding] = useState(false);
-  async function decide(item: TodayGlanceItem, side: "accept" | "decline") {
-    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar")) return;
+  async function decide(
+    item: TodayGlanceItem,
+    side: "accept" | "decline",
+  ): Promise<DecisionResult> {
+    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar"))
+      return { outcome: "unconfirmed" };
     const started = owner;
     setDeciding(true);
-    const id = actionToast("Saving decision…").loading();
     try {
-      const outcome = await applyScheduleDecision(
-        api,
-        { workspace: item.workspace, id: item.recordId },
-        side,
-      );
-      if (scope.current !== started) return void dismissToast(id);
-      if (outcome === "applied")
-        actionToast(side === "accept" ? "Schedule updated" : "Proposal declined").success({ id });
-      else if (outcome === "stale")
-        actionToast("The decision changed. Check the latest proposal.").info({ id });
-      else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
+      const card = { workspace: item.workspace, id: item.recordId };
+      const outcome = await applyScheduleDecision(api, card, side);
+      if (scope.current !== started) return { outcome: "abandoned" };
       // The answer changes the decision queue, the proposal's record and its calendar.
-      await Promise.all([
-        reread(),
-        client.invalidateQueries({ queryKey: ["decisions", started] }),
-        client.invalidateQueries({ queryKey: ["calendar", started] }),
-        client.invalidateQueries({ queryKey: ["tasks"] }),
-      ]);
+      const settle = () =>
+        Promise.all([
+          reread(),
+          client.invalidateQueries({ queryKey: ["decisions", started] }),
+          client.invalidateQueries({ queryKey: ["calendar", started] }),
+          client.invalidateQueries({ queryKey: ["tasks"] }),
+        ]);
+      await settle();
+      if (outcome !== "applied") return { outcome };
+      return {
+        outcome,
+        title: side === "accept" ? "Schedule updated" : "Proposal declined",
+        undo: async () => {
+          const undone = await undoScheduleDecision(api, card);
+          if (scope.current === started) await settle();
+          return undone;
+        },
+      };
     } finally {
       setDeciding(false);
     }

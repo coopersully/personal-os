@@ -22,11 +22,19 @@ import {
   type FinanceToolResult,
   financeReviewHistoryQuerySchema,
   financialProfileChangesSchema,
+  type UndoFinanceReviewAnswerInput,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { decimalToCents } from "./amounts.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
+import {
+  answerUndo,
+  captureCategoryRestore,
+  newClassificationDecisions,
+  undoableAnswer,
+  undoFinanceReviewAnswer,
+} from "./inbox-answer-undo.js";
 import { classifyOwnedTransaction } from "./ledger-allocations.js";
 import { linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import {
@@ -34,6 +42,7 @@ import {
   lockFinanceMaintenanceLineage,
   supersedeFinanceMaintenanceLineage,
 } from "./maintenance-rebuild.js";
+import { financeQuestionLimit, merchantQuestions, pendingQuestions } from "./question-limit.js";
 import {
   finishMaintenanceReviewFromApp,
   recordMaintenanceReviewAppAnswer,
@@ -174,6 +183,7 @@ function inboxResult(
   headline: string,
   changes: FinanceChange[] = [],
   contexts: Map<string, NonNullable<FinanceInboxCase["context"]>> = new Map(),
+  total = rows.length,
 ): FinanceToolResult<FinanceInboxCase[]> {
   const first = rows.find(
     (row) => row.resolution?.type !== "clarify" && typeof row.evidence.clarification !== "string",
@@ -189,17 +199,25 @@ function inboxResult(
       requiredDisclosures: [],
     },
     data: rows.map((row) => ({ ...caseValue(row), context: contexts.get(row.transactionId) })),
-    outcome: first ? "user_input_required" : rows.length ? "work_remaining" : "completed",
-    remainingWork: { categories: rows.length ? ["finance_inbox"] : [], count: rows.length },
+    outcome: first ? "user_input_required" : total ? "work_remaining" : "completed",
+    remainingWork: { categories: total ? ["finance_inbox"] : [], count: total },
     schemaVersion: 1,
   });
 }
 
 export function createInboxService({ db, now }: Options) {
   async function activeRows(userId: string, executor: Pick<Database, "select"> = db) {
-    return executor
-      .select()
+    const pending = await pendingQuestions(executor, userId);
+    const rows = await executor
+      .select({ review: financeReviewCases, merchant: financeTransactions.merchant })
       .from(financeReviewCases)
+      .innerJoin(
+        financeTransactions,
+        and(
+          eq(financeTransactions.id, financeReviewCases.transactionId),
+          eq(financeTransactions.userId, userId),
+        ),
+      )
       .where(
         and(
           eq(financeReviewCases.userId, userId),
@@ -207,7 +225,21 @@ export function createInboxService({ db, now }: Options) {
           isNotNull(financeReviewCases.economicEventId),
         ),
       )
-      .orderBy(desc(financeReviewCases.impactAmount), asc(financeReviewCases.firstSeenAt));
+      .orderBy(
+        desc(financeReviewCases.impactAmount),
+        asc(financeReviewCases.firstSeenAt),
+        asc(financeReviewCases.id),
+      );
+    const merchants = new Map(rows.map((row) => [row.review.id, row.merchant]));
+    const active = rows.map((row) => row.review);
+    const waiting = (row: typeof financeReviewCases.$inferSelect) =>
+      row.resolution?.type === "clarify" || typeof row.evidence.clarification === "string";
+    const visible = merchantQuestions(
+      active.filter((row) => !waiting(row)),
+      (row) => merchants.get(row.id) ?? "",
+      financeQuestionLimit - pending.length,
+    );
+    return { visible: [...visible, ...active.filter(waiting)], total: active.length };
   }
 
   async function transactionContexts(
@@ -327,16 +359,17 @@ export function createInboxService({ db, now }: Options) {
     },
 
     async getFinanceInbox(userId: string, executor: FinanceExecutor = db) {
-      const rows = await activeRows(userId, executor);
+      const { visible: rows, total } = await activeRows(userId, executor);
       return inboxResult(
         rows,
-        rows.length === 0
+        total === 0
           ? "Your Finance Inbox is clear."
-          : rows.length === 1
+          : total === 1
             ? "1 transaction needs review."
-            : `${rows.length} transactions need review.`,
+            : `${total} transactions need review.`,
         [],
         await transactionContexts(userId, rows, executor),
+        total,
       );
     },
 
@@ -682,6 +715,7 @@ export function createInboxService({ db, now }: Options) {
                 );
               return null;
             }
+            let ledgerUndo: Parameters<typeof answerUndo>[2] = null;
             if (
               input.resolution.type === "classify_transaction" ||
               input.resolution.type === "confirm_classification"
@@ -719,11 +753,16 @@ export function createInboxService({ db, now }: Options) {
                 throw new AppError("not_found", "The reviewed transaction was not found.");
               await tx.insert(financeTransactionRevisions).values({
                 changes: { category: { after: category.name, before: transaction.category } },
-                provenance: { ...provenance(context, now()), source: "inbox_answer" },
+                provenance: {
+                  ...provenance(context, now()),
+                  reviewId: review.id,
+                  source: "inbox_answer",
+                },
                 transactionId: transaction.id,
                 userId: context.userId,
                 version: revisionVersion,
               });
+              const { restore, knownDecisionIds } = await captureCategoryRestore(tx, transaction);
               await classifyOwnedTransaction(
                 tx,
                 transaction,
@@ -732,6 +771,17 @@ export function createInboxService({ db, now }: Options) {
                 { confidence: 1, rationale: input.answer },
                 now,
               );
+              ledgerUndo = {
+                appliedCategory: category.name,
+                appliedCategoryId: category.id,
+                classificationDecisionIds: await newClassificationDecisions(
+                  tx,
+                  transaction,
+                  knownDecisionIds,
+                ),
+                restore,
+                revisionVersion,
+              };
             } else if (input.resolution.type === "link_transactions") {
               if (!review.economicEventId)
                 throw new AppError("invalid_request", "The review has no economic event.");
@@ -762,6 +812,11 @@ export function createInboxService({ db, now }: Options) {
               );
             }
             const terminal = await finishMaintenanceReviewFromApp(tx, review, "withdraw");
+            // Maintenance-issued work and other ledger effects have no exact inverse.
+            const undo =
+              undoableAnswer(input.resolution) && !maintenanceLineage && !terminal
+                ? answerUndo(review, now(), ledgerUndo)
+                : null;
             const [resolved] = await tx
               .update(financeReviewCases)
               .set({
@@ -770,6 +825,7 @@ export function createInboxService({ db, now }: Options) {
                   actorId: context.actorId,
                   actorType: context.actorType,
                   requestId: context.requestId,
+                  ...(undo ? { undo } : {}),
                 },
                 ...(terminal ? { humanAction: terminal } : {}),
                 resolvedAt: now(),
@@ -791,11 +847,11 @@ export function createInboxService({ db, now }: Options) {
             return {
               affectedEntityId: review.id,
               description: "Applied the answer and resolved the Finance Inbox case.",
-              reversible: true,
+              reversible: Boolean(undo),
               type: "finance_review_resolved",
             } satisfies FinanceChange;
           })();
-          const rows = await activeRows(context.userId, tx);
+          const { visible: rows, total } = await activeRows(context.userId, tx);
           return inboxResult(
             rows,
             change
@@ -803,8 +859,33 @@ export function createInboxService({ db, now }: Options) {
               : "Your note is saved for the next maintenance pass. This item remains open.",
             change ? [change] : [],
             await transactionContexts(context.userId, rows, tx),
+            total,
           );
         },
+      );
+    },
+
+    /** Undoes one recent Finance Inbox answer; see undoFinanceReviewAnswer. */
+    async undoFinanceReviewAnswer(
+      caseId: string,
+      input: UndoFinanceReviewAnswerInput,
+      context: FinanceMutationContext,
+    ) {
+      return executeFinanceIdempotently(
+        db,
+        context,
+        {
+          // One undo per answered generation and actor: another actor's refusal never blocks it.
+          idempotencyKey: `undo-inbox-answer:${caseId}:${input.expectedRevision}:${context.actorType}:${context.actorId}`,
+          lockLedgerTopology: true,
+          operation: "undo_finance_review_answer",
+          executionOwnerPlan: {
+            hostSchedules: true,
+            actorIds: context.actorType === "agent" ? [context.actorId] : [],
+          },
+          payload: { caseId, ...input },
+        },
+        (tx) => undoFinanceReviewAnswer(tx, context, caseId, input.expectedRevision, now),
       );
     },
   };

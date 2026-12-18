@@ -7,6 +7,7 @@ import {
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
   idSchema,
+  mailObligationStateSchema,
   previewMailResponseBriefInputSchema,
   reconcileMailDraftInputSchema,
   sendMailDraftInputSchema,
@@ -131,10 +132,50 @@ export function registerMailManagementTools(server: McpServer, api: PersonalOsAp
     "get_mail_review",
     {
       title: "Get mail review",
-      description: "Read an immutable maintenance review and its evidence. Requires mail:read.",
+      description:
+        "Read an immutable maintenance review and its counts, plus currentItems: the open questions and unresolved obligations behind those counts as they stand now, each with total and nextCursor. Continue with list_mail_questions or list_mail_obligations. Requires mail:read.",
       inputSchema: { reviewId: idSchema },
     },
-    async ({ reviewId }) => apiResult(() => api.getMailReview(reviewId)),
+    async ({ reviewId }) =>
+      apiResult(async () => {
+        const [review, questions, obligations] = await Promise.all([
+          api.getMailReview(reviewId),
+          api.listMailQuestions({ status: "open" }),
+          api.listMailObligations({ states: ["open", "waiting", "deferred"] }),
+        ]);
+        // The review stores counts only; list the current items so none is a bare number.
+        return { ...review, currentItems: { obligations, questions } };
+      }),
+  );
+  server.registerTool(
+    "list_mail_questions",
+    {
+      title: "List mail questions",
+      description:
+        "List every stored Mail stewardship question in one status (default open), oldest first, with total. Pass nextCursor as cursor until it is null. get_mail_status shows only the first 100. Requires mail:read.",
+      inputSchema: {
+        status: z.enum(["open", "answered", "dismissed"]).default("open"),
+        limit: z.number().int().min(1).max(200).default(100),
+        cursor: z.string().min(1).max(512).optional(),
+      },
+    },
+    async ({ status, limit, cursor }) =>
+      apiResult(() => api.listMailQuestions({ cursor, limit, status })),
+  );
+  server.registerTool(
+    "list_mail_obligations",
+    {
+      title: "List mail obligations",
+      description:
+        "List every Mail obligation in the given states (default open, waiting and deferred), oldest first, with total. Pass nextCursor as cursor until it is null. Requires mail:read.",
+      inputSchema: {
+        states: z.array(mailObligationStateSchema).min(1).optional(),
+        limit: z.number().int().min(1).max(200).default(100),
+        cursor: z.string().min(1).max(512).optional(),
+      },
+    },
+    async ({ states, limit, cursor }) =>
+      apiResult(() => api.listMailObligations({ cursor, limit, states })),
   );
   server.registerTool(
     "get_mail_thread_stewardship",

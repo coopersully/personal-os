@@ -10,16 +10,18 @@ vi.mock("./bridge.js", () => ({ isDesktop: () => desktop.value }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: desktop.open }));
 const read = vi.hoisted(() => vi.fn());
 vi.mock("../../api.js", () => ({ api: { getDesktopRelease: read } }));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 import { DesktopDownloads } from "./downloads.js";
 
-function mount() {
+function mount(standalone = true) {
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <DesktopDownloads standalone />
+        <DesktopDownloads standalone={standalone} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -88,4 +90,31 @@ it("opens official release links in the system browser in the desktop app", asyn
     "https://github.com/coopersully/personal-os/releases/tag/v0.2.0",
   );
   expect(screen.getByText("No release notes were provided")).toBeInTheDocument();
+});
+
+const release = {
+  version: "0.2.0",
+  publishedAt: "2026-09-30T12:00:00Z",
+  notes: "Notes",
+  releaseUrl: "https://github.com/coopersully/personal-os/releases/tag/v0.2.0",
+  installers: [],
+};
+it("leaves release links to the browser on the web and omits the app link when embedded", async () => {
+  read.mockResolvedValue({ status: "available", release });
+  mount(false);
+  const link = await screen.findByRole("link", { name: "View release on GitHub" });
+  expect(fireEvent.click(link)).toBe(true);
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(screen.queryByRole("link", { name: "Open nohmi" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("main")).not.toBeInTheDocument();
+});
+it("reports through Sonner when the system browser cannot open a release", async () => {
+  desktop.value = true;
+  desktop.open.mockRejectedValue(new Error("denied"));
+  read.mockResolvedValue({ status: "available", release });
+  mount();
+  fireEvent.click(await screen.findByRole("link", { name: "View release on GitHub" }));
+  await waitFor(() =>
+    expect(toastError).toHaveBeenCalledWith("Could not open the download in your browser"),
+  );
 });

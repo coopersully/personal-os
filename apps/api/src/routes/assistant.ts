@@ -111,9 +111,9 @@ export function registerAssistantRoutes({
   app.get("/v1/assistant/attention", async (context) => {
     const query = attentionItemQuerySchema.parse(context.req.query());
     assertDomainAccess(context.get("principal"), query.domain, false);
-    return context.json({
-      items: await assistant.listAttentionItems(context.get("principal").userId, query),
-    });
+    return context.json(
+      await assistant.listAttentionItemPage(context.get("principal").userId, query),
+    );
   });
   app.post("/v1/assistant/attention", async (context) => {
     const input = await parseBody(context, createAttentionItemInputSchema);

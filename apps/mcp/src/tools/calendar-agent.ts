@@ -11,7 +11,7 @@ export function registerCalendarAgentTools(server: McpServer, api: PersonalOsApi
     {
       title: "Add an event from an agreed time in Mail",
       description:
-        "Calendar agent only. Add one event because the exact Mail message shows a time that was agreed or given (ticket, booking, registration or explicit acceptance). Never pick or guess a time. Pass the host from your instructions. The event carries no attendees, invitations or conferencing, so nothing reaches other people. One event per message; repeating the same call is safe. Every added event has Undo.",
+        "Calendar agent only. Pass the host from your instructions. Use the exact Mail message showing an agreed or given time for a ticket, booking, registration or explicit acceptance. Never guess a time. If the source or time is unclear, ask in the Calendar channel. Calendar setup must enable this evidence kind and automatic additions to the writable local default calendar. Adds one private event per message with Undo. Omits notes, attendees, conferencing and recurrence. Sends no invitations or other messages to anyone else. Repeating the same call is safe.",
       inputSchema: addCalendarEventFromMailSchema,
     },
     async (input) => apiResult(() => api.addCalendarEventFromMail(input)),

@@ -47,7 +47,10 @@ then passed all 15 tests, including detachment and re-entry. At `e6bc3a00b`, the
 editor suite passed 60 tests and the web dialog lifecycle suite passed 9. After narrowing
 the MCP response, targeted TypeScript and the private slot regression passed. A later
 26-test API and MCP run covered private time zones, shared deadlines, assignment changes,
-detachment, audit entries and the stale-task card and channel. With C9
+detachment, audit entries and the stale-task card and channel. A follow-up passed 22
+selected tests, including membership loss during a create or retry, a private move
+before replay, and reschedule Undo. The focused MCP retest also hid a legacy declined
+card’s time zone from history and replay. With C9
 `b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
 pick and kept the new planner’s time private. Weekly pick filtering still depends on
 [C9](#c9--tasks-upkeep). Audit older detached assignments before recovery. Only

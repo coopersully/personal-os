@@ -1,10 +1,12 @@
-import { projectMembers, users } from "@personal-os/database";
+import { createHash } from "node:crypto";
+import { projectMembers, reminders, tasksAgentItems, users } from "@personal-os/database";
 import {
   createTaskInputSchema,
   createTaskListInputSchema,
   createTaskProjectInputSchema,
   tasksHostScopes,
 } from "@personal-os/domain";
+import { eq } from "drizzle-orm";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 
@@ -328,20 +330,129 @@ describe("Tasks and Reminders through MCP", () => {
       nextExpectedAt: "2099-10-11T16:00:00Z",
     });
     // Tuesday UTC, Wednesday in the planner's private zone.
-    const response = await agent.client.callTool({
-      name: "ask_about_stale_task",
-      arguments: {
-        host: { scheduleId: schedule.id, expectedVersion: schedule.version },
-        taskId: task.id,
-        expectedRevision: planned.revision,
-        reason: "Still open",
-        proposal: { action: "reschedule", dueAt: "2026-10-13T20:00:00.000Z" },
-      },
+    const question = (expectedRevision: number) => ({
+      taskId: task.id,
+      expectedRevision,
+      reason: "Still open",
+      proposal: { action: "reschedule", dueAt: "2026-10-13T20:00:00.000Z" },
     });
-    expect(response.isError, JSON.stringify(response)).not.toBe(true);
-    expect(response.structuredContent).toMatchObject({ result: { item: { timezone: null } } });
-    const card = (await owner.listTasksAgentItems()).items.find((item) => item.taskId === task.id);
-    expect(card).toMatchObject({ action: "reschedule", timezone: null });
+    const request = (expectedRevision: number) =>
+      agent.client.callTool({
+        name: "ask_about_stale_task",
+        arguments: {
+          host: { scheduleId: schedule.id, expectedVersion: schedule.version },
+          ...question(expectedRevision),
+        },
+      });
+    const ask = async (expectedRevision: number) => {
+      const response = await request(expectedRevision);
+      expect(response.isError, JSON.stringify(response)).not.toBe(true);
+      const card = (await owner.listTasksAgentItems()).items.find(
+        (item) => item.taskId === task.id && item.status === "pending",
+      );
+      if (!card) throw new Error("Expected a pending reschedule card");
+      expect(response.structuredContent).toMatchObject({
+        result: { item: { id: card.id, timezone: card.timezone } },
+      });
+      return card;
+    };
+    const answer = (card: { id: string; revision: number }) =>
+      owner.answerTasksAgentItem(card.id, { answer: "yes", expectedRevision: card.revision });
+
+    const refusal = {
+      isError: true,
+      structuredContent: {
+        error: {
+          code: "conflict",
+          message: "Set the first deadline for this assigned task in Tasks.",
+        },
+      },
+    };
+    const refused = await request(planned.revision);
+    expect(refused).toMatchObject(refusal);
+    expect(JSON.stringify(refused)).not.toContain("Asia/Tokyo");
+    expect((await owner.listTasksAgentItems()).items).toEqual([]);
+    expect((await owner.getTasksChat()).messages).toEqual([]);
+
+    // Legacy pending cards may already contain an assignee's zone.
+    await f.db.insert(tasksAgentItems).values({
+      kind: "stale",
+      userId: f.owner.id,
+      taskId: task.id,
+      title: task.title,
+      taskRevision: planned.revision,
+      dedupeKey: `stale:${task.id}:${planned.revision}`,
+      inputFingerprint: createHash("sha256")
+        .update(JSON.stringify(question(planned.revision)))
+        .digest("hex"),
+      proposal: { ...question(planned.revision).proposal, timezone: "Asia/Tokyo" },
+    });
+    const [card] = (await owner.listTasksAgentItems()).items;
+    if (!card) throw new Error("Legacy card missing");
+    expect(card).toMatchObject({ action: "reschedule", status: "expired", timezone: null });
+    for (const choice of ["yes", "no"] as const) {
+      expect(
+        await owner.answerTasksAgentItem(card.id, {
+          answer: choice,
+          expectedRevision: card.revision,
+        }),
+      ).toMatchObject({ outcome: "stale", item: { status: "expired", timezone: null } });
+    }
+    await f.db
+      .update(tasksAgentItems)
+      .set({ status: "declined" })
+      .where(eq(tasksAgentItems.id, card.id));
+    const declined = { id: card.id, status: "declined", timezone: null };
+    expect((await owner.listTasksAgentItems()).items).toMatchObject([declined]);
+    expect((await request(planned.revision)).structuredContent).toMatchObject({
+      result: { outcome: "replayed", item: declined },
+    });
+    expect(await planner.getTask(task.id)).toEqual(planned);
+    const unplanned = await planner.updateTask(task.id, { scheduledAt: null });
+    expect(await request(unplanned.revision)).toMatchObject(refusal);
+    expect((await owner.getTasksChat()).messages).toEqual([]);
+
+    const deadline = { dueAt: "2026-10-13T11:00:00.000Z", timezone: "America/New_York" };
+    const dated = await owner.updateTask(task.id, deadline);
+    const shared = await ask(dated.revision);
+    expect(shared.timezone).toBe(deadline.timezone);
     expect((await owner.getTasksChat()).messages.at(-1)?.text).toContain("Tue, Oct 13");
+    expect((await answer(shared)).outcome).toBe("applied");
+    await owner.undoTasksAgentItem(shared.id);
+    expect(await owner.getTask(task.id)).toMatchObject(deadline);
+
+    await owner.assignTask(task.id, { assigneeUserId: f.owner.id });
+    await owner.updateTask(task.id, { dueAt: null, timezone: null });
+    for (const zone of ["Asia/Tokyo", null, "legacy"] as const) {
+      const timezone = zone === "legacy" ? "Europe/Paris" : zone;
+      const before = await owner.updateTask(task.id, {
+        scheduledAt: planned.scheduledAt,
+        timezone,
+      });
+      const mine = await ask(before.revision);
+      expect(mine.timezone).toBe(timezone);
+      expect((await answer(mine)).outcome).toBe("applied");
+      expect((await planner.getTask(task.id)).timezone).toBeNull();
+      const [saved] = await f.db
+        .select()
+        .from(tasksAgentItems)
+        .where(eq(tasksAgentItems.id, mine.id));
+      expect(saved?.previous).toEqual({ dueAt: null, timezone });
+      if (zone === "legacy") {
+        // Older cards did not change the zone and stored only the prior deadline.
+        await f.db
+          .update(tasksAgentItems)
+          .set({ previous: { dueAt: null } })
+          .where(eq(tasksAgentItems.id, mine.id));
+        await f.db.update(reminders).set({ timezone }).where(eq(reminders.id, task.id));
+      }
+      await owner.undoTasksAgentItem(mine.id);
+      expect(await owner.getTask(task.id)).toMatchObject({
+        dueAt: null,
+        scheduledAt: planned.scheduledAt,
+        timezone,
+      });
+      expect((await planner.getTask(task.id)).timezone).toBeNull();
+    }
   });
 });

@@ -100,6 +100,15 @@ type Proposal = {
   picks?: { taskId: string; reason: string }[];
 };
 
+// A first deadline would replace the planner's private zone. The card owner cannot
+// capture it for Undo, regardless of whether the assignee has actually booked time.
+function delegatedFirstDeadline(
+  task: Pick<Task, "assigneeUserId"> & { dueAt: string | Date | null },
+  userId: string,
+) {
+  return !task.dueAt && !!task.assigneeUserId && task.assigneeUserId !== userId;
+}
+
 const changed = () => new AppError("conflict", "This changed since you answered.");
 const reopenedByPerson = () =>
   new AppError(
@@ -138,7 +147,12 @@ export function createTasksAgentService({
     );
     const current = askedIds.length
       ? await db
-          .select({ id: reminders.id, revision: reminders.taskRevision })
+          .select({
+            id: reminders.id,
+            revision: reminders.taskRevision,
+            assigneeUserId: reminders.assigneeUserId,
+            dueAt: reminders.dueAt,
+          })
           .from(reminders)
           .where(
             and(
@@ -149,14 +163,22 @@ export function createTasksAgentService({
             ),
           )
       : [];
-    const openRevision = new Map(current.map((task) => [task.id, task.revision]));
+    const openTasks = new Map(current.map((task) => [task.id, task]));
     const at = now().getTime();
     return rows.map((row): TasksAgentItem => {
       const proposal = row.proposal as Proposal;
+      const task = row.taskId ? openTasks.get(row.taskId) : undefined;
       const expired =
         row.kind === "stale" &&
         row.status === "pending" &&
-        (!row.taskId || openRevision.get(row.taskId) !== row.taskRevision);
+        (!task ||
+          task.revision !== row.taskRevision ||
+          (proposal.action === "reschedule" && delegatedFirstDeadline(task, row.userId)));
+      // Handled reschedules can predate private reservations. Their stored zone
+      // may have belonged to a different planner, even after a later reassignment.
+      const hideZone =
+        expired ||
+        (row.kind === "stale" && proposal.action === "reschedule" && row.status !== "pending");
       const undoUntil =
         (row.status === "accepted" || row.status === "declined") && row.answeredAt
           ? row.answeredAt.getTime() + DECISION_UNDO_WINDOW_MS
@@ -175,7 +197,7 @@ export function createTasksAgentService({
         title: row.title,
         taskId: row.taskId,
         dueAt: proposal.dueAt ?? null,
-        timezone: proposal.timezone ?? null,
+        timezone: hideZone ? null : (proposal.timezone ?? null),
         notes: proposal.notes ?? null,
         reason: row.reason,
         mailMessageId: row.mailMessageId,
@@ -642,6 +664,9 @@ export function createTasksAgentService({
           return { outcome: "replayed" as const, row: existing };
         }
         const task = await ownOpenTask(tx, userId, input.taskId, input.expectedRevision);
+        if (input.proposal.action === "reschedule" && delegatedFirstDeadline(task, userId)) {
+          throw new AppError("conflict", "Set the first deadline for this assigned task in Tasks.");
+        }
         const proposal =
           input.proposal.action === "reschedule"
             ? { action: "reschedule", dueAt: input.proposal.dueAt, timezone: task.timezone }
@@ -759,7 +784,12 @@ export function createTasksAgentService({
       });
       if (row.status !== "pending" || row.revision !== input.expectedRevision) return stale();
       const answered = { answeredAt: now(), answeredBy: principal.actorId };
+      const proposal = row.proposal as Proposal;
       if (input.answer === "no") {
+        if (row.kind === "stale" && proposal.action === "reschedule") {
+          const item = await presentOne(row);
+          if (item.status === "expired") return { outcome: "stale", item };
+        }
         const done = await orStale(() =>
           db.transaction(settle(userId, row, { ...answered, status: "declined" })),
         );
@@ -767,7 +797,6 @@ export function createTasksAgentService({
           ? stale()
           : { outcome: "applied", item: await presentOne(await find(userId, id)) };
       }
-      const proposal = row.proposal as Proposal;
       let done: unknown;
       if (row.kind === "suggestion") {
         const notes = [proposal.notes, `From Mail: ${row.evidenceSummary}`]
@@ -800,6 +829,7 @@ export function createTasksAgentService({
           dueAt = proposal.dueAt;
         done = await orStale(async () => {
           const before = await tasks.get(taskId, userId);
+          if (delegatedFirstDeadline(before, userId)) return "stale";
           return tasks.update(
             taskId,
             { dueAt, expectedRevision: taskRevision },
@@ -808,7 +838,7 @@ export function createTasksAgentService({
               ...answered,
               status: "accepted",
               resultRevision: taskRevision + 1,
-              previous: { dueAt: before.dueAt },
+              previous: { dueAt: before.dueAt, timezone: before.timezone },
             }),
           );
         });
@@ -901,17 +931,21 @@ export function createTasksAgentService({
           await tasks.trash(taskId, { expectedRevision: resultRevision }, context, (tx) =>
             reopen({ taskId: null, resultRevision: null })(tx),
           );
-        else if (proposal.action === "reschedule")
+        else if (proposal.action === "reschedule") {
+          // Older answers captured only dueAt. Leave their zone untouched, while
+          // restoring explicit null for a newer answer made without a zone.
+          const timezone = row.previous?.timezone;
           await tasks.update(
             taskId,
             {
               dueAt: ((row.previous ?? {}) as { dueAt?: string | null }).dueAt ?? null,
+              ...(timezone === null || typeof timezone === "string" ? { timezone } : {}),
               expectedRevision: resultRevision,
             },
             context,
             reopen({ taskRevision: resultRevision + 1, resultRevision: null, previous: null }),
           );
-        else
+        } else
           await tasks.reopen(taskId, { expectedRevision: resultRevision }, context, (tx, after) =>
             reopen({ taskRevision: after.revision, resultRevision: null })(tx),
           );

@@ -172,6 +172,8 @@ export const userSchema = z
   .object({
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     canManageInvitations: z.boolean().optional(),
+    // Cache invalidation only. Older servers omit the revision.
+    entitlementRevision: accountEntitlementsSchema.shape.revision.optional(),
     id: idSchema,
     displayName: z.string(),
     email: z.email(),

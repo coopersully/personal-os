@@ -27,6 +27,7 @@ import { accountEntitlementsSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   type AuthenticatedPrincipal,
+  accountEntitlements,
   entitledPrincipal,
   getAccountEntitlements,
   listedCredentialPermissions,
@@ -136,6 +137,7 @@ export function createAuthService(options: AuthServiceOptions) {
   const registrationMode = options.registrationMode ?? "invite";
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
+    entitlementRevision: accountEntitlements(user).revision,
     canManageInvitations: ownerEmails.has(user.email) && unrestricted(user.workspaceGrants),
   });
 

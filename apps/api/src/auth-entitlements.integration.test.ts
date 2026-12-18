@@ -10,7 +10,7 @@ import {
   users,
   waitlistEntries,
 } from "@personal-os/database";
-import { textingAgentScopes } from "@personal-os/domain";
+import { textingAgentScopes, userSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { getAccountEntitlements } from "./account-entitlements.js";
@@ -151,6 +151,57 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     const principal = await auth.authenticateSession(session.token);
     expect(principal.scopes.has("calendar:read")).toBe(false);
     expect(principal.scopes.has("finances:write")).toBe(true);
+  });
+
+  it("reports account access revisions without exposing grants or trusting profile edits", async () => {
+    const email = "revision@example.com";
+    const invitation = await auth.createInvitation(ownerId, { email, expiresInDays: 1 });
+    const { user, token } = await auth.register(
+      { ...account, email, inviteCode: invitation.code },
+      metadata,
+    );
+    expect(user.entitlementRevision).toBe(1);
+    const { entitlementRevision, ...legacy } = user;
+    expect(userSchema.parse(legacy)).toEqual(legacy);
+    expect(userSchema.safeParse({ ...legacy, entitlementRevision: 0 }).success).toBe(false);
+    const session = `Session ${token}`;
+    const check = async (revision: number) => {
+      const response = await request(session, "/v1/me");
+      expect(response.status).toBe(200);
+      const current = (await response.json()).user;
+      expect(userSchema.parse(current)).toMatchObject({
+        id: user.id,
+        entitlementRevision: revision,
+      });
+      expect(current).not.toHaveProperty("workspaceGrants");
+      expect(current).not.toHaveProperty("entitlements");
+    };
+    await check(1);
+    const profile = await request(session, "/v1/me", "PATCH", {
+      displayName: "Edited",
+      entitlementRevision: 20,
+    });
+    expect((await profile.json()).user).toMatchObject({
+      displayName: "Edited",
+      entitlementRevision,
+    });
+    await check(1);
+    await database.db
+      .update(users)
+      .set({ workspaceGrants: ["finances"] })
+      .where(eq(users.id, user.id));
+    await check(2);
+    const setup = await request(session, "/v1/setup", "PATCH", {
+      action: "preferences",
+      selectedWorkspaces: ["calendar"],
+    });
+    expect((await setup.json()).user.entitlementRevision).toBe(2);
+    await check(2);
+    expect(
+      (await auth.login({ email, password: account.password }, metadata)).user.entitlementRevision,
+    ).toBe(2);
+    await database.db.update(users).set({ workspaceGrants: [] }).where(eq(users.id, user.id));
+    await check(3);
   });
 
   it("rechecks old credentials on downgrade, allowing only personal Finance steps and account basics", async () => {

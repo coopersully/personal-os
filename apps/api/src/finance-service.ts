@@ -4305,7 +4305,7 @@ export function createFinanceService({
               row.status === "cancelled",
           )
         : undefined;
-      const aliasPeers =
+      const potentialAliasPeers =
         withdrawnKey && lastRow
           ? knownObligations.filter(
               (row) =>
@@ -4315,19 +4315,21 @@ export function createFinanceService({
                 row.status !== "cancelled" &&
                 row.lastObservedDate &&
                 row.merchantId &&
-                normalizedMerchant(row.displayName) === merchant &&
-                row.cadence === cadence.cadence &&
-                Math.abs(row.expectedAmount - lastRow.amount) <= row.amountTolerance,
+                normalizedMerchant(row.displayName) === merchant,
             )
           : [];
       if (
-        aliasPeers.length > 1 ||
-        (aliasPeers[0] &&
-          withdrawnKey?.merchantId &&
-          aliasPeers[0].merchantId !== withdrawnKey.merchantId)
+        potentialAliasPeers.length > 1 ||
+        (potentialAliasPeers[0] &&
+          (potentialAliasPeers[0].cadence !== cadence.cadence ||
+            !lastRow ||
+            Math.abs(potentialAliasPeers[0].expectedAmount - lastRow.amount) >
+              potentialAliasPeers[0].amountTolerance ||
+            (withdrawnKey?.merchantId &&
+              potentialAliasPeers[0].merchantId !== withdrawnKey.merchantId)))
       )
         continue;
-      const retainedAlias = aliasPeers[0];
+      const retainedAlias = potentialAliasPeers[0];
       const matches = knownObligations
         .filter(
           (row) =>

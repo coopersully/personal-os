@@ -2485,6 +2485,16 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         sole ? 1 : source === "user" && status === "cancelled" ? 3 : 2,
       );
       // Normalizing a sole alias preserves matching even if provider merchant identity disappears.
+      const [otherMerchant] = await database.db
+        .select({ merchantId: financeTransactions.merchantId })
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, ownerId),
+            eq(financeTransactions.merchant, "Corner Grocer"),
+          ),
+        );
+      if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
       if (sole || (aliasRetained && !anchored))
         await database.db
           .update(financeTransactions)
@@ -2506,17 +2516,42 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       expect(await readObligations()).toEqual(obligations);
       if (subscription)
         expect(obligations.filter((row) => row.status === "active")).toHaveLength(1);
-      if (aliasRetained && !sole && !anchored) {
-        const [otherMerchant] = await database.db
-          .select({ merchantId: financeTransactions.merchantId })
+      if (subscription) {
+        const [template] = await database.db
+          .select()
           .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, ownerId),
-              eq(financeTransactions.merchant, "Corner Grocer"),
-            ),
+          .where(eq(financeTransactions.id, gym.id));
+        if (!template) throw new Error("Subscription posting fixture missing");
+        await database.db.insert(financeTransactions).values({
+          ...template,
+          contextualRevision: 1,
+          reimbursementRelationshipRevision: 1,
+          reimbursementRelationshipState: [],
+          id: crypto.randomUUID(),
+          providerTransactionId: null,
+          merchantId: null,
+          amount: 5_500,
+          transactionDate: "2026-07-05",
+        });
+        for (const phase of ["price-change", "price-replay"]) {
+          await service.refreshCashflowForUser(
+            ownerId,
+            { type: "all_outstanding" },
+            {
+              ...maintenanceContext,
+              maintenance: {
+                ...maintenanceContext.maintenance,
+                idempotencyKey: `finances:rules:v1:withdrawn:${phase}`,
+              },
+            },
           );
-        if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
+          expect(await readObligations()).toEqual(obligations);
+          expect((await readObligations()).filter((row) => row.status === "active")).toHaveLength(
+            1,
+          );
+        }
+      }
+      if (aliasRetained && !sole && !anchored) {
         await database.db.insert(financeRecurringObligations).values({
           ...inferred("another gym label", otherMerchant.merchantId),
           displayName: "Gym Club",

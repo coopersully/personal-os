@@ -316,4 +316,27 @@ describe("revisioned observations", () => {
     expect(replayed.records[0]?.history).toHaveLength(2);
     expect(() => applyObservation(state, chart("19", true, 3, "A"), context)).toThrow("retry");
   });
+  it("keeps historically sensitive erasure and erased-source replay behind a specific grant after downgrade", () => {
+    const sensitive = { ...definition, sensitive: true };
+    const original = chart("18", true, 1);
+    if (original.kind !== "record") throw new Error("fixture");
+    const state = applyObservation(
+      { records: [] },
+      { ...original, definition: sensitive },
+      { ...context, trackerDefinitions: [sensitive] },
+    );
+    const id = state.records[0]?.id ?? "missing";
+    const erase = { kind: "erase" as const, id, requestId: "erase", expectedRevision: 1 };
+    const downgradedAgent = { ...context, actorId: "agent" };
+    expect(() => applyObservation(state, erase, downgradedAgent)).toThrow("Sensitive");
+    const explicitGrant = { ...downgradedAgent, sensitiveTrackerIds: ["walk"] };
+    const erased = applyObservation(state, erase, explicitGrant);
+    expect(erased.records[0]?.erased).toBe(true);
+    expect(applyObservation(state, erase, context).records[0]?.erased).toBe(true);
+    expect(() => applyObservation(erased, erase, downgradedAgent)).toThrow("Sensitive");
+    const replay = { ...original, actorId: "agent" };
+    expect(() => applyObservation(erased, replay, downgradedAgent)).toThrow("Sensitive");
+    expect(applyObservation(erased, replay, explicitGrant)).toEqual(erased);
+    expect(applyObservation(erased, erase, context)).toEqual(erased);
+  });
 });

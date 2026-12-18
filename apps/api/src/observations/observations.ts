@@ -165,7 +165,7 @@ export function applyObservation(
   if (!definition || !context.writableTrackerIds.includes(definition.id))
     throw new Error("Tracker write denied");
   if (
-    definition.sensitive &&
+    (definition.sensitive || target?.definition.sensitive) &&
     context.actorId !== context.ownerId &&
     !context.sensitiveTrackerIds.includes(definition.id)
   )

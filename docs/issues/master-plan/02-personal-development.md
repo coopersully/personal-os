@@ -17,7 +17,7 @@
 
 ## D2 · Observations and check-ins
 
-**Adapter evidence — Tasks owner.** The unregistered observation adapter preserves one owner/occurrence/step binding, explicit timer/direct links, source revisions and authoritative tracker grants. Focused tests cover the `0, 18, 15, 15, 0, 0` replay, old-request retries after correction, sensitive tracker denial, permission-filtered history and content-free erasure markers. Remaining: owner-locked durable storage, verified I1 context, chart/API/MCP wiring, Undo, Trash/restore, export and cross-device integration acceptance.
+**Adapter evidence — Tasks owner.** The unregistered observation adapter preserves one owner/occurrence/step binding, explicit timer/direct links, source revisions and authoritative tracker grants; erasure and erased-source replay honor the stricter current or historical sensitivity. Focused tests cover the `0, 18, 15, 15, 0, 0` replay, old-request retries after correction, sensitive tracker denial, permission-filtered history and content-free erasure markers. Remaining: owner-locked durable storage, verified I1 context, chart/API/MCP wiring, Undo, Trash/restore, export and cross-device integration acceptance.
 
 - [ ] Bind confirmed chart steps to one observation per owner, occurrence and step across response revisions. Link direct entries and timers explicitly. Distinguish unanswered from No. Replay draft, confirm 18 minutes, correct to 15, retry offline, erase and rerun. Expect 0, 18, 15, 15, 0, 0.
 - [ ] Log a reliable observation with actor, source and Undo once across devices. Keep a sensitive observation private by default. Verify it cannot influence another workspace, a shared Project or an agent export without a specific grant.
@@ -58,7 +58,7 @@
 
 ## D6 · Habit and goal upkeep
 
-**Adapter evidence — Tasks owner.** The weekly adjustment adapter keeps one decision identity through correction, dismissal and device retries. Decisions store opaque digests of versioned references, and proposal/read/answer reload permitted progress and revalidate current authorized availability, deadlines and revision; an accepted retry produces no new scheduling action. Focused observation/ritual verification passes 85 tests with one worker. Remaining: durable uniqueness, real P1 availability, M3/Today/P4 handoffs, goal/Finance projections, quiet-hours and end-to-end upkeep acceptance. No checklist item is closed by these fixture-backed adapters.
+**Adapter evidence — Tasks owner.** The weekly adjustment adapter keeps one decision identity through correction, dismissal and device retries. Decisions store opaque digests of versioned references, and proposal/read/answer reload permitted progress and revalidate current authorized availability, deadlines and revision; an accepted retry produces no new scheduling action. Focused observation/ritual verification passes 86 tests with one worker. Remaining: durable uniqueness, real P1 availability, M3/Today/P4 handoffs, goal/Finance projections, quiet-hours and end-to-end upkeep acceptance. No checklist item is closed by these fixture-backed adapters.
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · These checks run within Tasks. Morning and evening charts remain voluntary inputs.
 

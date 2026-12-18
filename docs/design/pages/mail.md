@@ -49,8 +49,9 @@ the same claim without submission; a different claim cannot settle it. Crash det
 provider reconciliation remain required integration work. Before rollback disable the new dispatch
 adapter and retain submitted/uncertain records rather than replaying them through the old sender.
 
-The 21 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
-revocation, unknown evidence, hold/expiry, JSON key reordering, cancellation races and receipt fencing.
+The 30 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
+revocation, unknown/unsupported evidence, hold/expiry metadata integrity, JSON key reordering,
+cancellation restoration identity, cancellation races and receipt fencing.
 They do not prove verified alias discovery, durable locking, upload authorization, Bcc MIME privacy,
 plain/HTML MIME rendering, provider limits, scheduled delivery, cross-device restoration or real
 one-delivery behavior. Keep live activation gated on those capabilities and the

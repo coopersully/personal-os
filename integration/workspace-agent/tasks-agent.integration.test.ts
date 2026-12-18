@@ -7,8 +7,14 @@ import {
   tasksAgentItems as tasksAgentItemsTable,
   workspaceChatMessages,
 } from "@personal-os/database";
-import { calendarHostScopes, tasksHostScopes } from "@personal-os/domain";
-import { and, eq } from "drizzle-orm";
+import { calendarHostScopes, createTaskInputSchema, tasksHostScopes } from "@personal-os/domain";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import type { DependencyTask } from "../../apps/api/src/task-dependencies.js";
+import { createTaskService } from "../../apps/api/src/task-service.js";
+import {
+  createTasksAgentHostService,
+  createTasksAgentService,
+} from "../../apps/api/src/tasks-agent-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 
@@ -584,6 +590,185 @@ describe("Tasks agent", () => {
     });
     expect(closed.item.status).toBe("closed");
     expect((await human.undoTasksAgentItem(closed.item.id)).item.status).toBe("undone");
+  });
+
+  it("checks locked prerequisites before closing shared work and preserves replay and Undo", async () => {
+    const { agent, host, schedule } = await registered("tasks-completion-steps");
+    const human = await connectHumanFinanceClient(f);
+    const { listId, projectId } = await shareTripProject(human, "Travel approval");
+    const create = (title: string) =>
+      human.createTask(createTaskInputSchema.parse({ title, listId, projectId }));
+    const approval = await create("Approve travel");
+    const created = await create("Submit approved travel form");
+    const userId = f.owner.id;
+    const task = await human.assignTask(created.id, {
+      expectedRevision: created.revision,
+      assigneeUserId: userId,
+    });
+    const delegated = await human.assignTask((await create("Collect tickets")).id, {
+      assigneeUserId: f.otherOwner.id,
+    });
+    const personal = await human.createTask(
+      createTaskInputSchema.parse({ title: "Submit personal form" }),
+    );
+    const receipt = await mailMessage("Travel form", "The approved form was received.");
+    const input = {
+      host,
+      taskId: task.id,
+      expectedRevision: task.revision,
+      evidence: { kind: "mail_message" as const, id: receipt.id, summary: "Submission confirmed." },
+    };
+    const context = {
+      requestId: crypto.randomUUID(),
+      principal: {
+        authorizationConnectionId: schedule.tenantAuthorizationConnectionId,
+        userId,
+        actorType: "agent" as const,
+        actorId: agent.credential.id,
+        scopes: new Set(tasksHostScopes),
+      },
+    };
+    const now = () => new Date(fixtureNow);
+    let review: "available" | "missing" | "unknown" | "wrong viewer" | "read only" = "available";
+    let reviewedRevision = 2;
+    let currentRevision = 2;
+    let reads = 0;
+    const tasksApi = createTaskService({ db: f.db, now, movePreviewSecret: "fixture-only" });
+    const hosts = createTasksAgentHostService(f.db, now);
+    const service = createTasksAgentService({
+      db: f.db,
+      now,
+      hosts,
+      tasks: tasksApi,
+      // Only the link and Project sequence are fixtures. Read live task states under lock.
+      lockCompletionDependencies: async (tx, scope) => {
+        reads++;
+        expect(scope).toEqual({
+          userId,
+          projectId,
+          taskId: task.id,
+          taskRevision: task.revision,
+          evidence: input.evidence,
+        });
+        if (review === "missing") return null;
+        const rows = await tx
+          .select({ id: reminders.id, state: reminders.taskLifecycle })
+          .from(reminders)
+          .where(
+            and(
+              eq(reminders.userId, scope.userId),
+              eq(reminders.taskProjectId, scope.projectId),
+              inArray(reminders.id, [scope.taskId, approval.id]),
+              isNull(reminders.deletedAt),
+            ),
+          )
+          .orderBy(reminders.id)
+          .for("update");
+        expect(rows.find((row) => row.id === task.id)?.state).toBe("open");
+        const tasks = new Map<string, DependencyTask>();
+        for (const { id, state } of rows) {
+          if (!state) continue;
+          tasks.set(id, {
+            ownerId: userId,
+            projectId,
+            access: review === "read only" && id === task.id ? "read" : "edit",
+            state,
+            prerequisites: id === approval.id ? [] : review === "unknown" ? null : [approval.id],
+            changeRevision: id === approval.id ? currentRevision : 1,
+          });
+        }
+        const viewerId = review === "wrong viewer" ? f.otherOwner.id : userId;
+        return { reviewedRevision, snapshot: { viewerId, ownerId: userId, projectId, tasks } };
+      },
+    });
+    const personalEvidence = await mailMessage(
+      "Personal form",
+      "Your personal form was submitted.",
+    );
+    const personalInput = {
+      ...input,
+      taskId: personal.id,
+      expectedRevision: personal.revision,
+      evidence: { ...input.evidence, id: personalEvidence.id },
+    };
+    expect((await service.closeOut(context, personalInput)).outcome).toBe("created");
+    const otherInput = { ...input, taskId: delegated.id, expectedRevision: delegated.revision };
+    const otherBefore = await closeOutState(delegated.id);
+    await expect(service.closeOut(context, otherInput)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await closeOutState(delegated.id)).toEqual(otherBefore);
+    const before = await closeOutState(task.id);
+    const refuse = async () => {
+      await expect(service.closeOut(context, input)).rejects.toMatchObject({
+        code: "conflict",
+        message: "Confirm the task’s remaining steps before closing it.",
+      });
+      expect(await closeOutState(task.id)).toEqual(before);
+    };
+    await expect(
+      service.closeOut(
+        {
+          ...context,
+          principal: { ...context.principal, authorizationConnectionId: crypto.randomUUID() },
+        },
+        input,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(reads).toBe(0);
+    await refuse(); // An open prerequisite blocks even at the reviewed revision.
+    // An older adapter forwarding only the confirmation must roll the transition back.
+    const skipped = createTasksAgentService({
+      db: f.db,
+      now,
+      hosts,
+      tasks: {
+        ...tasksApi,
+        complete: (id, input, context, confirm) => tasksApi.complete(id, input, context, confirm),
+      },
+    });
+    await expect(skipped.closeOut(context, input)).rejects.toMatchObject({ code: "conflict" });
+    expect(await closeOutState(task.id)).toEqual(before);
+    const completed = await human.completeTask(approval.id, {
+      expectedRevision: approval.revision,
+    });
+    reviewedRevision = 3;
+    const reopened = await human.reopenTask(approval.id, { expectedRevision: completed.revision });
+    currentRevision = 4;
+    await refuse();
+    await human.completeTask(approval.id, { expectedRevision: reopened.revision });
+    currentRevision = 5;
+    await refuse(); // Ready again, but the earlier review is stale.
+    reviewedRevision = 5;
+    for (review of ["missing", "unknown", "wrong viewer", "read only"] as const) await refuse();
+    review = "available";
+    const closed = await service.closeOut(context, input);
+    expect(closed.outcome).toBe("created");
+    const after = await closeOutState(task.id);
+    expect(after.task[0]).toMatchObject({
+      taskLifecycle: "completed",
+      taskRevision: task.revision + 1,
+    });
+    expect(after.audit).toHaveLength(1);
+    expect(after.receipts).toEqual([{ id: closed.item.id }]);
+    expect(after.posts).toHaveLength(before.posts.length + 1);
+    review = "missing";
+    expect((await service.closeOut(context, input)).outcome).toBe("replayed");
+    const alternate = await agent.api.registerTasksAgent({
+      ...hourly,
+      hostAutomationId: "other-tasks-host",
+    });
+    await expect(
+      service.closeOut(context, {
+        ...input,
+        host: { scheduleId: alternate.schedule.id, expectedVersion: alternate.schedule.version },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await human.cancelTasksAgent(host.scheduleId, host.expectedVersion);
+    await expect(service.closeOut(context, input)).rejects.toMatchObject({ code: "conflict" });
+    expect(await closeOutState(task.id)).toEqual(after);
+    expect((await human.undoTasksAgentItem(closed.item.id)).item.status).toBe("undone");
+    expect((await human.getTask(task.id)).lifecycle).toBe("open");
   });
 
   it("never closes a task again after the person reopens it in Tasks, and Undo only reverses its own close-out", async () => {

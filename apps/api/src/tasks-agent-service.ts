@@ -28,6 +28,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { type DependencySnapshot, evaluateTaskDependencies } from "./task-dependencies.js";
 import type { createTaskService } from "./task-service.js";
 import { receivesDueAlert } from "./task-sharing-access.js";
 import {
@@ -115,9 +116,22 @@ export function createTasksAgentService({
   tasks,
   hosts,
   now,
+  lockCompletionDependencies,
 }: {
   db: Database;
   tasks: Tasks;
+  /** Trusted reader only. Lock the current closure and fetch the independent revision reviewed
+   * for this evidence and task revision. Missing review or links cannot authorize completion. */
+  lockCompletionDependencies?: (
+    tx: Tx,
+    scope: {
+      userId: string;
+      projectId: string;
+      taskId: string;
+      taskRevision: number;
+      evidence: TasksAgentEvidence;
+    },
+  ) => Promise<{ snapshot: DependencySnapshot; reviewedRevision: number } | null>;
   hosts: ReturnType<typeof createTasksAgentHostService>;
   now: () => Date;
 }) {
@@ -526,35 +540,80 @@ export function createTasksAgentService({
       const { principal } = context;
       const userId = principal.userId;
       const dedupeKey = `close:${input.taskId}:${input.evidence.kind}:${input.evidence.id}`;
-      const earlier = await byKey(db, userId, dedupeKey);
-      if (earlier) {
-        // A replay only while the task is still done from that close-out; once the person
-        // reopened it (with Undo or in Tasks), the agent never closes it again.
-        const [task] = await db
-          .select({ lifecycle: reminders.taskLifecycle, revision: reminders.taskRevision })
-          .from(reminders)
+      // Read a receipt and its current task together under the live registration. Never
+      // lock a task here: new writes take hierarchy locks first, then bind the host again.
+      const earlier = await hosts.asHost(principal, input.host, async (tx, host) => {
+        const [prior] = await tx
+          .select({
+            item: tasksAgentItems,
+            lifecycle: reminders.taskLifecycle,
+            revision: reminders.taskRevision,
+          })
+          .from(tasksAgentItems)
+          .innerJoin(reminders, eq(reminders.id, tasksAgentItems.taskId))
           .where(
             and(
+              eq(tasksAgentItems.userId, userId),
+              eq(tasksAgentItems.kind, "close_out"),
+              eq(tasksAgentItems.dedupeKey, dedupeKey),
               eq(reminders.id, input.taskId),
               eq(reminders.userId, userId),
+              receivesDueAlert(userId),
               isNull(reminders.deletedAt),
             ),
           );
+        if (!prior) return null;
+        if (prior.item.hostScheduleId !== host.id)
+          throw new AppError("forbidden", "Use the original Tasks agent for this close-out.");
         if (
-          task?.lifecycle === "completed" &&
-          earlier.status === "closed" &&
-          task.revision === earlier.resultRevision
+          prior.lifecycle === "completed" &&
+          prior.item.status === "closed" &&
+          prior.revision === prior.item.resultRevision
         )
-          return { outcome: "replayed", item: await presentOne(earlier) };
-        if (task?.lifecycle === "open") throw reopenedByPerson();
+          return prior.item;
+        if (prior.lifecycle === "open") throw reopenedByPerson();
         throw new AppError("conflict", "That task isn’t open.");
-      }
+      });
+      if (earlier) return { outcome: "replayed", item: await presentOne(earlier) };
+      let authorized: { tx: Tx; hostId: string } | undefined;
       let saved: Row | undefined;
       await tasks.complete(
         input.taskId,
         { expectedRevision: input.expectedRevision },
         context,
         async (tx, after) => {
+          if (authorized?.tx !== tx)
+            throw new AppError(
+              "conflict",
+              "Task completion was not authorized in this transaction.",
+            );
+          saved = await insertOnce(tx, {
+            userId,
+            kind: "close_out",
+            status: "closed",
+            dedupeKey,
+            taskId: input.taskId,
+            taskRevision: input.expectedRevision,
+            resultRevision: after.revision,
+            hostScheduleId: authorized.hostId,
+            title: after.title,
+            evidenceKind: input.evidence.kind,
+            evidenceId: input.evidence.id,
+            evidenceSummary: input.evidence.summary,
+            ...(input.evidence.kind === "mail_message" ? { mailMessageId: input.evidence.id } : {}),
+            inputFingerprint: fingerprint({ taskId: input.taskId, evidence: input.evidence }),
+          });
+          await postToChannel(tx, userId, {
+            text: `Marked “${after.title}” done. ${input.evidence.summary} You can undo this.`,
+            idempotencyKey: `tasks-agent-close:${saved.id}`,
+            recordRefs: [
+              { kind: "tasks_agent_item", id: saved.id },
+              { kind: "task", id: input.taskId },
+              { kind: input.evidence.kind, id: input.evidence.id },
+            ],
+          });
+        },
+        async (tx) => {
           const host = await hosts.bind(tx, principal, input.host);
           // The Project and task are locked by complete. Keep the owner-only grant and
           // apply the same assignment rule as due alerts before committing the transition.
@@ -563,6 +622,7 @@ export function createTasksAgentService({
           const [own] = await tx
             .select({
               createdAt: reminders.createdAt,
+              projectId: reminders.taskProjectId,
               manuallyReopened: exists(
                 tx
                   .select({ one: sql`1` })
@@ -606,35 +666,34 @@ export function createTasksAgentService({
             .limit(1);
           if (closedBefore) throw reopenedByPerson();
           await requireEvidence(tx, userId, input.evidence, own.createdAt);
-          saved = await insertOnce(tx, {
-            userId,
-            kind: "close_out",
-            status: "closed",
-            dedupeKey,
-            taskId: input.taskId,
-            taskRevision: input.expectedRevision,
-            resultRevision: after.revision,
-            hostScheduleId: host.id,
-            title: after.title,
-            evidenceKind: input.evidence.kind,
-            evidenceId: input.evidence.id,
-            evidenceSummary: input.evidence.summary,
-            ...(input.evidence.kind === "mail_message" ? { mailMessageId: input.evidence.id } : {}),
-            inputFingerprint: fingerprint({ taskId: input.taskId, evidence: input.evidence }),
-          });
-          await postToChannel(tx, userId, {
-            text: `Marked “${after.title}” done. ${input.evidence.summary} You can undo this.`,
-            idempotencyKey: `tasks-agent-close:${saved.id}`,
-            recordRefs: [
-              { kind: "tasks_agent_item", id: saved.id },
-              { kind: "task", id: input.taskId },
-              { kind: input.evidence.kind, id: input.evidence.id },
-            ],
-          });
+          // Only Project tasks can have C8 links. No reader is installed in the app yet.
+          if (own.projectId && lockCompletionDependencies) {
+            const review = await lockCompletionDependencies(tx, {
+              userId,
+              projectId: own.projectId,
+              taskId: input.taskId,
+              taskRevision: input.expectedRevision,
+              evidence: input.evidence,
+            });
+            const snapshot = review?.snapshot;
+            const check =
+              snapshot &&
+              snapshot.viewerId === userId &&
+              snapshot.ownerId === userId &&
+              snapshot.projectId === own.projectId &&
+              snapshot.tasks.get(input.taskId)?.access === "edit" &&
+              evaluateTaskDependencies(snapshot, input.taskId);
+            if (!check || check.state !== "ready" || check.revision !== review?.reviewedRevision)
+              throw new AppError(
+                "conflict",
+                "Confirm the task’s remaining steps before closing it.",
+              );
+          }
+          authorized = { tx, hostId: host.id };
         },
       );
-      // `confirm` ran inside the committed transaction, so the record exists.
-      return { outcome: "created", item: await presentOne(saved as unknown as Row) };
+      if (!saved) throw new AppError("internal_error", "Task completion was not recorded.");
+      return { outcome: "created", item: await presentOne(saved) };
     },
 
     /** Ask once per task revision whether to drop a stale task or move its due date. */

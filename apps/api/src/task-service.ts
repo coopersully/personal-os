@@ -475,6 +475,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     context: MutationContext,
     target: "completed" | "cancelled" | "open",
     confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    beforeComplete?: (tx: DbTransaction) => Promise<void>,
   ): Promise<Task> {
     requireAgentRevision(context, input.expectedRevision);
     const observed = await findTask(context.principal.userId, id, false);
@@ -491,6 +492,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           { code: "task_lifecycle_conflict", currentRevision: before.taskRevision },
         );
       }
+      // A completion review must see the locked task while it is still open.
+      if (target === "completed") await beforeComplete?.(transaction);
       const changedAt = now();
       const after = requireDatabaseRecord(
         (
@@ -575,8 +578,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       input: CompleteTaskInput,
       context: MutationContext,
       confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+      beforeComplete?: (tx: DbTransaction) => Promise<void>,
     ): Promise<Task> {
-      return transition(id, input, context, "completed", confirm);
+      return transition(id, input, context, "completed", confirm, beforeComplete);
     },
 
     /**

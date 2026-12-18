@@ -43,6 +43,8 @@
 
 ## P5 · Daily charts and payday decisions
 
+**Today and decisions · mobile edit links.** The [ritual editor](../../../apps/mobile/src/features/rituals/settings.tsx) keeps the legacy Morning default when the link omits the kind. [Route cases](../../../apps/mobile/src/features/rituals/rituals-mounted.test.tsx) cover Morning, Evening and the overview fallback for Sunday, payday, empty, repeated and malformed kinds. Settings migration, saved responses and old-device alerts remain separate work.
+
 - [ ] Keep only morning and evening charts as rituals. Edit them in Tasks and show them in Today. Retain history and export, migrate existing settings and suppress retired triggers and alerts on old devices.
 
 - [ ] Extend Ask, Show and Decide with Tasks and Calendar sources. Render the native decision inside the ritual when supported. Respect the same version, Undo and permission rules. Save progress on interruption and leave optional steps skippable.

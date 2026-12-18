@@ -106,6 +106,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { managedWaitingSql } from "./mail-follow-up.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
@@ -832,23 +833,20 @@ export function createMailService({
       )`);
     }
     if (query.mailboxRole === "inbox" && !query.query && !query.listId) {
-      conditions.push(sql`not exists (
+      // Keep in Inbox wins over local sorting without deleting manual list memberships.
+      conditions.push(sql`(${ruleKeptSql(userId)} or (not ${managedWaitingSql(userId, now())} and not exists (
         select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
         join mail_messages m on m.id=links.message_id
+        join managed_mail_decisions d on d.thread_id=m.thread_id and d.user_id=l.user_id
         where l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
-          and (l.kind='waiting' or exists (
-            select 1 from managed_mail_decisions d where d.thread_id=m.thread_id and d.user_id=l.user_id
-            and d.card->>'category'=l.quiet_category and d.card->>'consequential'='false'
-            and d.card->>'sourceMessageId'=m.id::text
-          ))
+          and d.card->>'category'=l.quiet_category and d.card->>'consequential'='false'
+          and d.card->>'sourceMessageId'=m.id::text
           and (l.expires_at is null or l.expires_at > ${now()})
           and not exists (
             select 1 from mail_messages newer
-            join calendar_accounts account on account.id=${mailThreads.accountId}
             where newer.thread_id=m.thread_id and (newer.received_at,newer.id)>(m.received_at,m.id)
-            and (l.kind<>'waiting' or lower(newer.from_address->>'address') is distinct from lower(account.email))
           )
-      )`);
+      )))`);
     }
     // Plain rules: receipts and newsletters leave the sorted inbox, and threads the person
     // answered last come back once nobody has replied for a few days. Nothing changes at the
@@ -1346,19 +1344,52 @@ export function createMailService({
       if (!action) throw new AppError("not_found", "That handled item was not found.");
       if (!action.undoneAt) {
         if (action.kind === "snoozed" && action.threadId) {
-          // Only the agent's own snooze ends; one the person set since is theirs to keep.
-          const [snooze] = await db
-            .select({ until: mailSnoozes.until })
-            .from(mailSnoozes)
-            .where(and(eq(mailSnoozes.threadId, action.threadId), eq(mailSnoozes.userId, userId)))
-            .limit(1);
-          const agents = action.before.snoozedUntil;
-          if (snooze && agents && snooze.until.toISOString() !== agents)
-            throw new AppError(
-              "conflict",
-              "This conversation was snoozed again since, so that snooze stays.",
-            );
-          if (snooze) await this.unsnoozeThread(userId, action.threadId);
+          const threadId = action.threadId;
+          await ownedThread(userId, threadId);
+          await db.transaction(async (tx) => {
+            // Lock in snoozeThread order. A concurrent re-snooze must either win
+            // before our comparison or be written after our deletion.
+            const [snooze] = await tx
+              .select()
+              .from(mailSnoozes)
+              .where(and(eq(mailSnoozes.threadId, threadId), eq(mailSnoozes.userId, userId)))
+              .for("update");
+            const [current] = await tx
+              .select()
+              .from(mailHandledActions)
+              .where(
+                and(eq(mailHandledActions.id, action.id), eq(mailHandledActions.userId, userId)),
+              )
+              .for("update");
+            if (!current || current.undoneAt) return;
+            const agents = action.before.snoozedUntil;
+            if (
+              current.before.snoozedUntil !== agents ||
+              (snooze && snooze.until.toISOString() !== agents)
+            )
+              throw new AppError(
+                "conflict",
+                "This conversation was snoozed again since, so that snooze stays.",
+              );
+            if (snooze)
+              await tx
+                .delete(mailSnoozes)
+                .where(
+                  and(
+                    eq(mailSnoozes.id, snooze.id),
+                    eq(mailSnoozes.userId, userId),
+                    eq(mailSnoozes.threadId, threadId),
+                    eq(mailSnoozes.until, snooze.until),
+                  ),
+                );
+            await tx
+              .update(mailHandledActions)
+              .set({ undoneAt: now() })
+              .where(
+                and(eq(mailHandledActions.id, action.id), eq(mailHandledActions.userId, userId)),
+              );
+          });
+          return { id: action.id, kind: action.kind, undone: true };
         }
         if (action.kind === "drafted" && action.draftId) {
           const [draft] = await db
@@ -2190,7 +2221,22 @@ export function createMailService({
           .insert(mailSnoozes)
           .values({ threadId, until, userId })
           .onConflictDoUpdate({ target: mailSnoozes.threadId, set: { until, updatedAt: now() } });
-        if (actor?.actorType !== "agent") return;
+        if (actor?.actorType !== "agent") {
+          // A person can choose the same end time. Retire the old Undo even then.
+          await transaction
+            .update(mailHandledActions)
+            .set({ undoneAt: now() })
+            .where(
+              and(
+                eq(mailHandledActions.userId, userId),
+                eq(mailHandledActions.threadId, threadId),
+                eq(mailHandledActions.kind, "snoozed"),
+                isNull(mailHandledActions.undoneAt),
+                sql`${mailHandledActions.before}->>'snoozedUntil'=${until.toISOString()}`,
+              ),
+            );
+          return;
+        }
         // A re-snooze moves the agent's open recap item instead of adding a second one, and
         // remembers the end it set so Undo never clears a snooze the person set later.
         const before = { snoozedUntil: until.toISOString() };

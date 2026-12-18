@@ -115,6 +115,15 @@
 - [ ] Insert a private snippet by name or shortcut. Preview resolved values in the current account, leave unknown fields editable and prevent accidental placeholder delivery. Do not change recipients or silently send. Check an account switch after insertion.
 - [ ] On send, offer “remind me Friday if no one replies”. Start only on confirmed dispatch. Match replies by conversation and participant, distinguish bounces and auto-replies, and reconcile late sync before resurfacing. Reuse the Mail obligation and suppress duplicate Today cards.
 
+### M7 local follow-up evidence
+
+Mail service owner, unpublished from `17054762f`. Both affected checkboxes remain partial.
+
+- **Reply later.** A thread snooze holds the managed decision while still checking for replies. [Undo](../../../apps/api/src/mail-service.ts) locks the owner's snooze and recap item before deleting the matching choice. A manual choice at the same time retires that Undo. Keyboard, row, swipe, focus session and restart checks belong to the client pass.
+- **Remind after sending.** [Managed Mail](../../../apps/api/src/mail-managed-service.ts) requires a confirmed send before starting its wait. The [reply check](../../../apps/api/src/mail-follow-up.ts) uses the original participant, account, conversation and strictly later receipt time. A bystander cannot take over the reminder. A changed source requires renewed review. An existing sent-source Mail obligation can resolve through assessment. The send-time reminder picker, automatic linkage from managed sends into obligations and end-to-end Today suppression remain open.
+
+**Checks.** Four [PostgreSQL controls](../../../apps/api/src/mail-upkeep.integration.test.ts) failed against the original Mail services. An unrelated reply ended a wait, a callback without confirmed dispatch started one, a corrected filing vanished and Undo erased a concurrent manual snooze. A first run of the race probe missed the lock in a cached statistics view. Waiting on the blocked write through `pg_locks` reproduced the error. All 84 checks passed with one Vitest worker across upkeep, managed service, managed edges, assessment and stewardship. Biome checked the six touched TypeScript files. No provider calls, migration or API changes. Typecheck and integrated client verification remain open.
+
 ## M8 · Mail upkeep
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.
@@ -127,6 +136,15 @@
 - [ ] Protect prior screening answers and manual returns to Inbox. Exercise an unknown sender, an automated invoice, an already answered thread and a forward from a known sender. Broader sender rules need I5 examples and exceptions. Test the same message with no rule, an exact active rule and a revoked rule.
 - [ ] Build a private brief with the ask, facts, date and source link. A Reply decision opens M5 and preserves the obligation on cancellation. Allow private suggested text. Require the person to choose whether to draft and explicitly authorize sending. Verify upkeep cannot write a provider draft, send, unsubscribe or trash, even with execution scopes. A genuine reply retires M7 follow-ups across devices.
 - [ ] Show one handled recap grouped by outcome with account identity, checked times and supported Undo. Test provider uncertainty and recovery. A corrected filing stays corrected on the next run. Feed mistaken filings and missed obligations into I8.
+
+### M8 local upkeep evidence
+
+Mail service owner. The seven [upkeep checks](../../../apps/api/src/mail-upkeep.integration.test.ts) are included in the M7 count above.
+
+- **Scan and reconcile, partial.** A filed thread's existing follow-up closes once through [assessment](../../../apps/api/src/mail-assessment.ts) and [stewardship](../../../apps/api/src/mail-stewardship-service.ts). Two inboxes, connected owner aliases, an explicit Reply-To, a duplicate Message-ID, a later bystander, an equal-time arrival and a late-synced reply are covered. A sent copy or an obvious bounce or absence notice cannot end a wait. Machine detection uses sender and body hints because the projection lacks trusted automatic-response headers. Multi-recipient ambiguity stays open. Arbitrary aliases, misplaced copies across threads, new asks inside receipts and stale-account recovery need more evidence.
+- **Screening and returns, partial.** Keep in Inbox survives another automated filing without overriding a blocked sender. Disabling Waiting allows Inbox visibility. Manual list memberships survive. Broader rule activation, unknown senders, forwards and learning thresholds remain open.
+- **Brief and reply, partial.** Real attention upserts reuse one item. Reconciliation preserves that independent item. The fixture gateway observed zero sends or updates. Explicit brief creation, provider permissions and cross-device review still need separate proof.
+- **Handled recap, partial.** Corrected filing, another owner's denied Undo, concurrent manual re-snooze and the same end time are covered. Grouped account presentation, provider recovery and feedback export are pending.
 
 ### M8 authentication implementation checkpoint
 

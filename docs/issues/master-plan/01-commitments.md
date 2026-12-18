@@ -50,8 +50,13 @@ the MCP response, targeted TypeScript and the private slot regression passed. A 
 detachment, audit entries and the stale-task card and channel. A follow-up passed 22
 selected tests, including membership loss during a create or retry, a private move
 before replay, and reschedule Undo. The focused MCP retest also hid a legacy declined
-card’s time zone from history and replay. With C9
-`b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
+card’s time zone from history and replay. All 23 sharing and MCP tests then passed,
+including legacy creation retries, rejection of both older cursor formats and clearing
+dates without handing control of the private zone to another member.
+Set a Project task’s first deadline directly in Tasks when another person plans it or
+the planner has a private time zone. Older pending cards for these cases expire.
+
+With C9 `b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
 pick and kept the new planner’s time private. Weekly pick filtering still depends on
 [C9](#c9--tasks-upkeep). Audit older detached assignments before recovery. Only
 [Calendar P2](03-intelligent-planning.md#p2--protect-time) can confirm a hold.

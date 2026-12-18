@@ -33,8 +33,10 @@ import {
   visibleTaskSchedule,
 } from "./task-sharing-access.js";
 
+// Earlier signed cursors ranked rows using reservations hidden from this viewer.
+const cursorVersion = 3;
 const cursorSchema = z.object({
-  version: z.literal(2),
+  version: z.literal(cursorVersion),
   fingerprint: z.string().length(64),
   asOf: z.iso.datetime(),
   group: z.string(),
@@ -323,7 +325,7 @@ export function createTaskWorkspaceService({
             nextCursor:
               rows.length > query.limit && last
                 ? encodeCursor({
-                    version: 2,
+                    version: cursorVersion,
                     fingerprint,
                     asOf,
                     group: last.group,

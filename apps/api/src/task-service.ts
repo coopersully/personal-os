@@ -80,11 +80,13 @@ type TaskViewCursor = {
   orderedAt: Date;
 };
 
+// Version 1 could have used another planner's slot for the Today group and order.
+const taskViewCursorVersion = 2;
 const taskViewCursorPayloadSchema = z.object({
   group: z.number().int().min(0).max(2),
   id: idSchema,
   orderedAt: z.iso.datetime(),
-  version: z.literal(1),
+  version: z.literal(taskViewCursorVersion),
 });
 
 type TaskViewOrdering = {
@@ -100,7 +102,7 @@ function encodeTaskViewCursor(value: TaskViewCursor): string {
       group: value.group,
       id: value.id,
       orderedAt: value.orderedAt.toISOString(),
-      version: 1,
+      version: taskViewCursorVersion,
     }),
     "utf8",
   ).toString("base64url");
@@ -143,8 +145,18 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return scheduledAt ? "scheduled" : "inbox";
   }
 
-  function updatedTimezone(before: TaskRow, input: UpdateTaskInput) {
+  function updatedTimezone(before: TaskRow, input: UpdateTaskInput, viewerId: string) {
+    if (input.dueAt === null && input.scheduledAt === null) return null;
     if (!before.taskProjectId) return input.timezone;
+    // A deadline editor can clear the shared date, but cannot choose a private
+    // zone for someone else's remaining reservation. Clients may echo null here.
+    if (
+      before.dueAt &&
+      input.dueAt === null &&
+      (before.assigneeUserId ?? before.userId) !== viewerId
+    ) {
+      return before.scheduledAt ? undefined : null;
+    }
     // A newly shared deadline cannot inherit the planner's private zone. Conversely,
     // a reservation edit cannot replace the zone of an unchanged shared deadline.
     if (!before.dueAt && input.dueAt) return input.timezone ?? null;
@@ -670,11 +682,6 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         )[0]
           ? await sharedProjectOwner(db, input.projectId, context.principal.userId)
           : null;
-      if (sharedOwner && input.scheduledAt) {
-        throw new AppError("forbidden", "Only the person this Task is assigned to can plan it.", {
-          code: "task_plan_not_assignee",
-        });
-      }
       const tenantUserId = sharedOwner ?? context.principal.userId;
       try {
         return await db.transaction(async (transaction) => {
@@ -691,6 +698,16 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             context.principal.userId,
           );
           if (existingReplay) return existingReplay;
+          // A matching retry of a legacy scheduled create only reads the current Task.
+          if (sharedOwner && input.scheduledAt) {
+            throw new AppError(
+              "forbidden",
+              "Only the person this Task is assigned to can plan it.",
+              {
+                code: "task_plan_not_assignee",
+              },
+            );
+          }
 
           const observedProject = input.projectId
             ? (
@@ -1471,7 +1488,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             : input.scheduledAt
               ? new Date(input.scheduledAt)
               : null;
-        const timezone = updatedTimezone(before, input);
+        const timezone = updatedTimezone(before, input, context.principal.userId);
         const timingChanged =
           input.dueAt !== undefined || input.scheduledAt !== undefined || timezone !== undefined;
         const after = requireDatabaseRecord(

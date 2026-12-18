@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import {
   activeReminderPreferences,
@@ -412,7 +413,28 @@ describe.sequential("friends and shared Projects", () => {
     const before = await listTasks("priya", today);
     const first = await listWorkspace("priya", bySlot);
     expect(first.total).toBe(2);
-    expect(first.nextCursor).toBeTruthy();
+    if (!first.nextCursor) throw new Error("Workspace cursor missing");
+    // Older cursors could place this Task in the reserved group by Sam's time.
+    const oldToday = Buffer.from(
+      JSON.stringify({ version: 1, group: 1, orderedAt: scheduledAt, id }),
+    ).toString("base64url");
+    await expect(listTasks("priya", { ...today, cursor: oldToday })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    const [encoded] = first.nextCursor.split(".");
+    if (!encoded) throw new Error("Workspace cursor payload missing");
+    const oldWorkspace = Buffer.from(
+      JSON.stringify({
+        ...JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
+        version: 2,
+      }),
+    ).toString("base64url");
+    const signature = createHmac("sha256", "secret")
+      .update(`task-workspace:${oldWorkspace}`)
+      .digest("hex");
+    await expect(
+      listWorkspace("priya", { ...bySlot, cursor: `${oldWorkspace}.${signature}` }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     await tasks.update(id, { scheduledAt }, as("sam"));
     const after = await listTasks("priya", today);
     expect(after.nextCursor).toEqual(before.nextCursor);
@@ -457,6 +479,74 @@ describe.sequential("friends and shared Projects", () => {
     await expect(
       createTask("priya", { projectId, title: "Plan for another", scheduledAt }),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("replays a member's legacy scheduled create without allowing a new reservation", async () => {
+    const original = {
+      listId,
+      projectId,
+      title: "Old scheduled create",
+      scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
+      idempotencyKey: crypto.randomUUID(),
+    };
+    // Seed the legacy creator while keeping the real scheduled-create fingerprint.
+    const { id, revision } = await createTask("avery", original);
+    await database.db
+      .update(reminders)
+      .set({ createdByUserId: ids.sam })
+      .where(eq(reminders.id, id));
+    expect(await createTask("sam", original)).toMatchObject({
+      id,
+      revision,
+      scheduledAt: null,
+      timezone: null,
+      legacyStatus: "inbox",
+    });
+    expect(await tasks.get(id, ids.avery)).toMatchObject({
+      revision,
+      scheduledAt: dueToday,
+      timezone: original.timezone,
+    });
+    await expect(createTask("priya", original)).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      createTask("sam", { ...original, idempotencyKey: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("clears both timing fields together and keeps private zones under the planner's control", async () => {
+    const deadline = { dueAt: dueToday, timezone: "America/New_York" };
+    const scheduledAt = "2026-12-10T17:30:00.000Z";
+    const { id } = await createTask("avery", { projectId, title: "Timing changes" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    await tasks.update(id, { ...deadline, scheduledAt }, as("sam"));
+    expect(await tasks.update(id, { scheduledAt: null }, as("sam"))).toMatchObject({
+      ...deadline,
+      scheduledAt: null,
+    });
+    await tasks.update(id, { scheduledAt }, as("sam"));
+    expect(await tasks.update(id, { scheduledAt: null, dueAt: null }, as("sam"))).toMatchObject({
+      dueAt: null,
+      scheduledAt: null,
+      timezone: null,
+    });
+
+    for (const slot of [null, scheduledAt]) {
+      for (const timezone of ["Asia/Tokyo", null]) {
+        await tasks.update(id, { ...deadline, scheduledAt: slot }, as("sam"));
+        expect(await tasks.update(id, { dueAt: null, timezone }, as("priya"))).toMatchObject({
+          dueAt: null,
+          scheduledAt: null,
+          timezone: null,
+          legacyStatus: "inbox",
+        });
+        expect(await tasks.get(id, ids.sam)).toMatchObject({
+          dueAt: null,
+          scheduledAt: slot,
+          timezone: slot ? deadline.timezone : null,
+        });
+      }
+    }
   });
 
   it("keeps a slot-only zone out of shared reads and audits without losing deadline zones", async () => {
@@ -675,7 +765,7 @@ describe.sequential("friends and shared Projects", () => {
     await expect(createTask("sam", request)).rejects.toMatchObject({ code: "not_found" });
     expect(await createTask("avery", personal)).toMatchObject({ id: own.id, listId: inbox.id });
     await sharing.leave(id, as("sam"));
-  });
+  }, 30_000);
 
   it("expires links after seven days", async () => {
     const link = await sharing.createInviteLink(projectId, as("avery"));

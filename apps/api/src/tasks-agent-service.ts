@@ -100,13 +100,17 @@ type Proposal = {
   picks?: { taskId: string; reason: string }[];
 };
 
-// A first deadline would replace the planner's private zone. The card owner cannot
-// capture it for Undo, regardless of whether the assignee has actually booked time.
-function delegatedFirstDeadline(
-  task: Pick<Task, "assigneeUserId"> & { dueAt: string | Date | null },
+// The first Project deadline cannot inherit a private zone, so a card naming
+// that zone's day could promise a different date. Never probe another planner's slot.
+function requiresDirectDeadline(
+  task: Pick<Task, "assigneeUserId" | "projectId" | "timezone"> & { dueAt: string | Date | null },
   userId: string,
 ) {
-  return !task.dueAt && !!task.assigneeUserId && task.assigneeUserId !== userId;
+  return (
+    !task.dueAt &&
+    ((task.assigneeUserId ?? userId) !== userId ||
+      (task.projectId !== null && task.timezone !== null))
+  );
 }
 
 const changed = () => new AppError("conflict", "This changed since you answered.");
@@ -151,6 +155,8 @@ export function createTasksAgentService({
             id: reminders.id,
             revision: reminders.taskRevision,
             assigneeUserId: reminders.assigneeUserId,
+            projectId: reminders.taskProjectId,
+            timezone: reminders.timezone,
             dueAt: reminders.dueAt,
           })
           .from(reminders)
@@ -173,7 +179,7 @@ export function createTasksAgentService({
         row.status === "pending" &&
         (!task ||
           task.revision !== row.taskRevision ||
-          (proposal.action === "reschedule" && delegatedFirstDeadline(task, row.userId)));
+          (proposal.action === "reschedule" && requiresDirectDeadline(task, row.userId)));
       // Handled reschedules can predate private reservations. Their stored zone
       // may have belonged to a different planner, even after a later reassignment.
       const hideZone =
@@ -264,6 +270,7 @@ export function createTasksAgentService({
         dueAt: reminders.dueAt,
         userId: reminders.userId,
         assigneeUserId: reminders.assigneeUserId,
+        projectId: reminders.taskProjectId,
         timezone: reminders.timezone,
       })
       .from(reminders)
@@ -664,8 +671,8 @@ export function createTasksAgentService({
           return { outcome: "replayed" as const, row: existing };
         }
         const task = await ownOpenTask(tx, userId, input.taskId, input.expectedRevision);
-        if (input.proposal.action === "reschedule" && delegatedFirstDeadline(task, userId)) {
-          throw new AppError("conflict", "Set the first deadline for this assigned task in Tasks.");
+        if (input.proposal.action === "reschedule" && requiresDirectDeadline(task, userId)) {
+          throw new AppError("conflict", "Set the first deadline for this task in Tasks.");
         }
         const proposal =
           input.proposal.action === "reschedule"
@@ -829,7 +836,7 @@ export function createTasksAgentService({
           dueAt = proposal.dueAt;
         done = await orStale(async () => {
           const before = await tasks.get(taskId, userId);
-          if (delegatedFirstDeadline(before, userId)) return "stale";
+          if (requiresDirectDeadline(before, userId)) return "stale";
           return tasks.update(
             taskId,
             { dueAt, expectedRevision: taskRevision },

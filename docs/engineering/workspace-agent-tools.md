@@ -2400,7 +2400,7 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
 
 ## close_out_task
 
-Tasks agent only. Complete one open task because a record shows it is done: a Mail message (confirmation, receipt), a Calendar event that has ended, or a completed reminder. Pass the task's current revision and the evidence. It is posted in the Tasks channel with Undo. Never on a guess; never deletes. A task the person reopened after a close-out is refused. Repeating the same task and evidence is safe.
+Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes. Refuses a task with a recorded manual reopen or a prior reversed close-out. Repeating the same task and evidence is safe.
 
 - Domain: tasks; stage: commit; policy: approved_rule.
 - Grants (all): tasks:read, tasks:write.
@@ -11680,7 +11680,7 @@ List every new sender the new-sender card is waiting on, newest first, each with
 
 ## list_week_task_picks
 
-Read the Tasks agent's Sunday picks for a week (weekOf, a date) or the latest week, with each open task's due date, scheduled time and estimate. The Calendar agent reads these to pick when.
+Read eligible picks for weekOf or omit it for the latest week. Use the intended local Monday for planning. Shared tasks require active access and assignment to the person. Reserved tasks and revisions declined for that local week are excluded. Keep pickId, pickRevision, taskId, taskRevision and readinessRevision for revalidation. A null readinessRevision means unchecked prerequisites. A null estimateMinutes means unknown duration.
 
 - Domain: tasks; stage: inspect; policy: read_only.
 - Grants (all): tasks:read.
@@ -13166,7 +13166,7 @@ Record the host's observed active or paused state. Scheduled Claude routines rep
 
 ## plan_week_tasks
 
-Tasks agent only. Pick up to 15 open tasks that get time this week, each with a short reason. Tasks picks what; Calendar picks when. Picking again for the same week replaces the picks.
+Tasks agent only. Replace the picks for weekOf with up to 15 open tasks in priority order, each with a short reason. Include shared tasks only while the person has access and is the assignee. Reserved tasks and task revisions declined for that local week are ineligible. Returns the updated picks and revisions. This does not reserve time.
 
 - Domain: tasks; stage: commit; policy: approved_rule.
 - Grants (all): tasks:read, tasks:write.

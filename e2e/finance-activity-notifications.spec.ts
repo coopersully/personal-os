@@ -112,6 +112,9 @@ test("Activity separates transport evidence from financial history with keyboard
     const path = new URL(request.url()).pathname;
     if (
       request.method() !== "GET" &&
+      // Opening Finances intentionally asks the scheduler to refresh stale bank Items. That
+      // request writes no ledger or Activity record, so it is not an inspection mutation.
+      path !== "/v1/finances/sync-requests" &&
       (path === "/v1/finances" ||
         path.startsWith("/v1/finances/") ||
         path.startsWith("/v1/texting"))

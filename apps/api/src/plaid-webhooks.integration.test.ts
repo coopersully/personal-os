@@ -89,7 +89,7 @@ describe.sequential("Plaid webhook and Finance open sync routes", () => {
     await container?.stop();
   });
 
-  function httpApp(options: { log?: RequestLog[]; webhook?: boolean } = {}) {
+  function httpApp(options: { log?: RequestLog[]; plaid?: boolean; webhook?: boolean } = {}) {
     return createApp({
       config: loadConfig({
         API_BASE_URL: "https://api.example.com",
@@ -97,16 +97,18 @@ describe.sequential("Plaid webhook and Finance open sync routes", () => {
         APP_ENCRYPTION_KEY: encryptionKey,
         DATABASE_URL: container.getConnectionUri(),
         GOOGLE_REDIRECT_URI: "https://api.example.com/v1/connectors/google/callback",
-        PLAID_CLIENT_ID: "client",
-        PLAID_ENV: "sandbox",
-        PLAID_SECRET: "secret",
-        ...(options.webhook === false ? {} : { PLAID_WEBHOOK_URL: webhookUrl }),
+        ...(options.plaid === false
+          ? {}
+          : { PLAID_CLIENT_ID: "client", PLAID_ENV: "sandbox", PLAID_SECRET: "secret" }),
+        ...(options.webhook === false || options.plaid === false
+          ? {}
+          : { PLAID_WEBHOOK_URL: webhookUrl }),
         X_REDIRECT_URI: "https://api.example.com/v1/x-bookmarks/callback",
       }),
       db: database.db,
       ...(options.log ? { log: (entry: RequestLog) => options.log?.push(entry) } : {}),
       now: () => clock,
-      plaid,
+      ...(options.plaid === false ? {} : { plaid }),
     });
   }
 
@@ -278,5 +280,19 @@ describe.sequential("Plaid webhook and Finance open sync routes", () => {
       result: { fresh: 1, requested: 0 },
     });
     expect(syncTransactions).not.toHaveBeenCalled();
+  });
+
+  it("schedules nothing when Finances opens without a Plaid connector", async () => {
+    const stale = await connectedUser(new Date(clock.getTime() - 60 * 60_000));
+    const before = await nextSyncAt(stale.itemId);
+    const response = await httpApp({ plaid: false }).request("/v1/finances/sync-requests", {
+      headers: { authorization: `Session ${stale.token}` },
+      method: "POST",
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({
+      result: { alreadyDue: 0, fresh: 0, inFlight: 0, requested: 0, unavailable: 0 },
+    });
+    expect(await nextSyncAt(stale.itemId)).toEqual(before);
   });
 });

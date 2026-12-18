@@ -100,6 +100,7 @@ import type {
 } from "@personal-os/domain";
 import {
   type FinanceProviderSourceAdmissionResult,
+  type FinanceSyncRequestResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeForecastScorecard,
@@ -6318,7 +6319,10 @@ export function createFinanceService({
       return providerItemSync.requestSyncForProviderItem(providerItemId);
     },
     /** Finances opened: ask the scheduler for a sync of stale Items, never the paid refresh. */
-    requestFinanceSyncOnOpen(userId: string) {
+    async requestFinanceSyncOnOpen(userId: string): Promise<FinanceSyncRequestResult> {
+      // Without a Plaid connector the scheduled sync can only fail, which would turn every
+      // connected account to "retrying" merely because Finances was opened. Schedule nothing.
+      if (!plaid) return { alreadyDue: 0, fresh: 0, inFlight: 0, requested: 0, unavailable: 0 };
       return providerItemSync.requestSyncForUser(userId);
     },
     async syncDuePlaidAccounts(): Promise<FinanceSyncBatchResult> {

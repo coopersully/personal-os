@@ -18,6 +18,21 @@
 
 ## C2 · Complete the task editor and views
 
+**Web batch recovery · Tasks and commitments · December 18.** Four probes failed on
+`6455c5361`, including a revoked title in both the row and recovery after refresh failed.
+On `11347d3e5` four more probes exposed sibling rows and writes after access loss, missing
+feedback after a view change and a lost response reported as unchanged. On `ff0cde1f0`
+late off-page reads still exposed sibling details after access loss. All 70
+[action](../../../apps/web/src/features/tasks/workspace-actions.test.ts) and
+[workspace](../../../apps/web/src/features/tasks/workspace-page.test.tsx) checks passed on
+`f4b4c4206`, with zero TypeScript diagnostics in the four changed files. A Project denial
+cancelled pending detail reads. Failed refreshes left no sibling in the cache, editor or
+preview. A mixed batch kept an authorized conflict selected,
+skipped denied siblings and stopped after session replacement. Switching views showed only
+counts. A lost reply followed by an offline refresh required a fresh read before another
+write. The read confirmed completion without repeating the original change.
+Other surfaces and caches, live membership changes, bulk move, defer, tag and Undo remain open.
+
 - [ ] Add optional subtasks or checklist items, attachments with ownership checks, energy and context, and typed links to mail, events and goals. Keep deadline and reserved time independent. A checklist toggle must not silently complete its parent.
 - [ ] Keep Today first and existing List and Project invariants under Lists and Projects. Represent saved filters, Someday, board, calendar, timeline and focus as subordinate modes within the four views. Keep one canonical task. Deep-link to a filtered row and restore filter, position and focus after editing.
 - [ ] Add bulk move, defer, tag, complete and restore with a selection count, exact revisions and per-item failures. Preview destructive scope, offer Undo for reversible effects and keep denied rows selected for repair.

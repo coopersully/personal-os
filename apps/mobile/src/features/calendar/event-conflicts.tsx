@@ -120,6 +120,7 @@ export function useEditorTimeCheck(
         signal,
       ),
     retry: false,
+    meta: { scopedReadFeedback: true },
     staleTime: 0,
     refetchInterval: 30_000,
   });
@@ -163,23 +164,9 @@ export function TimeCheck({
   self?: CalendarEvent;
   timeZone: string;
 }) {
-  const read = useEventsDuring(allDay ? null : span);
   const occupancy = useEditorTimeCheck(allDay ? null : span, self, timeZone);
   if (allDay) return <SectionNote>All-day events aren’t compared with other events.</SectionNote>;
   if (!span) return null;
-  const detailCurrent =
-    occupancy.canShowDetails &&
-    !read.isError &&
-    !read.isFetching &&
-    !read.isPlaceholderData &&
-    !!read.data;
-  const [first, ...rest] = detailCurrent
-    ? overlapping(
-        span,
-        (read.data ?? []).filter((event) => occupancy.selectedIds.has(event.calendarId)),
-        self,
-      )
-    : [];
   return (
     <>
       <SectionNote warning={occupancy.state === "busy"}>
@@ -203,10 +190,9 @@ export function TimeCheck({
             const deadline = new Promise<never>((_, reject) => {
               timer = setTimeout(() => reject(new Error("Time check expired")), 15_000);
             });
-            void Promise.race([Promise.all([read.refetch(), occupancy.refetch()]), deadline])
-              .then(([details, checked]) => {
+            void Promise.race([occupancy.refetch(), deadline])
+              .then((checked) => {
                 if (
-                  details.isError ||
                   checked.isError ||
                   !checked.data ||
                   (checked.data.state !== "free" && checked.data.state !== "busy")
@@ -218,11 +204,6 @@ export function TimeCheck({
               .finally(() => clearTimeout(timer));
           }}
         />
-      )}
-      {first && (
-        <SectionNote
-          warning
-        >{`Overlaps ${first.title} (${eventWhenLabel(first, timeZone)})${rest.length ? ` and ${rest.length} more` : ""} on the calendars you show.${unchecked}`}</SectionNote>
       )}
     </>
   );

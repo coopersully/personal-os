@@ -88,7 +88,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         from,
         to,
         now: options.now(),
-        excludeEventId: input.excludeEventId,
+        ...(input.excludeEventId && { excludeEventId: input.excludeEventId }),
       });
       return {
         state: occupancy.conflicts.length

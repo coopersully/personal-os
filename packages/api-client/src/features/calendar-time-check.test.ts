@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createCalendarApiClient } from "./calendar";
+import { createCalendarApiClient } from "./calendar.js";
 
 it("encodes an owner time check and forwards cancellation without requesting event details", async () => {
   const request = vi.fn(async () => ({ state: "unknown" }));

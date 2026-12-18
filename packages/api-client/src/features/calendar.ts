@@ -33,7 +33,10 @@ export function createCalendarApiClient(request: ApiRequest) {
       signal?: AbortSignal,
     ): Promise<{ state: "busy" | "free" | "unknown" }> {
       const query = new URLSearchParams(input);
-      const response = await request<unknown>(`/v1/calendars/time-check?${query}`, { signal });
+      const response = await request<unknown>(
+        `/v1/calendars/time-check?${query}`,
+        signal ? { signal } : undefined,
+      );
       const state =
         response && typeof response === "object" && "state" in response ? response.state : null;
       return { state: state === "free" || state === "busy" ? state : "unknown" };

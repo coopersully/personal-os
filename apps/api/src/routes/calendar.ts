@@ -95,7 +95,14 @@ export function registerCalendarRoutes({
       if (event.blockSourceEventId)
         throw new AppError("invalid_request", "Check the source event instead of its busy mirror.");
     }
-    return context.json(await today.timeCheck(principal.userId, input));
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      await today.timeCheck(principal.userId, {
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        ...(input.excludeEventId && { excludeEventId: input.excludeEventId }),
+      }),
+    );
   });
   app.get("/v1/calendars/today", async (context) => {
     const { privacy } = calendarTodayQuerySchema.parse(context.req.query());

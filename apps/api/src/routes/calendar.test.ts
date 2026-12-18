@@ -398,7 +398,9 @@ it("limits time checks to scoped owners and validates self ownership before excl
     mutationContext: (c) => ({ principal: c.get("principal"), requestId: "time-check" }),
   });
   const path = "/v1/calendars/time-check?startsAt=2026-12-09T17:00:00Z&endsAt=2026-12-09T18:00:00Z";
-  expect(await (await app.request(path)).json()).toEqual({ state: "busy" });
+  const checked = await app.request(path);
+  expect(checked.headers.get("cache-control")).toBe("no-store");
+  expect(await checked.json()).toEqual({ state: "busy" });
   principal.actorType = "agent";
   expect((await app.request(path)).status).toBe(403);
   principal.actorType = "user";

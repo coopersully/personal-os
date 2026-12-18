@@ -17,6 +17,41 @@ The current draft and provider-delivery contracts do not preserve rich text or o
 attachments. Mail does not expose formatting or attachment controls until those capabilities are
 durable from draft creation through provider acceptance.
 
+## Delivery confirmation contract (simulated checkpoint)
+
+The internal [delivery confirmation module](../../../apps/api/src/mail/delivery-confirmation.ts)
+is a tested adapter seam for M5/M6, not a shipped composer, durable outbox or live sending path.
+Existing plain-text draft/provider capability remains as described above. The module adds no route,
+schema, provider connection, recurring schedule, rich-text control or outbound attachment support.
+
+`confirmMailDelivery` freezes the owner, account, verified sending alias and authority revisions,
+original parent, expanded To/Cc/Bcc, plain/HTML content, completed file byte hashes and metadata,
+and server-side hold/expiry. Its ordered hash representation survives JSONB key reordering.
+Callers must authorize the principal, validate recipients/content, establish the verified identity,
+finish uploads and show this exact snapshot before confirmation. The type alone grants no authority.
+
+`MailDeliveryPort.transact` must supply the owner-scoped record and freshly validated draft,
+identity, original-parent access and server time within the same transactional authority fence.
+`pickupMailDelivery` verifies both stored and current snapshot hashes, keeps changed/revoked/unknown
+material held for review and never replaces the sender or parent. Cancellation and pickup serialize:
+a successful cancellation returns the existing draft identity once, while successful pickup records
+submitted and removes cancellation before provider I/O. The store adapter must actually restore
+that editable draft, commit atomically and release the transaction before crossing the provider boundary.
+
+`settleMailDelivery` distinguishes human confirmation from provider receipts. Proven acceptance
+stores a provider receipt; proven absence of an effect may be failed; timeout or ambiguous acceptance
+is uncertain. An uncertain delivery cannot be picked up again. A late accepted receipt may reconcile
+the same claim without submission; a different claim cannot settle it. Crash detection and real
+provider reconciliation remain required integration work. Before rollback disable the new dispatch
+adapter and retain submitted/uncertain records rather than replaying them through the old sender.
+
+The 21 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
+revocation, unknown evidence, hold/expiry, JSON key reordering, cancellation races and receipt fencing.
+They do not prove verified alias discovery, durable locking, upload authorization, Bcc MIME privacy,
+plain/HTML MIME rendering, provider limits, scheduled delivery, cross-device restoration or real
+one-delivery behavior. Keep live activation gated on those capabilities and the
+[M5/M6 checklist](../../issues/master-plan/04-communication.md#m5--finish-a-reply).
+
 ## Connection health
 
 - Mail uses the shared connected-account health contract; it does not interpret provider errors.

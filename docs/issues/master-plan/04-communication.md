@@ -69,12 +69,25 @@
 - [ ] Let a person pick, drop, preview, replace or remove a file. Bind bytes, filename, type, size, owner and upload completion to the exact draft revision. Enforce provider limits, recover partial uploads and expire abandoned objects. Never silently substitute a public link.
 - [ ] Round-trip the same draft between phone and desktop, through MIME delivery to a controlled mailbox and the Sent copy. Verify byte equality, recipient privacy and readable fallback. Gate each control by end-to-end provider support. Block send on a changed file, stale grant or unfinished upload.
 
+### M5 confirmation contract checkpoint
+
+- **Owner and scope:** Mail confirmation worker, branch `cooper/plan-mail-confirm-2b13a`; isolated `apps/api/src/mail/delivery-confirmation.ts` and fixtures. This is an unpublished simulated adapter contract, not a connected compose or send feature. M5 acceptance remains open.
+- **Implemented:** human confirmation freezes owner/account, verified alias and authority revisions, exact original parent, expanded To/Cc/Bcc, plain/HTML content, completed file ownership/metadata/byte hashes and server hold/expiry. Ordered hash tuples survive JSONB property reordering and exclude extra identity properties. Pickup checks stored integrity and freshly fenced evidence; changed, revoked, unknown or unsupported inputs are held. New inbound messages never select a replacement parent.
+- **Evidence:** `pnpm exec vitest run apps/api/src/mail/delivery-confirmation.test.ts --maxWorkers=1` passed 21 tests on the source-equivalent pre-rebase candidate. Fixtures cover changed body/Bcc/bytes/upload/owner/account/alias/grant/parent, revoked/unknown identity, corrupted storage, key reordering, cancellation/pickup ordering and receipt claim fencing. Rebase onto merged plan `6455c5361` changed no module or fixture bytes. Scoped Biome and diff review are recorded at handoff; no new test run is claimed.
+- **Remaining and rollback:** integrate durable draft identity, principal authorization, verified alias discovery, file access, limits, recipient expansion and rich-text sanitization before routing any live send through this module. Bcc MIME privacy, controlled-mailbox round trip and cross-device revision recovery remain unproved. Keep the existing plain-text send path unchanged; disable the new adapter before rollback. See the [typed contract](../../design/pages/mail.md#delivery-confirmation-contract-simulated-checkpoint).
+
 ## M6 · Control delivery
 
 - [ ] Add Send later next to Send. Preview the local date, time, zone, account and recipients. Confirm the exact M5 revision once. Expose Scheduled and held messages in one outbox, discoverable from the conversation.
 - [ ] Offer an optional short Undo window before dispatch. Persist the deadline and delivery identity server-side. Serialize cancellation against worker pickup. A successful cancellation restores one editable draft on every device. Editing or rescheduling requires a fresh confirmation.
 - [ ] Recheck identity, attachment access, authority and provider support before dispatch. Pause a changed message for review. Never send a missed scheduled message immediately after a long outage without surfacing the delay.
 - [ ] Distinguish held, scheduled, submitted, accepted, uncertain and failed. Once submitted, remove Undo unless cancellation can still be confirmed. Test a device clock change, crash on pickup, timeout after acceptance and simultaneous cancellation. Reconcile before retry and prove one delivery.
+
+### M6 pickup and receipt checkpoint
+
+- **Owner and interface:** same M5 confirmation worker; `MailDeliveryPort.transact` supplies the owner-scoped record and current draft, identity, parent access and server time inside one authority fence. It must commit pickup/cancellation atomically and release the transaction before provider I/O. No persistence implementation or provider adapter is installed.
+- **Implemented and evidence:** the 21-test M5 fixture run includes both cancellation/pickup orders, server hold/expiry, duplicate pickup suppression and unknown outcomes. Cancellation returns the original draft ID once; actual editable-draft restoration is an integration responsibility. Pickup records submitted before external work. Unknown receipts become uncertain and cannot resubmit. A late accepted receipt reconciles only the same claim; a mismatched claim is rejected. Human confirmation never constitutes provider acceptance.
+- **Remaining and recovery:** Send later UI, durable outbox/claims, scheduling zones, outage-delay disclosure, crash detection, provider reconciliation, cross-device Undo and production-equivalent one-delivery proof remain open. A process lost after pickup must be reconciled from submitted/uncertain rather than automatically retried. Integrators must recheck owner/authority under the same fence and keep the adapter disabled until those guarantees exist. Rollback disables dispatch and preserves pending/uncertain records for reconciliation; it must not resend them through the old path.
 
 ## M7 · Find and finish a batch
 

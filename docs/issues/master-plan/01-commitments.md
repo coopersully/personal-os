@@ -57,6 +57,18 @@ event. Historical Calendar receipts still replay and support Undo. Matching Mail
 evidence to the exact action and occurrence, checking unresolved steps and verifying imported
 work after I3 remain open.
 
+**Local dependency handoff · Tasks.** `4e887f02d` combines C6 `9e20c045b` with C8
+`4b1efb322`. For a Project task, a configured reader must lock the current steps and supply
+the reviewed revision for this task, viewer and evidence. The agent checks the live host,
+owner, assignment and evidence under the task lock before reading any steps. Personal tasks
+outside a Project keep the existing checks. The app has no dependency reader yet.
+
+On `8c5616dfa`, five existing close-out checks passed. The new [locked prerequisite
+check](../../../integration/workspace-agent/tasks-agent.integration.test.ts) passed on rerun
+after correcting its Undo assertion. Blocked, reopened, stale and unavailable steps left the
+task, audit, receipt and channel unchanged. One authorized completion replayed on the original
+live host. A different host and the revoked registration could not replay it. Human Undo worked.
+
 - [ ] Rehome shared Lists and dependent rows transactionally or archive independently of the departing owner. Execute real deletion on fixtures with mixed outcomes. Preserve shared IDs and history across cascades. Roll back if a successor leaves.
 - [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.
 - [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Check that accepting an invitation exposes only the selected Project and never the owner’s private Lists.
@@ -83,6 +95,11 @@ passed locally on fixtures based on `6455c5361`, including opposite completion o
 reopening and lost access. Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/task-dependencies.test.ts`.
 The C9 read fixture assumes a Project-wide sequence for changes to links, state and access.
 It returns no reservation candidates until Tasks persists and locks those revisions.
+
+**Local completion integration · Tasks.** [C6](#c6--evidence-and-collaboration) reuses
+`evaluateTaskDependencies` from `4b1efb322` for completion. The fixture locks task rows but simulates prerequisite
+links, permissions and the Project change sequence. Persistent links, access checks, revision
+tracking, review storage and production wiring remain open.
 
 - [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
 - [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.

@@ -173,7 +173,7 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
         ) : null}
       </View>
       <View style={styles.conversation}>
-        <ManagerConversation embedded />
+        <ManagerConversation embedded hidden={hidden} />
       </View>
       {floating ? (
         <View

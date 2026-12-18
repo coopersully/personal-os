@@ -65,7 +65,8 @@ it("resizes from the grip within its limits", () => {
   act(() => result.current.resize.onPointerMove(pointer(1, 860, 380)));
   expect(result.current.style).toMatchObject({ width: 384, height: 440 });
   act(() => result.current.resize.onPointerUp(pointer(1, 0, 0)));
-  expect(saved()).toMatchObject({ width: 640, height: 820 });
+  // Never taller than the window, even during the preview.
+  expect(saved()).toMatchObject({ width: 640, height: 768 });
   act(() => result.current.resize.onKeyDown(key("ArrowRight")));
   expect(saved()).toMatchObject({ width: 616 });
 });

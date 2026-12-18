@@ -62,12 +62,15 @@ export function useFloatingChat(area: { width: number; height: number; leading: 
       // In-memory positioning still works.
     }
   };
-  const width = clamp(layout.width, 288, Math.max(288, area.width - area.leading - 2 * margin));
-  const height = clamp(layout.height, 280, Math.max(280, area.height - 2 * margin));
+  // The pane never grows past the window, previews included.
+  const maxWidth = Math.min(640, Math.max(288, area.width - area.leading - 2 * margin));
+  const maxHeight = Math.min(840, Math.max(280, area.height - 2 * margin));
+  const width = clamp(layout.width, 288, maxWidth);
+  const height = clamp(layout.height, 280, maxHeight);
   const resized = (x: number, y: number): Layout => ({
     ...layout,
-    width: clamp(width + (right ? -x : x), 288, 640),
-    height: clamp(height + (bottom ? -y : y), 280, 840),
+    width: clamp(width + (right ? -x : x), 288, maxWidth),
+    height: clamp(height + (bottom ? -y : y), 280, maxHeight),
   });
   const handle = (kind: Gesture["kind"]) => {
     const onPointerDown: PointerHandler = ({ nativeEvent: e, currentTarget }) => {

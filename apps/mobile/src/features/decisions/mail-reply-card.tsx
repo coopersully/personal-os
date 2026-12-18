@@ -22,7 +22,7 @@ import { sendNotAccepted } from "../mail/draft-logic";
 import { MailReader } from "../mail/reader";
 import { mailChatDraft } from "../manager/conversation-draft";
 import type { FinanceDecisionReply } from "./finance-decisions";
-import { replyDelivery } from "./managed-reply-delivery";
+import { matchesManagedReply, replyDelivery } from "./managed-reply-delivery";
 import { ReplyFieldPicker } from "./reply-field-picker";
 
 function sendFailure(error: unknown) {
@@ -218,11 +218,7 @@ export function MailReplyCard({
         expectedVersion: revision,
         candidates: decision.candidates,
       });
-      if (
-        next.threadId !== decision.threadId ||
-        next.version !== revision + 1 ||
-        next.state !== "open"
-      )
+      if (!matchesManagedReply(decision, next, body, revision + 1, "open"))
         throw new Error("Revision not confirmed");
       await delivery.clear().catch(() => undefined);
       if (!current()) return void dismissToast(id);
@@ -323,6 +319,8 @@ export function MailReplyCard({
         candidates: [draft, ...candidates.filter((c) => c.id !== ownId)],
       });
       if (!current()) return void dismissToast(id);
+      if (!matchesManagedReply(decision, result, body, revision + 1, "open"))
+        throw new Error("Draft not confirmed");
       publishEdit(result);
       setCandidates(result.candidates);
       setRevision(result.version);
@@ -411,15 +409,29 @@ export function MailReplyCard({
             description: "Couldn’t save the delivery check on this device.",
           });
         }
-        if (!current()) {
+        // A poll can replace the reviewed card while storage or the draft read is pending.
+        const queue = client.getQueryState<ManagedMailState>(managedMailKey(owner));
+        const visible = queue?.data?.decisions.find((row) => row.threadId === decision.threadId);
+        if (
+          !current() ||
+          queue?.status !== "success" ||
+          !matchesManagedReply(decision, visible, body, version, "open")
+        ) {
           await delivery.clear().catch(() => undefined);
-          return void dismissToast(id);
+          if (!current()) return void dismissToast(id);
+          sync();
+          return void actionToast("Mail changed").error({
+            id,
+            description: "Review the latest reply before sending.",
+          });
         }
-        await api.sendManagedMailDecision(decision.threadId, {
+        const receipt = await api.sendManagedMailDecision(decision.threadId, {
           expectedVersion: version,
           candidateId: ownId,
           body,
         });
+        if (!matchesManagedReply(decision, receipt, body, version + 1, "resolved"))
+          throw new Error("Delivery not confirmed");
         setSent(version);
         await delivery.clear().catch(() => undefined);
       } else if (action !== "save")

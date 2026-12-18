@@ -49,6 +49,7 @@ import {
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -540,7 +541,7 @@ describe.sequential("finance service", () => {
       ),
     ).resolves.toMatchObject({ rows: [{ relation: null }] });
     const [upgradeUser] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Finance Upgrade",
         email: "finance-upgrade@example.com",
@@ -589,7 +590,7 @@ describe.sequential("finance service", () => {
       userId: upgradeUser.id,
     });
     const [secondUpgradeUser] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Second Finance Upgrade",
         email: "finance-upgrade-2@example.com",
@@ -9622,18 +9623,23 @@ describe.sequential("finance service", () => {
       .select({ action: auditEvents.action, after: auditEvents.after })
       .from(auditEvents)
       .where(eq(auditEvents.requestId, maintenanceContext.requestId));
-    expect(resolvedAudits.filter((item) => item.action === "finance.alert_resolved")).toEqual([
-      expect.objectContaining({
-        after: expect.objectContaining({
-          source: expect.objectContaining({ sourceType: "finance_income_stream" }),
+    // The audit query has no ORDER BY, so compare the two resolutions as a set.
+    const resolvedOnly = resolvedAudits.filter((item) => item.action === "finance.alert_resolved");
+    expect(resolvedOnly).toHaveLength(2);
+    expect(resolvedOnly).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          after: expect.objectContaining({
+            source: expect.objectContaining({ sourceType: "finance_income_stream" }),
+          }),
         }),
-      }),
-      expect.objectContaining({
-        after: expect.objectContaining({
-          source: expect.objectContaining({ sourceType: "finance_recurring_obligation" }),
+        expect.objectContaining({
+          after: expect.objectContaining({
+            source: expect.objectContaining({ sourceType: "finance_recurring_obligation" }),
+          }),
         }),
-      }),
-    ]);
+      ]),
+    );
     await service.refreshCashflowForUser(userId, { type: "all_outstanding" }, maintenanceContext);
     await expect(
       database.db

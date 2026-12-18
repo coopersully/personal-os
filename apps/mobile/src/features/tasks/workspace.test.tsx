@@ -108,6 +108,7 @@ const task = (id: string, overrides: object = {}) =>
     groupKey: "none",
     relevantAt: null,
     record: {
+      activeReminder: false,
       id,
       title: `Task ${id}`,
       notes: null,

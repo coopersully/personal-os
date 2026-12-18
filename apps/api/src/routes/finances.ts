@@ -67,6 +67,7 @@ import {
   splitFinanceTransactionInputSchema,
   startFinanceAccountConnectionInputSchema,
   submitFinanceLedgerChallengeInputSchema,
+  undoFinanceReviewAnswerInputSchema,
   updateFinanceAccountInputSchema,
   updateFinanceBudgetBucketInputSchema,
   updateFinanceIncomeStreamInputSchema,
@@ -1038,6 +1039,15 @@ export function registerFinanceRoutes({
       ),
     );
   });
+  app.post("/v1/finances/inbox/:id/undo", async (context) =>
+    context.json(
+      await finances.undoFinanceReviewAnswer(
+        routeId(context),
+        await parseBody(context, undoFinanceReviewAnswerInputSchema),
+        await financeContext(context),
+      ),
+    ),
+  );
   // Proposal generation never mutates the ledger, so it remains available on both verbs.
   const proposeCategorizations = async (context: Context<AppEnv>) => {
     const page = await finances.proposeCategorizations(
@@ -1439,6 +1449,14 @@ export function registerFinanceRoutes({
       available: finances.plaidAvailable(),
       environment: finances.plaidEnvironment(),
     }),
+  );
+  // Opening Finances asks the scheduler for /transactions/sync of stale Items. It never calls
+  // Plaid inline, never uses the paid /transactions/refresh and cannot override backoff.
+  app.post("/v1/finances/sync-requests", requireHuman, async (context) =>
+    context.json(
+      { result: await finances.requestFinanceSyncOnOpen(context.get("principal").userId) },
+      202,
+    ),
   );
   app.post("/v1/finances/plaid/link-token", requireHuman, async (context) => {
     const input = context.req.header("content-type")?.includes("application/json")

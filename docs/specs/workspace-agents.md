@@ -150,7 +150,8 @@ The exact grant includes Reminders read because Today combines Tasks and Reminde
 registration permits queuing specialist requests without granting claim, answer or workspace writes.
 Instruction loading includes up to eight recent messages per channel as separate, untrusted
 excerpts (500 characters each). Reading them never claims a delivery. Finance excerpts may
-be incomplete until its owner finishes the history copy.
+be incomplete until its owner finishes the history copy, and new Finance messages reach the
+channel through a durable outbox drained every 30 seconds (migration 0229).
 
 The coordinator reads `get_today_glance` and supplies `ranking` to `publish_today_dashboard`
 with its schedule ID and a reason for each visible row ID in priority order. The daily layout
@@ -175,9 +176,39 @@ row, so connecting Claude or Codex once leads into every other agent.
 
 Shipped first (slice 6): Today setup asks "Add nohmi to your Claude or Codex?" right after the day,
 with one message to share, and the "You're set up" screen offers one row for each agent not yet
-added (nohmi, Mail, Finances). `GET /v1/today/setup` reports which agents are added. Tasks and
-Calendar rows appear once their agents exist. The main-chat message follows when the coordinator
+added (nohmi, Mail, Finances, Calendar). `GET /v1/today/setup` reports which agents are added.
+The Tasks row appears once its agent exists. The main-chat message follows when the coordinator
 answers the main chat itself; today the texting routine still does.
+
+### 7. The Calendar agent (slice 9)
+
+The Calendar agent registers with `register_workspace_agent { workspace: "calendar" }` on a
+connection holding exactly `calendarHostScopes`: Calendar read and write, Mail read, Tasks read
+and Reminders read. A broader grant is refused, so it can never write Mail or Tasks. It loads its
+hourly pack with `load_workspace_instructions` and answers the Calendar channel through
+`process_workspace_chat { workspace: "calendar" }`. Its label is "Calendar agent" and it speaks as
+`calendar`.
+
+- **Events from Mail.** `add_calendar_event_from_mail` adds one event for one Mail message that
+  shows an agreed or given time (ticket, booking, registration or explicit acceptance; `other` is
+  refused). The server checks the message is the person's, the agent's registration is live, and
+  the person's Calendar setup hasn't turned automatic events off or left out that evidence kind.
+  The event never carries attendees, conferencing or recurrence. `calendar_agent_events`
+  (migration 0230) records the source message, evidence and registration, keeps one event per
+  message, and holds Undo (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`).
+  An exact match already on the calendar is reported, not duplicated. Each added event is posted
+  in the Calendar channel.
+- **Clashes.** `surface_calendar_conflict` asks about one clash between events, tasks, reminders
+  and Mail messages once (keyed by the set of items) as a Calendar channel post linking them. With
+  `move`, for an event the person owns on a nohmi calendar with no attendees, it is also a Calendar
+  schedule proposal in the decision stack; a yes moves it and reaches no one else. Without a move
+  the person answers in the channel.
+- **Reaching other people.** Invites and responses are asked in the Calendar channel first; the
+  pack forbids sending, accepting or declining anything.
+- **Sunday plan.** No Tasks hand-off exists yet, so the pack tells the agent not to schedule tasks
+  until the Tasks agent hands over its picks.
+- The person sees the agent, the setup message and "Added for you" with Undo on iPhone at
+  `/calendar/agent`, offered from "You're set up".
 
 ## Build order
 

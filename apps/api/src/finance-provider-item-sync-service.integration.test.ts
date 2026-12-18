@@ -8,6 +8,7 @@ import {
   type DatabaseClient,
   financeAccountGaps,
   financeAccounts,
+  financeBalanceSnapshots,
   financeCategories,
   financeEconomicEvents,
   financeMerchants,
@@ -712,6 +713,27 @@ describe.sequential("Finance Provider Item synchronization", () => {
         .from(financeAccounts)
         .where(eq(financeAccounts.id, present.id)),
     ).resolves.toEqual([{ balance: 8_125, state: "current" }]);
+    // The projected balance is kept as evidence; the omitted account records nothing.
+    await expect(
+      database.db
+        .select({
+          accountId: financeBalanceSnapshots.accountId,
+          balanceCents: financeBalanceSnapshots.balanceCents,
+          currencyCode: financeBalanceSnapshots.currencyCode,
+          observedAt: financeBalanceSnapshots.observedAt,
+          observedOn: financeBalanceSnapshots.observedOn,
+        })
+        .from(financeBalanceSnapshots)
+        .where(eq(financeBalanceSnapshots.userId, userId)),
+    ).resolves.toEqual([
+      {
+        accountId: present.id,
+        balanceCents: 8_125,
+        currencyCode: "USD",
+        observedAt: now,
+        observedOn: "2026-08-16",
+      },
+    ]);
 
     const finance = createFinanceService({ db: database.db, now: () => now });
     const overview = await finance.listOverview(userId);

@@ -40,6 +40,7 @@ import {
   removeFinanceTransactionInputSchema,
   transactionAmountSchema,
   transactionIdsSchema,
+  undoFinanceReviewAnswerInputSchema,
   updateFinanceTransactionInputSchema,
   utcIsoDateTimeSchema,
 } from "@personal-os/domain";
@@ -161,6 +162,10 @@ const budget = {
 const answerFinanceReviewToolInputSchema = z
   .object({ reviewId: id })
   .and(answerFinanceReviewInputSchema);
+const undoFinanceReviewAnswerToolInputSchema = z
+  .object({ reviewId: id })
+  .extend(undoFinanceReviewAnswerInputSchema.shape)
+  .strict();
 
 /** Intent-first Finance MCP surface. Domain policy and accounting stay in the API. */
 export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient) {
@@ -957,7 +962,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
+        "Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.",
       inputSchema: {},
       title: "Get Finance Inbox",
     },
@@ -976,6 +981,21 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     async (input) => {
       const { reviewId, ...answer } = answerFinanceReviewToolInputSchema.parse(input);
       return financeApiResult(() => api.answerFinanceReview(reviewId, answer));
+    },
+  );
+
+  server.registerTool(
+    "undo_finance_review_answer",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Undo an answer you gave with answer_finance_review, within two minutes of it: a decline reopens the case; a category answer puts back the transaction's earlier category, breakdown and classification and reopens the case with its earlier note. Read get_finance_review_history_item first: only a resolved case whose resolutionProvenance.undo.until is still ahead can be undone, and only by whoever answered. Pass that case's revision as expectedRevision. Refused when the transaction or case changed since; maintenance-issued questions and link or profile answers have no undo.",
+      inputSchema: undoFinanceReviewAnswerToolInputSchema,
+      title: "Undo a Finance review answer",
+    },
+    async (input) => {
+      const { reviewId, ...undo } = undoFinanceReviewAnswerToolInputSchema.parse(input);
+      return apiResult(() => api.undoFinanceReviewAnswer(reviewId, undo));
     },
   );
 
@@ -999,7 +1019,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     ],
     [
       "get_finance_ledger_health",
-      "Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, and missing provenance.",
+      "Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, missing provenance, whether posted transactions explain each bank balance, and how past Safe to spend forecasts held up.",
       () => api.getFinanceLedgerHealth(),
     ],
     [

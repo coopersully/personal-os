@@ -14,6 +14,8 @@ import {
   shutdownApiRuntime,
 } from "./runtime-lifecycle.js";
 
+import { purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
+
 const config = loadConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl);
 const runtimeLifecycle = createRuntimeLifecycle();
@@ -22,6 +24,8 @@ const migrationsFolder =
   process.env.MIGRATIONS_DIR ?? resolve(currentDirectory, "../../../packages/database/migrations");
 
 await migrateDatabase(database.db, migrationsFolder);
+await sealLegacySignupPhones(database.db, config.encryptionKey);
+await purgeWaitlistChallenges(database.db, new Date());
 
 let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
@@ -55,6 +59,13 @@ runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
   await app.dispatchNativePush();
 });
 const scheduler = setInterval(() => {
+  runtimeLifecycle.startBackgroundTask("waitlist-expiry", async () => {
+    await purgeWaitlistChallenges(database.db, new Date()).catch(() => {
+      // Never log the error itself: a database error can echo stored contact details.
+      process.stderr.write("[personal-os] waitlist expiry purge failed\n");
+      throw new Error("Waitlist expiry purge failed.");
+    });
+  });
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
   runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
@@ -85,6 +96,10 @@ const textingScheduler = setInterval(() => {
     await app.dispatchNativePush();
   });
   runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+  runtimeLifecycle.startBackgroundTask(
+    "scheduled-finance-channel-outbox",
+    dispatchFinanceChannelOutbox,
+  );
   runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
   runtimeLifecycle.startBackgroundTask(
     "scheduled-finance-notifications",
@@ -112,6 +127,10 @@ runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchA
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
 runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
+runtimeLifecycle.startBackgroundTask(
+  "startup-finance-channel-outbox",
+  dispatchFinanceChannelOutbox,
+);
 runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
 runtimeLifecycle.startBackgroundTask("startup-finance-notifications", dispatchFinanceNotifications);
 runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
@@ -161,6 +180,19 @@ async function dispatchMailIngestOutbox(): Promise<void> {
     process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
     throw new Error("Mail ingest outbox dispatch failed.");
   });
+}
+
+async function dispatchFinanceChannelOutbox(): Promise<void> {
+  const result = await app.dispatchFinanceChannelOutbox().catch((error: unknown) => {
+    process.stderr.write(
+      `[personal-os] Finance channel outbox dispatch failed: ${String(error)}\n`,
+    );
+    throw new Error("Finance channel outbox dispatch failed.");
+  });
+  if (result.retried || result.conflicts)
+    process.stdout.write(
+      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts.\n`,
+    );
 }
 
 async function dispatchMailMaintenance(): Promise<void> {

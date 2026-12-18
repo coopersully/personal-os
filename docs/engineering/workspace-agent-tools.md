@@ -182,6 +182,162 @@ Activate the exact saved rule version and current bounded preview. Preserve the 
 }
 ```
 
+## add_calendar_event_from_mail
+
+Calendar agent only. Add one event because the exact Mail message shows a time that was agreed or given (ticket, booking, registration or explicit acceptance). Never pick or guess a time. Pass the host from your instructions. The event carries no attendees, invitations or conferencing, so nothing reaches other people. One event per message; repeating the same call is safe. Every added event has Undo.
+
+- Domain: calendar; stage: commit; policy: approved_rule.
+- Grants (all): calendar:read, calendar:write, mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-agent.ts); typed API methods: `addCalendarEventFromMail`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "mailMessageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ticket",
+            "booking",
+            "registration",
+            "explicit_acceptance"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "kind",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "calendarId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "startsAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "endsAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "allDay": {
+          "default": false,
+          "type": "boolean"
+        },
+        "location": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 5000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "calendarId",
+        "title",
+        "startsAt",
+        "endsAt",
+        "timezone"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "mailMessageId",
+    "evidence",
+    "event"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## add_finance_transaction
 
 Add a manual ledger transaction. Leave category null only when genuinely uncertain so maintenance can reason about it.
@@ -5142,6 +5298,10 @@ Create one reminder immediately. dueAt is a due or attention time; it does not s
 {
   "type": "object",
   "properties": {
+    "activeReminder": {
+      "description": "Show a persistent Mac card when due. Omission inherits the account creation default.",
+      "type": "boolean"
+    },
     "dueAt": {
       "default": null,
       "anyOf": [
@@ -5325,6 +5485,9 @@ Create one executable Task, optionally organized in a List and Project with due 
 {
   "type": "object",
   "properties": {
+    "activeReminder": {
+      "type": "boolean"
+    },
     "dueAt": {
       "default": null,
       "anyOf": [
@@ -6111,6 +6274,35 @@ Read an owned message attachment as base64 data with filename, contentType and b
     "attachmentId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## dream_memories
+
+Review a ranked page of memories for consolidation. Each excerpt includes its review reason, origin, revision, and core status. Finish paging before editing; reads expose current evidence through get_knowledge. Use update_knowledge to rephrase, change core priority, supersede, or archive. Save a synthesis as an inference with its source revisions. Owner-held conflicts require the person's decision. Start fresh after changes.
+
+- Domain: knowledge; stage: inspect; policy: read_only.
+- Grants (all): knowledge:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/knowledge.ts); typed API methods: `dreamMemories`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -7707,7 +7899,7 @@ Read a bounded page of immutable prompts nohmi issued for this schedule under it
 
 ## get_finance_inbox
 
-Read highlighted transaction-backed review rows. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
+Read highlighted transaction-backed review rows: up to three, one per merchant, after pending Finance questions. remainingWork.count is every open case; page get_finance_review_queue to list them all. Ask only communication.nextQuestion.prompt, one question at a time. Do not recite every case or invent a text question list.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -7756,7 +7948,7 @@ Read the next page of a prepared Finance maintenance candidate. Review every ite
 
 ## get_finance_ledger_health
 
-Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, and missing provenance.
+Read whether ledger totals are trustworthy, including stale sources, duplicates, transfers, missing provenance, whether posted transactions explain each bank balance, and how past Safe to spend forecasts held up.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -9524,6 +9716,23 @@ List schedule metadata bound to this original host connection, including health 
 - Grants (all): finances:read, finances:maintain.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/workspace-recovery.ts); typed API methods: `listAutomationHostSchedules`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_calendar_agent_events
+
+Read the events the Calendar agent added from Mail, newest first, with where each time came from and whether it was undone. The same list the app shows with Undo.
+
+- Domain: calendar; stage: inspect; policy: read_only.
+- Grants (all): calendar:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-agent.ts); typed API methods: `listCalendarAgentEvents`.
 
 ```json
 {
@@ -11351,7 +11560,7 @@ At each actual invocation load the agent's current instructions on the original 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadManagedMailHostInstructions`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadManagedMailHostInstructions`.
 
 ```json
 {
@@ -14211,12 +14420,12 @@ Prepare a read-only preview of moving one loaded Project to another List. The pr
 
 ## process_mail_chat
 
-Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
+Alias of process_workspace_chat with workspace mail, kept for existing Mail hosts. Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `mailChatTurn`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `workspaceChatTurn`.
 
 ```json
 {
@@ -14267,7 +14476,81 @@ Read waiting messages (optionally wait up to 10 seconds in an active subscriptio
     "scheduleId",
     "expectedVersion"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## process_workspace_chat
+
+Read waiting messages in your workspace's channel using its registered host, optionally waiting up to 10 seconds in an active subscription listener. Pass your own workspace (mail); a host answers only its own channel. To reply, pass the returned deliveryId, exact message ID and answer before the two-minute delivery expires. The reply speaks as the workspace's agent and is labelled with the run that answered. Repeating an identical reply is safe.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `workspaceChatTurn`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "waitSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "messageId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "deliveryId",
+        "messageId",
+        "text"
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion",
+    "workspace"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -14377,7 +14660,7 @@ Offer a native task start time or move one local calendar event. The owner must 
 
 ## publish_finance_chat_card
 
-Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.
+Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Attach usedMemories when memory influenced the card, using the exact revisions consulted. Attaching them also requires knowledge:read and knowledge:write. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.
 
 - Domain: finances; stage: prepare; policy: preview.
 - Grants (all): finances:read, finances:write, finances:maintain.
@@ -14388,6 +14671,31 @@ Publish a short attributed agent note with one to twelve actual saved record ref
 {
   "type": "object",
   "properties": {
+    "usedMemories": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "recordId",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    },
     "text": {
       "type": "string",
       "minLength": 1,
@@ -16106,6 +16414,71 @@ Record, for up to 50 unverified historical category changes from get_finance_sta
 }
 ```
 
+## record_memory_use
+
+Report memories that influenced one answer or action, using the exact revisions consulted and one stable outcome UUID. Omit memories merely surfaced or inspected by Dream. Use an outcome’s usedMemories field when available.
+
+- Domain: knowledge; stage: commit; policy: approved_rule.
+- Grants (all): knowledge:read, knowledge:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/knowledge.ts); typed API methods: `recordMemoryUse`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "outcomeId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "purpose": {
+      "type": "string",
+      "enum": [
+        "setup",
+        "bookkeeping",
+        "planning",
+        "review",
+        "communication",
+        "recovery"
+      ]
+    },
+    "usedMemories": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "recordId",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "outcomeId",
+    "purpose",
+    "usedMemories"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## recover_finance_host_run
 
 Rebind an idle recoverable run to an active polling schedule within the original connection. First inspect the external host and current run; hostChecked must reflect actual verification. Requires finances:read, finances:maintain, finances:write, finances:execute and review bypass.
@@ -16432,7 +16805,7 @@ Register an existing Mail automation on the calling connection. Pass workspace m
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerManagedMailHost`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerManagedMailHost`.
 
 ```json
 {
@@ -21372,6 +21745,124 @@ Submit complete structured coverage of a Finance maintenance candidate. Keep sup
 }
 ```
 
+## surface_calendar_conflict
+
+Calendar agent only. Ask the person once, in the Calendar channel, about a clash between events, task or reminder times and dates in Mail. Include move only for an event the person owns on a nohmi calendar with no attendees; a yes then moves it in the decision stack. The same clash is asked once and returns already_asked after that.
+
+- Domain: calendar; stage: commit; policy: approved_rule.
+- Grants (all): calendar:read, calendar:write, mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-agent.ts); typed API methods: `surfaceCalendarConflict`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "clash": {
+      "minItems": 2,
+      "maxItems": 5,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calendar_event",
+              "task",
+              "reminder",
+              "mail_message"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "move": {
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedUpdatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "scheduledAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "eventId",
+        "expectedUpdatedAt",
+        "scheduledAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "host",
+    "id",
+    "reason",
+    "clash"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## sync_finance_accounts
 
 Synchronize the requested accounts now. Continue healthy accounts when one source fails and return each failure as an account-scoped diagnostic with the precise remedy.
@@ -21543,6 +22034,65 @@ Remove one linked destination block without deleting the source event.
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_calendar_agent_event
+
+Take an event the Calendar agent added off the calendar. Use when the person says no to it. Repeating it is safe; restore_event brings the event back.
+
+- Domain: calendar; stage: recover; policy: approve_each.
+- Grants (all): calendar:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-agent.ts); typed API methods: `undoCalendarAgentEvent`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_finance_review_answer
+
+Undo an answer you gave with answer_finance_review, within two minutes of it: a decline reopens the case; a category answer puts back the transaction's earlier category, breakdown and classification and reopens the case with its earlier note. Read get_finance_review_history_item first: only a resolved case whose resolutionProvenance.undo.until is still ahead can be undone, and only by whoever answered. Pass that case's revision as expectedRevision. Refused when the transaction or case changed since; maintenance-issued questions and link or profile answers have no undo.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `undoFinanceReviewAnswer`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reviewId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "expectedRevision": {
+      "type": "string",
+      "pattern": "^[1-9]\\d{0,18}$"
+    }
+  },
+  "required": [
+    "reviewId",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -25037,6 +25587,9 @@ Change one reminder after reading it. Pass expectedUpdatedAt from get_reminder s
 {
   "type": "object",
   "properties": {
+    "activeReminder": {
+      "type": "boolean"
+    },
     "dueAt": {
       "anyOf": [
         {
@@ -25137,6 +25690,9 @@ Update one loaded Task's executable content or timing. Lifecycle changes use com
 {
   "type": "object",
   "properties": {
+    "activeReminder": {
+      "type": "boolean"
+    },
     "dueAt": {
       "anyOf": [
         {
@@ -25576,7 +26132,7 @@ At each actual invocation load the agent's current instructions on the original 
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadManagedMailHostInstructions`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`, `loadCalendarAgentInstructions`, `loadManagedMailHostInstructions`.
 
 ```json
 {
@@ -25627,7 +26183,7 @@ Register the hourly coordinator on this exact connection. Pass workspace coordin
 - Domain: today; stage: commit; policy: approve_each.
 - Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerManagedMailHost`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`, `registerCalendarAgent`, `registerManagedMailHost`.
 
 ```json
 {

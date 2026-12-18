@@ -74,6 +74,7 @@ const configSchema = z
     PLAID_ENV: z.enum(["sandbox", "development", "production"]).default("sandbox"),
     PLAID_SECRET: z.string().default(""),
     PLAID_IOS_REDIRECT_URI: z.string().default(""),
+    PLAID_WEBHOOK_URL: z.string().default(""),
     RESEND_API_KEY: z.string().default(""),
     REGISTRATION_MODE: z.enum(["invite", "open"]).default("invite"),
     SESSION_COOKIE_NAME: z.string().min(1).default("personal_os_session"),
@@ -114,6 +115,28 @@ const configSchema = z
           message:
             "PLAID_IOS_REDIRECT_URI must be an HTTPS URL without credentials, query or fragment.",
           path: ["PLAID_IOS_REDIRECT_URI"],
+        });
+      }
+    }
+    if (value.PLAID_WEBHOOK_URL.trim()) {
+      try {
+        const url = new URL(value.PLAID_WEBHOOK_URL.trim());
+        const api = new URL(value.API_BASE_URL);
+        if (
+          url.protocol !== "https:" ||
+          url.origin !== api.origin ||
+          url.pathname !== "/v1/webhooks/plaid" ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash
+        )
+          throw new Error();
+      } catch {
+        context.addIssue({
+          code: "custom",
+          message: "PLAID_WEBHOOK_URL must be the exact HTTPS Plaid webhook route on API_BASE_URL.",
+          path: ["PLAID_WEBHOOK_URL"],
         });
       }
     }
@@ -285,6 +308,8 @@ export type AppConfig = {
   /** The universal link Plaid returns to after bank sign-in in the iPhone app; unset by default. */
   plaidIosRedirectUri?: string;
   plaidSecret: string;
+  /** Public Plaid webhook destination; unset, the route is absent and Items are not registered. */
+  plaidWebhookUrl?: string;
   production: boolean;
   ownerEmails?: string[];
   registrationMode?: "invite" | "open";
@@ -292,6 +317,8 @@ export type AppConfig = {
   sessionCookieName: string;
   sessionTtlDays: number;
   trustProxy?: boolean;
+  /** Accept public waitlist requests; only a release with the confirmation page sets this. */
+  waitlistRequests?: boolean;
   texting?: {
     accountSid: string;
     authToken: string;
@@ -379,6 +406,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
       ? { plaidIosRedirectUri: value.PLAID_IOS_REDIRECT_URI.trim() }
       : {}),
     plaidSecret: value.PLAID_SECRET,
+    ...(value.PLAID_WEBHOOK_URL.trim() ? { plaidWebhookUrl: value.PLAID_WEBHOOK_URL.trim() } : {}),
     production: value.NODE_ENV === "production",
     ownerEmails: value.OWNER_EMAILS.split(",")
       .map((email) => email.trim().toLowerCase())
@@ -388,6 +416,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     sessionCookieName: value.SESSION_COOKIE_NAME,
     sessionTtlDays: value.SESSION_TTL_DAYS,
     trustProxy: value.TRUST_PROXY === "true",
+    // This release ships the browser page that opens emailed confirmation links.
+    waitlistRequests: true,
     texting: {
       accountSid: value.TWILIO_ACCOUNT_SID,
       authToken: value.TWILIO_AUTH_TOKEN,

@@ -3,6 +3,7 @@ import {
   createGoogleConnector,
   createICloudConnector,
   createPlaidConnector,
+  createPlaidWebhookVerifier,
   createTwilioConnector,
   createXConnector,
 } from "@personal-os/connectors";
@@ -34,16 +35,22 @@ import {
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
 import { createAuthService } from "./auth-service.js";
 import { createAutomationHostService } from "./automation-host-service.js";
+import {
+  createCalendarAgentHostService,
+  createCalendarAgentService,
+} from "./calendar-agent-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
@@ -62,6 +69,10 @@ import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
+import {
+  drainFinanceChannelOutbox,
+  type FinanceChannelOutboxDrainResult,
+} from "./finance/channel-outbox.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import {
@@ -73,6 +84,7 @@ import { createFinanceConversationService } from "./finance/conversation-persist
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceForecastScoringService } from "./finance/forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
@@ -108,6 +120,7 @@ import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowl
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
+import { invitationPhoneInput, invitationPhoneVerification } from "./invitation-phone.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
 import { createKnowledgeExportService } from "./knowledge/export-service.js";
@@ -137,10 +150,13 @@ import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
 import { readBoundedRequestBody } from "./request-body.js";
 import { createRitualService } from "./ritual-service.js";
+import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
+
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerCalendarAgentRoutes } from "./routes/calendar-agent.js";
 import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
@@ -164,9 +180,13 @@ import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
-import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import {
+  registerScheduleProposals,
+  scheduleProposalPreparer,
+} from "./routes/schedule-proposals.js";
 import { registerSharingRoutes } from "./routes/sharing.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
@@ -187,6 +207,7 @@ import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
+import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -205,6 +226,7 @@ import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import { createTodayBriefingBody } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
+import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
@@ -238,6 +260,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
   dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
+  dispatchFinanceChannelOutbox: () => Promise<FinanceChannelOutboxDrainResult>;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -397,6 +420,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       from: dependencies.config.emailFrom,
       resendApiKey: dependencies.config.resendApiKey,
     });
+  const activeReminders = createActiveReminderService({
+    db: dependencies.db,
+    now,
+    cursorSecret: dependencies.config.encryptionKey,
+  });
   const reminders = createReminderService({ db: dependencies.db, now });
   const taskWorkspace = createTaskWorkspaceService({
     db: dependencies.db,
@@ -542,7 +570,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     listEvents: calendar.listEvents,
     listReminders: listAllIncompleteReminders(reminders.list),
-    listTasks: (userId, query) => tasks.list(userId, query),
+    // Desktop notification planning consumes the daily brief.
+    listTasks: (userId, query) => tasks.list(userId, query, true),
     now,
   });
   const calendarToday = createCalendarTodayService({
@@ -581,6 +610,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     plaidEnvironment: dependencies.config.plaidEnvironment,
     ...(dependencies.config.plaidIosRedirectUri
       ? { plaidIosRedirectUri: dependencies.config.plaidIosRedirectUri }
+      : {}),
+    ...(dependencies.config.plaidWebhookUrl
+      ? { plaidWebhookUrl: dependencies.config.plaidWebhookUrl }
       : {}),
     encryptionKey: dependencies.config.encryptionKey,
     ...(dependencies.log ? { log: dependencies.log } : {}),
@@ -720,6 +752,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
+  const calendarAgentHosts = createCalendarAgentHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -842,6 +875,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     periodReviews: financePeriodReviews,
     position: financePosition,
     status: financeStatus,
+    forecasts: createFinanceForecastScoringService({ db: dependencies.db, finances }),
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
     db: dependencies.db,
@@ -861,6 +895,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           verifyServiceSid: textingConfig.verifyServiceSid,
         })
       : undefined);
+  // Texting may be disabled with account credentials but no Verify service. Leave the
+  // connector out then so invitation phone checks return 503 instead of calling Twilio.
+  const invitePhone = invitationPhoneVerification(
+    dependencies.twilio ?? (textingConfig.verifyServiceSid ? twilio : undefined),
+    dependencies.config.encryptionKey,
+    now,
+  );
   const texting = createTextingService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
     db: dependencies.db,
@@ -1081,7 +1122,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use(
     "*",
     cors({
-      allowHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+      allowHeaders: ["Content-Type", "Authorization", "X-Request-Id", "X-Nohmi-Account"],
       allowMethods: ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"],
       credentials: true,
       exposeHeaders: ["X-Knowledge-Receipt-Version"],
@@ -1093,6 +1134,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     throw new AppError("not_found", "The requested endpoint does not exist.");
   });
 
+  const waitlist = createWaitlist(dependencies, email, now);
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
     const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
     const result = authRateLimiter.check(`${context.req.path}:${source}`);
@@ -1102,8 +1144,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }
     await next();
   };
+  app.use("/v1/waitlist", rateLimitAuth);
+  app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
   app.use("/v1/auth/invitations/validate", rateLimitAuth);
+  app.use("/v1/auth/invitations/phone", rateLimitAuth);
   app.use("/v1/auth/login", rateLimitAuth);
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
@@ -1126,18 +1171,56 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     context.json(createOpenApiDocument(dependencies.config.apiBaseUrl)),
   );
 
+  app.post("/v1/waitlist", bodyLimit({ maxSize: 32 * 1024 }), async (context) => {
+    const formPost = context.req
+      .header("content-type")
+      ?.startsWith("application/x-www-form-urlencoded");
+    const entry = formPost
+      ? waitlistInput.parse(await context.req.parseBody())
+      : await parseBody(context, waitlistInput);
+    await waitlist.request(entry);
+    return formPost
+      ? context.text("Check your email to confirm your waitlist request.")
+      : context.body(null, 204);
+  });
+  app.post("/v1/waitlist/confirm", bodyLimit({ maxSize: 1024 }), async (context) => {
+    const { token } = await parseBody(context, waitlistConfirmInput);
+    await waitlist.confirm(token);
+    return context.body(null, 204);
+  });
   app.post("/v1/auth/register", async (context) => {
+    const input = await parseBody(context, registerInputSchema);
+    const details = input.inviteCode ? await auth.invitationDetails(input.inviteCode) : undefined;
+    let verified: { phone: string; key: string } | undefined;
+    if (details?.waitlist && input.inviteCode) {
+      if (details.waitlist.email !== input.email || !input.phoneCode || !input.phoneChallenge)
+        throw new AppError("forbidden", "Verify your phone to redeem this invitation.");
+      verified = {
+        phone: await invitePhone.confirm(input.inviteCode, input.phoneChallenge, input.phoneCode),
+        key: dependencies.config.encryptionKey,
+      };
+    }
     const result = await auth.register(
-      await parseBody(context, registerInputSchema),
+      input,
       metadata(context, dependencies.config.trustProxy),
+      verified,
     );
-    await sendEmailVerification(result.user.email, result.user.id);
+    if (!result.user.emailVerified) await sendEmailVerification(result.user.email, result.user.id);
     setSessionCookie(context, dependencies, result.token, result.expiresAt);
     return context.json({ sessionToken: result.token, user: result.user }, 201);
   });
   app.post("/v1/auth/invitations/validate", async (context) => {
     const { inviteCode } = await parseBody(context, validateInvitationInputSchema);
-    return context.json({ valid: await auth.validateInvitationCode(inviteCode) });
+    context.header("Cache-Control", "no-store");
+    return context.json(await auth.invitationDetails(inviteCode));
+  });
+  app.post("/v1/auth/invitations/phone", async (context) => {
+    const { inviteCode, phone } = await parseBody(context, invitationPhoneInput);
+    const invite = await auth.invitationDetails(inviteCode);
+    if (!invite.waitlist)
+      throw new AppError("forbidden", "A current waitlist invitation is required.");
+    context.header("Cache-Control", "no-store");
+    return context.json({ challenge: await invitePhone.start(inviteCode, phone) });
   });
   app.post("/v1/auth/login", async (context) => {
     const result = await auth.login(
@@ -1438,6 +1521,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/texting", authenticate);
   app.use("/v1/calendars/*", authenticate);
   app.use("/v1/calendars", authenticate);
+  // The Calendar agent and its channel (routes/calendar-agent.ts).
+  app.use(
+    "/v1/calendar/*",
+    async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      await next();
+    },
+    authenticate,
+  );
   app.use("/v1/events/*", authenticate);
   app.use("/v1/events", authenticate);
   app.use("/v1/mail/*", authenticate);
@@ -1512,6 +1604,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
+  app.use("/v1/desktop/active-reminders", authenticate, requireHuman);
+  app.use("/v1/active-reminders/*", authenticate, requireHuman);
   app.get("/v1/desktop/activity", async (context) => {
     const query = desktopActivityQuerySchema.parse(context.req.query());
     return context.json(
@@ -1574,17 +1668,33 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/invitations", requireOwner, async (context) =>
     context.json({ invitations: await auth.listInvitations() }),
   );
-  app.post("/v1/invitations", requireOwner, async (context) =>
-    context.json(
-      {
-        invitation: await auth.createInvitation(
-          context.get("principal").userId,
-          await parseBody(context, createInvitationInputSchema),
-        ),
-      },
-      201,
-    ),
-  );
+  app.post("/v1/invitations", requireOwner, async (context) => {
+    const invitation = await auth.createInvitation(
+      context.get("principal").userId,
+      await parseBody(context, createInvitationInputSchema),
+    );
+    try {
+      if (invitation.email && (await auth.invitationDetails(invitation.code)).waitlist) {
+        if (
+          !dependencies.email &&
+          !(dependencies.config.emailFrom && dependencies.config.resendApiKey)
+        )
+          throw new AppError("service_unavailable", "Invitation email is unavailable.");
+        const url = new URL("/signup", dependencies.config.appBaseUrl);
+        url.hash = new URLSearchParams({ inviteCode: invitation.code }).toString();
+        await email.send({
+          to: invitation.email,
+          subject: "Your nohmi invitation",
+          text: `Create your nohmi account: ${url.href}`,
+          html: `<p><a href="${url.href}">Create your nohmi account</a></p>`,
+        });
+      }
+    } catch (error) {
+      await auth.revokeUndeliveredInvitation(invitation.id);
+      throw error;
+    }
+    return context.json({ invitation }, 201);
+  });
 
   app.get("/v1/sessions", async (context) => {
     const authorization = context.req.header("authorization");
@@ -1823,6 +1933,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerWorkspaceAgentChatRoutes(app, {
+    mail: { hosts: managedMailHosts, scope: "mail:write" },
+    calendar: { hosts: calendarAgentHosts, scope: "calendar:write" },
+  });
+  registerCalendarAgentRoutes(app, {
+    hosts: calendarAgentHosts,
+    agent: createCalendarAgentService({
+      db: dependencies.db,
+      calendar,
+      hosts: calendarAgentHosts,
+      prepareProposal: scheduleProposalPreparer({ db: dependencies.db, calendar, tasks }),
+    }),
+    mutationContext,
+  });
   registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({
     app,
@@ -1940,6 +2064,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     steps: createFinanceAgentStepsService({ db: dependencies.db, now }),
   });
 
+  registerActiveReminderRoutes({ app, activeReminders });
   registerReminderRoutes({ app, mutationContext, reminders });
 
   registerTaskListRoutes({ app, mutationContext, taskLists });
@@ -1958,6 +2083,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     today: calendarToday,
   });
 
+  // Public: Plaid signs each delivery. Absent unless a webhook URL is configured.
+  const plaidWebhookKey = plaid?.getWebhookVerificationKey?.bind(plaid);
+  registerPlaidWebhookRoutes({
+    app,
+    environment: dependencies.config.plaidEnvironment,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
+    requestSync: (providerItemId) => finances.requestPlaidWebhookSync(providerItemId),
+    ...(dependencies.config.plaidWebhookUrl && plaidWebhookKey
+      ? { verifier: createPlaidWebhookVerifier({ fetchKey: plaidWebhookKey, now }) }
+      : {}),
+  });
   registerTextingRoutes({
     app,
     apiBaseUrl: dependencies.config.apiBaseUrl,
@@ -2107,6 +2243,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
             requestId: randomUUID(),
             status: 500,
           }),
+        now,
+        ...(signal ? { signal } : {}),
+      });
+    },
+    async dispatchFinanceChannelOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainFinanceChannelOutbox({
+        db: dependencies.db,
         now,
         ...(signal ? { signal } : {}),
       });

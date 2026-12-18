@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Screen, tabBarClearance } from "./screen";
+import { WorkspaceClearance } from "./workspace-clearance";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -52,7 +53,7 @@ beforeEach(() => {
   h.motion = true;
 });
 afterEach(cleanup);
-it("keeps hero bounds fixed and delegates native iOS horizontal motion to native navigation", () => {
+it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack", () => {
   h.platform.OS = "ios";
   const onScroll = vi.fn();
   render(
@@ -78,7 +79,7 @@ it("keeps hero bounds fixed and delegates native iOS horizontal motion to native
     expect.arrayContaining([expect.objectContaining({ paddingTop: 0, paddingBottom: 34 })]),
   );
 });
-it("clears the floating native tab bar on iPhone tab pages and nowhere else", () => {
+it("clears the floating dock on iPhone tab pages and nowhere else", () => {
   const bottom = () =>
     (h.scroll.contentContainerStyle as { paddingBottom?: number }[]).at(-1)?.paddingBottom;
   h.platform.OS = "ios";
@@ -145,3 +146,23 @@ it("keeps web page motion separate from workspace motion and leaves room for sti
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => null }));
 
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
+
+it.each([
+  ["ios", 142],
+  ["web", 56],
+] as const)(
+  "lets the final %s row scroll clear of the fade without double counting the inset",
+  (platform, clearance) => {
+    h.platform.OS = platform;
+    render(
+      <WorkspaceClearance.Provider value={clearance}>
+        <Screen chrome tabBar>
+          Spending
+        </Screen>
+      </WorkspaceClearance.Provider>,
+    );
+    expect(h.scroll.contentContainerStyle).toEqual(
+      expect.arrayContaining([expect.objectContaining({ paddingBottom: clearance })]),
+    );
+  },
+);

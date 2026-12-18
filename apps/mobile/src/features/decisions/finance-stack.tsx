@@ -1,8 +1,9 @@
 import {
-  applyFinanceDecision,
+  answerFinanceDecision,
   composeWorkspaceDecisions,
   type FinanceDecision,
   readFinanceDecisions,
+  undoFinanceDecision,
   workspaceDecisionKey,
 } from "@personal-os/api-client/decisions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +22,7 @@ import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 /**
  * Finance's category decisions as one swipe stack. It reads and answers through the same queries
  * and API as the cross-workspace queue, so both surfaces agree on the count and the top card.
- * A category answer has no server inverse, so no Undo is offered.
+ * Undo is offered only while the server recorded an exact inverse for the answer.
  */
 export function FinanceDecisionStack() {
   const { owner } = useFinance();
@@ -146,12 +147,25 @@ function FinanceStack() {
     side: "yes" | "no",
   ): Promise<DecisionResult> {
     const started = owner;
-    const outcome = await applyFinanceDecision(api, review, side === "yes" ? "accept" : "decline");
+    const { outcome, undoRevision } = await answerFinanceDecision(
+      api,
+      review,
+      side === "yes" ? "accept" : "decline",
+    );
     if (scope.current !== started) return { outcome: "abandoned" };
     await refresh();
-    return outcome === "applied"
-      ? { outcome, title: side === "yes" ? "Category accepted" : "Proposal declined" }
-      : { outcome };
+    if (outcome !== "applied") return { outcome };
+    return {
+      outcome,
+      title: side === "yes" ? "Category accepted" : "Proposal declined",
+      undo: undoRevision
+        ? async () => {
+            const undone = await undoFinanceDecision(api, review.id, undoRevision);
+            if (scope.current === started) await refresh();
+            return undone;
+          }
+        : undefined,
+    };
   }
   const empty = !rows.length && deferrals.isSuccess && sourceSettled(finance);
   return (

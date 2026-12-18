@@ -10,4 +10,4 @@ export function planBaselineMigrations(
   rows: DatabaseRow[],
   archive: MigrationArchive,
   migrations: LedgerEntry[],
-): { appliedCount: number; initialState: "fresh" | "adopted" | "applied" };
+): { order?: number[]; appliedCount: number; initialState: "fresh" | "adopted" | "applied" };

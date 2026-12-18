@@ -823,6 +823,10 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
     await browser.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Capture a task");
+    expect(mocks.getActiveReminderPreferences).toHaveBeenCalledWith(user.id);
+    expect(
+      await screen.findByRole("option", { name: "Use account default (off)" }),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
     expect(screen.getByLabelText("List")).toHaveValue(secondId);
     expect(screen.getByLabelText("Project")).toHaveValue(thirdId);

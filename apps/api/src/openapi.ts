@@ -1,4 +1,6 @@
 import {
+  addCalendarEventFromMailResultSchema,
+  addCalendarEventFromMailSchema,
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountSchema,
@@ -6,6 +8,9 @@ import {
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
+  calendarAgentEventSchema,
+  calendarConflictResultSchema,
+  calendarHostScopes,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
@@ -60,6 +65,8 @@ import {
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
+  specialistWorkspaceSchema,
+  surfaceCalendarConflictSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -76,9 +83,12 @@ import {
   updateWorkspaceSettingsSchema,
   upsertManagedMailDecisionSchema,
   weeklyPreferenceSchema,
+  workspaceChatTurnSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
+import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
@@ -185,6 +195,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           { io: "input" },
         ),
         RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        AddCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailSchema, { io: "input" }),
+        AddedCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailResultSchema),
+        CalendarAgentEvents: z.toJSONSchema(
+          z.object({ events: z.array(calendarAgentEventSchema) }),
+        ),
+        CalendarAgentEvent: z.toJSONSchema(z.object({ event: calendarAgentEventSchema })),
+        SurfaceCalendarConflict: z.toJSONSchema(surfaceCalendarConflictSchema, { io: "input" }),
+        CalendarConflictResult: z.toJSONSchema(calendarConflictResultSchema),
         CoordinatorInstructions: z.toJSONSchema(
           z.object({
             instructions: z.string(),
@@ -215,6 +233,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 id: idSchema,
                 text: z.string(),
                 direction: z.enum(["outbound", "inbound"]),
+                authorKind: z.enum(["person", "agent"]),
+                author: z.string().optional(),
+                answeredBy: z.string().nullable().optional(),
               }),
             ),
           }),
@@ -223,26 +244,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
         ),
         MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
-        MailChatTurn: z.toJSONSchema(
-          z.object({
-            scheduleId: idSchema,
-            expectedVersion: z.int().positive(),
-            waitSeconds: z.int().min(0).max(10).optional(),
-            reply: z
-              .object({
-                deliveryId: idSchema,
-                messageId: idSchema,
-                text: z.string().min(1).max(4000),
-              })
-              .optional(),
-          }),
-        ),
+        MailChatTurn: z.toJSONSchema(workspaceChatTurnSchema, { io: "input" }),
         MailChatPending: z.toJSONSchema(
           z.object({
             recent: z
-              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .array(
+                z.object({
+                  id: idSchema,
+                  text: z.string(),
+                  replyTo: idSchema.nullable(),
+                  authorKind: z.enum(["person", "agent"]),
+                  author: z.string().optional(),
+                  answeredBy: z.string().nullable().optional(),
+                }),
+              )
               .optional(),
             pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+            reply: z
+              .object({
+                id: idSchema.nullable(),
+                author: z.string(),
+                answeredBy: z.string(),
+              })
+              .optional(),
           }),
         ),
         ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
@@ -336,6 +360,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
 
+        WaitlistRequest: z.toJSONSchema(waitlistInput, { io: "input" }),
+        WaitlistConfirmation: z.toJSONSchema(waitlistConfirmInput, { io: "input" }),
+        InvitationPhoneVerification: z.toJSONSchema(invitationPhoneInput, { io: "input" }),
+        InvitationPhoneChallenge: z.toJSONSchema(invitationPhoneChallenge),
         AgentAccount: z.toJSONSchema(agentAccountSchema),
         AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
@@ -473,6 +501,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         TaskCreateInput: {
           additionalProperties: false,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             idempotencyKey: { format: "uuid", type: "string" },
@@ -520,6 +549,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           additionalProperties: false,
           minProperties: 1,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             expectedRevision: { minimum: 1, type: "integer" },
@@ -1125,7 +1155,54 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/waitlist": {
+        post: {
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/WaitlistRequest" } },
+              "application/x-www-form-urlencoded": {
+                schema: { $ref: "#/components/schemas/WaitlistRequest" },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Confirmation email accepted for a form submission" },
+            204: { description: "Confirmation email accepted for a JSON submission" },
+            503: { description: "Email delivery unavailable" },
+            400: { description: "Invalid contact details" },
+            429: { description: "Too many requests" },
+          },
+        },
+      },
+      "/v1/waitlist/confirm": {
+        post: {
+          security: [],
+          requestBody: jsonRequest("WaitlistConfirmation"),
+          responses: {
+            204: { description: "Email confirmed" },
+            400: { description: "Expired or invalid confirmation" },
+          },
+        },
+      },
       "/v1/auth/register": { post: { responses: { 201: { description: "Account created" } } } },
+      "/v1/auth/invitations/phone": {
+        post: {
+          security: [],
+          requestBody: jsonRequest("InvitationPhoneVerification"),
+          responses: {
+            200: {
+              description: "Phone verification challenge issued for a waitlist invitation",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/InvitationPhoneChallenge" },
+                },
+              },
+            },
+          },
+        },
+      },
       "/v1/auth/invitations/validate": {
         post: { responses: { 200: { description: "Invitation validity checked" } } },
       },
@@ -1168,6 +1245,96 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/access-tokens/{id}": {
         delete: { security, responses: { 204: { description: "Agent token revoked" } } },
+      },
+      "/v1/active-reminders/preferences": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          responses: {
+            200: {
+              description:
+                "Independent account creation defaults and revision. The legacy default is true only when both defaults are true.",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: [
+                      "defaultActiveReminder",
+                      "defaultTaskActiveReminder",
+                      "defaultReminderActiveReminder",
+                      "revision",
+                    ],
+                    properties: {
+                      defaultActiveReminder: { type: "boolean", deprecated: true },
+                      defaultTaskActiveReminder: { type: "boolean" },
+                      defaultReminderActiveReminder: { type: "boolean" },
+                      revision: { type: "integer", minimum: 0 },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  oneOf: [
+                    {
+                      type: "object",
+                      required: [
+                        "defaultTaskActiveReminder",
+                        "defaultReminderActiveReminder",
+                        "expectedRevision",
+                      ],
+                      additionalProperties: false,
+                      properties: {
+                        defaultTaskActiveReminder: { type: "boolean" },
+                        defaultReminderActiveReminder: { type: "boolean" },
+                        expectedRevision: { type: "integer", minimum: 0 },
+                      },
+                    },
+                    {
+                      type: "object",
+                      description: "Legacy writes set both creation defaults.",
+                      required: ["defaultActiveReminder", "expectedRevision"],
+                      additionalProperties: false,
+                      properties: {
+                        defaultActiveReminder: { type: "boolean" },
+                        expectedRevision: { type: "integer", minimum: 0 },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Saved active reminder preference" },
+            409: { description: "Preference revision conflict" },
+          },
+        },
+      },
+      "/v1/desktop/active-reminders": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          description:
+            "Human-session-only paginated inventory of opted-in incomplete tasks/reminders, including all overdue ages and the next 24 hours. Shared tasks alert only their current assignee. Unassigned shared tasks are excluded. Cursors are owner-bound and expire after five minutes.",
+          parameters: [
+            { name: "cursor", in: "query", schema: { type: "string" } },
+            {
+              name: "limit",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 100, default: 100 },
+            },
+          ],
+          responses: {
+            200: { description: "Active reminder candidate page with source concurrency tokens" },
+          },
+        },
       },
       "/v1/desktop/activity": {
         get: {
@@ -1558,9 +1725,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           true,
         ),
       },
+      "/v1/workspaces/{workspace}/chat/turn": {
+        post: {
+          ...workspaceOperation(
+            "Read or answer queued messages in a workspace's channel as its agent. Mail (mail:read, mail:write) and Calendar (the Calendar agent's exact grant) are served; other workspaces answer 404 until their channel moves here.",
+            "MailChatPending",
+            ["mail:read", "mail:write"],
+            "MailChatTurn",
+            200,
+            false,
+          ),
+          parameters: [
+            {
+              name: "workspace",
+              in: "path",
+              required: true,
+              schema: { type: "string", enum: [...specialistWorkspaceSchema.options] },
+            },
+          ],
+        },
+      },
       "/v1/mail/chat/turn": {
         post: workspaceOperation(
-          "Read or answer queued Mail chat",
+          "Read or answer queued Mail chat (alias of the workspace channel turn)",
           "MailChatPending",
           ["mail:read", "mail:write"],
           "MailChatTurn",
@@ -1660,6 +1847,102 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "CoordinatorInstructions",
           [...coordinatorHostScopes],
           "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts": {
+        get: workspaceOperation(
+          "Read the Calendar agent's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external Calendar agent host (exact Calendar agent grant)",
+          "ManagedMailHost",
+          [...calendarHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the Calendar agent",
+          "CancelledManagedMailHost",
+          ["calendar:write"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh Calendar agent instructions",
+          "ManagedMailInstructions",
+          [...calendarHostScopes],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat": {
+        get: workspaceOperation(
+          "Owner reads the Calendar channel",
+          "MailChatPage",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat/messages": {
+        post: workspaceOperation(
+          "Owner writes to the Calendar channel",
+          "MailChatReceipt",
+          ["calendar:read"],
+          "MailChatInput",
+          201,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events": {
+        get: workspaceOperation(
+          "Read events the Calendar agent added from Mail, with Undo state",
+          "CalendarAgentEvents",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Calendar agent adds one event because a Mail message shows an agreed or given time",
+          "AddedCalendarEventFromMail",
+          [...calendarHostScopes],
+          "AddCalendarEventFromMail",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events/{id}/undo": {
+        post: workspaceOperation(
+          "Undo an event the Calendar agent added",
+          "CalendarAgentEvent",
+          ["calendar:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/conflicts": {
+        post: workspaceOperation(
+          "Calendar agent asks about a time clash once in the Calendar channel",
+          "CalendarConflictResult",
+          [...calendarHostScopes],
+          "SurfaceCalendarConflict",
           200,
           false,
         ),
@@ -2092,7 +2375,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TaskRevisionInput", false),
           "x-successor-operation": "POST /v1/tasks/{id}/trash",
         },
-        get: { ...taskRead("Task"), parameters: [taskIdParameter] },
+        get: {
+          ...taskRead("Task"),
+          parameters: [
+            taskIdParameter,
+            queryParameter("purpose", {
+              type: "string",
+              enum: ["due-alert"],
+              description:
+                "Restrict a fallback read to the current alert recipient. Other readers receive 404.",
+            }),
+          ],
+        },
         patch: {
           ...taskWrite("Task updated", "TaskUpdateInput"),
           parameters: [taskIdParameter],

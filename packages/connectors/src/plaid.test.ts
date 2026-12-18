@@ -503,6 +503,115 @@ describe("Plaid connector", () => {
     expect(updateWithRedirect).toEqual({ ...update, redirect_uri: redirectUri });
   });
 
+  it("adds the webhook only to new-Item Link tokens, hosted Link included", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const plaid = createPlaidConnector({
+      clientId: "client-id",
+      environment: "production",
+      fetch: async (_input, init) => {
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        return Response.json(
+          body.hosted_link
+            ? {
+                expiration: "2026-12-05T12:30:00Z",
+                hosted_link_url: "https://secure.plaid.com/hl/abc",
+                link_token: "hosted-token",
+              }
+            : { link_token: "link-token" },
+        );
+      },
+      secret: "connector-secret",
+    });
+    const webhook = "https://api.example.com/v1/webhooks/plaid";
+    await plaid.createLinkToken({ ...linkInput, webhook });
+    await plaid.createLinkToken({ ...linkInput, accessToken: "access-token", webhook });
+    await plaid.createHostedLink?.({ ...linkInput, webhook });
+    await plaid.createHostedLink?.({ ...linkInput, accessToken: "access-token", webhook });
+    const [created, update, hosted, hostedUpdate] = bodies;
+    expect(created).toMatchObject({ webhook });
+    expect(update).not.toHaveProperty("webhook");
+    expect(hosted).toMatchObject({ webhook });
+    expect(hostedUpdate).not.toHaveProperty("webhook");
+  });
+
+  it("reads a webhook verification key and rejects a mismatched or malformed key", async () => {
+    const key = {
+      alg: "ES256",
+      created_at: 1_700_000_000,
+      crv: "P-256",
+      expired_at: null,
+      kid: "key-1",
+      kty: "EC",
+      use: "sig",
+      x: "a".repeat(43),
+      y: "b".repeat(43),
+    };
+    let response: unknown = { key, request_id: "r" };
+    const requests: Array<{ body: Record<string, unknown>; path: string }> = [];
+    const plaid = createPlaidConnector({
+      clientId: "client-id",
+      environment: "sandbox",
+      fetch: async (input, init) => {
+        requests.push({
+          body: JSON.parse(String(init?.body)),
+          path: new URL(String(input)).pathname,
+        });
+        return Response.json(response);
+      },
+      secret: "connector-secret",
+    });
+    await expect(plaid.getWebhookVerificationKey?.("key-1")).resolves.toEqual({
+      alg: "ES256",
+      createdAt: 1_700_000_000,
+      crv: "P-256",
+      expiredAt: null,
+      kid: "key-1",
+      kty: "EC",
+      x: key.x,
+      y: key.y,
+    });
+    expect(requests[0]).toMatchObject({
+      body: { key_id: "key-1" },
+      path: "/webhook_verification_key/get",
+    });
+    response = { key: { ...key, kid: "key-2" } };
+    await expect(plaid.getWebhookVerificationKey?.("key-1")).rejects.toMatchObject({
+      code: "plaid_invalid_response",
+    });
+    response = { key: { ...key, alg: "HS256" } };
+    await expect(plaid.getWebhookVerificationKey?.("key-1")).rejects.toMatchObject({
+      code: "plaid_invalid_response",
+    });
+  });
+
+  it("updates an Item webhook and requires Plaid to confirm the same URL", async () => {
+    const webhook = "https://api.example.com/v1/webhooks/plaid";
+    let confirmed: string | null = webhook;
+    const requests: Array<{ body: Record<string, unknown>; path: string }> = [];
+    const plaid = createPlaidConnector({
+      clientId: "client-id",
+      environment: "sandbox",
+      fetch: async (input, init) => {
+        requests.push({
+          body: JSON.parse(String(init?.body)),
+          path: new URL(String(input)).pathname,
+        });
+        return Response.json({ item: { item_id: "item-1", webhook: confirmed } });
+      },
+      secret: "connector-secret",
+    });
+    await expect(plaid.updateItemWebhook?.("access-token", webhook)).resolves.toEqual({ webhook });
+    expect(requests[0]).toMatchObject({
+      body: { access_token: "access-token", webhook },
+      path: "/item/webhook/update",
+    });
+    confirmed = null;
+    await expect(plaid.updateItemWebhook?.("access-token", webhook)).rejects.toMatchObject({
+      code: "plaid_invalid_response",
+    });
+  });
+
   it("parses exchange, account, and incremental transaction responses", async () => {
     const plaid = createPlaidConnector({
       clientId: "client-id",

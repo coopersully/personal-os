@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  activeReminderPreferences,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
@@ -813,109 +814,128 @@ describe.sequential("ritual account lifecycle", () => {
       .set({ planningTimezone: "America/New_York" })
       .where(eq(users.id, userId));
   });
-  it("snapshots weekday steps and atomically creates only opted-in optional reminders once", async () => {
-    const ctx = await account("optional@example.com");
-    clock = new Date("2026-10-16T12:00:00Z"); // Friday, 08:00 New York
-    await save(
-      "morning",
-      {
-        ...mutation(0),
-        title: "Morning",
-        enabled: true,
-        time: "06:00",
-        timeZone: "America/New_York",
-        reminderTime: "13:00",
-        steps: [
-          { id: "required", label: "Required", kind: "checkbox" },
-          {
-            id: "optional",
-            label: "Optional journal",
-            kind: "short_text",
-            optional: true,
-            days: [1, 2, 3, 4, 5],
-          },
-          { id: "weekend", label: "Weekend", kind: "checkbox", days: [0, 6] },
-          { id: "done", label: "Done optional", kind: "checkbox", optional: true },
-        ],
-      },
-      ctx,
-    );
-    let state = await service.current(ctx);
-    expect(state.current!.definition.steps.map((s) => s.id)).toEqual([
-      "required",
-      "optional",
-      "done",
-    ]);
-    expect(state.upcoming![0]!.definition.steps.map((s) => s.id)).toEqual([
-      "required",
-      "weekend",
-      "done",
-    ]);
-    const id = state.current!.id;
-    expect(
-      (await service.act(id, { ...mutation(state.current!.revision), kind: "complete" }, ctx))
-        .outcome,
-    ).toBe("conflict");
-    state = await service.current(ctx);
-    for (const step of ["required", "done"]) {
-      state = await service.saveResponse(
-        id,
-        step,
-        { ...mutation(state.current!.revision), value: true, submitted: true },
+  it.each([true, false])(
+    "inherits Reminder default %s and creates opted-in optional reminders only once",
+    async (activeReminder) => {
+      const ctx = await account(`optional-${activeReminder}@example.com`);
+      await database.db.insert(activeReminderPreferences).values({
+        userId: ctx.principal.userId,
+        defaultActiveReminder: false,
+        defaultTaskActiveReminder: !activeReminder,
+        defaultReminderActiveReminder: activeReminder,
+        revision: 1,
+      });
+      clock = new Date("2026-10-16T12:00:00Z"); // Friday, 08:00 New York
+      await save(
+        "morning",
+        {
+          ...mutation(0),
+          title: "Morning",
+          enabled: true,
+          time: "06:00",
+          timeZone: "America/New_York",
+          reminderTime: "13:00",
+          steps: [
+            { id: "required", label: "Required", kind: "checkbox" },
+            {
+              id: "optional",
+              label: "Optional journal",
+              kind: "short_text",
+              optional: true,
+              days: [1, 2, 3, 4, 5],
+            },
+            { id: "weekend", label: "Weekend", kind: "checkbox", days: [0, 6] },
+            { id: "done", label: "Done optional", kind: "checkbox", optional: true },
+          ],
+        },
         ctx,
       );
-      // The unanswered optional journal keeps the ritual open for an explicit completion.
-      expect(state.current?.status).toBe("pending");
-    }
-    const action = {
-      ...mutation(state.current!.revision),
-      kind: "complete" as const,
-      optionalReminderAt: "2026-10-16T17:00:00Z",
-    };
-    const remindersBefore = await database.db.select().from(reminders);
-    await expect(
-      service.act(id, { ...action, requestId: crypto.randomUUID() }, context()),
-    ).rejects.toThrow(/not found/i);
-    expect(await database.db.select().from(reminders)).toEqual(remindersBefore);
-    expect((await service.current(ctx)).current?.status).toBe("pending");
-    const result = await service.act(id, action, ctx);
-    expect(result.outcome).toBe("applied");
-    expect(result.state.current!.optionalFollowUp).toMatchObject({
-      stepIds: ["optional"],
-      dueAt: "2026-10-16T17:00:00.000Z",
-    });
-    await service.act(id, action, ctx);
-    const rows = await database.db
-      .select()
-      .from(reminders)
-      .where(eq(reminders.userId, ctx.principal.userId));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      title: "Optional journal",
-      timezone: "America/New_York",
-      dueAt: new Date(action.optionalReminderAt),
-      notes: "Morning · 2026-10-16",
-    });
-    clock = new Date("2026-10-17T12:00:00Z");
-    state = await service.current(ctx);
-    for (const step of ["required", "weekend"])
-      state = await service.saveResponse(
+      let state = await service.current(ctx);
+      expect(state.current!.definition.steps.map((s) => s.id)).toEqual([
+        "required",
+        "optional",
+        "done",
+      ]);
+      expect(state.upcoming![0]!.definition.steps.map((s) => s.id)).toEqual([
+        "required",
+        "weekend",
+        "done",
+      ]);
+      const id = state.current!.id;
+      expect(
+        (await service.act(id, { ...mutation(state.current!.revision), kind: "complete" }, ctx))
+          .outcome,
+      ).toBe("conflict");
+      state = await service.current(ctx);
+      for (const step of ["required", "done"]) {
+        state = await service.saveResponse(
+          id,
+          step,
+          { ...mutation(state.current!.revision), value: true, submitted: true },
+          ctx,
+        );
+        // The unanswered optional journal keeps the ritual open for an explicit completion.
+        expect(state.current?.status).toBe("pending");
+      }
+      const action = {
+        ...mutation(state.current!.revision),
+        kind: "complete" as const,
+        optionalReminderAt: "2026-10-16T17:00:00Z",
+      };
+      const remindersBefore = await database.db.select().from(reminders);
+      await expect(
+        service.act(id, { ...action, requestId: crypto.randomUUID() }, context()),
+      ).rejects.toThrow(/not found/i);
+      expect(await database.db.select().from(reminders)).toEqual(remindersBefore);
+      expect((await service.current(ctx)).current?.status).toBe("pending");
+      const result = await service.act(id, action, ctx);
+      expect(result.outcome).toBe("applied");
+      expect(result.state.current!.optionalFollowUp).toMatchObject({
+        stepIds: ["optional"],
+        dueAt: "2026-10-16T17:00:00.000Z",
+      });
+      // Replays retain the accepted follow-up even after its creation default changes.
+      await database.db
+        .update(activeReminderPreferences)
+        .set({ defaultReminderActiveReminder: !activeReminder, revision: 2 })
+        .where(eq(activeReminderPreferences.userId, ctx.principal.userId));
+      expect(await service.act(id, action, ctx)).toEqual(result);
+      const rows = await database.db
+        .select()
+        .from(reminders)
+        .where(eq(reminders.userId, ctx.principal.userId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        title: "Optional journal",
+        activeReminder,
+        timezone: "America/New_York",
+        dueAt: new Date(action.optionalReminderAt),
+        notes: "Morning · 2026-10-16",
+      });
+      clock = new Date("2026-10-17T12:00:00Z");
+      state = await service.current(ctx);
+      for (const step of ["required", "weekend"])
+        state = await service.saveResponse(
+          state.current!.id,
+          step,
+          { ...mutation(state.current!.revision), value: true, submitted: true },
+          ctx,
+        );
+      const skippedOptional = await service.act(
         state.current!.id,
-        step,
-        { ...mutation(state.current!.revision), value: true, submitted: true },
+        { ...mutation(state.current!.revision), kind: "complete" },
         ctx,
       );
-    const skippedOptional = await service.act(
-      state.current!.id,
-      { ...mutation(state.current!.revision), kind: "complete" },
-      ctx,
-    );
-    expect(skippedOptional.outcome).toBe("applied");
-    expect(skippedOptional.state.current!.optionalFollowUp).toBeUndefined();
-    expect(
-      await database.db.select().from(reminders).where(eq(reminders.userId, ctx.principal.userId)),
-    ).toHaveLength(1);
-  });
+      expect(skippedOptional.outcome).toBe("applied");
+      expect(skippedOptional.state.current!.optionalFollowUp).toBeUndefined();
+      expect(
+        await database.db
+          .select()
+          .from(reminders)
+          .where(eq(reminders.userId, ctx.principal.userId)),
+      ).toHaveLength(1);
+    },
+  );
   it("keeps invalid reminder completion atomic, recovers a late sync, and settles empty days", async () => {
     const ctx = await account("later@example.com");
     clock = new Date("2026-10-16T12:00:00Z");

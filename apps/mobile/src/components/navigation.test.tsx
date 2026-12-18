@@ -14,6 +14,7 @@ import WorkspaceLayout from "../app/(workspaces)/_layout";
 import { MobileDataProvider } from "../features/tasks/data";
 import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { WorkspaceAddButton } from "./workspace-add-button";
+import { useWorkspaceListPadding } from "./workspace-clearance";
 import { WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
 
@@ -36,6 +37,7 @@ const h = vi.hoisted(() => ({
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
+  bottom: 34,
   reduced: false,
   navigate: vi.fn(),
   replace: vi.fn(),
@@ -54,16 +56,24 @@ const h = vi.hoisted(() => ({
   responders: [] as PanResponderCallbacks[],
   animations: [] as { duration: number; direction: number; useNativeDriver: boolean }[],
   changeReduced: undefined as undefined | ((value: boolean) => void),
+  financeBadge: undefined as undefined | { value: string; label: string },
 }));
 vi.mock("expo-router", () => ({
   router: { replace: h.replace, navigate: h.navigate, push: h.push, setParams: h.setParams },
   usePathname: () => h.path,
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
-  Stack: () => <div data-testid="page-stack" />,
+  Stack: () => <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />,
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
+  useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
+  SafeAreaInsetsContext: {
+    Provider: ({ children, value }: PropsWithChildren<{ value: { bottom: number } }>) => (
+      <div data-testid="page-insets" data-bottom={value.bottom}>
+        {children}
+      </div>
+    ),
+  },
 }));
 vi.mock("expo-haptics", () => ({ selectionAsync: h.selection }));
 vi.mock("sonner-native", () => ({ toast: h }));
@@ -90,6 +100,14 @@ vi.mock("./workspace-picker", () => ({
     <span data-testid="native-picker" data-selected={selected} />
   ),
 }));
+vi.mock("./page-bar-backdrop", () => ({
+  PageBarBackdrop: ({ color }: { color: string }) => (
+    <div data-testid="page-bar-backdrop" data-color={color} />
+  ),
+}));
+vi.mock("../features/finances/conversation-unread", () => ({
+  useAssistantBadge: () => h.financeBadge,
+}));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
   GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
@@ -112,6 +130,9 @@ vi.mock("react-native", async () => {
     useEffect(() => {
       onLayout?.();
     }, [onLayout]);
+    if ("pointerEvents" in props && props.pointerEvents === "box-none" && "style" in props) {
+      return <div style={Object.assign({}, ...[props.style].flat())}>{children}</div>;
+    }
     return <native.View {...props}>{children}</native.View>;
   }
   function Button(
@@ -186,6 +207,7 @@ beforeEach(() => {
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
+  h.bottom = 34;
   h.reduced = false;
   h.responders = [];
   h.animations = [];
@@ -642,7 +664,7 @@ it("routes dock dragging to a page and ignores a release outside its bounds", as
   act(() => dock.onPanResponderTerminate?.(event(), gesture()));
 });
 
-it("keeps shared search chrome around the page stack and uses the dock only on web", () => {
+it("keeps shared search chrome around the page stack and the page-backed dock on every platform", () => {
   h.path = "/tasks";
   const { rerender } = render(
     <MobileDataProvider>
@@ -659,8 +681,30 @@ it("keeps shared search chrome around the page stack and uses the dock only on w
     </MobileDataProvider>,
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
-  expect(screen.queryByRole("tab", { name: "projects" })).not.toBeInTheDocument();
+  // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
+  expect(screen.getByRole("tab", { name: "projects" })).toBeVisible();
+  expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
+  // Pages scroll under the dock, and its icon row joins the home indicator inset.
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(52 + 34));
+  for (const glass of screen.queryAllByTestId("glass"))
+    expect(glass.contains(screen.getByRole("tablist"))).toBe(false);
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
+});
+
+it("shows no dock on Today and badges only the named Finance page", () => {
+  h.path = "/";
+  const view = render(<WorkspaceDock />);
+  expect(screen.queryByRole("tablist")).toBeNull();
+  view.unmount();
+  h.path = "/finances";
+  h.financeBadge = { value: "3", label: "3 unread messages" };
+  render(<WorkspaceDock />);
+  expect(screen.getByRole("tab", { name: "assistant, 3 unread messages" })).toHaveTextContent("3");
+  expect(screen.getByRole("tab", { name: "spending" })).not.toHaveTextContent(/\d/);
+  expect(
+    screen.getByRole("tab", { name: "overview" }).querySelector("[data-icon]"),
+  ).toHaveAttribute("data-filled", "true");
+  h.financeBadge = undefined;
 });
 
 it("routes Finance account search to the real account list without a results list", async () => {
@@ -795,6 +839,61 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
   );
   expect(h.animations).toHaveLength(count + 1);
 });
+
+it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
+  h.platform.OS = "ios";
+  h.path = "/mail/chat";
+  render(
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>,
+  );
+  await act(async () => {});
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", "34");
+});
+
+it.each([0, 4, 34])(
+  "reserves the web row in flow at a %i-point inset and keeps blur off the composer",
+  (bottom) => {
+    h.bottom = bottom;
+    h.path = "/finances/assistant";
+    const view = render(<WorkspaceDock />);
+    const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
+    const reserved = 52 + Math.max(8, bottom);
+    expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
+    expect(slot()).not.toHaveStyle({ position: "absolute" });
+    h.path = "/finances/spending";
+    view.rerender(<WorkspaceDock />);
+    expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
+  },
+);
+
+it.each([
+  ["/tasks", 0, 120],
+  ["/tasks/projects", 34, 154],
+  ["/tasks/lists", 50, 170],
+  ["/tasks/views", 34, 142],
+  ["/", 34, 100],
+] as const)(
+  "allows the final row on %s to scroll past the dock and capture with inset %i",
+  async (path, bottom, padding) => {
+    h.path = path;
+    h.bottom = bottom;
+    h.platform.OS = "ios";
+    render(
+      <MobileDataProvider>
+        <WorkspaceLayout />
+      </MobileDataProvider>,
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
+    expect(screen.getByTestId("page-insets")).toHaveAttribute(
+      "data-bottom",
+      String(bottom + (path === "/" ? 0 : 52)),
+    );
+  },
+);
 
 function SwitchProbe() {
   const motion = useWorkspaceMotion();

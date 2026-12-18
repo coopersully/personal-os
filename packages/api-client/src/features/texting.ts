@@ -38,7 +38,13 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
         nextCheckAt?: string;
         queued: number;
         messages: (W extends "mail"
-          ? Pick<TextMessage, "id" | "text" | "direction">
+          ? Pick<TextMessage, "id" | "text" | "direction"> & {
+              authorKind: "person" | "agent";
+              /** On agent messages: the agent the message speaks as, such as "mail". */
+              author?: string;
+              /** On agent replies: which registered run answered, such as "Mail agent on Codex". */
+              answeredBy?: string | null;
+            }
           : TextMessage)[];
         before: string | null;
       }>(

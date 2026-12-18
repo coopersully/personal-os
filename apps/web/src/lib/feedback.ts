@@ -51,6 +51,14 @@ const knownCorrections: Record<string, { field: string; message: string }> = {
     field: "email",
     message: "That email address is already in use. Enter another email address.",
   },
+  "Check the verification code and try again.": {
+    field: "phoneCode",
+    message: "That code didn’t match. Check the code from your text message.",
+  },
+  "Request a new phone verification code.": {
+    field: "phoneCode",
+    message: "This code can no longer be used. Select Send another code.",
+  },
   "An account with this email already exists.": {
     field: "email",
     message: "That email address is already in use. Sign in or enter another email address.",

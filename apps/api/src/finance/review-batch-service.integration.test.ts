@@ -797,6 +797,154 @@ describe.sequential("durable Finance review batches", () => {
       f.service.preview({ idempotencyKey: randomUUID(), decisions: [f.vaultDecision] }, f.context),
     ).rejects.toThrow(/unique/);
   });
+  async function duplicatePairFixture(outs: number, ins: number) {
+    const f = await vaultPairFixture();
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "To Fuck It Fund Vault", reconciliationStatus: "candidate" })
+      .where(eq(financeTransactions.id, f.left.id));
+    const copy = async (row: typeof f.left, overrides: Partial<typeof f.left> = {}) => {
+      const {
+        id: _id,
+        contextualRevision: _revision,
+        ...rest
+      } = required(await transaction(row.id));
+      return required(
+        (
+          await database.db
+            .insert(financeTransactions)
+            .values({ ...rest, ...overrides })
+            .returning()
+        )[0],
+      );
+    };
+    const outLegs = [required(await transaction(f.left.id))];
+    const inLegs = [required(await transaction(f.right.id))];
+    while (outLegs.length < outs) outLegs.push(await copy(f.left));
+    while (inLegs.length < ins) inLegs.push(await copy(f.right));
+    const pair = async (
+      out: typeof f.left,
+      income: typeof f.left,
+    ): Promise<FinanceReviewBatchDecision> => {
+      const left = required(await transaction(out.id));
+      const right = required(await transaction(income.id));
+      return {
+        ...f.vaultDecision,
+        transactionId: left.id,
+        expectedTransactionUpdatedAt: left.updatedAt.toISOString(),
+        expectedTransactionRevision: left.contextualRevision.toString(),
+        counterpartTransactionId: right.id,
+        expectedCounterpartUpdatedAt: right.updatedAt.toISOString(),
+        expectedCounterpartRevision: right.contextualRevision.toString(),
+      } as FinanceReviewBatchDecision;
+    };
+    return { ...f, outLegs, inLegs, copy, pair };
+  }
+  it("pairs interchangeable same-day duplicate legs one to one in one batch", async () => {
+    const f = await duplicatePairFixture(2, 2);
+    const [out1, out2] = f.outLegs.map(required);
+    const [in1, in2] = f.inLegs.map(required);
+    const preview = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: [
+          await f.pair(required(out1), required(in1)),
+          await f.pair(required(out2), required(in2)),
+        ],
+      },
+      f.context,
+    );
+    expect(preview.pendingCount).toBe(2);
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }, { status: "applied" }],
+    });
+    const rows = await Promise.all(
+      [out1, in1, out2, in2].map(async (row) => required(await transaction(required(row).id))),
+    );
+    const groups = rows.map((row) => row.transferGroupId);
+    expect(groups.every(Boolean)).toBe(true);
+    expect(groups[0]).toBe(groups[1]);
+    expect(groups[2]).toBe(groups[3]);
+    expect(groups[0]).not.toBe(groups[2]);
+  });
+  it("pairs two of three duplicate outs and rejects the surplus leg", async () => {
+    const f = await duplicatePairFixture(3, 2);
+    const [out1, out2, out3] = f.outLegs.map(required);
+    const [in1, in2] = f.inLegs.map(required);
+    const preview = await f.service.preview(
+      {
+        idempotencyKey: randomUUID(),
+        decisions: [
+          await f.pair(required(out2), required(in1)),
+          await f.pair(required(out3), required(in2)),
+        ],
+      },
+      f.context,
+    );
+    await expect(
+      f.service.execute(
+        preview.id,
+        { fingerprint: preview.fingerprint, confirmTransferPairs: true },
+        f.context,
+      ),
+    ).resolves.toMatchObject({
+      status: "completed",
+      outcomes: [{ status: "applied" }, { status: "applied" }],
+    });
+    for (const income of [in1, in2])
+      await expect(
+        f.service.preview(
+          {
+            idempotencyKey: randomUUID(),
+            decisions: [await f.pair(required(out1), required(income))],
+          },
+          f.context,
+        ),
+      ).rejects.toThrow(/unique/);
+    expect(await transaction(required(out1).id)).toMatchObject({ transferGroupId: null });
+  });
+  it("keeps rejecting duplicate counterparts that differ by posting day or account", async () => {
+    const dated = await duplicatePairFixture(2, 1);
+    await dated.copy(required(dated.inLegs[0]), { transactionDate: "2026-10-25" });
+    await expect(
+      dated.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await dated.pair(required(dated.outLegs[0]), required(dated.inLegs[0]))],
+        },
+        dated.context,
+      ),
+    ).rejects.toThrow(/unique/);
+    const moved = await duplicatePairFixture(2, 1);
+    const income = required(moved.inLegs[0]);
+    const savings = required(
+      await database.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.id, income.accountId),
+      }),
+    );
+    const { id: _id, providerAccountId: _remote, contextualRevision: _rev, ...account } = savings;
+    const [vault] = await database.db
+      .insert(financeAccounts)
+      .values({ ...account, name: "Vault", providerAccountId: `account-${randomUUID()}` })
+      .returning();
+    await moved.copy(income, { accountId: required(vault).id });
+    await expect(
+      moved.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [await moved.pair(required(moved.outLegs[0]), income)],
+        },
+        moved.context,
+      ),
+    ).rejects.toThrow(/unique/);
+  });
   it("does not execute a legacy approval without the saved pair attestation", async () => {
     const f = await pairFixture();
     const preview = await f.service.preview(

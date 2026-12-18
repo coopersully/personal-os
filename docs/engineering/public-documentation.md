@@ -101,6 +101,20 @@ advertising, and non-transferable SMS consent. Changes to those commitments requ
 The operator should review jurisdiction-specific legal requirements before treating these general
 terms as a complete legal program; no jurisdiction, arbitration scheme, or legal entity was invented.
 
+## Waitlist and invitations
+
+The public form collects a name, email and intended use. Resend delivers a 30-minute confirmation link. Opening the link shows a confirmation button. Submitting it consumes the single-use token and admits the normalized email if it is eligible. The API deletes undelivered challenges on failure and purges expired ones at startup and every minute. Earlier unverified entries must confirm before an owner can use the waitlist invitation flow.
+
+Public requests open together with the browser confirmation page: the API accepts them only when its `waitlistRequests` configuration is set, and the release that ships the page sets it, so no one receives a link the web app cannot open.
+
+An owner issues an invitation for the verified address from account settings. The invitation records its delivery when it is issued: only an invitation created after the address confirmed its waitlist request is emailed and marked `waitlist_email`. A manual invitation stays manual even if the address joins the waitlist later; it redeems without a phone check and keeps ordinary email verification. Configured owners can still create the first account without a code after confirming a waitlist request. The emailed signup link opens registration with the saved name and email. The invitee requests a Twilio Verify code and submits it with their password. Both web shells remove the invitation fragment before startup. If the early script is unavailable, the signup form reads and replaces the fragment while preserving the return destination. A signed-in redirect or account recovery discards the pending invitation. Reopening the clean signup URL requires manual entry. Account creation encrypts the normalized phone, claims its keyed fingerprint and consumes the invitation together. Phone verification needs `TWILIO_VERIFY_SERVICE_SID`; without it the phone endpoint returns 503 even if Twilio account credentials are set. A code Verify no longer holds asks the invitee to send another code. The fingerprint uses `APP_ENCRYPTION_KEY`, so see the rotation warning in `docs/deployment.md`. Before serving requests, the API seals and clears any account phones saved by migration 0222. Agent Texting has its own consent and enrollment flow.
+
+The request endpoint returns 429 after three attempts per recipient in 15 minutes, including failed sends. This limit is local to each API instance. Delivery failure returns 503. A successful request means the mail provider accepted the message. Only confirming its link can admit an address.
+
+### Signup database upgrades
+
+Main through 0228 keeps its existing receipts. The four waitlist SQL files follow in slots 0220 through 0223 (journal entries 34 through 37, snapshots 0034 through 0037). `0224_invitation_delivery` follows as journal entry 38 with snapshot 0038. Databases with a published waitlist prefix after finance glance keep those original receipts. Startup checks the exact prefix timestamps and SQL hashes, then applies the missing main and waitlist migrations in order. Restore rehearsal uses the same plan. Do not run an older binary against a reconciled alternate ledger without verifying its compatibility. Recheck these slots and the snapshot chain whenever main advances.
+
 ## Actual Twilio integration
 
 - `packages/connectors/src/twilio.ts` is the only Twilio SDK boundary: Verify SMS challenge/check,

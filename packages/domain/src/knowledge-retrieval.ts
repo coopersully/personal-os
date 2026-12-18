@@ -103,10 +103,77 @@ export const knowledgePageSchema = z
   .strict();
 export type KnowledgePage = z.infer<typeof knowledgePageSchema>;
 
+/** A bounded review of memories visible to the caller. Read full evidence by record ID. */
+export const knowledgeDreamInputSchema = z.strictObject({
+  limit: z.int().min(1).max(20).optional(),
+  cursor: cursor.optional(),
+});
+export type KnowledgeDreamInput = z.infer<typeof knowledgeDreamInputSchema>;
+export const knowledgeDreamReasons = [
+  "conflict",
+  "validity_ended",
+  "review_due",
+  "tentative",
+  "session_core",
+  "routine_review",
+] as const;
+export const knowledgeUsageSummarySchema = z.strictObject({
+  surfaced30d: z.int().nonnegative(),
+  applied30d: z.int().nonnegative(),
+  appliedLifetime: z.int().nonnegative(),
+  staleApplied30d: z.int().nonnegative(),
+  corrected30d: z.int().nonnegative(),
+  lastAppliedAt: isoDateTimeSchema.nullable(),
+  purposes30d: z.array(knowledgePurposeSchema),
+});
+export type KnowledgeUsageSummary = z.infer<typeof knowledgeUsageSummarySchema>;
+export const knowledgeDreamPageSchema = knowledgePageSchema.omit({ items: true }).extend({
+  items: z
+    .array(
+      knowledgeRecordSchema
+        .pick({
+          id: true,
+          revision: true,
+          status: true,
+          origin: true,
+          ownerHeld: true,
+          core: true,
+          reviewAt: true,
+          validUntil: true,
+          lastConfirmedAt: true,
+        })
+        .extend({
+          usage: knowledgeUsageSummarySchema,
+          reason: z.enum(knowledgeDreamReasons),
+          title: z.string().max(240),
+          excerpt: z.string().max(480),
+        }),
+    )
+    .max(20),
+});
+
 export const knowledgeRecordReferenceSchema = z
   .object({ recordId: idSchema, revision: z.int().positive() })
   .strict();
 export type KnowledgeRecordReference = z.infer<typeof knowledgeRecordReferenceSchema>;
+export const usedMemoriesSchema = z
+  .array(knowledgeRecordReferenceSchema)
+  .min(1)
+  .max(20)
+  .refine(
+    (refs) => new Set(refs.map((ref) => ref.recordId.toLowerCase())).size === refs.length,
+    "Reference each memory once per outcome.",
+  );
+export const recordMemoryUseSchema = z.strictObject({
+  outcomeId: z.uuid().transform((id) => id.toLowerCase()),
+  purpose: knowledgePurposeSchema,
+  usedMemories: usedMemoriesSchema,
+});
+export type RecordMemoryUseInput = z.infer<typeof recordMemoryUseSchema>;
+export const memoryUseReceiptSchema = z.strictObject({
+  outcomeId: z.uuid(),
+  recorded: z.int().min(1).max(20),
+});
 export const knowledgeContextReasonSchema = z.enum([
   "stated",
   "inferred",

@@ -172,8 +172,127 @@ describe.sequential("workspace decision routes", () => {
     });
   });
 
+  let taskSource: string | undefined;
+  const freshTaskProposal = async () => {
+    taskSource ??= (await seededTaskProposal()).sourceId;
+    const task = await tasks.get(taskSource, owner);
+    const input = {
+      id: crypto.randomUUID(),
+      workspace: "tasks" as const,
+      sourceId: taskSource,
+      expectedSourceRevision: String(task.revision),
+      scheduledAt: "2026-11-26T16:00:00.000Z",
+      reason: "A quiet hour for it.",
+    };
+    expect((await post("/v1/decisions/schedule/tasks", input)).status).toBe(200);
+    return { input, task };
+  };
+  const listed = async (w: "tasks" | "calendar") =>
+    ((await (await app.request(`/v1/decisions/schedule/${w}`)).json()) as ScheduleProposal[]).map(
+      (row) => row.id,
+    );
+
+  it("undoes a declined proposal by reopening it, once, inside the undo window", async () => {
+    const { input } = await freshTaskProposal();
+    const path = `/v1/decisions/schedule/tasks/${input.id}`;
+    expect((await post(`${path}/answer`, { choice: "decline" })).status).toBe(200);
+    expect(await listed("tasks")).not.toContain(input.id);
+    const undone = await post(`${path}/undo`, {});
+    expect(undone.status).toBe(200);
+    await expect(undone.json()).resolves.toMatchObject({ id: input.id, status: "pending" });
+    expect(await listed("tasks")).toContain(input.id);
+    // Undoing a pending proposal is a no-op that reports the current state.
+    await expect((await post(`${path}/undo`, {})).json()).resolves.toMatchObject({
+      status: "pending",
+    });
+    // Outside the window the answer stands.
+    expect((await post(`${path}/answer`, { choice: "decline" })).status).toBe(200);
+    await database.db
+      .update(workspaceScheduleProposals)
+      .set({ answeredAt: new Date(clock.getTime() - 3 * 60_000) })
+      .where(eq(workspaceScheduleProposals.id, input.id));
+    const late = await post(`${path}/undo`, {});
+    expect(late.status).toBe(409);
+    await expect(late.json()).resolves.toMatchObject({
+      error: { message: "The time to undo this decision has passed." },
+    });
+    await expect((await app.request(path)).json()).resolves.toMatchObject({ status: "declined" });
+  });
+
+  it("undoes an accepted task proposal by moving the task back and reopening it", async () => {
+    const { input, task } = await freshTaskProposal();
+    const path = `/v1/decisions/schedule/tasks/${input.id}`;
+    expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(200);
+    expect((await tasks.get(input.sourceId, owner)).scheduledAt).toBe(input.scheduledAt);
+    const undone = await post(`${path}/undo`, {});
+    expect(undone.status).toBe(200);
+    const restored = await tasks.get(input.sourceId, owner);
+    expect(restored.scheduledAt).toBe(task.scheduledAt);
+    await expect(undone.json()).resolves.toMatchObject({
+      status: "pending",
+      expectedSourceRevision: String(restored.revision),
+    });
+    // The reopened question is current again and can be answered once more.
+    expect(await listed("tasks")).toContain(input.id);
+    expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(200);
+    expect((await tasks.get(input.sourceId, owner)).scheduledAt).toBe(input.scheduledAt);
+    // A later change to the task makes the answer final.
+    const moved = await tasks.get(input.sourceId, owner);
+    await tasks.update(
+      input.sourceId,
+      { scheduledAt: "2026-11-27T09:00:00.000Z", expectedRevision: moved.revision },
+      { principal, requestId: "moved" },
+    );
+    const refused = await post(`${path}/undo`, {});
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      error: { message: "This changed since you answered." },
+    });
+    await expect((await app.request(path)).json()).resolves.toMatchObject({ status: "accepted" });
+  });
+
+  it("undoes an accepted calendar proposal by moving the event back", async () => {
+    const calendarRows = (await (
+      await app.request("/v1/decisions/schedule/calendar")
+    ).json()) as ScheduleProposal[];
+    const proposal = calendarRows[0];
+    if (!proposal?.previousAt) throw new Error("Missing seeded calendar proposal");
+    const path = `/v1/decisions/schedule/calendar/${proposal.id}`;
+    expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(200);
+    const read = () =>
+      database.db.query.calendarEvents.findFirst({
+        where: (events, { eq: same }) => same(events.id, proposal.sourceId),
+      });
+    expect((await read())?.startsAt.toISOString()).toBe(proposal.scheduledAt);
+    const undone = await post(`${path}/undo`, {});
+    expect(undone.status).toBe(200);
+    await expect(undone.json()).resolves.toMatchObject({ status: "pending" });
+    const event = await read();
+    expect(event?.startsAt.toISOString()).toBe(new Date(proposal.previousAt).toISOString());
+    expect(await listed("calendar")).toContain(proposal.id);
+  });
+
+  it("requires write access to undo", async () => {
+    const { input } = await freshTaskProposal();
+    const path = `/v1/decisions/schedule/tasks/${input.id}`;
+    expect((await post(`${path}/answer`, { choice: "decline" })).status).toBe(200);
+    const original = principal;
+    principal = {
+      ...principal,
+      scopes: new Set<AccessScope>(["tasks:read"]),
+    };
+    try {
+      expect((await post(`${path}/undo`, {})).status).toBe(403);
+    } finally {
+      principal = original;
+    }
+    expect(
+      (await post(`/v1/decisions/schedule/tasks/${crypto.randomUUID()}/undo`, {})).status,
+    ).toBe(404);
+  });
+
   it("refuses an approval whose proposal was settled while the source update ran", async () => {
-    const seeded = await seededTaskProposal();
+    const { input: seeded } = await freshTaskProposal();
     const update = vi
       .spyOn(tasks, "update")
       .mockImplementationOnce(async (_id, _input, _context, confirmDecision) => {

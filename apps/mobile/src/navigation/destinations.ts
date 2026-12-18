@@ -84,6 +84,7 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   appearance: "/settings",
   notifications: "/settings/notifications",
   texting: "/settings/texting",
+  "active-cards": null,
   wallpaper: null,
   desktop: null,
   pet: null,

@@ -133,6 +133,9 @@ hints, not access checks:
   `knowledge:read`, a `memory` section: the compact session-start core of lasting memories, the tag
   index with counts, totals and truncation flags, capped at 4 KiB;
 - `search_user_knowledge` finds memory by text and tags, and `get_knowledge` reads one record;
+- `record_memory_use` reports exact memory revisions applied to a single outcome. Finance cards also accept `usedMemories` in their publish call.
+- `dream_memories` returns a paged consolidation review with reasons, excerpts and revisions.
+  Read the [dream review workflow](product/user-knowledge.md#dream-review) before applying edits.
 - `get_context_for_intent` returns a bounded context pack for an optional purpose and target;
 - `save_knowledge` saves typed memory with 1-8 tags, active at once;
 - `update_knowledge` revises, supersedes, disputes, archives, unarchives, restricts or raises the
@@ -434,7 +437,11 @@ the latest plan, including an explicit incomplete draft, and `get_finance_budget
 retain resource/allocation identities and relationships, balance to the cent, and create
 versioned proposals. `get_finance_inbox` returns transaction-backed cases and the exact next
 question. `answer_finance_review` submits a typed classification, relationship, profile update,
-clarification, or dismissal; it returns the next authoritative Inbox state. The portal offers
+clarification, or dismissal; it returns the next authoritative Inbox state. For two minutes,
+`undo_finance_review_answer` reverses a dismissal or a category answer given by the same actor
+(category, breakdown and classification restored, case reopened with its earlier note); the case's
+`resolutionProvenance.undo.until` says whether an answer has an inverse. Maintenance-issued
+questions and link or profile answers have none. The portal offers
 bounded classification, relationship, clarification, and dismissal forms. Older questions and
 approvals remain available separately and are not added to the canonical Inbox count.
 
@@ -858,7 +865,11 @@ Capped lists report their totals. `get_finance_review_queue` and `list_attention
 `total` and `nextOffset`. `list_finance_questions` and `list_finance_action_reviews` return pending
 items with the pending `total` and page with `after`. `get_finance_status` lists pending questions
 whose stored form no longer reads in `details.unreadableQuestions`, with the fields that failed,
-and counts them as awaiting input instead of dropping them. `list_activity` pages to the oldest
+and counts them as awaiting input instead of dropping them. `get_finance_status` shows at most
+three interview `questions`, pending action questions first, while `work.awaitingInput` counts
+every one; `list_finance_questions` pages all pending questions oldest first. `get_finance_inbox`
+highlights up to three cases, one per merchant ranked by combined impact, in the slots pending
+questions leave; `remainingWork.count` is every open case and `get_finance_review_queue` pages them. `list_activity` pages to the oldest
 event with `nextCursor`. `read_text_conversation` pages older history with `beforeCursor`.
 
 Mail lists its items behind every count. `get_mail_status` shows the first 100 open questions and

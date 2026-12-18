@@ -260,6 +260,10 @@ type Options = {
     ) => Promise<FinancePositionEvidence>;
   };
   status: FinanceStatusReader;
+  /** Records today's forecast and scores ended ones; optional so older composition still runs. */
+  forecasts?: {
+    recordAndScoreFinanceForecasts: (userId: string, at: Date) => Promise<unknown>;
+  };
 };
 
 export type FinanceMaintenanceDispatchBatchResult = {
@@ -532,6 +536,7 @@ export function createFinanceMaintenanceService({
   periodReviews,
   position,
   status,
+  forecasts,
 }: Options) {
   async function currentStatus(userId: string, scope: MaintenanceScope) {
     return status.getFinanceStatus(userId, scope);
@@ -871,6 +876,12 @@ export function createFinanceMaintenanceService({
           });
         }
         const result = await resultFor(run, observed);
+        try {
+          await forecasts?.recordAndScoreFinanceForecasts(run.userId, now());
+        } catch {
+          // Forecast scoring is evidence, not upkeep: unscored rows stay durable and the next
+          // completed pass retries them, so a failure here must not fail the person's upkeep.
+        }
         return maintenance.settle({
           claimId,
           result,

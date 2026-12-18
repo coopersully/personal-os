@@ -444,9 +444,32 @@ describe("Finance section states", () => {
   });
 
   it("shows health and review work empty states without hiding the controls", async () => {
+    api.getFinanceLedgerHealth.mockResolvedValue({
+      asOf: "2026-12-18T12:00:00Z",
+      balanceOnlyAccounts: 0,
+      candidateTransfers: 0,
+      missingProvenance: 0,
+      pendingTransactions: 0,
+      possibleDuplicates: 0,
+      staleAccounts: 0,
+      unresolvedReviews: 0,
+      balanceReconciliation: [],
+      forecastAccuracy: { scored: 0, hits: 0, hitRate: null, unmeasured: 0, pending: 0 },
+    });
     const { unmount } = renderPage("/finances/transactions?checks=1");
     await screen.findByRole("button", { name: "Transaction view: Table" });
-    expect(screen.queryByRole("button", { name: "Transaction checks" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Balance evidence incomplete")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review ledger evidence" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText("No account balance evidence is available to check.")).toBeVisible();
+    expect(screen.getByText(/No measured periods yet/)).toBeVisible();
+    expect(screen.queryByText("All checks clear")).not.toBeInTheDocument();
+    expect(screen.queryByText(/assessed account balances reconciled/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Account connections and balance coverage" }),
+    ).toHaveAttribute("href", "/finances/accounts");
     unmount();
     renderPage("/finances/review");
     expect(await screen.findByText("Nothing needs review")).toBeVisible();

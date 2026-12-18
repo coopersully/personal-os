@@ -339,4 +339,75 @@ describe("revisioned observations", () => {
     expect(applyObservation(erased, replay, explicitGrant)).toEqual(erased);
     expect(applyObservation(erased, erase, context)).toEqual(erased);
   });
+  it("rejects tracker substitution through erased sources, explicit links and conflicting bindings", () => {
+    const trackerA = { ...definition, sensitive: true };
+    const trackerB = { ...definition, id: "tracker-b", sensitive: true };
+    const authority = {
+      ...context,
+      writableTrackerIds: [trackerA.id, trackerB.id],
+      trackerDefinitions: [trackerA, trackerB],
+    };
+    const original = chart("18", true, 1);
+    if (original.kind !== "record") throw new Error("fixture");
+    const state = applyObservation(
+      { records: [] },
+      { ...original, definition: trackerA },
+      authority,
+    );
+    const idA = state.records[0]?.id ?? "missing";
+    const erased = applyObservation(
+      state,
+      { kind: "erase", id: idA, requestId: "erase", expectedRevision: 1 },
+      authority,
+    );
+    const onlyB = {
+      ...authority,
+      actorId: "agent",
+      writableTrackerIds: [trackerB.id],
+      sensitiveTrackerIds: [trackerB.id],
+    };
+    const forged = { ...original, actorId: "agent", definition: trackerB };
+    const before = JSON.stringify(erased);
+    expect(() => applyObservation(erased, forged, onlyB)).toThrow("Observation unavailable");
+    expect(() =>
+      applyObservation(
+        erased,
+        {
+          ...forged,
+          source: { kind: "direct", id: "fresh" },
+          linkedObservationId: "nonexistent",
+          expectedRevision: 2,
+        },
+        onlyB,
+      ),
+    ).toThrow("Observation unavailable");
+    expect(() =>
+      applyObservation(
+        erased,
+        {
+          ...forged,
+          source: { kind: "direct", id: "fresh" },
+          linkedObservationId: idA,
+          expectedRevision: 2,
+        },
+        onlyB,
+      ),
+    ).toThrow("Observation unavailable");
+    const two = applyObservation(
+      erased,
+      {
+        ...original,
+        source: { kind: "direct", id: "tracker-b-source" },
+        definition: trackerB,
+        requestId: "b",
+      },
+      authority,
+    );
+    const idB = two.records.find((entry) => entry.definition.id === trackerB.id)?.id ?? "missing";
+    expect(() =>
+      applyObservation(two, { ...forged, linkedObservationId: idB, expectedRevision: 1 }, onlyB),
+    ).toThrow("Observation unavailable");
+    expect(JSON.stringify(erased)).toBe(before);
+    expect(two.records.find((entry) => entry.id === idA)?.history).toEqual([]);
+  });
 });

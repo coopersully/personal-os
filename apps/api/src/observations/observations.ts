@@ -157,9 +157,12 @@ export function applyObservation(
         )
       : undefined;
   if (command.kind === "record" && command.linkedObservationId && !linked)
-    throw new Error("Linked observation unavailable");
-  if (record && linked && record.id !== linked.id) throw new Error("Source already bound");
+    throw new Error("Observation unavailable");
+  if (record && linked && record.id !== linked.id) throw new Error("Observation unavailable");
   const target = record ?? linked;
+  // Validate the bound tracker before any erased-source replay shortcut or supplied-tracker grant.
+  if (command.kind === "record" && target && target.definition.id !== command.definition.id)
+    throw new Error("Observation unavailable");
   const trackerId = command.kind === "record" ? command.definition.id : target?.definition.id;
   const definition = context.trackerDefinitions.find((tracker) => tracker.id === trackerId);
   if (!definition || !context.writableTrackerIds.includes(definition.id))

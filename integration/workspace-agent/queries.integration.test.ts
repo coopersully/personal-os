@@ -80,13 +80,11 @@ describe("discovered workspace query execution", () => {
       arguments: { runId: data.run.id },
     });
     expect(progressed.isError, JSON.stringify(progressed)).not.toBe(true);
+    // Commitments and the protection policy are person-supplied facts this fixture never
+    // provides. Preflight skips the position work that needs them, so the run keeps going to
+    // the agent challenge instead of blocking on finance_position_evidence_unavailable.
     expect(progressed.structuredContent).toMatchObject({
-      result: {
-        run: {
-          status: "blocked",
-          settledResult: { code: "finance_position_evidence_unavailable" },
-        },
-      },
+      result: { run: { status: "awaiting_agent_challenge", settledResult: null } },
     });
   });
   it("executes every zero-required-input read against the authenticated migrated database", async () => {

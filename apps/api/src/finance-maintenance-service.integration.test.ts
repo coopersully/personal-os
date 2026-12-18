@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import {
   accessTokens,
+  attentionItems,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
@@ -38,10 +39,11 @@ import type {
   MaintenanceScope,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createAutomationHostService } from "./automation-host-service.js";
 import { AppError } from "./errors.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
+import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import {
   createFinanceMaintenanceService,
   type FinanceMaintenanceOperations,
@@ -56,11 +58,12 @@ const categoryId = "22222222-2222-4222-8222-222222222222";
 
 const positionFact = (
   quality: "verified" | "qualified" | "unavailable" = "verified",
+  unavailableReasons: FinancePositionEvidence["cash"]["reasons"] = ["source_unavailable"],
 ): FinancePositionEvidence["cash"] => ({
   cents: quality === "unavailable" ? null : 10_000,
   currency: "USD",
   quality,
-  reasons: quality === "unavailable" ? ["missing_commitments"] : [],
+  reasons: quality === "unavailable" ? unavailableReasons : [],
   sources: [{ id: crypto.randomUUID(), revision: `sha256:${"f".repeat(64)}` }],
 });
 
@@ -98,6 +101,16 @@ function positionEvidence(
     debt: fact("debt"),
     investments: fact("investments"),
     netWorth: fact("netWorth"),
+  };
+}
+
+/** The production producer today: owner-only commitments and protection are never supplied. */
+function personFactGapEvidence(scope: FinancePositionEvidence["scope"]): FinancePositionEvidence {
+  return {
+    ...positionEvidence(scope),
+    committed: positionFact("unavailable", ["missing_commitments"]),
+    protected: positionFact("unavailable", ["missing_protection_policy"]),
+    spendable: positionFact("unavailable", ["missing_commitments", "missing_protection_policy"]),
   };
 }
 
@@ -2211,7 +2224,7 @@ describe.sequential("Finance maintenance service", () => {
       settledResult: {
         code: "finance_position_evidence_unavailable",
         position: {
-          facts: { committed: { quality: "unavailable", reasons: ["missing_commitments"] } },
+          facts: { committed: { quality: "unavailable", reasons: ["source_unavailable"] } },
           scope: { accountIds: [], from: "2026-08-10", through: "2026-08-12" },
         },
       },
@@ -2234,6 +2247,189 @@ describe.sequential("Finance maintenance service", () => {
     });
     expect(deps.position.readPosition).toHaveBeenCalledTimes(2);
     expect(deps.challenge.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  async function completeQuestionRun(
+    service: ReturnType<typeof createFinanceMaintenanceService>,
+    workspace: ReturnType<typeof createWorkspaceMaintenanceService>,
+    runId: string,
+  ) {
+    await expect(service.dispatchRun(runId)).resolves.toMatchObject({
+      status: "awaiting_agent_challenge",
+    });
+    await resumeAfterChallenge(workspace, runId);
+    await expect(service.dispatchRun(runId)).resolves.toMatchObject({
+      checkpoint: { phase: "health_refresh" },
+      status: "queued",
+    });
+    return service.dispatchRun(runId);
+  }
+
+  function personFactDeps() {
+    const deps = requiredServices();
+    deps.challenge.resolve.mockImplementation(async () => ({
+      candidateId: crypto.randomUUID(),
+      candidateRevision: `sha256:${"b".repeat(64)}`,
+      questions: 1,
+    }));
+    return deps;
+  }
+
+  async function openPersonFactQuestions(ownerId: string) {
+    return database.db
+      .select()
+      .from(attentionItems)
+      .where(
+        and(
+          eq(attentionItems.userId, ownerId),
+          eq(attentionItems.relatedEntityType, "finance_person_fact"),
+          eq(attentionItems.status, "open"),
+        ),
+      )
+      .orderBy(attentionItems.title);
+  }
+
+  it("finishes upkeep with questions when owner-only facts are missing, asking once across runs", async () => {
+    const ownerId = await createUser("Missing owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    const readMissingPersonFacts = vi.fn(async () => [
+      "commitments" as const,
+      "protection_policy" as const,
+    ]);
+    const refreshed = vi.fn(async () => ({ refreshed: true }));
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+        refreshCashflowForUser: refreshed,
+      }),
+      maintenance: workspace,
+      now: () => now,
+      personFactQuestions: createFinancePersonFactQuestions({ db: database.db, now: () => now }),
+      position: { ...deps.position, readMissingPersonFacts },
+      status: { getFinanceStatus: async () => status() },
+    });
+
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled).toMatchObject({
+      status: "completed_with_questions",
+      settledResult: {
+        code: "needs_person_facts",
+        recovery: "needs_person_facts",
+        missingFacts: ["commitments", "protection_policy"],
+        health: { applicability: "applied", refreshed: true },
+      },
+    });
+    expect(JSON.stringify(settled?.settledResult)).not.toContain("superseded_blockers_cleared");
+    // Preflight knew the facts were missing: no position read, budget or period review ran,
+    // while synchronization, preparation, the challenge and the health refresh still did.
+    expect(readMissingPersonFacts).toHaveBeenCalledTimes(1);
+    expect(deps.position.readPosition).not.toHaveBeenCalled();
+    expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+    expect(deps.challenge.prepare).toHaveBeenCalledTimes(1);
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    const steps = await workspace.listStepRecords(first.id);
+    expect(steps.find((record) => record.step === "preflight")?.result).toMatchObject({
+      personFacts: { missing: ["commitments", "protection_policy"] },
+    });
+    expect(steps.find((record) => record.step === "budget_and_health_projection")).toMatchObject({
+      result: { skipped: "needs_person_facts" },
+      status: "completed",
+    });
+    expect(steps.find((record) => record.step === "period_review")?.result).toEqual({
+      missingFacts: ["commitments", "protection_policy"],
+      skipped: "needs_person_facts",
+    });
+    const asked = await openPersonFactQuestions(ownerId);
+    expect(asked.map((item) => item.source?.remoteId).sort()).toEqual([
+      "finance_person_fact:commitments",
+      "finance_person_fact:protection_policy",
+    ]);
+    expect(asked.every((item) => item.domain === "finances" && item.kind === "follow_up")).toBe(
+      true,
+    );
+    expect(asked.map((item) => item.title).join(" ")).not.toMatch(/Nohmi/);
+
+    // The next scheduled pass reuses the same open questions instead of adding more.
+    const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    expect(second.id).not.toBe(first.id);
+    await expect(completeQuestionRun(service, workspace, second.id)).resolves.toMatchObject({
+      status: "completed_with_questions",
+      settledResult: { recovery: "needs_person_facts" },
+    });
+    const reasked = await openPersonFactQuestions(ownerId);
+    expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
+    expect(
+      (await workspace.listStepRecords(second.id)).find((record) => record.step === "preflight")
+        ?.result,
+    ).toMatchObject({
+      personFacts: { questionIds: expect.arrayContaining(asked.map((item) => item.id)) },
+    });
+
+    // Once the person supplies the facts, upkeep resolves the questions and reads the position.
+    readMissingPersonFacts.mockResolvedValue([]);
+    const third = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(service.dispatchRun(third.id)).resolves.toMatchObject({
+      status: "awaiting_agent_challenge",
+    });
+    expect(await openPersonFactQuestions(ownerId)).toEqual([]);
+    expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
+    expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
+  });
+
+  it("degrades to questions when the projection finds only owner-only facts missing", async () => {
+    const ownerId = await createUser("Projection owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    deps.position.readPosition.mockImplementation(async (_userId, scope) =>
+      personFactGapEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+    );
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+      }),
+      maintenance: workspace,
+      now: () => now,
+      status: { getFinanceStatus: async () => status() },
+    });
+    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(completeQuestionRun(service, workspace, run.id)).resolves.toMatchObject({
+      status: "completed_with_questions",
+      settledResult: {
+        code: "needs_person_facts",
+        missingFacts: ["commitments", "protection_policy"],
+      },
+    });
+    expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
+    expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+  });
+
+  it("keeps genuinely unavailable evidence blocked even when owner-only facts are also missing", async () => {
+    const ownerId = await createUser("Broken evidence and owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    deps.position.readPosition.mockImplementation(async (_userId, scope) => ({
+      ...personFactGapEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+      cash: positionFact("unavailable", ["source_unavailable"]),
+    }));
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations(),
+      maintenance: workspace,
+      now: () => now,
+      status: { getFinanceStatus: async () => status() },
+    });
+    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+      status: "blocked",
+      settledResult: { code: "finance_position_evidence_unavailable" },
+    });
+    expect(deps.challenge.prepare).not.toHaveBeenCalled();
   });
 
   it("restarts canonical budget evaluation after an unavailable dependency recovers", async () => {

@@ -89,12 +89,24 @@ claim completion merely because a process ran. Work that outlives a request uses
 state, leases, idempotency, and recovery. Repeating the same intent must resume or verify prior work
 rather than duplicate it.
 
+A fact only the person can supply is a question, never a block or a failure. When Finance upkeep
+lacks owner-only setup facts (the commitments to set money aside for and the cash protection
+floor), preflight names them before any expensive work, keeps one open Finance question per
+missing fact (reused, never duplicated, across scheduled runs and resolved once the fact exists),
+skips only the position-dependent budget evaluation, verification comparison and period review,
+and still synchronizes, reconciles, prepares, challenges and refreshes health. The run settles
+`completed_with_questions` with recovery `needs_person_facts` and the missing fact ids; it does not
+publish a period review from a partial position. Genuinely unavailable provider evidence still
+blocks.
+
 A `blocked` run is not a resting state. The scheduled maintenance tick re-checks parked Finance and
 Mail runs that have been unchanged for 15 minutes, at most every five minutes per API process, and
 each sweep continues after the last run it checked. Once their blockers clear, a Finance run resumes
 in place when its saved evidence still applies and, for a host-bound run, its schedule and
 connection grant are still live. Otherwise it closes as superseded and the next canonical start
-opens a fresh run. A Mail run is superseded by a queued successor; a host-bound Mail run is left for
+opens a fresh run; its recovery names that next step (`restart_with_current_evidence`,
+`restart_under_current_rulebook`, `reauthorize_host_schedule`, or `needs_person_facts` with the
+missing fact ids for a run parked only on owner-only facts). A Mail run is superseded by a queued successor; a host-bound Mail run is left for
 its host's exact-run retry. Each transition records a system audit event, and status reports the
 run's new state rather than the old blocker.
 

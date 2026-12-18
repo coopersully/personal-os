@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyFinancePositionGaps,
   decideFinanceReviewActionTransition,
   financeBudgetEvaluationCheckpointSchema,
   financeDomainOutcomeSchema,
   financeHumanWorkRefSchema,
   financeMoneyFactReasonCodeSchema,
   financeMoneyFactSchema,
+  financePersonFactIds,
   financePositionEvidenceCheckpointSchema,
   financePositionReadScopeSchema,
   financeReviewActionCandidateSchema,
@@ -1081,5 +1083,37 @@ describe("Finance review action requests", () => {
         false,
       );
     }
+  });
+});
+
+describe("classifyFinancePositionGaps", () => {
+  const verified = { quality: "verified", reasons: [] };
+  it("names every missing owner-only fact and treats its dependants as waiting on the person", () => {
+    expect(
+      classifyFinancePositionGaps({
+        cash: verified,
+        committed: { quality: "unavailable", reasons: ["missing_commitments"] },
+        protected: { quality: "unavailable", reasons: ["missing_protection_policy"] },
+        spendable: {
+          quality: "unavailable",
+          reasons: ["missing_commitments", "missing_protection_policy", "pending_transactions"],
+        },
+      }),
+    ).toEqual({
+      missingPersonFacts: ["commitments", "protection_policy"],
+      unavailableEvidence: [],
+    });
+  });
+
+  it("keeps genuinely unavailable evidence separate and ignores qualified facts", () => {
+    expect(
+      classifyFinancePositionGaps({
+        cash: { quality: "unavailable", reasons: ["source_unavailable"] },
+        debt: { quality: "qualified", reasons: ["stale_evidence"] },
+        committed: { quality: "unavailable", reasons: ["missing_commitments"] },
+        netWorth: { quality: "unavailable", reasons: ["source_unavailable"] },
+      }),
+    ).toEqual({ missingPersonFacts: ["commitments"], unavailableEvidence: ["cash", "netWorth"] });
+    expect(financePersonFactIds).toEqual(["commitments", "protection_policy"]);
   });
 });

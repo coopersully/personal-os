@@ -87,6 +87,45 @@ export const financePositionFactNames = [
   "netWorth",
 ] as const;
 
+/**
+ * Owner-only setup facts that no provider evidence can establish. Their absence is a question for
+ * the person, never broken evidence: upkeep finishes everything else and asks for them.
+ */
+export const financePersonFactIds = ["commitments", "protection_policy"] as const;
+export const financePersonFactIdSchema = z.enum(financePersonFactIds);
+export type FinancePersonFactId = z.infer<typeof financePersonFactIdSchema>;
+
+const financePersonFactByReason: Partial<Record<FinanceMoneyFactReasonCode, FinancePersonFactId>> =
+  {
+    missing_commitments: "commitments",
+    missing_protection_policy: "protection_policy",
+  };
+
+/**
+ * Split unavailable position facts into missing person-supplied facts and genuinely unavailable
+ * evidence. A fact counts as waiting on the person when any of its reasons names a person fact,
+ * because it cannot be computed until that fact exists (spendable depends on both).
+ */
+export function classifyFinancePositionGaps(
+  facts: Readonly<Record<string, { quality: string; reasons: readonly string[] }>>,
+): { missingPersonFacts: FinancePersonFactId[]; unavailableEvidence: string[] } {
+  const missing = new Set<FinancePersonFactId>();
+  const unavailableEvidence: string[] = [];
+  for (const [name, fact] of Object.entries(facts)) {
+    if (fact.quality !== "unavailable") continue;
+    const personFacts = fact.reasons.flatMap((reason) => {
+      const id = financePersonFactByReason[reason as FinanceMoneyFactReasonCode];
+      return id ? [id] : [];
+    });
+    if (personFacts.length === 0) unavailableEvidence.push(name);
+    for (const id of personFacts) missing.add(id);
+  }
+  return {
+    missingPersonFacts: financePersonFactIds.filter((id) => missing.has(id)),
+    unavailableEvidence: unavailableEvidence.toSorted(),
+  };
+}
+
 const financePositionFactCheckpointSchema = financeMoneyFactSchema
   .pick({ quality: true, reasons: true })
   .strict();

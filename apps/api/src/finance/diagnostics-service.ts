@@ -7,19 +7,22 @@ import {
   financeTransactions,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
-import type {
-  ActivityVolume,
-  FinanceConnectionHealth,
-  FinanceDiagnosticNextStep,
-  FinanceLedgerHealth,
-  FinanceLeftoverAccounts,
-  FinanceMissingSourceFacts,
-  FinanceStaleBalances,
-  FinanceStatus,
-  FinanceUpkeepExplanation,
-  MaintenanceScope,
+import {
+  type ActivityVolume,
+  type FinanceConnectionHealth,
+  type FinanceDiagnosticNextStep,
+  type FinanceLedgerHealth,
+  type FinanceLeftoverAccounts,
+  type FinanceMissingSourceFacts,
+  type FinancePersonFactId,
+  type FinanceStaleBalances,
+  type FinanceStatus,
+  type FinanceUpkeepExplanation,
+  financePersonFactIdSchema,
+  type MaintenanceScope,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, notLike, sql } from "drizzle-orm";
+import { z } from "zod";
 import {
   financeAccountDuplicateEvidence,
   inspectFinanceAccountDuplicate,
@@ -36,6 +39,12 @@ type AccountRow = typeof financeAccounts.$inferSelect;
 type ItemRow = typeof financeProviderItems.$inferSelect;
 
 const day = 86_400_000;
+const personFactMessages: Record<FinancePersonFactId, string> = {
+  commitments:
+    "Upkeep finished everything else but needs the person's regular commitments before it can work out what's safe to spend.",
+  protection_policy:
+    "Upkeep finished everything else but needs how much cash the person wants kept protected before it can work out what's safe to spend.",
+};
 const step = (
   label: string,
   tool: string | null,
@@ -425,6 +434,24 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
             : "The last upkeep run stopped before finishing.",
         count: 1,
         nextStep: step("Start upkeep again.", "maintain_finances"),
+      });
+    // Every missing owner-only fact is its own item, so an agent sees them all at once.
+    const personFacts = (() => {
+      const settled = run?.settledResult as { recovery?: unknown; missingFacts?: unknown } | null;
+      if (settled?.recovery !== "needs_person_facts") return [];
+      const parsed = z.array(financePersonFactIdSchema).safeParse(settled.missingFacts);
+      return parsed.success ? parsed.data : [];
+    })();
+    for (const fact of personFacts)
+      blockers.push({
+        code: `needs_person_facts:${fact}`,
+        source: "maintenance",
+        message: personFactMessages[fact],
+        count: 1,
+        nextStep: step(
+          "Ask the person and answer the open Finance question; upkeep keeps running meanwhile.",
+          "list_attention_items",
+        ),
       });
     const open = reviewRows.reduce((sum, row) => sum + row.count, 0);
     const oldest =

@@ -226,7 +226,10 @@ describe("Calendar agent", () => {
     const host = { scheduleId: schedule.id, expectedVersion: schedule.version };
     const human = await connectHumanFinanceClient(f);
     const calendar = await human.createCalendar({ name: "Personal", color: null, timezone: "UTC" });
-    const message = await mailMessage("Dinner", "Booked: table for two, Tue Oct 13 at 7pm.");
+    const message = await mailMessage(
+      "Dinner",
+      "Booked: table for two, Tue Oct 13, 2026 from 19:00 to 21:00 UTC.",
+    );
     const input = {
       host,
       mailMessageId: message.id,
@@ -315,12 +318,24 @@ describe("Calendar agent", () => {
     await refuse();
     await configure({ preferences, sourceContexts: [] });
     await refuse();
+    await configure({ preferences, sourceContexts: [...sourceContexts, ...sourceContexts] });
+    await refuse();
     await configure({
       preferences: { ...preferences, automaticEventEvidence: ["ticket"] },
       sourceContexts,
     });
     expect(await refuse()).toContain("this kind of message");
     await configure({ preferences });
+    for (const invalid of [
+      { timezone: "Unknown/City" },
+      { startsAt: "2026-10-13T19:00:00" },
+      { endsAt: input.event.startsAt },
+    ]) {
+      await agent.refuse("add_calendar_event_from_mail", {
+        ...input,
+        event: { ...input.event, ...invalid },
+      });
+    }
     const other = await human.createCalendar({ name: "Other", color: null, timezone: "UTC" });
     await agent.refuse("add_calendar_event_from_mail", {
       ...input,
@@ -359,8 +374,19 @@ describe("Calendar agent", () => {
     await refuse();
     await f.db
       .update(calendarAccounts)
-      .set({ mailEnabled: true })
+      .set({ mailEnabled: true, syncStatus: "error" })
       .where(eq(calendarAccounts.id, thread.accountId));
+    await refuse();
+    await f.db
+      .update(calendarAccounts)
+      .set({ syncStatus: "idle" })
+      .where(eq(calendarAccounts.id, thread.accountId));
+    const mailThread = eq(mailThreads.id, message.threadId);
+    await f.db.update(mailThreads).set({ deletedAt: new Date() }).where(mailThread);
+    await refuse();
+    await f.db.update(mailThreads).set({ deletedAt: null, provider: "imap" }).where(mailThread);
+    await refuse();
+    await f.db.update(mailThreads).set({ provider: "google" }).where(mailThread);
     await noWrite();
 
     // Force the last step to fail. The event, audit and Undo must roll back together.
@@ -380,9 +406,20 @@ describe("Calendar agent", () => {
       spy.mockRestore();
     }
 
-    const add = () =>
-      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", input);
-    const attempts = await Promise.all([add(), add()]);
+    // Distinct registrations do not share a host row lock.
+    const { schedule: second } = await agent.api.registerCalendarAgent({
+      ...hourly,
+      hostAutomationId: "calendar-mail-retry",
+    });
+    const add = (registration: typeof host) =>
+      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", {
+        ...input,
+        host: registration,
+      });
+    const attempts = await Promise.all([
+      add(host),
+      add({ scheduleId: second.id, expectedVersion: second.version }),
+    ]);
     expect(attempts.map((result) => result.outcome).sort()).toEqual(["added", "replayed"]);
     expect(attempts[0].eventId).toBe(attempts[1].eventId);
     const added = attempts.find((result) => result.outcome === "added");
@@ -441,6 +478,41 @@ describe("Calendar agent", () => {
       ),
     ).toMatchObject({ outcome: "replayed", record: { status: "undone" } });
     await expect(human.getEvent(added.eventId)).rejects.toMatchObject({ status: 404 });
+
+    // A forward has a new message ID. Two hosts see the same booking at different offsets.
+    const booking = "Show booked for Tue Oct 13, 2026 from 19:00 to 21:00 UTC.";
+    const originalMessage = await mailMessage("Show", booking);
+    const forwarded = await mailMessage("Fwd: Show", booking);
+    const show = {
+      ...input,
+      mailMessageId: originalMessage.id,
+      evidence: { kind: "booking", summary: booking },
+      event: { ...input.event, title: "Show" },
+    };
+    const race = await Promise.all([
+      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", show),
+      agent.call<AddCalendarEventFromMailResult>("add_calendar_event_from_mail", {
+        ...show,
+        host: { scheduleId: second.id, expectedVersion: second.version },
+        mailMessageId: forwarded.id,
+        event: {
+          ...show.event,
+          startsAt: "2026-10-13T15:00:00-04:00",
+          endsAt: "2026-10-13T17:00:00-04:00",
+        },
+      }),
+    ]);
+    expect(race.map((result) => result.outcome).sort()).toEqual(["added", "already_on_calendar"]);
+    expect(race[0].eventId).toBe(race[1].eventId);
+    expect(await additions()).toHaveLength(before + 2);
+    const [receipt] = await f.db
+      .select({ id: calendarAgentEvents.id })
+      .from(calendarAgentEvents)
+      .where(eq(calendarAgentEvents.eventId, race[0].eventId));
+    if (!receipt) throw Error("Missing Show receipt");
+    expect(race.flatMap((result) => result.record?.id ?? [])).toEqual([receipt.id]);
+    expect((await human.undoCalendarAgentEvent(receipt.id)).event.status).toBe("undone");
+    await expect(human.getEvent(race[0].eventId)).rejects.toMatchObject({ status: 404 });
 
     // Another owner's message is not evidence.
     const otherMessage = await mailMessage("Flight", "Your flight departs 9am.");

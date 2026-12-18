@@ -19,7 +19,7 @@ import {
   type SurfaceCalendarConflictInput,
   surfaceCalendarConflictSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   CALENDAR_AGENT_INSTRUCTION_VERSION,
   calendarAgentBootstrap,
@@ -189,6 +189,20 @@ export function createCalendarAgentService({
           // Older pending claims might already have reached a provider.
           throw new AppError("conflict", "Check the earlier Calendar addition before retrying.");
         }
+        // A forward has a new Mail ID. Serialize the exact-match check across registrations
+        // using the same instants as the query, even when offsets differ between messages.
+        const startsAt = new Date(input.event.startsAt);
+        const endsAt = new Date(input.event.endsAt);
+        const eventKey = fingerprint([
+          userId,
+          input.event.calendarId,
+          startsAt,
+          endsAt,
+          input.event.title,
+        ]);
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`mail-calendar-event:${eventKey}`}, 0))`,
+        );
         const [duplicate] = await tx
           .select({ id: calendarEvents.id })
           .from(calendarEvents)
@@ -196,8 +210,8 @@ export function createCalendarAgentService({
             and(
               eq(calendarEvents.userId, userId),
               eq(calendarEvents.calendarId, input.event.calendarId),
-              eq(calendarEvents.startsAt, new Date(input.event.startsAt)),
-              eq(calendarEvents.endsAt, new Date(input.event.endsAt)),
+              eq(calendarEvents.startsAt, startsAt),
+              eq(calendarEvents.endsAt, endsAt),
               eq(calendarEvents.title, input.event.title),
               isNull(calendarEvents.deletedAt),
             ),
@@ -217,8 +231,8 @@ export function createCalendarAgentService({
             eventId: event.id,
             status: "added",
             title: input.event.title,
-            startsAt: new Date(input.event.startsAt),
-            endsAt: new Date(input.event.endsAt),
+            startsAt,
+            endsAt,
             timezone: input.event.timezone,
             evidenceKind: input.evidence.kind,
             evidenceSummary: input.evidence.summary,

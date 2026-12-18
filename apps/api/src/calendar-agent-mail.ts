@@ -11,7 +11,7 @@ import {
   domainSourceContextSchema,
   type ParsedAddCalendarEventFromMail,
 } from "@personal-os/domain";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { createCalendarService } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
@@ -39,7 +39,9 @@ export async function requireCalendarMailSetup(
         eq(mailThreads.userId, userId),
         isNull(mailThreads.deletedAt),
         eq(calendarAccounts.userId, userId),
+        eq(calendarAccounts.provider, mailThreads.provider),
         eq(calendarAccounts.mailEnabled, true),
+        ne(calendarAccounts.syncStatus, "error"),
       ),
     )
     .for("share");
@@ -61,6 +63,7 @@ export async function requireCalendarMailSetup(
         eq(calendarAccounts.userId, userId),
         eq(calendarAccounts.provider, "local"),
         eq(calendarAccounts.calendarEnabled, true),
+        ne(calendarAccounts.syncStatus, "error"),
       ),
     )
     .for("share");
@@ -86,7 +89,7 @@ export async function requireCalendarMailSetup(
     !preferences.success ||
     !sources.success ||
     preferences.data.defaultCalendarId !== destination.id ||
-    !sources.data.some((source) => source.sourceId === destination.id)
+    sources.data.filter((source) => source.sourceId === destination.id).length !== 1
   )
     throw new AppError("forbidden", "Confirm the default calendar in Calendar setup first.");
   if (!preferences.data.automaticEventCreation)
@@ -94,6 +97,8 @@ export async function requireCalendarMailSetup(
       "forbidden",
       "Calendar is set not to add events by itself. Ask in the Calendar channel instead.",
     );
+  // The registered Calendar agent supplies this classification. It does not authorize
+  // automatically applying a Mail intake, which still needs verified booking evidence.
   if (!preferences.data.automaticEventEvidence.includes(input.evidence.kind))
     throw new AppError(
       "forbidden",

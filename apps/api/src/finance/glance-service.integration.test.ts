@@ -589,7 +589,9 @@ describe.sequential("Finances glance", () => {
             selectedIncomeStreamId: required(income).id,
           })
         ).projection;
-      const scope = { from: day, through: day, accountIds: [account.id] };
+      // An in-place replacement can post with a date older than the last balance sync.
+      const holdDay = inPlace ? "2026-12-05" : day;
+      const scope = { from: holdDay, through: day, accountIds: [account.id] };
       await db.insert(financeTransactionCoverage).values({
         userId: person.id,
         accountId: account.id,
@@ -597,7 +599,7 @@ describe.sequential("Finances glance", () => {
         currencyCode: "USD",
         recordedAt: lastSynced,
         evidenceRef: "fixture",
-        fromDate: day,
+        fromDate: holdDay,
         throughDate: day,
       });
       const charge = {
@@ -608,7 +610,8 @@ describe.sequential("Finances glance", () => {
         providerDirection: "expense" as const,
         merchant: "Pending",
         category: "Groceries",
-        transactionDate: day,
+        transactionDate: holdDay,
+        createdAt: new Date(`${holdDay}T13:00:00Z`),
         currencyCode: "USD",
       };
       const [hold] = await db
@@ -667,6 +670,7 @@ describe.sequential("Finances glance", () => {
       });
       const replacement = {
         ...charge,
+        transactionDate: inPlace ? "2026-12-06" : day,
         amount: postedAmount,
         pending: false,
         providerTransactionId: `posted-${person.id}`,
@@ -732,6 +736,15 @@ describe.sequential("Finances glance", () => {
         amountCents: updatedBalance,
         pendingCents: 0,
       });
+      // The contextual revision can survive a balance change. An included posting
+      // against the previous amount cannot justify either a current or historical low.
+      const [changed] = await db
+        .update(financeAccounts)
+        .set({ balance: updatedBalance - 5_000 })
+        .where(eq(financeAccounts.id, account.id))
+        .returning();
+      expect(required(changed).contextualRevision).toBe(required(updated).contextualRevision);
+      expect(await timeline()).toMatchObject({ status: "unavailable" });
     },
   );
 

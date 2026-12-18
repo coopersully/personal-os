@@ -843,6 +843,17 @@ export function createFinanceBalanceBasisService({
                   row.reimbursementRelationshipRevision.toString(),
             );
             if (!reflection) return unavailable("actual_review_required");
+            // Balance-only syncs do not advance the account contextual revision.
+            // Validate the replacement against today's amount even for older postings.
+            const account = selected.find((account) => account.id === row.accountId);
+            if (
+              !basis ||
+              !account ||
+              ((row.pending || row.pendingTransactionId) &&
+                (basis.amountCents !== account.balance ||
+                  Date.parse(basis.recordedAt) > asOf.getTime()))
+            )
+              return unavailable("actual_review_required");
             if (row.pending) {
               // A reviewed hold can reserve cash without ever qualifying as settlement.
               // Consume the bank amount once, not its category splits or expected matches.
@@ -854,12 +865,7 @@ export function createFinanceBalanceBasisService({
               )
                 continue;
               const eligibility = data.eligibility(row, direction);
-              const account = selected.find((account) => account.id === row.accountId);
               if (
-                !basis ||
-                !account ||
-                basis.amountCents !== account.balance ||
-                Date.parse(basis.recordedAt) > asOf.getTime() ||
                 requiredActualIds.has(row.id) ||
                 eligibility.reasons.length !== 1 ||
                 eligibility.reasons[0] !== "pending"

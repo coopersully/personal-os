@@ -162,7 +162,37 @@ export async function readBalanceReservations(
     ids.push(row.providerTransactionId);
     heldByAccount.set(row.accountId, ids);
   }
-  // Banks can update a hold in place. Check recent postings even if the hold row
+  const active = await tx
+    .select()
+    .from(financeCashBalanceBases)
+    .where(
+      and(
+        eq(financeCashBalanceBases.userId, userId),
+        inArray(
+          financeCashBalanceBases.accountId,
+          accounts.map((row) => row.id),
+        ),
+        eq(
+          financeCashBalanceBases.basisRevision,
+          sql`(select max(b.basis_revision) from finance_cash_balance_bases b where b.user_id=${financeCashBalanceBases.userId} and b.account_id=${financeCashBalanceBases.accountId})`,
+        ),
+      ),
+    );
+  // A bank can post an old hold in place with a backdated posting day. A row
+  // referenced by the active statement must be rechecked even if it predates sync.
+  const statementRows = tx
+    .select({ id: financeBalanceInclusions.transactionId })
+    .from(financeBalanceInclusions)
+    .where(
+      and(
+        eq(financeBalanceInclusions.userId, userId),
+        inArray(
+          financeBalanceInclusions.basisId,
+          active.map((basis) => basis.id),
+        ),
+      ),
+    );
+  // Check recent postings even if the hold row
   // disappeared. An edit to the category of an older posting is not a new debit.
   const lastSyncDay = sql<string>`to_char(${financeAccounts.lastSyncedAt} at time zone (select ${users.planningTimezone} from ${users} where ${users.id}=${userId}), 'YYYY-MM-DD')`;
   const replacements = await tx
@@ -189,6 +219,7 @@ export async function readBalanceReservations(
               inArray(financeTransactions.pendingTransactionId, holdIds),
             ),
           ),
+          inArray(financeTransactions.id, statementRows),
           isNull(financeAccounts.lastSyncedAt),
           gte(financeTransactions.createdAt, financeAccounts.lastSyncedAt),
           and(
@@ -207,22 +238,6 @@ export async function readBalanceReservations(
     ...new Set([...holds.map((row) => row.id), ...matchedIds, ...posted.map((row) => row.id)]),
   ];
   if (needed.length > 5000) return { reason: "balance_review" } as const;
-  const active = await tx
-    .select()
-    .from(financeCashBalanceBases)
-    .where(
-      and(
-        eq(financeCashBalanceBases.userId, userId),
-        inArray(
-          financeCashBalanceBases.accountId,
-          accounts.map((row) => row.id),
-        ),
-        eq(
-          financeCashBalanceBases.basisRevision,
-          sql`(select max(b.basis_revision) from finance_cash_balance_bases b where b.user_id=${financeCashBalanceBases.userId} and b.account_id=${financeCashBalanceBases.accountId})`,
-        ),
-      ),
-    );
   const refs =
     active.length && needed.length
       ? await tx

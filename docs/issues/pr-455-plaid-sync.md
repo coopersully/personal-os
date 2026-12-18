@@ -99,13 +99,19 @@ Owner: Finance recovery worker, isolated branch `cooper/plan-finance-recovery-05
 `apps/api/src/finance-provider-item-fast-sync.integration.test.ts` using the ordinary scheduler,
 a simulated delayed Plaid page, and the production owner account-disconnect service.
 
-- [ ] Run the regression: recover an expired claim, confirm a live recovery still rejects disconnect,
+- [x] Run the regression: recover an expired claim, confirm a live recovery still rejects disconnect,
   then expire that recovery during the provider wait, queue a follow-up signal and disconnect as owner.
   Release the response containing a new posting and cursor. Assert the retained account and history
   are unchanged after disconnection, the credential-bearing Item is gone, no late posting or cursor
   commits, and replayed webhook/app-open signals leave no attempted scheduler work or provider restart.
-- [ ] Independent review and frozen-candidate verification. Scoped formatting passes; executable
-  PostgreSQL evidence awaits the shared test slot. No production sync changes are included.
+- [x] Focused verification on `e8c43559`: `RAYON_NUM_THREADS=1 node node_modules/vitest/vitest.mjs run
+  apps/api/src/finance-provider-item-fast-sync.integration.test.ts --maxWorkers=1` passed all 10 tests
+  in 19.16 seconds using PostgreSQL 17.5 and the simulated provider. The late response was accounted
+  as one attempted, one skipped, zero failed and zero succeeded. Changed-file TypeScript
+  `createProgram` syntactic/semantic diagnostics: zero. Single-thread scoped Biome and whitespace
+  checks pass. No production sync changes are included.
+- [ ] Final independent acceptance and frozen-candidate delivery verification. Scoped AC-02/03 review
+  accepted the test approach; no full-suite or deployment acceptance is claimed.
 - [ ] Rollout observation remains open: real provider delay, scheduler availability and institution
   behavior are not proved by a simulated provider. Existing HTTPS/443 transport, grants, credentials,
   webhook configuration and migrations are unchanged. No live Plaid requests or deployment performed.

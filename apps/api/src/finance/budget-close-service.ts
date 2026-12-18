@@ -304,9 +304,6 @@ export function createFinanceBudgetCloseService(options: {
             const selected = await authorizedSelection(tx, context, input, access, input.operation);
             const asOf = now();
             await requireFinanceExecution(tx, context, asOf);
-            const scope = await planningScope(db, tx, selected, asOf, input.month);
-            if (input.month >= scope.current)
-              throw new AppError("invalid_request", "Choose a finished month.");
             const result = await executeFinanceIdempotently(
               db,
               context.actorType === "agent"
@@ -319,7 +316,14 @@ export function createFinanceBudgetCloseService(options: {
                 requireUserAdmission: true,
                 lockIdentities: [`finance-budget-close:${context.userId}`],
               },
-              () => appendCloseChain(db, tx, scope, context, input, asOf),
+              async (executor) => {
+                // A receipt belongs to the exact authorized request. Today's planning
+                // selection and period constrain new writes only.
+                const scope = await planningScope(db, executor, selected, asOf, input.month);
+                if (input.month >= scope.current)
+                  throw new AppError("invalid_request", "Choose a finished month.");
+                return appendCloseChain(db, executor, scope, context, input, asOf);
+              },
               tx,
             );
             // Completed idempotent receipts skip the mutator. An expired grant

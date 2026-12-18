@@ -418,6 +418,32 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await expect(service.history(partial, context)).rejects.toMatchObject({ code: "conflict" });
   }, 30_000);
 
+  it("recovers a lost receipt after adding a planning account only while the original source remains authorized", async () => {
+    const f = await owner();
+    const { service, context, grant, close, certify } = await closeFixture(f);
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
+      { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
+    ]);
+    await certify();
+    const request = close("2027-01");
+    const original = await service.record(request, context);
+    const wallet = await secondWallet(f.user.id);
+    expect(await service.record(request, context)).toEqual(original);
+    await expect(service.record(close(request.month), context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect((await service.history(request, context)).map((row) => row.result)).toEqual(
+      original.affected,
+    );
+    const receipts = await database.db
+      .select({ key: financeMutationRecords.idempotencyKey })
+      .from(financeMutationRecords)
+      .where(eq(financeMutationRecords.userId, f.user.id));
+    expect(receipts).toEqual([{ key: request.idempotencyKey }]);
+    grant.allowedAccountIds = [wallet.id];
+    await expect(service.record(request, context)).rejects.toMatchObject({ code: "forbidden" });
+  }, 30_000);
+
   it("uses the approved month's exact account qualification even when other wallets are in planning", async () => {
     const f = await qualified();
     const wallet = await secondWallet(f.user.id);

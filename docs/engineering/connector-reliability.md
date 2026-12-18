@@ -184,8 +184,10 @@ restarts only that folder. A missing source or short page fails the pass without
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
 
 Historical pages project searchable threads, messages and attachment locators in the same
-transaction as the checkpoint. They do not trigger rules, new delivery events, desktop alerts
-or Calendar intake. Mail setup distinguishes unknown, partial, stale and traversed history per
+transaction as the checkpoint. They reconcile existing Calendar evidence when attachments
+change or disappear. Only a complete conversation can establish a missing source message.
+Historical reads never create an intake, trigger rules, enqueue deliveries or raise desktop
+alerts. Mail setup distinguishes unknown, partial, stale and traversed history per
 account. Traversed means the listing was exhausted. It does not prove original bytes, deletions,
 independent counts or completeness of a live mailbox. The capability matrix reflects stored
 grants, installed adapter methods and folder roles. Local drafts and snooze need no provider

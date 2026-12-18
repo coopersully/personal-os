@@ -2625,18 +2625,20 @@ export function createConnectorService({
             .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
-          if (thread.historical) continue;
           const discarded =
             provider === "google" &&
             message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH");
-          if (discarded && !additions) continue;
           const inbound = isInboundMailMessage({
             accountAddress: account.email,
             mailboxRoles,
             message,
           });
+          // Historical observations still invalidate stale Calendar evidence,
+          // but cannot create an intake or initiate any delivery effect.
           const delivery =
-            !discarded && (!additions || (additions.has(message.remoteMessageId) && inbound));
+            !thread.historical &&
+            !discarded &&
+            (!additions || (additions.has(message.remoteMessageId) && inbound));
           if (delivery) deliveries.push(message);
           if (delivery && inbound && (storedMessage.inserted || additions)) {
             await enqueueMailMessageIngested(transaction, {
@@ -2673,7 +2675,7 @@ export function createConnectorService({
           if (latest ? deliveries.includes(latest) : !additions) ruleThreads.push(thread);
           if (deliveries.length) desktopThreads.push({ ...thread, messages: deliveries });
         }
-        if (!thread.historical && thread.messagesComplete === true) {
+        if (thread.messagesComplete === true) {
           await reconcileMissingMailCalendarCommitmentMessages(transaction, {
             accountId: account.id,
             observedRemoteMessageIds: new Set(

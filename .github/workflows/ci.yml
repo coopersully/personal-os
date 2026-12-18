@@ -491,7 +491,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS packages the Expo web export (apps/desktop/scripts/expo-renderer.mjs); Windows
+        # is a deferred platform and stays on the Vite renderer.
         os: [macos-15, windows-latest]
+        include:
+          - os: windows-latest
+            tauri_config: --config src-tauri/tauri.vite.conf.json
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -521,10 +526,14 @@ jobs:
           restore-keys: |
             rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @personal-os/web build
+      # Tauri's beforeBuildCommand builds the renderer: the Expo desktop export, or Vite on Windows.
       - name: Compile native overlay
         working-directory: apps/desktop
-        run: pnpm exec tauri build --debug --no-bundle
+        run: pnpm exec tauri build --debug --no-bundle ${{ matrix.tauri_config }}
+      - name: Check the Expo desktop export is webview-safe
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: node scripts/expo-renderer.mjs check
       - name: Test native desktop contracts
         working-directory: apps/desktop
         run: |
@@ -548,12 +557,12 @@ jobs:
             apps/desktop/src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-  # Unsigned macOS packaging of the web release candidate on the GitHub-hosted Intel runner.
+  # Unsigned macOS packaging of the Expo desktop export on the GitHub-hosted Intel runner.
   # Distribution signing and notarization stay in release.yml. Reported, not yet a required
-  # context: see "Release wiring" in docs/engineering/expo-web-migration.md.
+  # context: see "Mac app renderer" in docs/engineering/expo-web-migration.md.
   desktop-package:
     name: macOS package (Intel, unsigned)
-    needs: [changes, web-release]
+    needs: [changes]
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'desktop') }}
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -580,19 +589,11 @@ jobs:
           restore-keys: |
             rust-macos-15-intel-${{ steps.rust.outputs.cachekey }}-
       - run: pnpm install --frozen-lockfile
-      - name: Download the web release candidate
-        uses: actions/download-artifact@v8
-        with:
-          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/web-release
-      - name: Package the candidate as an unsigned app bundle
+      - name: Package the Expo desktop export as an unsigned app bundle
         working-directory: apps/desktop
-        env:
-          CANDIDATE: ${{ runner.temp }}/web-release
         run: |
-          node ../../scripts/check-web-release.mjs "$CANDIDATE"
-          config=$(node -e 'console.log(JSON.stringify({build:{beforeBuildCommand:"",frontendDist:process.argv[1]}}))' "$CANDIDATE")
-          pnpm exec tauri build --bundles app --no-sign --ci --config "$config"
+          pnpm exec tauri build --bundles app --no-sign --ci
+          node scripts/expo-renderer.mjs check
           test -d src-tauri/target/release/bundle/macos/nohmi.app
           # An artifact upload drops executable bits and symlinks; ditto keeps the bundle intact.
           ditto -c -k --keepParent src-tauri/target/release/bundle/macos/nohmi.app \

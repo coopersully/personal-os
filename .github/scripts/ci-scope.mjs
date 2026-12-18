@@ -359,8 +359,11 @@ export function classifyChanges(paths, options = {}) {
     result.node = [...expanded].some((name) => name !== "@personal-os/desktop");
     result.database = directlyChangedPackages.has("@personal-os/database");
     result.browser = expanded.has("@personal-os/api") || expanded.has("@personal-os/web");
+    // The Mac app packages the Expo web export (apps/mobile), which also bundles the web host.
     result.desktop =
-      directlyChangedPackages.has("@personal-os/desktop") || expanded.has("@personal-os/web");
+      directlyChangedPackages.has("@personal-os/desktop") ||
+      expanded.has("@personal-os/web") ||
+      expanded.has("@personal-os/mobile");
     result.containers = ["@personal-os/api", "@personal-os/mcp", "@personal-os/web"].some((name) =>
       expanded.has(name),
     );

@@ -577,7 +577,8 @@ each project runs `release-host-journey` and `public-documentation` on the downl
 candidate (`PERSONAL_OS_E2E_EXPORT_DIR`); the rest of the matrix stays on Vite until phase 4
 moves it. **macOS package (Intel, unsigned)** packages the same candidate with
 `tauri build --bundles app --no-sign` on the GitHub-hosted `macos-15-intel` runner (approved by
-Cooper); distribution signing and notarization stay in `release.yml`. It is reported, not yet a
+Cooper); distribution signing and notarization stay in `release.yml`. Since NOH-300 it packages the
+Expo desktop export rather than this browser candidate (see "Mac app renderer"). It is reported, not yet a
 required context: promote it by adding it to `jobIds` in `.github/scripts/ci-scope.mjs` and the
 ship-it `FULL_SOURCE_JOBS` once it has a green history.
 
@@ -604,8 +605,8 @@ browser acceptance ([NOH-237](https://linear.app/nohmi/issue/NOH-237)). The sign
 carry the web policy links, registration and setup are drawn by the shell with the web's history,
 and connector returns to `/setup` land there (see below). What still blocks the default is listed
 under "Before the shell becomes the default". Without it every document uses the compatibility
-web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
-compatibility host. The measurements for this wave
+web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app's own build turns
+the shell on (see "Mac app renderer" below). The measurements for this wave
 (`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
@@ -688,6 +689,49 @@ The flag stays off until these are closed or explicitly accepted:
   web host's `/signup` and `/setup` paths with package 18's deletions (inventory, "Deletion and
   retention").
 
+#### Mac app renderer (NOH-300)
+
+Phase 3 for the Tauri shell. `apps/desktop/src-tauri/tauri.conf.json` now runs
+`node scripts/expo-renderer.mjs build` (the Expo web export into `apps/mobile/dist-desktop`) and
+packages it; `tauri dev` runs `node scripts/expo-renderer.mjs dev`, Expo's development server on
+port 5173. The export is built with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` (the Expo-native shell
+in the window), `PERSONAL_OS_EXPO_DESKTOP=1` (no service worker, registration script, install
+manifest or public site), `EXPO_PUBLIC_API_BASE_URL` empty and `.env` loading off. The renderer
+reaches the API only through the native bridge, so no API origin is compiled in;
+`EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` default to the hosted origins.
+`expo-renderer.mjs check` rejects an export with the worker, the manifest, an inline script (the
+release CSP is `script-src 'self'`) or no bundle. Production web is unchanged and stays on Vite.
+
+What the Vite renderer gave the Mac app, and where it lives now:
+
+| Vite renderer dependency | Expo shell |
+| --- | --- |
+| `isTauri()` / `isDesktop()` (`__TAURI_INTERNALS__`) | `isDesktopHost()` in `features/shell/desktop-host.ts`, same marker |
+| API origin and session (`desktopFetch`, Keychain) | `desktopHostFetch` through `desktop_request`; `desktop-settings-changed` and `desktop-session-invalidated` re-read the account |
+| Server settings on sign-in and recovery (`DesktopSettingsPanel connectionOnly`) | The same web panel, embedded through the web host's `DesktopServerSettings` |
+| Startup update gate (`DesktopStartupGate` in `WebRoot`) | `DesktopStartupHold` wraps the shell in the Mac app |
+| `index.html#pet` and `index.html#ritual` windows (`WebRoot`) | `_layout.web.tsx` renders the web host's overlay directly, outside the shell |
+| `nohmi://open`, tray, widget and notification actions (`useDesktopActions`) | `receiveDesktopActions` in the shell frame; the web host keeps its own for its pages |
+| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`) for policy links, Google authorization and the Apple password page; the capability adds the public site and the Apple page |
+| Mac window controls (`nohmiGlass`, `nohmi-command`) | `mac-window.ts` and the shell frame (see `mac-liquid-glass.md`) |
+| Service worker (`sw.js`, skipped inside Tauri) | Not in the desktop export |
+| Desktop Settings pages (desktop, pet, wallpaper, notifications) | Web host fallback (I-3) |
+| OAuth returns | Unchanged: authorization opens in the system browser and returns to the web app; the setup screen re-reads the attempt |
+| `/dev/*` pages | `/dev/errors` is a public web page in the web host; the Vite-only design library is not in the export |
+| Injected `VITE_*` globals | The web host's Metro `import.meta.env` bridge; `VITE_API_BASE_URL` still seeds the debug host's first server at Rust compile time |
+
+`src-tauri/tauri.vite.conf.json` restores the Vite renderer. `release.yml` passes it through
+`PERSONAL_OS_TAURI_CONFIG` to `macos/scripts/release.sh`, and `release-windows.yml` and the Windows
+leg of the CI desktop job use it, so signed releases and Windows stay on Vite until the cutover
+(phase 5) is approved. The CI desktop job on macOS builds the Expo export and checks it; the
+unsigned Intel package job packages it. `.github/scripts/ci-scope.mjs` now selects the desktop jobs
+for `apps/mobile` changes too. `pnpm --filter @personal-os/desktop build:expo-demo` packages the same
+renderer under the demo identity with the worktree's local API.
+
+Before signed releases switch: hands-on checks in the packaged app (listed in
+`mac-liquid-glass.md`, "Expo renderer"), then drop the override from `release.yml` and add
+`apps/mobile/` to `affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs`.
+
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
 `PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
 return, a Settings direct link (entry, reload, back to another Expo route), a web-only Settings page
@@ -709,7 +753,8 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
    (DOM/Tailwind on web, native components on iOS) unless a component is genuinely shared.
 3. **Web platform features on Expo.** Verify the exported offline shell on release infrastructure, migrate
    the generated public documentation pages and agent-skill files that `vite.config.ts` emits,
-   and the Tauri desktop shell's dev server and `frontendDist`.
+   and the Tauri desktop shell's dev server and `frontendDist` (done for local and CI builds in
+   NOH-300; see "Mac app renderer").
 4. **Acceptance on the Expo export.** Run the Playwright suite (`e2e/serve.ts`) against the Expo
    web build, including production style checks, and compare bundle size and load time with Vite.
 5. **Cutover.** Point the Docker web image, deploy workflow, desktop release workflows and CI at the
@@ -727,7 +772,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   uses TypeScript 5.9.3. Changing the production renderer or moving the API and desktop tools
   to TypeScript 6 needs separate validation. When Vite retires, verify those consumers and
   consolidate React and TypeScript at the root.
-- A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
+- A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
 - Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.
 

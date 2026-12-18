@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "app.personal-os.desktop",
   "build": {
-    "beforeBuildCommand": "pnpm --dir ../.. --filter @personal-os/web build",
-    "beforeDevCommand": "pnpm --dir ../.. --filter @personal-os/web dev",
+    "beforeBuildCommand": "node scripts/expo-renderer.mjs build",
+    "beforeDevCommand": "node scripts/expo-renderer.mjs dev",
     "devUrl": "http://localhost:5173",
-    "frontendDist": "../../web/dist"
+    "frontendDist": "../../mobile/dist-desktop"
   },
   "app": {
     "macOSPrivateApi": true,

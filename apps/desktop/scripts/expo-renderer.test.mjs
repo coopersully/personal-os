@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import {
+  assertDesktopExport,
+  rendererDevPort,
+  rendererDist,
+  rendererEnvironment,
+  rendererExportArgs,
+  rendererOutput,
+} from "./expo-renderer.mjs";
+
+const desktop = resolve(import.meta.dirname, "..");
+const config = (path) => JSON.parse(readFileSync(resolve(desktop, path), "utf8"));
+
+test("the release configuration packages the Expo desktop export", () => {
+  const release = config("src-tauri/tauri.conf.json");
+  assert.equal(release.identifier, "app.personal-os.desktop");
+  assert.equal(resolve(desktop, "src-tauri", release.build.frontendDist), rendererDist);
+  assert.equal(release.build.beforeBuildCommand, "node scripts/expo-renderer.mjs build");
+  assert.equal(release.build.beforeDevCommand, "node scripts/expo-renderer.mjs dev");
+  assert.equal(release.build.devUrl, `http://localhost:${rendererDevPort}`);
+  assert.deepEqual(release.plugins["deep-link"].desktop.schemes, ["nohmi"]);
+});
+
+test("the Vite overlay restores only the previous renderer build", () => {
+  const vite = config("src-tauri/tauri.vite.conf.json");
+  assert.deepEqual(Object.keys(vite).sort(), ["$schema", "build"]);
+  assert.equal(vite.build.frontendDist, "../../web/dist");
+  assert.match(vite.build.beforeBuildCommand, /--filter @personal-os\/web build/);
+  assert.match(vite.build.beforeDevCommand, /--filter @personal-os\/web dev/);
+  assert.equal(vite.build.devUrl, `http://localhost:${rendererDevPort}`);
+});
+
+test("the export is kept apart from the browser export and built with the shell on", () => {
+  assert.notEqual(rendererOutput, "dist");
+  assert.equal(rendererExportArgs[rendererExportArgs.indexOf("--output-dir") + 1], rendererOutput);
+  assert.deepEqual(rendererExportArgs.slice(1, 3), ["--platform", "web"]);
+  const env = rendererEnvironment({
+    PATH: "/bin",
+    EXPO_PUBLIC_API_BASE_URL: "https://elsewhere.test",
+    EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "0",
+  });
+  assert.equal(env.PERSONAL_OS_EXPO_DESKTOP, "1");
+  assert.equal(env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
+  assert.equal(env.EXPO_PUBLIC_API_BASE_URL, "");
+  assert.equal(env.EXPO_NO_DOTENV, "1");
+  assert.equal(env.PATH, "/bin");
+});
+
+function exportDir({ files = {}, html = "<html><head></head><body></body></html>" } = {}) {
+  const dist = mkdtempSync(join(tmpdir(), "nohmi-expo-desktop-"));
+  mkdirSync(join(dist, "_expo/static/js/web"), { recursive: true });
+  writeFileSync(join(dist, "_expo/static/js/web/entry-abc.js"), "");
+  writeFileSync(join(dist, "index.html"), html);
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dist, name), body);
+  return dist;
+}
+
+test("a desktop export without the browser worker passes", () => {
+  assert.doesNotThrow(() =>
+    assertDesktopExport(
+      exportDir({
+        html: '<html><head><script src="/_expo/static/js/web/entry-abc.js" defer></script></head></html>',
+      }),
+    ),
+  );
+});
+
+test("a browser export with its worker or manifest is rejected for the webview", () => {
+  assert.throws(
+    () => assertDesktopExport(exportDir({ files: { "expo-sw.js": "" } })),
+    /expo-sw\.js is present/,
+  );
+  assert.throws(
+    () =>
+      assertDesktopExport(
+        exportDir({
+          html: '<head><link rel="manifest" href="/manifest.webmanifest"><script src="/register-pwa.js" defer></script></head>',
+        }),
+      ),
+    /registers the browser worker/,
+  );
+  assert.throws(
+    () => assertDesktopExport(mkdtempSync(join(tmpdir(), "nohmi-empty-"))),
+    /No Expo web export/,
+  );
+});
+
+test("an inline script, which the release CSP refuses, is rejected", () => {
+  assert.throws(
+    () => assertDesktopExport(exportDir({ html: "<head><script>window.x = 1</script></head>" })),
+    /inline script/,
+  );
+});

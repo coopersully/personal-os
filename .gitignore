@@ -23,6 +23,7 @@ __pycache__/
 /apps/desktop/src-tauri/target/
 /apps/desktop/src-tauri/gen/
 /apps/web/dev-dist/
+/apps/mobile/dist-desktop/
 /apps/web/public/sw.js
 /apps/web/public/workbox-*.js
 /.worktrees/

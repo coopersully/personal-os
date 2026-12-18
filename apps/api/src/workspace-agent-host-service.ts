@@ -65,7 +65,11 @@ export type WorkspaceAgentHostConfig = {
   bootstrap(scheduleId: string, version: number): string;
   /** Instructions returned on every load, after the host has been bound. */
   instructions(host: { scheduleId: string; expectedVersion: number }): string;
-  readChannels?(tx: Tx, userId: string): Promise<CoordinatorChannels>;
+  readChannels?(
+    tx: Tx,
+    principal: Principal,
+    context: { requestId: string; cutoff: Date },
+  ): Promise<CoordinatorChannels>;
   /** Called inside the transaction when the owner's chat message is first saved. */
   onChatSent?(tx: Tx, userId: string, text: string): Promise<void>;
 };
@@ -598,6 +602,9 @@ export function createWorkspaceAgentHostService(
       requestId: string,
     ) {
       return db.transaction(async (tx) => {
+        // A client can choose x-request-id. Use one server identifier for the coordinator's
+        // instruction and channel disclosure receipts, independent of the caller's header.
+        const loadId = config.readChannels ? randomUUID() : requestId;
         const at = now(),
           row = await boundHost(tx, principal, input, at),
           saved = row.schedule;
@@ -625,7 +632,7 @@ export function createWorkspaceAgentHostService(
         await tx.insert(auditEvents).values(
           auditValues({
             principal,
-            requestId,
+            requestId: loadId,
             entityId: row.id,
             entityType: config.audit.host,
             action: `${config.audit.prefix}.instructions_loaded`,
@@ -636,11 +643,15 @@ export function createWorkspaceAgentHostService(
             },
           }),
         );
+        const channels = await config.readChannels?.(tx, principal, {
+          requestId: loadId,
+          cutoff: at,
+        });
+        // The grant row is locked through commit, but its expiry can pass during a channel read.
+        if (channels) await connection(tx, principal, now());
         return {
           schedule,
-          ...(config.readChannels
-            ? { channels: await config.readChannels(tx, principal.userId) }
-            : {}),
+          ...(channels ? { channels } : {}),
           version: config.instructionVersion,
           instructions: config.instructions({
             scheduleId: row.id,

@@ -16,6 +16,8 @@
 - [ ] Reproduce allow, preview, approve individually or by batch, rule-authorized and blocked outcomes from a redacted decision record. Capture actor, policy, scope, source and before/after revisions, expiry, correlation ID and recovery. Test an expired approval and emergency stop during a queued write.
 - [ ] Give the person one place to inspect consent, preview privacy, sensitive categories, retention, export and deletion. Keep workspace-specific controls in their owning editor. Verify erasure through search indexes, cached results and derived material without destroying required audit integrity.
 
+**Coordinator channel reads · I1.** The [host load](../../../apps/api/src/coordinator-host-service.ts) still requires the exact full coordinator credential. The [PostgreSQL test](../../../apps/api/src/workspace-chat.integration.test.ts) supplies a Tasks-only entitlement and source grant to that load. The restricted reader derives summaries from approved task revisions before the eight-message limit, checks access again and requires a disclosure receipt. On the planning base `6455c5361`, both regression probes failed. Seven focused checks now pass, including source revocation, token expiry and recorder failure. Keep reduced registration disabled until F8 supplies live entitlements, source and receipt providers are connected, and P9 and every coordinator consumer enforce revocation, including cached rankings.
+
 ## I2 · Explain and correct context
 
 - [ ] From a recommendation inspect its evidence, confidence, actor and past influence. Correct or exclude an inferred preference, rule, habit note and observation. Verify the owner export, permitted agent view and next recommendation agree after the change.

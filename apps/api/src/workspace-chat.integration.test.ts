@@ -1,13 +1,24 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  accessTokens,
+  auditEvents,
+  automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
+  reminders,
+  taskLists,
   users,
+  workspaceChatMessages,
 } from "@personal-os/database";
-import type { SpecialistWorkspace } from "@personal-os/domain";
+import { coordinatorHostScopes, type SpecialistWorkspace } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import type { CoordinatorChannelAccess } from "./coordinator-channel-access.js";
+import { createCoordinatorHostService } from "./coordinator-host-service.js";
+import { createTasksAgentHostService } from "./tasks-agent-service.js";
+import type { Principal } from "./types.js";
 import { workspaceChat } from "./workspace-chat.js";
 
 describe.sequential("workspace chat channel", () => {
@@ -120,5 +131,269 @@ describe.sequential("workspace chat channel", () => {
     await expect(run(userId, "finances", (chat) => chat.history(randomUUID()))).rejects.toThrow(
       "Chat message not found",
     );
+  });
+
+  async function coordinator() {
+    const userId = await owner();
+    const db = database.db;
+    const actorId = randomUUID();
+    const connectionId = randomUUID();
+    await db.insert(accessTokens).values({
+      id: actorId,
+      name: "Coordinator",
+      tokenHash: randomUUID(),
+      userId,
+      scopes: [...coordinatorHostScopes],
+      authorizationConnectionId: connectionId,
+    });
+    const principal: Principal = {
+      userId,
+      actorId,
+      actorType: "agent",
+      scopes: new Set(coordinatorHostScopes),
+      authorizationConnectionId: connectionId,
+    };
+    const [inbox] = await db.select().from(taskLists).where(eq(taskLists.userId, userId));
+    if (!inbox) throw new Error("Missing fixture inbox");
+    const taskId = randomUUID(),
+      excludedId = randomUUID();
+    await db.insert(reminders).values(
+      [taskId, excludedId].map((id) => ({
+        id,
+        userId,
+        kind: "task" as const,
+        title: id === taskId ? "Renew passport" : "Excluded task",
+        taskRevision: 1,
+        taskLifecycle: "open" as const,
+        taskListId: inbox.id,
+      })),
+    );
+    const now = vi.fn(() => new Date("2026-12-18T12:00:00Z"));
+    const input = {
+      hostSurface: "codex_desktop",
+      hostAutomationId: "hourly",
+      trigger: {
+        type: "recurring",
+        recurrence: { type: "interval", everyMinutes: 60, timeZone: "UTC" },
+      },
+      nextExpectedAt: "2026-12-18T13:00:00Z",
+    } as const;
+    const service = createCoordinatorHostService(db, now);
+    const { schedule } = await service.register(principal, input, randomUUID());
+    const grant: NonNullable<Awaited<ReturnType<CoordinatorChannelAccess["resolve"]>>> = {
+      entitlements: { userId, revision: 1, workspaces: ["tasks"] },
+      actorId,
+      connectionId,
+      revision: 1,
+      tasks: [{ id: taskId, revision: 1 }],
+    };
+    const recordDisclosure = vi.fn<CoordinatorChannelAccess["recordDisclosure"]>(
+      async (tx, actor, receipt) => {
+        await tx.insert(auditEvents).values({
+          action: receipt.operation,
+          actorId: actor.actorId,
+          actorType: actor.actorType,
+          userId: actor.userId,
+          requestId: receipt.intentId,
+          entityId: randomUUID(),
+          entityType: "disclosure",
+          after: { ...receipt, cutoff: receipt.cutoff.toISOString() },
+        });
+      },
+    );
+    const load = (
+      resolve?: CoordinatorChannelAccess["resolve"],
+      requestId: string = randomUUID(),
+    ) =>
+      createCoordinatorHostService(
+        db,
+        now,
+        resolve ? { resolve, recordDisclosure } : undefined,
+      ).load(
+        principal,
+        {
+          scheduleId: schedule.id,
+          expectedVersion: schedule.version,
+          nextExpectedAt: "2026-12-18T14:00:00Z",
+        },
+        requestId,
+      );
+    return {
+      userId,
+      taskId,
+      excludedId,
+      principal,
+      load,
+      grant,
+      schedule,
+      service,
+      input,
+      recordDisclosure,
+      now,
+    };
+  }
+
+  it("intersects Tasks access before selecting eight summaries without reading untrusted channel text", async () => {
+    const { userId, taskId, excludedId, grant, load, principal, schedule, now } =
+      await coordinator();
+    const id = randomUUID();
+    const task = { kind: "task", id: taskId },
+      excluded = { kind: "task", id: excludedId };
+    const post = {
+      userId,
+      workspace: "tasks",
+      authorKind: "agent" as const,
+      body: "Private channel text",
+      createdAt: new Date("2026-11-30"),
+      recordRefs: [task],
+    };
+    await database.db
+      .insert(workspaceChatMessages)
+      .values([
+        { ...post, id, createdAt: new Date("2026-12-01") },
+        { ...post, workspace: "mail" },
+        { ...post, createdAt: new Date("2026-12-19") },
+        { ...post, userId: await owner() },
+        { ...post, authorKind: "person" },
+        ...[
+          [],
+          [excluded],
+          [task, excluded],
+          [{ kind: "unknown", id: taskId }],
+          [task, { kind: "mail_message", id: randomUUID() }],
+          [{ kind: "reminder", id: taskId }],
+          [{ kind: "task", id: randomUUID() }],
+          [{ ...task, note: "private" }],
+        ].map((recordRefs) => ({ ...post, recordRefs, createdAt: new Date("2026-12-02") })),
+      ]);
+    const requestId = "untrusted request text";
+    const loaded = await load(async () => grant, requestId);
+    expect(loaded.channels).toEqual([
+      {
+        workspace: "tasks",
+        messages: [
+          {
+            id,
+            authorKind: "agent",
+            author: "tasks",
+            answeredBy: null,
+            text: "Renew passport",
+            truncated: false,
+          },
+        ],
+      },
+    ]);
+    // Possession of an authorized summary ID does not identify a Tasks host or a delivery.
+    await expect(
+      createTasksAgentHostService(database.db, now).hostChat(
+        principal,
+        {
+          scheduleId: schedule.id,
+          expectedVersion: schedule.version,
+        },
+        { deliveryId: randomUUID(), messageId: id, text: "Read this" },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const receipts = (
+      await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, grant.actorId))
+    ).filter(
+      (row) =>
+        row.entityType === "disclosure" || row.action === "coordinator.host.instructions_loaded",
+    );
+    expect(receipts).toHaveLength(2);
+    expect(new Set(receipts.map((row) => row.requestId)).size).toBe(1);
+    const receipt = receipts.find((row) => row.entityType === "disclosure");
+    expect(receipt).toMatchObject({
+      userId,
+      actorId: grant.actorId,
+      after: {
+        outcome: "allowed",
+        recordIds: [id],
+        fields: expect.arrayContaining(["messages.text"]),
+        resultDigest: createHash("sha256").update(JSON.stringify(loaded.channels)).digest("hex"),
+      },
+    });
+    for (const hidden of [requestId, excludedId, post.body, "Renew passport", "Excluded task"])
+      expect(JSON.stringify(receipts)).not.toContain(hidden);
+    expect(
+      await load(async () => ({ ...grant, tasks: [{ id: taskId, revision: 2 }] })),
+    ).toMatchObject({
+      channels: [{ workspace: "tasks", messages: [] }],
+    });
+    expect(await load(async () => ({ ...grant, tasks: [] }))).toMatchObject({
+      channels: [{ workspace: "tasks", messages: [] }],
+    });
+    expect(
+      (await load()).channels?.find((channel) => channel.workspace === "tasks")?.messages,
+    ).toHaveLength(8);
+  });
+
+  it("withholds summaries and rolls back the observation if recording fails or the token expires", async () => {
+    const { grant, load, principal, recordDisclosure, now } = await coordinator();
+    const requestId = randomUUID();
+    recordDisclosure.mockRejectedValueOnce(new Error("Recorder unavailable"));
+    await expect(load(async () => grant, requestId)).rejects.toThrow("Recorder unavailable");
+    await database.db
+      .update(accessTokens)
+      .set({ expiresAt: new Date("2026-12-18T12:01:00Z") })
+      .where(eq(accessTokens.id, principal.actorId));
+    await expect(
+      load(async (_tx, _principal, phase) => {
+        if (phase === "lock") now.mockReturnValue(new Date("2026-12-18T12:01:00Z"));
+        return grant;
+      }, requestId),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(
+      (
+        await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, grant.actorId))
+      ).map((row) => row.action),
+    ).toEqual(["coordinator.host.register"]);
+  });
+
+  it("rolls back a revoked or changed projection and keeps coordinator registration exact", async () => {
+    const { grant, load, principal, service, input, schedule } = await coordinator();
+    const requestId = randomUUID();
+    await expect(load(async () => null)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      load(async () => ({
+        ...grant,
+        entitlements: { ...grant.entitlements, workspaces: ["mail"] },
+      })),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const revoked = vi
+      .fn<CoordinatorChannelAccess["resolve"]>()
+      .mockResolvedValueOnce(grant)
+      .mockResolvedValue(null);
+    await expect(load(revoked, requestId)).rejects.toMatchObject({ code: "forbidden" });
+    expect(revoked.mock.calls.map((call) => call[2])).toEqual(["read", "lock"]);
+    expect(
+      (
+        await database.db.select().from(auditEvents).where(eq(auditEvents.actorId, grant.actorId))
+      ).map((row) => row.action),
+    ).toEqual(["coordinator.host.register"]);
+    const [saved] = await database.db
+      .select()
+      .from(automationHostSchedules)
+      .where(eq(automationHostSchedules.id, schedule.id));
+    expect(saved?.schedule.lastObservedAt).toBeNull();
+    for (const changed of [
+      { ...grant, actorId: randomUUID() },
+      { ...grant, connectionId: randomUUID() },
+      { ...grant, entitlements: { ...grant.entitlements, userId: randomUUID() } },
+      { ...grant, entitlements: { ...grant.entitlements, workspaces: [] } },
+      { ...grant, revision: 2 },
+      { ...grant, tasks: [] },
+    ]) {
+      await expect(
+        load(async (_tx, _principal, phase) => (phase === "read" ? grant : changed)),
+      ).rejects.toMatchObject({ code: "forbidden" });
+    }
+    await expect(
+      service.register(
+        { ...principal, scopes: new Set(["tasks:read", "today:read"]) },
+        input,
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 });

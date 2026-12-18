@@ -1,4 +1,4 @@
-import { coordinatorChannelsSchema } from "@personal-os/domain";
+import { coordinatorChannelsSchema, coordinatorHostScopes } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 
 const recent = vi.hoisted(() => vi.fn());
@@ -40,7 +40,13 @@ describe("coordinator channel excerpts", () => {
     );
     const channels = await coordinatorHostConfig.readChannels?.(
       {} as Parameters<NonNullable<typeof coordinatorHostConfig.readChannels>>[0],
-      "user",
+      {
+        userId: "user",
+        actorType: "agent",
+        actorId: "agent",
+        scopes: new Set(coordinatorHostScopes),
+      },
+      { requestId: "load", cutoff: new Date() },
     );
     const mail = channels?.find((channel) => channel.workspace === "mail")?.messages;
     expect(mail).toEqual([

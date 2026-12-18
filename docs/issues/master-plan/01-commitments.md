@@ -1,0 +1,94 @@
+# 1. Commitments
+
+[Master plan](README.md) · [Tasks charter](../../product/tasks-workspace-charter.md) · [Commitments page](../../design/pages/commitments.md) · [Incoming scope](sources/product.md)
+
+**Job.** Capture a promise once, see when it matters and trust that completing it clears the right outstanding work. A new task needs only a title. Lists hold context, Projects have an end, and the Inbox stays usable with no agent.
+
+**Assume integrated.** Tasks onboarding, an iPhone copy of open Apple Reminders, stale and Mail suggestion cards, carried reservations, daily completion, local Sunday holds, active Mac cards and checklist widgets. Keep the separate Reminder domain through migration. Reconcile human suggestions with the [shared Tasks agent](../pr-tasks-agent.md) already on main. Keep the [shared-project permissions](../../specs/friends-and-shared-projects.md).
+
+## C1 · Capture and import
+
+- [ ] Persist source version, canonical task ID and per-run outcome beyond the create retry window. Interrupt and resume with identical titles across accounts and a conflicting local edit. The Apple copy imports open work only. Add recurrence explicitly afterward and keep existing Reminders working until parity.
+- [ ] Test “call Lee next Friday” in two time zones. Save before resolving ambiguity and let the person remove an interpretation. Change the source after initial copy. Verify no background mirroring and show the difference only on deliberate re-import.
+- [ ] **Tasks** extend quick capture on phone, desktop and keyboard. Accept a plain title immediately. Underline parsed dates, list, duration and recurrence for correction before saving. For “call Sam Friday” show the actual local date and allow removing the interpretation.
+- [ ] Add an import preview showing source, account, included lists, unsupported fields and counts for new, unchanged and conflicting items. Start with the existing Reminders copy. Keep a source link, durable import run, cursor and per-item outcome.
+- [ ] Scope identity to owner, provider, account and external ID. Use bounded fingerprints to flag uncertain matches for review. Rate-limit deliberate re-imports, resume after interruption and never overwrite local edits or propagate remote deletion silently.
+- [ ] Exercise the task classification examples against a labelled corpus, including ambiguous dates and proposed observations. Track false conversions separately from unanswered questions.
+- [ ] Test replay after partial success, same title across two accounts, revoked access during import and an edited source against an edited local task. Show “keep my version” first for conflicts. Preserve the original row ID and source history.
+
+## C2 · Complete the task editor and views
+
+- [ ] Add optional subtasks or checklist items, attachments with ownership checks, energy and context, and typed links to mail, events and goals. Keep deadline and reserved time independent. A checklist toggle must not silently complete its parent.
+- [ ] Keep Today first and existing List and Project invariants under Lists and Projects. Represent saved filters, Someday, board, calendar, timeline and focus as subordinate modes within the four views. Keep one canonical task. Deep-link to a filtered row and restore filter, position and focus after editing.
+- [ ] Add bulk move, defer, tag, complete and restore with a selection count, exact revisions and per-item failures. Preview destructive scope, offer Undo for reversible effects and keep denied rows selected for repair.
+- [ ] Test a mixed personal and shared selection, revoked attachment, deleted project, inaccessible source and simultaneous move. A former member sees neither captions nor cached content. Verify equivalent keyboard and pointer actions.
+
+## C3 · Recurrence and reminders
+
+- [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
+- [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
+- [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.
+- [ ] Rehearse an additive backfill and rollback on mixed-version clients. Compare ID counts, orphan links, scheduled alerts and completion history before switching reads. Reconcile pending device alerts by occurrence to prevent duplicate reminders.
+- [ ] Before physically separating shared Task and Reminder storage, prove parity of IDs, scoped reads, Trash, links, exports and writes across old and new clients. Keep a reversible mapping until the compatibility observation window closes.
+- [ ] Test spring gaps, repeated fall hours, month end, travel, late completion, undo after successor edits, offline retries and two devices delivering the same prompt.
+
+## C4 · Focus and return
+
+- [ ] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
+- [ ] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
+- [ ] Verify keyboard start and stop, reduced motion, hidden previews, an expired timer and return after a second device completes the task. A timer ending never marks the work done.
+
+## C5 · Reservation contract
+
+- [ ] Filter private slots before queries, sorting, pagination, counts and serialization. Compare detail, filtered lists and MCP as planner, assignee and third member before and after reassignment. Only the planner can infer the time. Require P2 confirmation before treating a timestamp as a hold.
+- [ ] **Tasks** expose a revisioned reservation request with source, duration, deadline, flexibility and privacy. **Calendar** owns the block and destination in [P2](03-intelligent-planning.md#p2--protect-time). Share a stable operation ID and a link in each direction.
+- [ ] Preserve local holds until a requested provider write is confirmed. On rejection restore the prior confirmed reservation. On unknown outcome show “checking calendar” and reconcile before another write.
+- [ ] Move or resize with drag and keyboard. Explain the destination, busy visibility and effect on linked time. Test deletion, recurrence exceptions, disconnect after write and Undo after the provider changed.
+
+## C6 · Evidence and collaboration
+
+- [ ] Rehome shared Lists and dependent rows transactionally or archive independently of the departing owner. Execute real deletion on fixtures with mixed outcomes. Preserve shared IDs and history across cascades. Roll back if a successor leaves.
+- [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.
+- [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Check that accepting an invitation exposes only the selected Project and never the owner’s private Lists.
+- [ ] Apply [I6–I8](05-personal-intelligence.md#i6--trace-every-action) to an imported task made recurring after import, moved into a shared project, completed by an agent and reopened by the owner. Compare original rows, exceptions, assignments, prompts and completion history in the app and export. Seed a skipped import and an unsupported close-out. Find both without exposing another member’s private work.
+- [ ] After I3 reconciles onboarding, verify the existing Tasks close-out policy on imported and shared records with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
+- [ ] Write one “handled for you” entry with Undo. Recheck access and version at execution and reversal. Test a forwarded message claiming completion, duplicate reports, a reopened task and a revoked host.
+- [ ] Connect the two outstanding [shared-project notifications](https://github.com/coopersully/personal-os/issues/542) to M2. Notify the current assignee or project owner on assignment or join only. Recheck membership at delivery and suppress ordinary edits and completions.
+- [ ] Hand assignment eligibility and exclusions to C9. Preserve the person’s choices across a rerun. Verify an agent cannot invite, join, block or read another member’s personal records.
+
+## C7 · Capture and plan a day
+
+[Tasks comparisons](standalone.md#tasks) · Extend C1–C3 without adding a fifth view.
+
+- [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
+- [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.
+- [ ] Add an optional day to surface a task. Keep it independent of the hard deadline, prompt and C5 block. Parse “work on it Tuesday, due Friday” into two correctable values. Preserve undated tasks and existing deadlines during migration.
+- [ ] Let people reorder today’s work, move one item to this evening and skim Upcoming by day within Lists and Projects. Support keyboard and touch defer with Undo. Show a clash if the proposed day would miss a deadline. Keep overdue work visible and leave reserved time unchanged.
+- [ ] Prototype an opt-in arrival or departure cue on supported devices. Show the place before granting access, keep detection on device and offer a time cue when denied. Verify a noisy boundary, permission loss and completion elsewhere cannot create repeat alerts or expose a location to collaborators.
+
+## C8 · Reuse a project
+
+- [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
+- [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.
+- [ ] Add a “blocked by” link within a project. Reject cycles, show the reason and expose the first actionable step in the project and saved filters. Keep blocked deadlines visible. Recompute after reopening, deletion or loss of access without leaking a private title.
+- [ ] Pass readiness through C9 so P4 never reserves a blocked step automatically. Let a person inspect and change the link. Verify two prerequisites finishing in opposite orders unlock the step once without completing or scheduling it.
+
+## C9 · Tasks upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · Reuse the shared agent’s suggestion, close-out and weekly pick records. Apply C6 across manual, imported and shared work.
+
+- [ ] Use the existing Tasks agent items for suggestions and week picks. Preserve old links and answered states. Pass P4 an explicit week, pick and task revisions, C6 permissions, C8 readiness and unknown estimates. Reopen a prerequisite after preview and reject that reservation without disturbing the others.
+- [ ] Under the accepted workspace default, organize and merge verified duplicates reversibly. Preserve source links and show Undo. Require proof before closing work, a preview for uncertain matches and the person’s choice before cancellation or any deadline change.
+- [ ] Supply P9 with the actual deadline, chosen work day, duration and reservation as distinct inputs. For one task with a reminder, a clash and a due date, show the next useful action once. Restore the task after a move if completion is still due. A later reminder cannot displace an earlier hard cutoff.
+- [ ] Confirm eligible lists, source permissions, reminder handling and available suggestion capacity. Match new promises to existing tasks and prior answers by source, owner and obligation. A message that only asks for a reply belongs to Mail.
+- [ ] Show the proposed task, due date and source before creation. Consolidate related evidence into one suggestion. Preserve distinct steps in the preview. Never let an agent accept its own card. On a revised deadline show the delta on the existing task.
+- [ ] Check completion evidence against the requested outcome, current assignee, open steps, occurrence and latest revision. Replace the elapsed-event success expectation. Compare a submitted form receipt with an invitation, a recent unrelated message, an ended block and a reassigned task. Require direct proof for autonomous close-out, preserve Undo and never reclose a manually reopened task.
+- [ ] Keep ordinary rollover, due reminders and unblocked work on the list. Distinguish Keep, Someday, deadline change and cancellation. Preserve the meaning of older cards on migration. On the legacy “keep this active?” card, label No as “Move to Someday” and offer Undo. Rejecting a proposed move leaves the task in place. Neither answer cancels or deletes it. Honor cooldowns and suppress repeats across runs.
+- [ ] Exclude completed, blocked, declined and already reserved work from new time requests. Supply ranked eligible picks and reasons to P4. If a task becomes ineligible, withdraw its unaccepted proposal without silently changing existing holds.
+
+## Acceptance journey
+
+- [ ] Import a task, receive the same promise by email, then receive direct proof of completion. Expect no duplicate suggestion, one authorized close-out and one receipt. Reopen manually. Replaying the evidence leaves it open and preserves its deadline.
+- [ ] Capture a travel link without leaving the source flow. Reuse a packing project twice. Move the second trip’s packing to tonight while keeping Friday’s cutoff, the first trip and Calendar unchanged. Complete a prerequisite offline and confirm the next step appears once.
+- [ ] Import twice, attach a source, reserve time, edit a single repetition and complete it from a widget. Confirm one history entry, one next occurrence and no stale alert. Undo from another device while offline, reconnect and resolve a version conflict without losing either edit.
+- [ ] Repeat without agent access. The same capture, organization, scheduling and completion operations still work. Verify with [shared gates](README.md#how-to-close-a-slice).

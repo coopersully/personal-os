@@ -391,3 +391,12 @@ Migration must preserve source wording and approvals, identify conflicting or du
 facts, and avoid automatically promoting coarse summaries into active knowledge. Existing
 workspace policies remain domain-owned throughout migration and never acquire authority merely
 because their text appears in User Knowledge.
+
+## Inspection and retention · December 18
+
+Apply [the shared access contract](master-plan.md#one-app-and-one-permission-model) to
+stored observations, inferred preferences, money-habit notes, rules and recommendations.
+Show evidence, confidence, permitted uses and actual influence. Let the owner correct,
+exclude, erase and export them. Default sensitive observations to private. Recheck consent
+before sharing across workspaces and remove erased content from derived views. Keep only
+permitted content-free audit markers. Private reasoning and credentials stay outside this data.

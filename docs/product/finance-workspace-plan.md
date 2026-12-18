@@ -1,5 +1,17 @@
 # Finance MVP specification
 
+Apply the [approved December 18 defaults](../knowledge/workspaces/finances.md#accepted-defaults--december-18)
+for irregular income, rollover, review, visibility of notes and report-only insights.
+The original monthly MVP below describes the starting scope. Weekly and paycheck budgets
+share the same rolling forecast and evidence rules.
+
+**December revision.** Follow the [Finances decisions](../knowledge/workspaces/finances.md#decided)
+for new setup and the [approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
+for execution. Synced accounts establish balances and posted activity. Existing manual accounts
+and imports below describe compatibility and historical calculations. Preserve their provenance,
+corrections and export. No new CSV/OFX intake or manual ledger is required. Keep historical
+evidence separate from current bank coverage.
+
 The [Finance reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) defines the target for the [workspace audit](finance-workspace-audit.md). Its [verification plan](../implementation/plans/2026-12-11-finance-reliability.md) covers the rollout and recovery tests.
 
 > October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
@@ -59,7 +71,7 @@ The user should be able to move through four levels of understanding:
    without changing the actual budget, account balances, or recorded contributions.
 4. **Decide and follow through:** an agent prepares useful proposals, asks only questions that need the
    person, and carries authorized work through to a verified result. Budget activation and changes
-   always require exact human approval. Activity links important outcomes to their supporting records,
+   require approval of the exact revision under the current policy. Activity links important outcomes to their supporting records,
    conversation excerpts, and approval evidence.
 
 Forecasts must expose their horizon, source freshness, coverage, assumptions, and limitations.
@@ -79,8 +91,10 @@ motivation into the current planned views and workflows; it does not establish s
 
 ### Accepted
 
-- Automatic bookkeeping within granted authority and sufficient evidence; budget changes and activation only
-  after exact human approval. No production policy is activated by this specification.
+- Automatic bookkeeping requires authority and evidence. Owners review budget changes by default.
+  Persisted review bypass can supply standing approval only with current write and execute scopes,
+  exact prepared revisions and recorded actor and approval provenance. Provider consent remains
+  separate. This specification grants no access or authority to move money.
 - App and agent operate on the same records. Users can resolve items themselves and provide
   free-form context before or after an event. Corrections survive later maintenance.
 - Both Codex and Claude are required at launch. Each needs a separately evidenced unattended
@@ -97,8 +111,8 @@ motivation into the current planned views and workflows; it does not establish s
 
 One person's US/USD financial plan with calendar-month category allocations, dated cash-flow
 forecast, recurring income/bills, debt visibility, basic savings goals, investment balances and net
-worth. Existing manual accounts and supported generic imports remain usable. The app must work
-without an agent, a completed budget, a paid connector or SMS; unavailable automation is explicit.
+worth. Allow review and correction without an agent, a completed budget or SMS.
+Explain missing connections and the limits on fresh figures.
 
 Preserve existing supported features rather than remove them to match this boundary. Do not add
 new budget modes, FX consolidation, household sharing, investment execution, tax optimization,
@@ -106,7 +120,7 @@ full portfolio analytics, semantic memory infrastructure or a general multi-work
 as prerequisites. Account ownership that cannot be established must qualify or exclude affected
 aggregates. A joint account is not authority to disclose another person's records.
 
-Budget automation prepares proposals for human approval, including reallocations of existing
+Budget automation prepares proposals for review under the current policy, including reallocations of existing
 resources. New borrowing, reserve withdrawals, increased assumed income, or reduced protected
 priorities must remain explicit in those proposals. Different budget modes remain later product
 work.
@@ -257,8 +271,8 @@ Draft management and saving a hypothetical preview confer no execution authority
 policy limits and previews do not authorize automatic budget changes.
 
 A rule stays inactive until an exact preview exposes matches, non-matches, consequences, conflicts,
-authority and disable/recovery. A factual answer, setup completion or global bypass never activates
-it. Read-only agents may explain/propose; mutation execution follows the same domain authority
+authority and disable/recovery. A factual answer, setup completion or bypass alone leaves it inactive. Require a separate
+activation command under the execution policy for the exact inspected revision. Read-only agents may explain/propose; mutation execution follows the same domain authority
 through every channel. The exact budget approval policy above applies through every channel.
 
 ### F5 — Resolve outstanding work once
@@ -415,7 +429,7 @@ millisecond.
 
 | Gate | Observable evidence |
 | --- | --- |
-| Fresh user | Connect or use manual account, understand coverage, create/approve plan, configure authority and both host integrations |
+| Fresh user | Connect a synced account, inspect coverage, correct a classification, review a proposed plan, approve its exact revision and verify that revision becomes active. Reject a stale approval after an edit. Repeat without an agent, then verify each optional host separately |
 | Normal month | Receive income, pay bills, spend, contribute to savings/investments and review mutually consistent totals |
 | Ambiguity | Shared expense plus partial reimbursement, prospective note, unmatched remainder, correction and later maintenance |
 | Authority | Read-only rejection, inactive rule, stale approval, cumulative cap race, revoked credential and protected category |

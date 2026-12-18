@@ -1,7 +1,7 @@
 # nohmi per-workspace settings
 
 - Status: Accepted target product contract
-- Last reconciled: 2026-10-08
+- Last reconciled: 2026-12-18
 
 ## Purpose
 
@@ -15,6 +15,12 @@ its data, expertise, policy engine, or User Knowledge. The same settings apply w
 in the first-party app, public API, MCP, an external scheduled task, or the general SMS inbox.
 
 ## Settings layers
+
+Follow [effective autonomy](workspace-stewardship.md#effective-autonomy). Offer a global preset,
+then workspace and action overrides with an explanation of the effective result. Allow editing
+personal upkeep within the granted workspace in beta. Keep experiments separately gated.
+Existing review bypass only settles eligible approvals. It cannot expand access or override
+an explicit denial. The same limits apply in every channel.
 
 | Layer | Owns | Does not own |
 | --- | --- | --- |
@@ -282,8 +288,9 @@ shows the effective values and inheritance; a revision-guarded, audited reset re
 override without changing global preferences. Recreating an override cannot reuse a previous
 revision. The global disclosure ceiling still applies. Other workspaces' notification overrides and
 the complete shared maintenance/SMS sections above remain target behavior, not shipped controls.
-Review bypass remains one revisioned global account policy and cannot grant scopes, activate rules,
-override stronger approvals, or authorize unregistered domain operations.
+Review bypass remains one revisioned global account policy. It cannot grant scopes,
+override stronger approvals or authorize unregistered operations. Agent rule activation
+also requires dedicated execution authority and a separate command on the inspected version.
 
 ### Desktop distribution
 

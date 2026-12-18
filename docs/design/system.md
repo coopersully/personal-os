@@ -329,7 +329,7 @@ colors, raw color utilities, or a second spacing scale.
 
 | Concern | Contract |
 | --- | --- |
-| Type | Geist is the single product typeface, including compact time, date, count, identifier, and source metadata. |
+| Type | Follow the [brand kit](brand-kit.md) and [foundations](foundations.md). Use platform system type on native, Geist on web and DM Mono for compact time, date, count, identifier and source metadata. |
 | Text | Default UI text is 14 px. Secondary metadata is 12 px or smaller only when it is not required to complete the primary task. |
 | Spacing | Use the shared 4 px rhythm. Block gaps are 24–32 px; row gaps are 8–12 px; dense metadata gaps are 4–8 px. |
 | Shape | Shared `--radius` owns component roundness. Use cards and controls from `src/components/ui`; do not invent parallel primitives. |

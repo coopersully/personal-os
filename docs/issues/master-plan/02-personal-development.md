@@ -1,0 +1,68 @@
+# 2. Personal development
+
+[Master plan](README.md) · [Task and tracking ontology](../../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md) · [Ledger design](../../implementation/specs/2026-08-12-tasks-and-tracking-ledger-design.md) · [Incoming decision](sources/product.md)
+
+**Job.** Understand why today's work matters, record a check-in with one tap and see progress without maintaining another dashboard. Keep Tasks as the home. A task is finite, an observation records what happened, a habit describes a desired pattern and a goal evaluates progress.
+
+**Assume integrated.** The merged [Tasks direction](../../knowledge/workspaces/tasks.md) establishes the four views. Habits and Goals still need UI acceptance. Preserve the existing simple goals, motives, Finance goals, chart answers and weekly snapshots as migration inputs. Never turn a remembered preference into a scheduled commitment.
+
+## D1 · One goal and its next action
+
+- [ ] Map owner-scoped Finance goal records and allocations to canonical Goal IDs. Dry-run, migrate twice and roll back with two same-name goals. Reconcile budgets, balances, evidence and Knowledge links without name-based merging.
+- [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
+- [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.
+- [ ] Start with “what would you like to change?” Offer a measurable target when known. Let the person save an unmeasured direction. Show one optional goal line under a related task and open its progress and supporting records on demand.
+- [ ] Support several legitimate contributions without double-counting one completed action. Keep an immediate reason on the task. Use one Goal ID across Tasks and Finances. Finances owns the authorized money projection. Restrict balances to users and hosts with Finance access. Editing the goal never changes a budget.
+- [ ] Dry-run migration of existing goals and motives. Preserve IDs, dates, history and links. Surface uncertain matches for review. Compare totals, reopen archived examples and restore the old view before retiring any read path.
+
+## D2 · Observations and check-ins
+
+- [ ] Bind confirmed chart steps to one observation per owner, occurrence and step across response revisions. Link direct entries and timers explicitly. Distinguish unanswered from No. Replay draft, confirm 18 minutes, correct to 15, retry offline, erase and rerun. Expect 0, 18, 15, 15, 0, 0.
+- [ ] Log a reliable observation with actor, source and Undo once across devices. Keep a sensitive observation private by default. Verify it cannot influence another workspace, a shared Project or an agent export without a specific grant.
+- [ ] **Tasks** introduce typed definitions and dated entries for yes/no, count, duration, rating, quantity with unit and short text. Record owner, observed time, zone, logging time, source and revision. Preserve units when editing a definition.
+- [ ] Offer “log a walk” from a task, ritual or direct entry. Distinguish observed zero, skipped, unknown and corrected. Backdate explicitly. A missing entry never becomes a failed day.
+- [ ] Route ambiguous capture through a small choice. Recommend a task for “buy shoes”, a check-in for “walked 20 minutes” and a habit for “walk three mornings a week”. Do not create multiple records by default.
+- [ ] Add scoped API and MCP reads and writes with selected trackers, export, Trash, restore and erasure. Require opt-in for sensitive sharing. Test duplicate offline submission, correction after sync, unit changes and a denied tracker in search and totals.
+
+## D3 · Habits that fit the day
+
+- [ ] Build a habit from a definition, frequency, flexible window, cue and optional protected time. Reuse C3 prompts and P1 availability. “reserve 20 minutes tomorrow?” offers the least disruptive feasible slot. Skipping leaves tomorrow's plan intact.
+- [ ] Distinguish planned sessions from observations. Link an entry to a specific occurrence without inferring completion from a calendar block. Include pause, travel, restart and changing targets prospectively.
+- [ ] Offer logging from Habits, morning and evening charts and authorized agent evidence. Deduplicate the same observation across all three. Show weekly progress and at most one suggested fix per week for a slipping habit, even after retries. Test a manual week without an agent. Respect quiet hours and privacy on devices. Use a neutral summary such as “2 walks recorded”. Keep streaks out of Habits.
+- [ ] Prove one log meets at most its eligible window, a skipped cue does not erase progress and changing zones does not manufacture a missed or duplicate day.
+
+## D4 · Reviews with evidence
+
+- [ ] Save a Tasks-only review with versioned references and coverage. On reopening rebuild permitted fields. Revoke Calendar and a sensitive tracker, then search for a distinctive answer with ritual history access. Filter before matching or counting. Reveal no answer, derived explanation, count or misleading zero.
+- [ ] Default to a weekly review and offer monthly and quarterly perspectives on the same observations. Distinguish a missed entry from a missed target. Test that the annual boundary and a mid-period target change preserve prior results.
+- [ ] Reconcile goals, habit targets and observation history with original entries using [I7–I8](05-personal-intelligence.md#i7--inspect-and-export-all-data). Export a corrected observation, a skipped cue and an unknown day. Detect a duplicate log and a retroactively applied target. A later target must leave the earlier review explainable.
+- [ ] **Tasks** extend the [weekly snapshot](../../../apps/api/src/routes/weekly-review.ts) with permission-checked time allocation, commitments, open correspondence, Finance questions and goals. Save source coverage and time range. Recheck disclosure when reopening saved results.
+- [ ] Offer daily reflection, a weekly comparison and a monthly trend. Lead with the largest meaningful deviation and one proposed change. Link evidence, uncertainty and relevant context through I2. Suppress unsupported correlations and clinical conclusions.
+- [ ] “keep the same target?” defaults to preservation. Changing a goal, making a follow-up task or reserving time requires a separate preview of the affected record. Send accepted planning work to P4. A dismissed suggestion stays dismissed for the same evidence.
+- [ ] Verify sparse history, contradictory sources, changed targets, revoked access, cross-month boundaries and a review saved twice. Check that withheld data is never described as zero.
+
+## D5 · Measure a session
+
+[Tasks comparisons](standalone.md#tasks) · Reuse C4 timing and D2 observations from Habits.
+
+- [ ] Offer Start next to direct entry for a duration habit. Show elapsed time, Pause and Stop without opening a task. Recover one session across sleep and restart. Use a generic locked preview by default and require opt-in for more detail.
+- [ ] On stop, preview active minutes with “log 18 minutes?” Allow correction or discard. Commit one observation only on confirmation. Reconcile with an existing ritual entry before counting the same activity twice.
+- [ ] Open a weekly total to see the contributing sessions by day and time, the target in effect and any pauses. Provide a readable list alongside the chart. Let a person correct one session and see the weekly and goal totals update together.
+- [ ] Verify a session spanning midnight, a device zone change, simultaneous stops and erasure. Show missing days as unknown. Keep D3’s one suggestion per week even after correcting a log.
+
+## D6 · Habit and goal upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · These checks run within Tasks. Morning and evening charts remain voluntary inputs.
+
+- [ ] In the [shared briefing](../../design/pages/decision-inbox.md), keep optional habit coaching behind real deadlines. Reuse a live choice in a chart’s Decide step without duplicating the count. Skip the chart without answering its decisions. A proposed prefill never becomes a log until confirmed.
+- [ ] Load only permitted goals, habit definitions, effective targets and observations for the relevant local week. Distinguish paused, skipped, unreported and logged sessions. Show an existing goal’s next action without inventing a commitment.
+- [ ] Deduplicate direct entries, chart answers, D5 timers and permitted evidence. Never infer a successful workout from a reservation alone. Trace an automatic entry to its source and let the owner correct or remove it without reimport on the next run.
+- [ ] Compare remaining opportunities with the target and P1 availability. Offer one viable adjustment per slipping habit per week at most. Respect dismissal, travel, quiet hours and partial weeks. A yes to a suggested session never logs it as completed.
+- [ ] Route goal conflicts to the weekly review with one tradeoff. Reuse the Finances projection for money goals. Do not expose balances to Tasks without permission or change a plan from a goal suggestion.
+
+## Acceptance journey
+
+- [ ] With two walks recorded against a goal of three, propose one feasible slot. Decline, change devices and rerun during the same week. Expect no repeated nudge or failed day. Confirm a later direct log updates progress once.
+- [ ] Pause a walk at 18 minutes, restart the app and record it once. Correct it to 15 minutes from the weekly chart and verify the shared Goal changes by exactly three minutes without manufacturing a task or a failed day.
+- [ ] Link “walk three times a week” to a goal. Log two walks, correct one, skip a cue and leave another day unknown. Show the exact supporting entries and one optional next step. Remove Calendar access and reopen the review. No private time or inferred habit leaks.
+- [ ] Export the history, trash and restore an entry, then erase it and verify derived totals and search update under the [shared gates](README.md#how-to-close-a-slice).

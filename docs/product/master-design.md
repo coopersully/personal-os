@@ -5,7 +5,18 @@
 - Last reconciled: 2026-09-11
 - Supersedes: the product direction in `docs/product/mvp.md` for future planning. The MVP remains the record of what has already been built.
 
+For the proposed delivery sequence and the December branch assumptions, see the [six epics](../issues/master-plan/README.md). The [implementation log](implementation-log.md) and release evidence establish what a person can use.
+
 ## 1. Decision and intentional scope expansion
+
+### Product priorities
+
+nohmi is an all-in-one app for organizing the different parts of a person's life. It has two goals, in order.
+
+1. **Make each workspace the app someone would choose on its own.** Someone who only uses Mail should want it as their everyday email client. Someone who only uses Finances should be able to understand and organize their money across institutions. The same standard applies to Tasks and Calendar. Bring the best everyday workflows together, make them easy to use across accounts and keep the depth people need when they want to take control. Every workspace must earn its place with automation turned off.
+2. **Give the person fewer, simpler decisions.** Upkeep automations organize the same records, carry out authorized work and prepare the choices that still need judgment. The decision inbox brings those choices together across workspaces. Show one concrete recommendation, why it matters and what accepting it will change. Let the person answer, adjust it or open the original record.
+
+When priorities compete, fix the underlying workspace first. A good suggestion to move a meeting still leaves the person stranded if they cannot inspect the conflict and reschedule it themselves.
 
 nohmi is a **personal harness**: the context, tools, and controls built around a person.
 The product target is a private, cross-device home for each person's commitments,
@@ -43,7 +54,7 @@ has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmar
 
 ## 2. Product promise
 
-> At any moment, nohmi shows what matters next, what is actively happening, what is realistically still possible today, and what an authorized agent did or proposes to do.
+> I can organize my mail, commitments, time and money in one app. When I delegate upkeep, I can see what was handled and decide what's left.
 
 It must make useful action feel effortless while retaining the information density, fast paths, search, keyboard access, automation, and inspection a power user needs. Minimalism removes friction and decoration; it must not hide necessary information.
 
@@ -80,6 +91,10 @@ social actions kept human-only ([friends and shared projects](../specs/friends-a
 
 ## 3. Product principles and hard invariants
 
+Use the [accepted product decisions](master-plan.md#accepted-product-decisions--december-18)
+for workspace visibility, autonomy, retention, review frequency and release scope.
+One application supports both a single visible workspace and the full four-workspace journey.
+
 1. **One material, many views.** An email-derived task, event, reminder, and financial review item retain links to their original records. Views never create unsynchronized copies.
 2. **Human control at the mutation boundary.** An agent may classify, summarize, suggest, and prepare a plan freely inside its scope. Sending mail, deleting/discarding content, moving money, changing attendance, or modifying a provider record requires the policy assigned to that action.
 3. **Least privilege is legible.** Scopes are in plain language, grouped by material and action, and visible at creation, run time, activity history, and revocation.
@@ -105,7 +120,7 @@ social actions kept human-only ([friends and shared projects](../specs/friends-a
 18. **Rule generation is not rule activation.** Guided setup may propose a complete rule set, but
     every rule remains inactive until a dedicated, version-bound preview exposes its scope,
     examples, consequences, conflicts, authority, and recovery path and the owning domain receives
-    the required approval. Global review bypass cannot activate an action rule.
+    the required approval. Global bypass alone leaves rules inactive. Agent activation also requires an explicit execution grant and a separate command for the inspected revision.
 19. **Agents receive capability parity without self-escalation.** Everything a person can do in a
     first-party interface should have a typed API and MCP path when the underlying provider and
     platform permit it. A connected agent may read or change settings, channels, rules, and
@@ -118,6 +133,14 @@ social actions kept human-only ([friends and shared projects](../specs/friends-a
 21. **Verified success remains true.** A cross-workspace request preserves each verified successful
     child operation and reports failed, blocked, or uncertain siblings exactly. nohmi does not call
     partial completion a success or automatically undo useful work merely to manufacture atomicity.
+22. **Every action is auditable.** The person can reconstruct every action they or an agent took in
+    nohmi, including who saw which data, what was attempted, what changed, why and what happened
+    next. Automation, retries and recovery preserve the chain. No path may silently skip history.
+23. **The person can always inspect and take their data with them.** Every workspace offers its
+    complete retained source records, current interpretation and history on demand. Authorized
+    agents can inspect and export the same workspace data within their grants. The person can
+    [audit past decisions](workspace-stewardship.md#periodic-audits) before changing how future
+    records are handled.
 
 ## 4. Information architecture
 
@@ -205,6 +228,12 @@ Failure UX: expired OAuth, app-password rejection, partial capability grant, uns
 
 ### 6.2 Today: the daily operating surface
 
+The proposed [Today and decision inbox experience](../design/pages/decision-inbox.md) extends
+the briefing below. Count distinct needs before the five-row limit. Decisions are the subset
+with a reversible yes/no proposal. Keep repairs and open questions separate. Rank time-sensitive effects across the full
+eligible set. Keep one shared identity across surfaces and preserve the manual briefing without
+an agent. See the [master plan](master-plan.md#today-and-the-decision-inbox) for acceptance.
+
 #### Today briefing contract (decided December 7, 2026)
 
 Cooper settled Today's target on December 7, 2026. This contract supersedes the
@@ -235,7 +264,8 @@ records what has shipped.
   and stay hidden before.
 - **Morning notification.** One notification every day, including quiet days
   (“You're clear”), with an off switch and a time. The default is 7:30, prefilled from
-  wake time when nohmi knows it.
+  wake time when nohmi knows it. This enabled notification can arrive during quiet hours.
+  Keep other proactive alerts under their own limits.
 - **One glance payload.** A single shared payload feeds widgets, the morning
   notification, the Mac menu bar and Siri: verdict, top five items, next event with
   leave-by, money line, handled count, and per-source checked-at time and coverage
@@ -471,9 +501,8 @@ delivery, Reminder migration and migration of existing goals and motives remain 
 #### Morning and evening rituals
 
 **Target (decided December 7, 2026, refined by Cooper on December 8, 2026).** This is target
-scope, not shipped behavior. The December 8 answers are recorded in the
-[rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8) and win where
-they differ from December 7.
+scope, not shipped behavior. Use the [December 8 interactions](../design/redesigns/rituals/spec.md#decisions-cooper-december-8)
+with the [December 13 ownership changes](../knowledge/workspaces/today-and-rituals.md#rituals).
 
 - **Resting card.** A due ritual rests as a card. It never covers the screen and never opens by
   itself; the person opens it when ready. Remove the full-screen takeover and the 30-second
@@ -485,14 +514,14 @@ they differ from December 7.
 - **Snooze.** Removed, from the API too.
 - **Streak.** The card shows a quiet streak number. It never warns that a streak will end; a
   skipped or missed day resets it quietly. The 7-day dots strip goes away.
-- **Ownership.** People can make their own rituals. Each ritual is owned by Today or by one
-  workspace. Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the
-  payday stack.
+- **Ownership.** Edit the morning and evening charts in Tasks and run them on Today.
+  An agent can pre-fill evidence. Only the person checks or skips a step. Sunday planning
+  belongs to the coordinator and payday to Finances. Both use decisions outside the charts.
 - **Notifications.** Every ritual sends one notification when it becomes due, never a
   follow-up, with a switch per ritual. The morning check-in rides on the morning briefing
   notification instead of sending a second one.
-- **Live Activity.** On by default on iPhone only for morning, evening, Sunday plan and payday.
-  Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
+- **Live Activity.** Default to the morning and evening charts on iPhone when enabled.
+  A Sunday or payday decision does not start a ritual notification or Live Activity.
 
 **Current implementation (NOH-59, PR #509).** It replaces the earlier full-viewport takeover and
 implements part of December 8 decisions 6, 7, 10 and 11
@@ -558,7 +587,7 @@ useful predictions, and explorable choices, maintained through agent automation.
 foundation must make evidence, assumptions, uncertainty, and correction paths inspectable. More
 collection or more charts is not the objective; useful understanding and less repetitive work are.
 The [Finance intelligence principles](finance-workspace-plan.md#finance-intelligence-and-visual-exploration)
-define this target alongside supported manual operation and exact human approval of budget changes.
+define this target alongside agent-free operation and the [Finance approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
 The first complete Finance release follows the [Finance MVP specification](finance-workspace-plan.md).
 It includes two-way day-to-day SMS with both Codex and Claude: durable questions and user context,
@@ -571,8 +600,8 @@ capability. The wider Finance features below remain the master product direction
   selected period, balances it against budgets and goals, updates income/recurring/cash-flow/wealth
   models, isolates questions, learns from explicit answers and reinforced safe patterns, and
   publishes a period review. Learned knowledge never grants financial action authority.
-- Connect Plaid-supported institutions and selected accounts; show connection health, consent, refresh time, duplicate detection, data removal, and the connector's production-cost state. Manual accounts and CSV/OFX import remain first-class so budgeting and review do not require a paid connector.
-- Normalize balances, pending/posted transactions, transfers, merchant, location, category confidence, recurring inflow/outflow, account type, investments, liabilities, and manual transactions.
+- Connect Plaid-supported institutions and selected accounts; show connection health, consent, refresh time, duplicate detection, data removal, and the connector's production-cost state. Use synced accounts for new financial records. Keep past imported and manually entered records accessible, correctable and exportable. Label gaps when a source is unavailable.
+- Normalize balances, pending/posted transactions, transfers, merchant, location, category confidence, recurring inflow/outflow, account type, investments, liabilities and source-linked adjustments.
 - The daily finance queue is: new/uncategorized, low-confidence, split-needed, suspected transfer, recurring/subscription change, unusual spend, bills due, and review-complete. It is never mixed into Today unless it requires a decision.
 - Categorization uses provider categories, deterministic merchant rules, and agent suggestions. The user can correct one transaction, apply a rule to matching future items, split transactions, exclude/transfers, tag projects, and review all changed history.
 - Budgets support category, flexible, envelope/zero-based optional modes, rollovers, targets, recurring bills/income, cash-flow forecast, safe-to-spend/left-this-month, savings goals, watchlists, net worth, investments, subscriptions, and reports.
@@ -624,9 +653,9 @@ Legacy workspace decision links enter the scoped flow; `/reviews` and
 `/settings?section=reviews` currently fall back to Account. Some notification and agent link
 producers still emit those old destinations; the Reviews contract records this unresolved
 implementation gap. Do not claim those generated links preserve their requested review target.
-The accepted multi-workspace Texting requirement below still needs a unified destination: the
-shipped single-workspace flow does not fulfill that target, and this reconciliation does not
-replace it with a newly selected routing design.
+The [proposed shared inbox](../design/pages/decision-inbox.md#enter-and-leave-a-review)
+extends the scoped flow to support a permitted set of choices across workspaces, including
+multi-workspace Texting links. Delivery and authenticated navigation tests remain open.
 
 Centralized Settings is the canonical editor for account-wide identity, security, privacy ceilings,
 review bypass, shared notification policy, channel connections/defaults, connected-agent
@@ -657,14 +686,15 @@ The Activity view filters by material, actor, source, result, date, and reversib
 
 ### 6.9 Texting: the general nohmi inbox
 
-Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
+Agent Chat is the coordinator’s channel. Each workspace has one specialist identity
+and one channel for runs, chat and replies. Show which connection and run produced each
+message. The coordinator can read authorized context and request work. The specialist
+checks its own grants. In-app replies work independently of optional verified SMS.
 
-Target decided December 4, 2026: each workspace has one agent channel. Every automation, manual
-run and chat about that workspace posts there as one identity, such as "Finances", with a small
-label showing which run or connection sent each message. Several automations never appear as
-several voices. Still open: whether the shared main Agent Chat stays alongside the workspace
-channels, and whether channels are separate places or filtered views of one conversation. Current
-Messages offers All plus per-workspace filters of one conversation.
+Ask for a preferred agent at onboarding. **Continue with [agent]** opens it for live work.
+The chevron offers other connected agents. Preview the minimum context, recheck consent and
+keep the draft on failure. Selecting a host grants no new access. Never fall back to metered
+inference. These are [target interactions](../knowledge/agents-and-automations.md). Earlier clients offered All plus workspace filters on one conversation.
 
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to
@@ -710,9 +740,9 @@ coherent response without reproducing domain expertise.
 - SMS links require normal nohmi authentication and contain no bearer credential or action
   authority. The accepted behavior is to return the person to the requested review destination
   after sign-in; the current legacy-link fallback to Account does not satisfy that requirement.
-- A global review-bypass setting applies to every channel. When enabled, policy-authorized
-  reversible work may execute directly; when disabled, it enters exact review, which may be
-  approved by a bound, unexpired SMS response.
+- Resolve the preset, workspace and action controls before checking approval across channels.
+  Only eligible work can use standing approval. Otherwise require exact review, including
+  a bound, unexpired SMS response for supported reversible actions.
 - Bypass never widens scopes or permits missing, ambiguous, blocked, unsupported, irreversible,
   credential, scope-changing, or recipient-changing effects.
 - Privacy-safe messages retain the entity context required to answer but omit account numbers,
@@ -788,9 +818,9 @@ links to recovery when permission or routine delivery is unavailable. Login star
 background operation after the person signs in. Sleeping or powered-off computers do not run
 interactive routines; wake recovery respects the existing catch-up window.
 
-- Tauri desktop shell for macOS/Windows supports compact, pinned, always-on-top, click-through-disabled interactive modes, global shortcut, docked sprite/pet, and full-app deep links.
+- The Mac shell supports compact, pinned, always-on-top, click-through-disabled interactive modes, global shortcut, docked sprite/pet, and full-app deep links.
 - The sprite has idle, open, unread/pending, error, and reduced-motion states; click opens a compact nohmi panel and click/shortcut closes it. It communicates urgency through a count/quiet animation, never through inaccessible motion alone.
-- Widgets on desktop and mobile show selectable blocks: Now/Next, due tasks, unread triage count, finance reviews, habit prompts, and compact calendar. Widgets show private-safe summaries unless the user opts into detail. Apple widgets use a native WidgetKit extension, shared container, and timeline/push update model; Windows widgets use a Windows widget provider/PWA-specific Adaptive Card adapter. Widgets are glanceable deep-link surfaces, not a second full application, a source of high-sensitivity content, or a real-time alert guarantee; notifications carry time-critical delivery.
+- Widgets on desktop and mobile show selectable blocks: Now/Next, due tasks, unread triage count, finance reviews, habit prompts, and compact calendar. Widgets show private-safe summaries unless the user opts into detail. Apple widgets use a native WidgetKit extension, shared container, and timeline/push update model; the Windows shell and Adaptive Card widgets are deferred. Widgets are glanceable deep-link surfaces, not a second full application, a source of high-sensitivity content, or a real-time alert guarantee; notifications carry time-critical delivery.
 - One notification policy evaluates eligibility, urgency, quiet hours, time zone, escalation/reminder behavior, deduplication, aggregation, and source privacy across SMS, in-app, push, email, and future channels. Each channel separately controls enablement, destination/device, interaction, links, format, and medium-appropriate detail; those controls may suppress delivery but cannot create eligibility, widen authority, or exceed the shared privacy ceiling. Calendar/reminder delivery also respects platform permissions and the shared work-item identity across devices and channels.
 - PWA and native shell preserve core actions offline, visibly queue local changes, reconcile provider material on return, and show conflict/resolution UI.
 
@@ -805,8 +835,8 @@ interactive routines; wake recovery respects the existing catch-up window.
 - **Rule-authorized:** execute only when a user-created rule, conditions, sources, and confidence floor match.
 - **Blocked:** neither human shortcut nor agent token may perform it through that route.
 
-Global review bypass is a settlement preference, not another policy tier. It allows an otherwise
-policy-authorized reversible action to execute instead of entering review. Separately registered
+The existing global review bypass settles eligible reversible actions only when the effective
+workspace policy allows execution. Separately registered
 operations (such as exact-draft Mail sending, rule activation, guidance and budget activation,
 and workspace settings) may use explicit owner-granted `<workspace>:execute` authority together
 with enabled bypass. Sending remains irreversible. Existing write grants do not acquire these
@@ -869,7 +899,7 @@ API + Domain policy engine ──► Postgres + encrypted credential store + aud
 ## 9. Design system and interaction specification
 
 - Use generated shadcn primitives first: Sidebar, Button, Card, Field, Item, Input, Textarea, Checkbox, Switch, Tabs, Dialog/Sheet, Popover, DropdownMenu, Command, Tooltip, ScrollArea, Table, Calendar, Alert, Badge, Skeleton, Sonner, and DataTable patterns where applicable.
-- Use Geist throughout the product, including compact time/date/identifier metadata. The default control height is 36px; default text is 14px; shared semantic tokens keep product chrome neutral while semantic and user material may use color.
+- Follow the brand kit with platform system type on native, Geist on web and DM Mono for compact time, date, count and identifier metadata. The default control height is 36px; default text is 14px; shared semantic tokens keep product chrome neutral while semantic and user material may use color.
 - Product chrome has no signature hue. Color belongs to semantic state or user/provider material, never a global accent override.
 - Shared semantic tokens apply at the document root so portals inherit the same neutral selection and flat focus treatment.
 - Appearance preference is account-scoped and offers System, Light, and Dark. System follows `prefers-color-scheme` as it changes; the resolved mode applies at the document root through the same semantic shadcn, sidebar, and application-surface tokens, never through feature-local overrides.
@@ -883,7 +913,7 @@ API + Domain policy engine ──► Postgres + encrypted credential store + aud
 ## 10. Accessibility, privacy, and quality requirements
 
 - WCAG 2.2 AA, full keyboard traversal, visible focus that is not obscured by chrome/sheets, semantic headings/landmarks, labels, screen-reader announcements for async changes, target-size minimums, color-independent state, and locale/timezone-aware forms. Drag-only interaction is prohibited; keyboard/form alternatives are required.
-- Test desktop, narrow desktop/tablet, mobile web/PWA, macOS shell, and Windows shell. Test multiple accounts, no accounts, long names, provider failure, stale data, read-only material, all policy tiers, and offline reconciliation.
+- Test desktop, narrow desktop/tablet, mobile web/PWA, signed Mac shell and iPhone. Test multiple accounts, no accounts, long names, provider failure, stale data, read-only material, all policy tiers, and offline reconciliation.
 - Encrypt credentials and sensitive application material at rest; redact logs; provide per-domain export, delete, agent-context, notification-preview, and retention controls.
 - Support user data portability: export source-linked tasks/reminders/goals/automation audit, delete or disconnect providers, revoke tokens/sessions, and verify data-erasure progress.
 

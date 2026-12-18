@@ -29,7 +29,8 @@ Automated maintenance is the intended experience; manual mode is secondary but s
 usable UI equivalents for user-facing Finance agent workflows, including reviewing uncategorized
 transactions, categorization, splits, supported matching/reconciliation, questions, budget operations,
 and source/profile management. Audit actual tool/UI coverage before claiming completeness. Internal
-execution machinery does not require user controls; human budget approval remains mandatory.
+execution machinery does not require user controls. Apply the [current approval policy](#accepted-direction-approvals-and-finance-activity)
+to the exact budget revision. Owner review remains the default.
 
 Single-month spending selections use the applicable approved budget for that month, including past
 months. Missing budgets and multi-month selections omit fill with an explanation while retaining

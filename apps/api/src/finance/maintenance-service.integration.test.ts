@@ -1940,10 +1940,16 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       );
       expect(result).toMatchObject({
         outcome: "user_input_required",
-        nextAction: { tool: "explain_finance_upkeep_blocker", arguments: {} },
+        nextAction: { tool: "get_finance_person_facts", arguments: {} },
       });
       expect(result.nextAction?.reason).toContain("commitments, protection_policy");
       expect(result.communication.headline).toContain("commitments, protection_policy");
+      expect(result.nextAction?.reason).toContain("Read current facts and revisions first");
+      expect(result.nextAction?.reason).toContain("basis and expectedRevision");
+      expect(result.nextAction?.reason).toContain("Only authenticated owner confirmation");
+      expect(result.nextAction?.reason).toContain("suppressed question");
+      expect(result.nextAction?.reason).not.toContain("statedByPerson");
+      expect(result.communication.headline).not.toContain("waiting on facts only the person");
       expect(result.communication.headline).not.toMatch(/period review/u);
     });
 

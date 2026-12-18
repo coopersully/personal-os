@@ -348,8 +348,8 @@ export function createFinancePositionService(input: { db: Database; now: () => D
     );
   }
   /**
-   * Owner-only reservation facts from `finance_person_facts`: values the person or an agent set
-   * are verified, nohmi's inferred defaults are qualified (`inferred_person_fact`). A fact with no
+   * Owner-only reservation facts: only matching authenticated owner confirmation is verified;
+   * agent and inferred estimates stay qualified (`inferred_person_fact`). A fact with no
    * stored value stays absent and the producer reports it missing.
    */
   async function personFactInputs(

@@ -44,7 +44,7 @@ export function createFinanceAttentionApi(request: FinanceRequest) {
     getFinancePersonFacts(): Promise<FinancePersonFacts> {
       return request(`${path}/person-facts`);
     },
-    /** Set or confirm owner-only facts; resolves their open Finance questions. */
+    /** Read current facts first; update with expectedRevision. Agent basis estimates stay qualified; only authenticated owner confirmation resolves questions. */
     setFinancePersonFacts(input: SetFinancePersonFactsInput): Promise<FinancePersonFacts> {
       return request(`${path}/person-facts`, { method: "PUT", body: JSON.stringify(input) });
     },

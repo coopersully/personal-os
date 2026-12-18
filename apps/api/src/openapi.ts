@@ -677,7 +677,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ["finances:read"],
         ),
         put: workspaceOperation(
-          "Set or confirm commitments or the protection floor. The signed-in owner records person; an agent records person only with the person's words (statedByPerson), otherwise agent with its basis. Resolves the fact's open Finance question",
+          "Read current facts first, then supply expectedRevision for each update (null only for an absent row). Supported agent estimates require basis and remain qualified. Only authenticated owner confirmation verifies a fact and resolves its question; statedByPerson is rejected. Do not replay suppressed questions",
           "FinancePersonFacts",
           ["finances:read", "finances:write"],
           "SetFinancePersonFacts",

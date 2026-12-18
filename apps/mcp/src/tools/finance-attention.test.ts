@@ -101,11 +101,17 @@ describe("Finance attention MCP authority", () => {
     ).toContain("set_finance_person_facts");
     const facts = {
       facts: [
-        { fact: "commitments", state: "set", amountCents: 120_000, source: "person" },
+        {
+          fact: "commitments",
+          revision: 2,
+          state: "inferred",
+          amountCents: 120_000,
+          source: "agent",
+        },
         { fact: "protection_policy", state: "inferred", amountCents: 50_000, source: "inferred" },
       ],
       missing: [],
-      inferred: ["protection_policy"],
+      inferred: ["commitments", "protection_policy"],
     };
     const api = {
       getFinancePersonFacts: vi.fn(async () => facts),
@@ -126,11 +132,8 @@ describe("Finance attention MCP authority", () => {
           {
             fact: "commitments",
             amountCents: 120_000,
-            expectedRevision: null,
-            statedByPerson: {
-              statement: "Hold $1,200 for rent.",
-              statedAt: "2026-12-18T09:00:00Z",
-            },
+            expectedRevision: 1,
+            basis: "Supported estimate from the upcoming rent bill.",
           },
         ],
       };
@@ -147,8 +150,8 @@ describe("Finance attention MCP authority", () => {
         name: "set_finance_person_facts",
         arguments: {
           facts: [
-            { fact: "commitments", amountCents: 1, basis: "a" },
-            { fact: "commitments", amountCents: 2, basis: "b" },
+            { fact: "commitments", expectedRevision: 2, amountCents: 1, basis: "a" },
+            { fact: "commitments", expectedRevision: 2, amountCents: 2, basis: "b" },
           ],
         },
       });

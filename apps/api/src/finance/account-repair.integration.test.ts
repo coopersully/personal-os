@@ -804,9 +804,16 @@ describe.sequential("Finance account repair and diagnostics", () => {
         .filter((blocker) => blocker.code.startsWith("needs_person_facts"))
         .map((blocker) => [blocker.code, blocker.nextStep.tool]),
     ).toEqual([
-      ["needs_person_facts:commitments", "set_finance_person_facts"],
-      ["needs_person_facts:protection_policy", "set_finance_person_facts"],
+      ["needs_person_facts:commitments", "get_finance_person_facts"],
+      ["needs_person_facts:protection_policy", "get_finance_person_facts"],
     ]);
+
+    const guidance = JSON.stringify(personFacts.blockers);
+    expect(guidance).toContain("Read current facts and revisions first");
+    expect(guidance).toContain("basis and expectedRevision");
+    expect(guidance).toContain("Only authenticated owner confirmation");
+    expect(guidance).toContain("suppressed question");
+    expect(guidance).not.toContain("statedByPerson");
 
     await database.db.insert(auditEvents).values(
       Array.from({ length: 200 }, () => ({

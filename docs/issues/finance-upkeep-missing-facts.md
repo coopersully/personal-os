@@ -67,7 +67,7 @@ settable.
       budget policy still require verified.
 - [x] Write paths: `GET`/`PUT /v1/finances/person-facts`, MCP `get_finance_person_facts` and
       `set_finance_person_facts` (per-item expectedRevision, authenticated owner confirms; agent estimates require basis).
-      Only owner confirmation resolves its question; statedByPerson is rejected. Blocker next steps point to `set_finance_person_facts`.
+      Only owner confirmation resolves its question; statedByPerson is rejected. Recovery first reads current facts via `get_finance_person_facts`; supported qualified estimates require basis and expectedRevision, and historical gaps never request a replay of a suppressed question.
 - [x] Evidence: domain unit tests (`person-facts.test.ts`), service integration
       (`person-facts-service.integration.test.ts`), upkeep completes on inferred facts without
       duplicating questions (`finance-maintenance-service.integration.test.ts`), MCP tool test

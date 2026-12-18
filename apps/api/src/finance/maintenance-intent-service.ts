@@ -357,9 +357,9 @@ export function createFinanceMaintenanceIntentService({
             }
           : run && missingPersonFactsOf(run).length > 0
             ? {
-                tool: "explain_finance_upkeep_blocker",
+                tool: "get_finance_person_facts",
                 arguments: {},
-                reason: `Upkeep finished everything else. Ask the person for every missing fact (${missingPersonFactsOf(run).join(", ")}) and record each with set_finance_person_facts, which resolves its open Finance question.`,
+                reason: `The last run recorded gaps (${missingPersonFactsOf(run).join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
               }
             : run?.status === "blocked"
               ? {
@@ -401,7 +401,7 @@ export function createFinanceMaintenanceIntentService({
             : completed
               ? "Finance maintenance completed with a verified period review."
               : data.run && missingPersonFactsOf(data.run).length > 0
-                ? `Upkeep finished everything it could and is waiting on facts only the person can give: ${missingPersonFactsOf(data.run).join(", ")}.`
+                ? `The last upkeep run recorded gaps (${missingPersonFactsOf(data.run).join(", ")}). Read current facts before deciding what is still needed.`
                 : data.run?.status === "completed_with_questions"
                   ? "Maintenance finished with unresolved questions; inspect the qualified period review."
                   : data.challengeId

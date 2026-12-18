@@ -449,8 +449,8 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         message: personFactMessages[fact],
         count: 1,
         nextStep: step(
-          "Ask the person, then record it with set_finance_person_facts (their words in statedByPerson); that resolves the open Finance question. Upkeep keeps running meanwhile.",
-          "set_finance_person_facts",
+          "Read current facts and revisions first. If evidence supports an estimate, use set_finance_person_facts with basis and expectedRevision; it stays qualified. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question. Upkeep keeps running meanwhile.",
+          "get_finance_person_facts",
         ),
       });
     const open = reviewRows.reduce((sum, row) => sum + row.count, 0);

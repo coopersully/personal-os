@@ -454,4 +454,38 @@ describe("habit weekly progress and adjustments", () => {
     expect(readHabitAdjustment(dismissed, revoked)).toBeNull();
     expect(() => answerHabitAdjustment(dismissed, revoked)).toThrow("stale");
   });
+  it("replays the exact accepted answer only while its current authority and evidence remain valid", () => {
+    const input = fixture();
+    const context = request(input);
+    const proposal = proposeHabitAdjustment(context);
+    if (!proposal) throw new Error("fixture");
+    const answer = {
+      ...context,
+      ownerId: "owner",
+      expectedRevision: proposal.revision,
+      evidence: proposal.evidence,
+      status: "accepted" as const,
+    };
+    const accepted = answerHabitAdjustment(proposal, answer);
+    const before = JSON.stringify([accepted, input]);
+    expect(answerHabitAdjustment(accepted, answer)).toEqual(accepted);
+    expect(JSON.stringify([accepted, input])).toBe(before);
+    for (const changed of [
+      { ...answer, expectedRevision: 0 },
+      { ...answer, evidence: "changed" },
+      { ...answer, now: "2026-12-18T11:00:00Z" },
+      { ...answer, availabilityScope: { ownerId: "owner", slotIds: [] } },
+      {
+        ...answer,
+        current: { ...input, observations: log(input.observations, "mon", "2026-12-14", "15", 2) },
+      },
+    ])
+      expect(() => answerHabitAdjustment(accepted, changed)).toThrow("stale");
+    expect(() =>
+      answerHabitAdjustment(accepted, {
+        ...answer,
+        current: { ...input, scope: { ...scope, readableTrackerIds: [] } },
+      }),
+    ).toThrow("permission");
+  });
 });

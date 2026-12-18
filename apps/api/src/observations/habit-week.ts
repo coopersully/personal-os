@@ -396,16 +396,18 @@ export function answerHabitAdjustment(
     throw new Error(
       "Habit adjustment stale or permission denied; review current evidence and availability",
     );
-  if (decision.status === "dismissed" && input.status === "dismissed") return readable;
   const slot = slots.find((candidate) => sameSlot(candidate, decision.availability));
   if (
     !slot ||
     !needsAdjustment(input.current.week, progress, input.now) ||
     progress.evidence !== decision.evidence ||
-    input.evidence !== decision.evidence ||
-    input.expectedRevision !== decision.revision ||
-    decision.status !== "proposed"
+    input.evidence !== decision.evidence
   )
+    throw new Error("Habit adjustment stale; review current evidence and availability");
+  // Replay the exact answer after every current authorization and freshness check above.
+  if (decision.status === input.status && decision.revision === input.expectedRevision + 1)
+    return readable;
+  if (input.expectedRevision !== decision.revision || decision.status !== "proposed")
     throw new Error("Habit adjustment stale; review current evidence and availability");
   return {
     ...readable,

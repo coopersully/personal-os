@@ -98,8 +98,8 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       .orderBy(asc(projectMembers.joinedAt));
   }
 
-  async function ownedProject(reader: Reader, projectId: string, userId: string) {
-    const [project] = await reader
+  async function ownedProject(reader: Reader, projectId: string, userId: string, lock?: "share") {
+    const query = reader
       .select()
       .from(taskProjects)
       .where(
@@ -110,6 +110,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
         ),
       )
       .limit(1);
+    const [project] = await (lock ? query.for(lock) : query);
     if (!project) throw new AppError("not_found", "The Project was not found.");
     return project;
   }
@@ -444,10 +445,13 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
       requirePerson(context);
       const userId = context.principal.userId;
       return db.transaction(async (tx) => {
-        const project = await ownedProject(tx, projectId, userId);
+        // Follow acceptInvite's Project-first lock order. The invite insert also
+        // needs the Project for its foreign key, after we lock the friendship.
+        const project = await ownedProject(tx, projectId, userId, "share");
         if (project.availability !== "active" || project.lifecycle !== "open") {
           throw new AppError("conflict", "Only an open Project can be shared.");
         }
+        // A concurrent block either wins here or revokes the newly committed invite.
         const [friendship] = await tx
           .select()
           .from(friendships)
@@ -458,7 +462,7 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
               eq(friendships.state, "active"),
             ),
           )
-          .limit(1);
+          .for("share");
         if (!friendship || friendUserId === userId) {
           throw new AppError("not_found", "That friend was not found.");
         }
@@ -597,18 +601,27 @@ export function createSharingService({ db, now }: { db: Database; now: () => Dat
 
     async declineInvite(inviteId: string, context: MutationContext): Promise<void> {
       requirePerson(context);
-      const declined = await db
-        .update(projectInvites)
-        .set({ declinedAt: now() })
-        .where(
-          and(
-            eq(projectInvites.id, inviteId),
-            eq(projectInvites.inviteeUserId, context.principal.userId),
-            isNull(projectInvites.declinedAt),
-          ),
-        )
-        .returning();
-      if (declined.length === 0) throw new AppError("not_found", "That invite was not found.");
+      await db.transaction(async (tx) => {
+        const [pending] = await tx
+          .select({ expiresAt: projectInvites.expiresAt })
+          .from(projectInvites)
+          .where(
+            and(
+              eq(projectInvites.id, inviteId),
+              eq(projectInvites.inviteeUserId, context.principal.userId),
+              eq(projectInvites.usedCount, 0),
+              isNull(projectInvites.revokedAt),
+              isNull(projectInvites.declinedAt),
+            ),
+          )
+          .for("update");
+        // Check the clock after waiting for any competing response to this invite.
+        const declinedAt = now();
+        if (!pending || pending.expiresAt <= declinedAt) {
+          throw new AppError("not_found", "That invite was not found.");
+        }
+        await tx.update(projectInvites).set({ declinedAt }).where(eq(projectInvites.id, inviteId));
+      });
     },
 
     async leave(projectId: string, context: MutationContext): Promise<void> {

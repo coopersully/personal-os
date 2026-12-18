@@ -325,6 +325,93 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
     });
   });
 
+  it.each(["invite", "block"])(
+    "keeps direct invites unavailable after unblock when %s wins the lock",
+    async (first) => {
+      const projectId = await project(`Blocked ${first}`);
+      await database.db
+        .insert(friendships)
+        .values({ ...pair(ids.owner, ids.visitor), state: "active" });
+      const { waiting } = await database.db.transaction(async (tx) => {
+        const holding = createSharingService({ db: tx, now: () => instant });
+        if (first === "invite") {
+          await holding.inviteFriend(projectId, ids.visitor, as("owner"));
+        } else {
+          await holding.block(ids.owner, as("visitor"));
+        }
+        const waiting = Promise.allSettled([
+          first === "invite"
+            ? sharing.block(ids.owner, as("visitor"))
+            : sharing.inviteFriend(projectId, ids.visitor, as("owner")),
+        ]);
+        await waitForLock("friendships");
+        return { waiting };
+      });
+      expect(await waiting).toMatchObject(
+        first === "invite"
+          ? [{ status: "fulfilled" }]
+          : [{ status: "rejected", reason: { code: "not_found" } }],
+      );
+      await sharing.unblock(ids.owner, as("visitor"));
+      expect(await sharing.listPendingInvites(ids.visitor)).toEqual([]);
+      const stored = await database.db
+        .select()
+        .from(projectInvites)
+        .where(eq(projectInvites.projectId, projectId));
+      if (first === "block") {
+        expect(stored).toEqual([]);
+      } else {
+        expect(stored).toMatchObject([{ revokedAt: instant, declinedAt: null, usedCount: 0 }]);
+        const [invite] = stored;
+        if (!invite) throw new Error("Expected a revoked invite");
+        await expect(
+          sharing.acceptInvite({ inviteId: invite.id }, as("visitor")),
+        ).rejects.toMatchObject({ code: "not_found" });
+        await expect(sharing.declineInvite(invite.id, as("visitor"))).rejects.toMatchObject({
+          code: "not_found",
+        });
+      }
+    },
+  );
+
+  it.each(["accept", "decline"])(
+    "records only the first response when %s wins the invite lock",
+    async (first) => {
+      const projectId = await project(`Respond ${first}`);
+      const { id: inviteId } = await sharing.inviteFriend(projectId, ids.friend, as("owner"));
+      const friend = as("friend");
+      const { waiting } = await database.db.transaction(async (tx) => {
+        const holding = createSharingService({ db: tx, now: () => instant });
+        if (first === "accept") {
+          await holding.acceptInvite({ inviteId }, friend);
+        } else {
+          await holding.declineInvite(inviteId, friend);
+        }
+        const waiting = Promise.allSettled([
+          first === "accept"
+            ? sharing.declineInvite(inviteId, friend)
+            : sharing.acceptInvite({ inviteId }, friend),
+        ]);
+        await waitForLock("project_invites");
+        return { waiting };
+      });
+      expect(await waiting).toMatchObject([{ status: "rejected", reason: { code: "not_found" } }]);
+      const [stored] = await database.db
+        .select()
+        .from(projectInvites)
+        .where(eq(projectInvites.id, inviteId));
+      expect(stored).toMatchObject(
+        first === "accept"
+          ? { usedCount: 1, declinedAt: null }
+          : { usedCount: 0, declinedAt: instant },
+      );
+      const roster = await sharing.getSharedProject(projectId, ids.owner);
+      expect(roster.members.map((member) => member.userId)).toEqual(
+        first === "accept" ? [ids.owner, ids.friend] : [ids.owner],
+      );
+    },
+  );
+
   it("keeps direct invites human-only and drops them from pending at expiry", async () => {
     const projectId = await project("Direct");
     const invite = await sharing.inviteFriend(projectId, ids.friend, as("owner"));
@@ -339,10 +426,17 @@ describe.sequential("sharing edges", { timeout: 30_000 }, () => {
       ),
     ).rejects.toMatchObject({ code: "forbidden", details: { code: "sharing_requires_person" } });
     expect(await sharing.listPendingInvites(ids.friend)).toEqual([invite]);
-    const expired = createSharingService({
-      db: database.db,
-      now: () => new Date(invite.expiresAt),
+    let clock = instant;
+    const expired = createSharingService({ db: database.db, now: () => clock });
+    const { decline } = await database.db.transaction(async (tx) => {
+      await tx.select().from(projectInvites).where(eq(projectInvites.id, invite.id)).for("update");
+      const decline = Promise.allSettled([expired.declineInvite(invite.id, friend)]);
+      await waitForLock("project_invites");
+      clock = new Date(invite.expiresAt);
+      return { decline };
     });
+    expect(await decline).toMatchObject([{ status: "rejected", reason: { code: "not_found" } }]);
+    expect(await sharing.listPendingInvites(ids.friend)).toEqual([invite]);
     expect(await expired.listPendingInvites(ids.friend)).toEqual([]);
     await expect(expired.acceptInvite({ inviteId: invite.id }, friend)).rejects.toMatchObject({
       code: "not_found",
